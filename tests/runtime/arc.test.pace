@@ -11,6 +11,37 @@ fn createBox() -> Box {
     return b
 }
 
+class Point {
+    x: int
+    y: int
+    init(x: int, y: int) {
+        self.x = x
+        self.y = y
+    }
+}
+
+class Holder {
+    pt: Point
+}
+
+fn makePoint(flag: bool) -> Point {
+    var p = Point(10, 20)
+    if flag {
+        p = Point(30, 40)
+    }
+    return p
+}
+
+fn readWithCopy(p: Point) -> int {
+    let copy = p
+    return copy.x + copy.y
+}
+
+fn makeHolder() -> Holder {
+    let pt = Point(7, 8)
+    return Holder(pt: pt)
+}
+
 fn useBox(b2: Box) {
     println(b2.val)
 }
@@ -20,4 +51,15 @@ fn main() {
     useBox(myBox)
     let myBoxCopy = myBox
     println(myBoxCopy.val)
+
+    let p1 = makePoint(false)
+    let p2 = makePoint(true)
+    assert(p1.x == 10 && p1.y == 20, "reassigned trivial class escape false branch")
+    assert(p2.x == 30 && p2.y == 40, "reassigned trivial class escape true branch")
+
+    let localPt = Point(3, 4)
+    assert(readWithCopy(localPt) == 7, "callee Retain/Release on passed trivial class")
+
+    let h = makeHolder()
+    assert(h.pt.x == 7 && h.pt.y == 8, "trivial class escaping through wrapper constructor")
 }

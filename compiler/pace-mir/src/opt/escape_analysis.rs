@@ -209,6 +209,13 @@ impl EscapeAnalyzer {
                             }
                         }
                     }
+                    Statement::Retain(Lvalue::Local(l)) | Statement::Release(Lvalue::Local(l)) => {
+                        // Stack-allocated arguments lack an ArcHeader; any Retain/Release in the
+                        // callee would corrupt memory or dereference garbage before the stack object.
+                        if aliases.contains(l) {
+                            return true;
+                        }
+                    }
                     Statement::Retain(_) | Statement::Release(_) => {}
                 }
             }
@@ -286,35 +293,49 @@ impl EscapeAnalyzer {
             if def_counts.get(&cand).copied().unwrap_or(0) != 1 {
                 continue;
             }
-            // Collect aliases in the same basic block only (ensures single-block / loop-safe stack lifetime)
             let mut aliases = HashSet::new();
             aliases.insert(cand);
+            let mut alias_reassigned = false;
+            // Collect transitive aliases across all blocks so reassignments (def_counts > 1)
+            // and cross-block flows cannot hide an escaping alias.
             loop {
                 let mut added = false;
-                for stmt in &body.blocks[bi].statements {
-                    match stmt {
-                        Statement::Assign(Lvalue::Local(dst), Rvalue::Use(src))
-                            if aliases.contains(src) && def_counts.get(dst).copied().unwrap_or(0) == 1 =>
-                        {
-                            if aliases.insert(*dst) {
+                for block in &body.blocks {
+                    for stmt in &block.statements {
+                        let maybe_dst = match stmt {
+                            Statement::Assign(Lvalue::Local(dst), Rvalue::Use(src))
+                                if aliases.contains(src) =>
+                            {
+                                Some(*dst)
+                            }
+                            Statement::Assign(Lvalue::Local(dst), Rvalue::GlobalCall(name, args))
+                                if name.ends_with("_init")
+                                    && args.first().is_some_and(|a| aliases.contains(a)) =>
+                            {
+                                Some(*dst)
+                            }
+                            _ => None,
+                        };
+                        if let Some(dst) = maybe_dst {
+                            if def_counts.get(&dst).copied().unwrap_or(0) != 1 {
+                                alias_reassigned = true;
+                                break;
+                            }
+                            if aliases.insert(dst) {
                                 added = true;
                             }
                         }
-                        Statement::Assign(Lvalue::Local(dst), Rvalue::GlobalCall(name, args))
-                            if name.ends_with("_init")
-                                && args.first().is_some_and(|a| aliases.contains(a))
-                                && def_counts.get(dst).copied().unwrap_or(0) == 1 =>
-                        {
-                            if aliases.insert(*dst) {
-                                added = true;
-                            }
-                        }
-                        _ => {}
+                    }
+                    if alias_reassigned {
+                        break;
                     }
                 }
-                if !added {
+                if alias_reassigned || !added {
                     break;
                 }
+            }
+            if alias_reassigned {
+                continue;
             }
 
             // Ensure no alias is used outside block `bi`
@@ -385,7 +406,6 @@ impl EscapeAnalyzer {
                         }
                         match rval {
                             Rvalue::Use(_) | Rvalue::FieldAccess(_, _) | Rvalue::OptionalFieldAccess(_, _) => {}
-                            Rvalue::Instantiate(Ty::Class(_), _) => {}
                             Rvalue::GlobalCall(name, args) => {
                                 if let Some(ps) = summaries.get(name) {
                                     for (idx, a) in args.iter().enumerate() {
@@ -481,5 +501,215 @@ impl EscapeAnalyzer {
                 });
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::mir::{BasicBlock, BasicBlockId, Constant};
+
+    fn make_trivial_program(functions: Vec<MirFunction>, main_body: MirBody) -> MirProgram {
+        let cid = HirId(1);
+        let mut class_defs = HashMap::new();
+        class_defs.insert(
+            cid,
+            vec![pace_ty::ResolvedField {
+                name: "x".to_string(),
+                ty: Ty::Int,
+                is_mut: true,
+                is_private: false,
+            }],
+        );
+        MirProgram {
+            functions,
+            main_body,
+            global_vars: vec![],
+            struct_defs: HashMap::new(),
+            class_defs,
+            class_vtables: HashMap::new(),
+            enum_defs: HashMap::new(),
+            actor_defs: HashSet::new(),
+        }
+    }
+
+    #[test]
+    fn test_escape_reassigned_alias_not_stack_allocated() {
+        let cid = HirId(1);
+        // local 0: cond (Bool), local 1: _tmp0, local 2: p (def_count == 2), local 3: _tmp1
+        let func = MirFunction {
+            name: "make_pt".to_string(),
+            params: vec![Local(0)],
+            return_type: Ty::Class(cid),
+            is_async: false,
+            env_layout: None,
+            body: MirBody {
+                locals: vec![Ty::Bool, Ty::Class(cid), Ty::Class(cid), Ty::Class(cid)],
+                blocks: vec![
+                    BasicBlock {
+                        statements: vec![
+                            Statement::Assign(
+                                Lvalue::Local(Local(1)),
+                                Rvalue::Instantiate(Ty::Class(cid), vec![]),
+                            ),
+                            Statement::Assign(
+                                Lvalue::Local(Local(2)),
+                                Rvalue::Use(Local(1)),
+                            ),
+                            Statement::Retain(Lvalue::Local(Local(2))),
+                        ],
+                        terminator: Some(Terminator::Branch {
+                            cond: Local(0),
+                            then_block: BasicBlockId(1),
+                            else_block: BasicBlockId(2),
+                        }),
+                    },
+                    BasicBlock {
+                        statements: vec![
+                            Statement::Assign(
+                                Lvalue::Local(Local(3)),
+                                Rvalue::Instantiate(Ty::Class(cid), vec![]),
+                            ),
+                            Statement::Release(Lvalue::Local(Local(2))),
+                            Statement::Assign(
+                                Lvalue::Local(Local(2)),
+                                Rvalue::Use(Local(3)),
+                            ),
+                        ],
+                        terminator: Some(Terminator::Goto(BasicBlockId(2))),
+                    },
+                    BasicBlock {
+                        statements: vec![],
+                        terminator: Some(Terminator::Return(Local(2))),
+                    },
+                ],
+            },
+        };
+
+        let mut prog = make_trivial_program(
+            vec![func],
+            MirBody {
+                blocks: vec![BasicBlock {
+                    statements: vec![],
+                    terminator: Some(Terminator::Return(Local(0))),
+                }],
+                locals: vec![Ty::Int],
+            },
+        );
+        EscapeAnalyzer::new().optimize_program(&mut prog);
+
+        assert!(matches!(
+            prog.functions[0].body.blocks[0].statements[0],
+            Statement::Assign(_, Rvalue::Instantiate(_, _))
+        ));
+        assert!(matches!(
+            prog.functions[0].body.blocks[1].statements[0],
+            Statement::Assign(_, Rvalue::Instantiate(_, _))
+        ));
+    }
+
+    #[test]
+    fn test_escape_callee_with_retain_prevents_stack_instantiation() {
+        let cid = HirId(1);
+        let reader = MirFunction {
+            name: "read_pt".to_string(),
+            params: vec![Local(0)],
+            return_type: Ty::Int,
+            is_async: false,
+            env_layout: None,
+            body: MirBody {
+                locals: vec![Ty::Class(cid), Ty::Class(cid), Ty::Int],
+                blocks: vec![BasicBlock {
+                    statements: vec![
+                        Statement::Assign(Lvalue::Local(Local(1)), Rvalue::Use(Local(0))),
+                        Statement::Retain(Lvalue::Local(Local(1))),
+                        Statement::Assign(
+                            Lvalue::Local(Local(2)),
+                            Rvalue::FieldAccess(Local(1), "x".to_string()),
+                        ),
+                        Statement::Release(Lvalue::Local(Local(1))),
+                    ],
+                    terminator: Some(Terminator::Return(Local(2))),
+                }],
+            },
+        };
+
+        let main_body = MirBody {
+            locals: vec![Ty::Class(cid), Ty::Int],
+            blocks: vec![BasicBlock {
+                statements: vec![
+                    Statement::Assign(
+                        Lvalue::Local(Local(0)),
+                        Rvalue::Instantiate(Ty::Class(cid), vec![]),
+                    ),
+                    Statement::Assign(
+                        Lvalue::Local(Local(1)),
+                        Rvalue::GlobalCall("read_pt".to_string(), vec![Local(0)]),
+                    ),
+                    Statement::Release(Lvalue::Local(Local(0))),
+                ],
+                terminator: Some(Terminator::Return(Local(1))),
+            }],
+        };
+
+        let mut prog = make_trivial_program(vec![reader], main_body);
+        EscapeAnalyzer::new().optimize_program(&mut prog);
+
+        assert!(matches!(
+            prog.main_body.blocks[0].statements[0],
+            Statement::Assign(_, Rvalue::Instantiate(_, _))
+        ));
+    }
+
+    #[test]
+    fn test_escape_non_escaping_local_stays_stack_allocated() {
+        let cid = HirId(1);
+        let getter = MirFunction {
+            name: "sum_pt".to_string(),
+            params: vec![Local(0)],
+            return_type: Ty::Int,
+            is_async: false,
+            env_layout: None,
+            body: MirBody {
+                locals: vec![Ty::Class(cid), Ty::Int],
+                blocks: vec![BasicBlock {
+                    statements: vec![Statement::Assign(
+                        Lvalue::Local(Local(1)),
+                        Rvalue::FieldAccess(Local(0), "x".to_string()),
+                    )],
+                    terminator: Some(Terminator::Return(Local(1))),
+                }],
+            },
+        };
+
+        let main_body = MirBody {
+            locals: vec![Ty::Class(cid), Ty::Int, Ty::Int],
+            blocks: vec![BasicBlock {
+                statements: vec![
+                    Statement::Assign(
+                        Lvalue::Local(Local(2)),
+                        Rvalue::Constant(Constant::Int("7".to_string())),
+                    ),
+                    Statement::Assign(
+                        Lvalue::Local(Local(0)),
+                        Rvalue::Instantiate(Ty::Class(cid), vec![Local(2)]),
+                    ),
+                    Statement::Assign(
+                        Lvalue::Local(Local(1)),
+                        Rvalue::GlobalCall("sum_pt".to_string(), vec![Local(0)]),
+                    ),
+                    Statement::Release(Lvalue::Local(Local(0))),
+                ],
+                terminator: Some(Terminator::Return(Local(1))),
+            }],
+        };
+
+        let mut prog = make_trivial_program(vec![getter], main_body);
+        EscapeAnalyzer::new().optimize_program(&mut prog);
+
+        assert!(matches!(
+            prog.main_body.blocks[0].statements[1],
+            Statement::Assign(_, Rvalue::StackInstantiate(_, _))
+        ));
     }
 }
