@@ -11,12 +11,26 @@ impl<'a> MirBuilder<'a> {
                 self.current_self_local
                     .expect("Super used outside of a method")
             }
-            Expr::Closure { params, return_type: _, body, captured_vars, span: _ } => {
+            Expr::Closure {
+                params,
+                return_type,
+                body,
+                captured_vars,
+                span: _,
+            } => {
                 static CLOSURE_COUNTER: std::sync::atomic::AtomicU64 =
                     std::sync::atomic::AtomicU64::new(0);
                 let cid = CLOSURE_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
                 let closure_name = format!("__closure_{}", cid);
-                
+
+                let known_ret_ty = return_type
+                    .as_ref()
+                    .and_then(|t| super::resolve_ast_type(self.named_types, t))
+                    .or_else(|| match &self.current_expected_ty {
+                        Some(Ty::Closure(_, r) | Ty::Function(_, r)) => Some((**r).clone()),
+                        _ => None,
+                    });
+
                 let mut fn_builder = MirBuilder::new(
                     self.global_fns.clone(),
                     self.struct_defs,
@@ -33,7 +47,7 @@ impl<'a> MirBuilder<'a> {
                     self.global_vars_env,
                     self.resolved_global_names,
                 );
-                
+
                 let mut mir_params = Vec::new();
                 let mut param_tys = Vec::new();
                 for param in params {
@@ -43,49 +57,63 @@ impl<'a> MirBuilder<'a> {
                     fn_builder.hir_to_local.insert(param.id, local);
                     mir_params.push(local);
                 }
-                
+
                 let mut captured_mir_locals = Vec::new();
+                let mut capture_is_owned = Vec::new();
                 let mut env_layout = Vec::new();
                 fn_builder.captured_vars_in_scope = self.captured_vars_in_scope.clone();
                 for cap_id in captured_vars {
                     if let Some((cell_local, var_ty)) = self.boxed_var_cells.get(cap_id).cloned() {
                         captured_mir_locals.push(cell_local);
+                        capture_is_owned.push(true);
                         let fn_cell_local = fn_builder.new_local(Ty::Optional(Box::new(Ty::Void)));
                         fn_builder.boxed_var_cells.insert(*cap_id, (fn_cell_local, var_ty));
+                        fn_builder.closure_env_locals.insert(fn_cell_local);
                         env_layout.push((fn_cell_local, Ty::Optional(Box::new(Ty::Void))));
                     } else if let Some(local) = self.hir_to_local.get(cap_id) {
                         captured_mir_locals.push(*local);
                         let ty = self.locals[local.0 as usize].clone();
+                        capture_is_owned.push(Self::is_owned_field_rc_ty(&ty));
                         let fn_local = fn_builder.new_local(ty.clone());
                         fn_builder.hir_to_local.insert(*cap_id, fn_local);
+                        fn_builder.closure_env_locals.insert(fn_local);
                         env_layout.push((fn_local, ty));
                     }
                 }
-                
+
+                fn_builder.current_return_ty = known_ret_ty.clone();
                 let ret_ty = match body {
                     pace_hir::ClosureBody::Expr(e) => {
+                        let prev_expected = fn_builder.current_expected_ty.take();
+                        fn_builder.current_expected_ty = known_ret_ty.clone();
                         let body_local = fn_builder.build_expr(e);
-                        let ret_ty = fn_builder.locals[body_local.0 as usize].clone();
+                        fn_builder.current_expected_ty = prev_expected;
+                        let ret_ty = known_ret_ty
+                            .unwrap_or_else(|| fn_builder.locals[body_local.0 as usize].clone());
                         let ret_local = fn_builder.new_local(ret_ty.clone());
-                        fn_builder.push_stmt(Statement::Assign(Lvalue::Local(ret_local), Rvalue::Use(body_local)));
-                        if fn_builder.blocks[fn_builder.current_block.0 as usize].terminator.is_none() {
-                            fn_builder.blocks[fn_builder.current_block.0 as usize].terminator = Some(Terminator::Return(ret_local));
+                        fn_builder.push_stmt(Statement::Assign(
+                            Lvalue::Local(ret_local),
+                            Rvalue::Use(body_local),
+                        ));
+                        if Self::is_rc_ty(&ret_ty) {
+                            fn_builder.push_stmt(Statement::Retain(Lvalue::Local(ret_local)));
+                        }
+                        if fn_builder.blocks[fn_builder.current_block.0 as usize]
+                            .terminator
+                            .is_none()
+                        {
+                            fn_builder.blocks[fn_builder.current_block.0 as usize].terminator =
+                                Some(Terminator::Return(ret_local));
                         }
                         ret_ty
                     }
                     pace_hir::ClosureBody::Block(b) => {
                         fn_builder.build_block(b);
-                        let mut r_ty = Ty::Void;
-                        for block in &fn_builder.blocks {
-                            if let Some(Terminator::Return(local)) = &block.terminator {
-                                r_ty = fn_builder.locals[local.0 as usize].clone();
-                                break;
-                            }
-                        }
-                        r_ty
+                        known_ret_ty
+                            .unwrap_or_else(|| Self::infer_closure_block_ret_ty(&fn_builder))
                     }
                 };
-                
+
                 let mut non_released = mir_params.clone();
                 non_released.extend(env_layout.iter().map(|(l, _)| *l));
                 let nested_closures = std::mem::take(&mut fn_builder.closure_functions);
@@ -100,10 +128,15 @@ impl<'a> MirBuilder<'a> {
                     env_layout: Some(env_layout),
                     body: fn_body,
                 });
-                
+
                 let closure_ty = Ty::Closure(param_tys, Box::new(ret_ty));
                 let temp = self.new_local(closure_ty);
-                
+
+                for (cap_local, is_owned) in captured_mir_locals.iter().zip(capture_is_owned) {
+                    if is_owned {
+                        self.push_stmt(Statement::Retain(Lvalue::Local(*cap_local)));
+                    }
+                }
                 self.push_stmt(Statement::Assign(
                     Lvalue::Local(temp),
                     Rvalue::MakeClosure(closure_name, captured_mir_locals),
@@ -132,6 +165,7 @@ impl<'a> MirBuilder<'a> {
                         Lvalue::Local(temp),
                         Rvalue::BoxGet(cell_local, var_ty),
                     ));
+                    self.retain_if_rc(temp);
                     temp
                 } else if let Some(l) = self.hir_to_local.get(id) {
                     *l
@@ -1783,19 +1817,7 @@ impl<'a> MirBuilder<'a> {
                         }
                     }
                     if let Some(ptys) = param_tys_opt {
-                        for (i, pty) in ptys.iter().enumerate() {
-                            if i < arg_locals.len()
-                                && matches!(pty, Ty::Optional(_))
-                                && self.locals[arg_locals[i].0 as usize] != *pty
-                            {
-                                let coerced = self.new_local(pty.clone());
-                                self.push_stmt(Statement::Assign(
-                                    Lvalue::Local(coerced),
-                                    Rvalue::Use(arg_locals[i]),
-                                ));
-                                arg_locals[i] = coerced;
-                            }
-                        }
+                        self.coerce_optional_args(&ptys, &mut arg_locals);
                     }
 
                     if let Expr::MemberAccess { object, .. } = &**callee
@@ -1839,10 +1861,13 @@ impl<'a> MirBuilder<'a> {
                 }
 
                 let callee_local = self.build_expr(callee);
-                let ret_ty = match &self.locals[callee_local.0 as usize] {
-                    Ty::Closure(_, ret) | Ty::Function(_, ret) => *ret.clone(),
-                    _ => Ty::Int,
+                let (param_tys_opt, ret_ty) = match self.locals[callee_local.0 as usize].clone() {
+                    Ty::Closure(ptys, ret) | Ty::Function(ptys, ret) => (Some(ptys), *ret),
+                    _ => (None, Ty::Int),
                 };
+                if let Some(ptys) = param_tys_opt {
+                    self.coerce_optional_args(&ptys, &mut arg_locals);
+                }
                 let temp = self.new_local(ret_ty);
                 self.push_stmt(Statement::Assign(
                     Lvalue::Local(temp),
@@ -2165,11 +2190,22 @@ impl<'a> MirBuilder<'a> {
                     self.current_expected_ty = Some(var_ty.clone());
                     let rval = self.build_expr(value);
                     self.current_expected_ty = prev;
-                    if matches!(var_ty, Ty::Class(_) | Ty::List(_) | Ty::Map(_, _) | Ty::Set(_) | Ty::StringBuilder) {
-                        self.push_stmt(Statement::Retain(Lvalue::Local(rval)));
+                    let store_local = if self.locals[rval.0 as usize] != var_ty {
+                        let coerced = self.new_local(var_ty.clone());
+                        self.push_stmt(Statement::Assign(
+                            Lvalue::Local(coerced),
+                            Rvalue::Use(rval),
+                        ));
+                        self.retain_if_rc(coerced);
+                        coerced
+                    } else {
+                        rval
+                    };
+                    if Self::is_owned_field_rc_ty(&var_ty) {
+                        self.push_stmt(Statement::Retain(Lvalue::Local(store_local)));
                     }
-                    self.push_stmt(Statement::BoxSet(cell_local, rval));
-                    return rval;
+                    self.push_stmt(Statement::BoxSet(cell_local, store_local));
+                    return store_local;
                 }
                 if let Expr::Index { target: idx_target, index: idx_expr, span: _ } = &**target {
                     let obj_local = self.build_expr(idx_target);
@@ -2537,4 +2573,46 @@ impl<'a> MirBuilder<'a> {
         }
     }
 
+    fn coerce_optional_args(&mut self, param_tys: &[Ty], arg_locals: &mut [Local]) {
+        for (i, pty) in param_tys.iter().enumerate() {
+            if i < arg_locals.len()
+                && matches!(pty, Ty::Optional(_))
+                && self.locals[arg_locals[i].0 as usize] != *pty
+            {
+                let coerced = self.new_local(pty.clone());
+                self.push_stmt(Statement::Assign(
+                    Lvalue::Local(coerced),
+                    Rvalue::Use(arg_locals[i]),
+                ));
+                arg_locals[i] = coerced;
+            }
+        }
+    }
+
+    fn infer_closure_block_ret_ty(fn_builder: &MirBuilder) -> Ty {
+        let mut inferred: Option<Ty> = None;
+        for block in &fn_builder.blocks {
+            if let Some(Terminator::Return(local)) = &block.terminator {
+                let arm_ty = fn_builder.locals[local.0 as usize].clone();
+                inferred = Some(match inferred {
+                    None => arm_ty,
+                    Some(prev) if prev == arm_ty => prev,
+                    Some(Ty::Optional(inner)) if *inner == Ty::Void => match arm_ty {
+                        Ty::Optional(_) => arm_ty,
+                        other => Ty::Optional(Box::new(other)),
+                    },
+                    Some(prev)
+                        if matches!(&arm_ty, Ty::Optional(inner) if **inner == Ty::Void) =>
+                    {
+                        match prev {
+                            Ty::Optional(_) => prev,
+                            other => Ty::Optional(Box::new(other)),
+                        }
+                    }
+                    Some(prev) => prev,
+                });
+            }
+        }
+        inferred.unwrap_or(Ty::Void)
+    }
 }

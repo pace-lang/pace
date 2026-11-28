@@ -11,6 +11,7 @@ pub struct CGenerator {
         pace_hir::HirId,
         Vec<(String, Option<Vec<(String, pace_ty::Ty)>>)>,
     >,
+    closure_env_deinits: std::collections::HashSet<String>,
 }
 
 impl Default for CGenerator {
@@ -24,10 +25,12 @@ impl CGenerator {
         Self {
             output: String::with_capacity(1024 * 1024),
             enum_defs: std::collections::HashMap::new(),
+            closure_env_deinits: std::collections::HashSet::new(),
         }
     }
 
     pub fn generate(&mut self, program: &MirProgram) -> String {
+        self.closure_env_deinits.clear();
         self.output.push_str("#include <stdio.h>\n");
         self.output.push_str("#include <stdlib.h>\n");
         self.output.push_str("#include <string.h>\n");
@@ -39,7 +42,9 @@ impl CGenerator {
         self.output.push_str("typedef struct PaceClosure {\n");
         self.output.push_str("    void* func;\n");
         self.output.push_str("    void* env;\n");
-        self.output.push_str("} PaceClosure;\n\n");
+        self.output.push_str("} PaceClosure;\n");
+        self.output.push_str("static inline void pace_closure_deinit(void* ptr) { PaceClosure* c = (PaceClosure*)ptr; pace_release(c->env); }\n");
+        self.output.push_str("static inline void pace_box_rc_deinit(void* ptr) { pace_release(*(void**)ptr); }\n\n");
 
         self.output.push_str("typedef struct PaceOptInt { int has_value; long long value; } PaceOptInt;\n");
         self.output.push_str("typedef struct PaceOptFloat { int has_value; double value; } PaceOptFloat;\n");
@@ -54,7 +59,25 @@ impl CGenerator {
                 for (local, ty) in env_layout {
                     self.output.push_str(&format!("    {} _{};\n", self.emit_c_type(ty), local.0));
                 }
-                self.output.push_str("};\n\n");
+                self.output.push_str("};\n");
+                let rc_locals: Vec<_> = env_layout
+                    .iter()
+                    .filter(|(_, ty)| Self::is_closure_env_release_ty(ty))
+                    .map(|(l, _)| *l)
+                    .collect();
+                if !rc_locals.is_empty() {
+                    self.closure_env_deinits.insert(func.name.clone());
+                    self.output.push_str(&format!(
+                        "static inline void __Env_{}_deinit(void* ptr) {{\n    struct __Env_{}* env = (struct __Env_{}*)ptr;\n",
+                        func.name, func.name, func.name
+                    ));
+                    for local in rc_locals {
+                        self.output
+                            .push_str(&format!("    pace_release(env->_{});\n", local.0));
+                    }
+                    self.output.push_str("}\n");
+                }
+                self.output.push('\n');
             }
         }
 

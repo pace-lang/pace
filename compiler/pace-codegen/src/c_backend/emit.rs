@@ -121,6 +121,16 @@ impl CGenerator {
                             } else {
                                 self.output.push_str(&format!("    return _{};\n", local.0));
                             }
+                        } else if matches!(&func.return_type, Ty::Optional(inner) if Self::is_boxed_collection_ty(inner)) {
+                            let loc_ty = &func.body.locals[local.0 as usize];
+                            if matches!(loc_ty, Ty::Optional(inner) if **inner == Ty::Void) {
+                                self.output.push_str("    return NULL;\n");
+                            } else if !matches!(loc_ty, Ty::Optional(_)) && Self::is_boxed_collection_ty(loc_ty) {
+                                let boxed = self.emit_box_for_collection(*local, loc_ty);
+                                self.output.push_str(&format!("    return {};\n", boxed));
+                            } else {
+                                self.output.push_str(&format!("    return _{};\n", local.0));
+                            }
                         } else {
                             self.output.push_str(&format!("    return _{};\n", local.0));
                         }
@@ -399,7 +409,11 @@ impl CGenerator {
                     writeln!(&mut self.output, "    {} = _{};", name, local.0).unwrap();
                 }
                 Statement::BoxSet(cell, val) => {
-                    let c_ty = self.emit_c_type(&locals[val.0 as usize]);
+                    let val_ty = &locals[val.0 as usize];
+                    let c_ty = self.emit_c_type(val_ty);
+                    if Self::is_class_deinit_release_ty(val_ty) {
+                        writeln!(&mut self.output, "    pace_release(*(void**)_{});", cell.0).unwrap();
+                    }
                     writeln!(&mut self.output, "    *({}*)_{} = _{};", c_ty, cell.0, val.0).unwrap();
                 }
             }
@@ -902,11 +916,16 @@ impl CGenerator {
             }
             Rvalue::MakeClosure(func_name, captured_locals) => {
                 let env_struct_name = format!("__Env_{}", func_name);
-                self.output.push_str("(PaceClosure*)memcpy(pace_alloc(sizeof(PaceClosure), NULL), &(PaceClosure){");
+                self.output.push_str("(PaceClosure*)memcpy(pace_alloc(sizeof(PaceClosure), pace_closure_deinit), &(PaceClosure){");
                 if captured_locals.is_empty() {
                     write!(&mut self.output, " .func = (void*){}, .env = NULL }}, sizeof(PaceClosure))", func_name).unwrap();
                 } else {
-                    write!(&mut self.output, " .func = (void*){}, .env = memcpy(pace_alloc(sizeof(struct {}), NULL), &(struct {}){{ ", func_name, env_struct_name, env_struct_name).unwrap();
+                    let env_dtor = if self.closure_env_deinits.contains(func_name) {
+                        format!("__Env_{}_deinit", func_name)
+                    } else {
+                        "NULL".to_string()
+                    };
+                    write!(&mut self.output, " .func = (void*){}, .env = memcpy(pace_alloc(sizeof(struct {}), {}), &(struct {}){{ ", func_name, env_struct_name, env_dtor, env_struct_name).unwrap();
                     for (i, arg) in captured_locals.iter().enumerate() {
                         if i > 0 {
                             self.output.push_str(", ");
@@ -917,7 +936,7 @@ impl CGenerator {
                 }
             }
             Rvalue::ListNew(elem_ty, cap_local) => {
-                let is_ref = matches!(elem_ty, Ty::Class(_) | Ty::String | Ty::List(_) | Ty::Map(_, _) | Ty::Set(_))
+                let is_ref = matches!(elem_ty, Ty::Class(_) | Ty::String | Ty::List(_) | Ty::Map(_, _) | Ty::Set(_) | Ty::StringBuilder | Ty::Closure(_, _))
                     || Self::is_boxed_collection_ty(elem_ty);
                 let dtor = if is_ref { "(void (*)(void*))pace_release" } else { "NULL" };
                 write!(&mut self.output, "pace_list_new(_{}, {})", cap_local.0, dtor).unwrap();
@@ -932,7 +951,7 @@ impl CGenerator {
             }
             Rvalue::MapNew(k_ty, v_ty) => {
                 let key_is_str = if matches!(k_ty, Ty::String) { "1" } else { "0" };
-                let is_ref = matches!(v_ty, Ty::Class(_) | Ty::String | Ty::List(_) | Ty::Map(_, _) | Ty::Set(_))
+                let is_ref = matches!(v_ty, Ty::Class(_) | Ty::String | Ty::List(_) | Ty::Map(_, _) | Ty::Set(_) | Ty::StringBuilder | Ty::Closure(_, _))
                     || Self::is_boxed_collection_ty(v_ty);
                 let dtor = if is_ref { "(void (*)(void*))pace_release" } else { "NULL" };
                 write!(&mut self.output, "pace_map_new(16, {}, {})", key_is_str, dtor).unwrap();
@@ -980,11 +999,17 @@ impl CGenerator {
                 }
             }
             Rvalue::BoxNew(src) => {
-                let c_ty = self.emit_c_type(&locals[src.0 as usize]);
+                let src_ty = &locals[src.0 as usize];
+                let c_ty = self.emit_c_type(src_ty);
+                let dtor = if Self::is_class_deinit_release_ty(src_ty) {
+                    "pace_box_rc_deinit"
+                } else {
+                    "NULL"
+                };
                 write!(
                     &mut self.output,
-                    "memcpy(pace_alloc(sizeof({}), NULL), &_{}, sizeof({}))",
-                    c_ty, src.0, c_ty
+                    "memcpy(pace_alloc(sizeof({}), {}), &_{}, sizeof({}))",
+                    c_ty, dtor, src.0, c_ty
                 )
                 .unwrap();
             }

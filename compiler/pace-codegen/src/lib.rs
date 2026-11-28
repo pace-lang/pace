@@ -156,4 +156,98 @@ mod tests {
         assert!(!code.contains("pace_release(self->count);"));
         assert!(!code.contains("pace_release(self->opt_int);"));
     }
+
+    #[test]
+    fn test_closure_deinit_and_boxed_opt_int_sizing() {
+        use pace_mir::{MirFunction, Statement};
+
+        let closure_fn = MirFunction {
+            name: "__closure_test_1".to_string(),
+            params: vec![Local(0)],
+            return_type: Ty::Optional(Box::new(Ty::Int)),
+            is_async: false,
+            env_layout: Some(vec![
+                (Local(1), Ty::List(Box::new(Ty::Int))),
+                (Local(2), Ty::Optional(Box::new(Ty::Void))),
+                (Local(3), Ty::Int),
+            ]),
+            body: MirBody {
+                locals: vec![
+                    Ty::Bool,
+                    Ty::List(Box::new(Ty::Int)),
+                    Ty::Optional(Box::new(Ty::Void)),
+                    Ty::Int,
+                ],
+                blocks: vec![BasicBlock {
+                    statements: vec![],
+                    terminator: Some(Terminator::Return(Local(2))),
+                }],
+            },
+        };
+
+        let main_body = MirBody {
+            locals: vec![
+                Ty::List(Box::new(Ty::Int)),
+                Ty::Optional(Box::new(Ty::Void)),
+                Ty::Optional(Box::new(Ty::Int)),
+                Ty::Optional(Box::new(Ty::Void)),
+                Ty::Closure(
+                    vec![Ty::Bool],
+                    Box::new(Ty::Optional(Box::new(Ty::Int))),
+                ),
+            ],
+            blocks: vec![BasicBlock {
+                statements: vec![
+                    Statement::Assign(
+                        Lvalue::Local(Local(1)),
+                        Rvalue::BoxNew(Local(0)),
+                    ),
+                    Statement::BoxSet(Local(1), Local(0)),
+                    Statement::Assign(
+                        Lvalue::Local(Local(3)),
+                        Rvalue::BoxNew(Local(2)),
+                    ),
+                    Statement::Assign(
+                        Lvalue::Local(Local(4)),
+                        Rvalue::MakeClosure(
+                            "__closure_test_1".to_string(),
+                            vec![Local(0), Local(1)],
+                        ),
+                    ),
+                ],
+                terminator: None,
+            }],
+        };
+
+        let program = MirProgram {
+            functions: vec![closure_fn],
+            main_body,
+            struct_defs: Default::default(),
+            class_defs: Default::default(),
+            class_vtables: Default::default(),
+            enum_defs: Default::default(),
+            actor_defs: Default::default(),
+            global_vars: vec![],
+        };
+
+        let mut generator = CGenerator::new();
+        let code = generator.generate(&program);
+
+        assert!(code.contains("static inline void pace_closure_deinit(void* ptr)"));
+        assert!(code.contains("static inline void pace_box_rc_deinit(void* ptr)"));
+        assert!(code.contains("static inline void __Env___closure_test_1_deinit(void* ptr)"));
+        assert!(code.contains("pace_release(env->_1);"));
+        assert!(code.contains("pace_release(env->_2);"));
+        assert!(!code.contains("pace_release(env->_3);"));
+
+        // MakeClosure registers both closure and env destructors
+        assert!(code.contains("pace_alloc(sizeof(PaceClosure), pace_closure_deinit)"));
+        assert!(code.contains("pace_alloc(sizeof(struct __Env___closure_test_1), __Env___closure_test_1_deinit)"));
+
+        // BoxNew uses PaceOptInt size for PaceOptInt, and pace_box_rc_deinit for List*
+        assert!(code.contains("pace_alloc(sizeof(PaceOptInt), NULL)"));
+        assert!(code.contains("pace_alloc(sizeof(struct PaceList*), pace_box_rc_deinit)"));
+        // BoxSet on RC pointer box releases old value before overwrite
+        assert!(code.contains("pace_release(*(void**)_1);"));
+    }
 }

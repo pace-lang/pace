@@ -47,13 +47,24 @@ impl<'a> MirBuilder<'a> {
                         let rval_local = self.build_expr(val);
                         self.current_expected_ty = prev;
                         if is_boxed {
-                            if Self::is_rc_ty(&var_ty) {
-                                self.push_stmt(Statement::Retain(Lvalue::Local(rval_local)));
+                            let store_local = if self.locals[rval_local.0 as usize] != var_ty {
+                                let coerced = self.new_local(var_ty.clone());
+                                self.push_stmt(Statement::Assign(
+                                    Lvalue::Local(coerced),
+                                    Rvalue::Use(rval_local),
+                                ));
+                                self.retain_if_rc(coerced);
+                                coerced
+                            } else {
+                                rval_local
+                            };
+                            if Self::is_owned_field_rc_ty(&var_ty) {
+                                self.push_stmt(Statement::Retain(Lvalue::Local(store_local)));
                             }
-                            let cell_local = self.new_local(Ty::Optional(Box::new(Ty::Void)));
+                            let cell_local = self.new_box_cell_local();
                             self.push_stmt(Statement::Assign(
                                 Lvalue::Local(cell_local),
-                                Rvalue::BoxNew(rval_local),
+                                Rvalue::BoxNew(store_local),
                             ));
                             self.boxed_var_cells.insert(*id, (cell_local, var_ty));
                         } else {
@@ -69,7 +80,7 @@ impl<'a> MirBuilder<'a> {
                         }
                     } else if is_boxed {
                         let init_local = self.new_local(var_ty.clone());
-                        let cell_local = self.new_local(Ty::Optional(Box::new(Ty::Void)));
+                        let cell_local = self.new_box_cell_local();
                         self.push_stmt(Statement::Assign(
                             Lvalue::Local(cell_local),
                             Rvalue::BoxNew(init_local),
@@ -85,7 +96,17 @@ impl<'a> MirBuilder<'a> {
                 }
                 pace_hir::Stmt::Return(expr, _) => {
                     let local = match expr {
-                        Some(e) => self.build_expr(e),
+                        Some(e) => {
+                            let prev = self.current_expected_ty.take();
+                            if self.current_return_ty.is_some() {
+                                self.current_expected_ty = self.current_return_ty.clone();
+                            } else {
+                                self.current_expected_ty = prev.clone();
+                            }
+                            let res = self.build_expr(e);
+                            self.current_expected_ty = prev;
+                            res
+                        }
                         None => {
                             let temp = self.new_local(Ty::Int);
                             self.push_stmt(Statement::Assign(
@@ -95,6 +116,11 @@ impl<'a> MirBuilder<'a> {
                             temp
                         }
                     };
+                    if Self::is_rc_ty(&self.locals[local.0 as usize])
+                        && self.closure_env_locals.contains(&local)
+                    {
+                        self.push_stmt(Statement::Retain(Lvalue::Local(local)));
+                    }
 
                     // Release inner-scope locals before early return
                     let to_release: Vec<Local> = self

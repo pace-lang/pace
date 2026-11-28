@@ -1,3 +1,26 @@
+var trackDeinitCount = 0
+
+class Track {
+    id: int
+
+    init(id: int) {
+        self.id = id
+    }
+
+    fn deinit() {
+        trackDeinitCount = trackDeinitCount + 1
+    }
+}
+
+class CallbackBox {
+    cb: () -> int
+}
+
+struct PairVal {
+    a: int
+    b: int
+}
+
 class Counter {
     val: int
 
@@ -13,6 +36,77 @@ class Counter {
 
 fn apply(f: (int) -> int, x: int) -> int {
     return f(x)
+}
+
+fn makeListReader() -> () -> int {
+    let xs = [10, 20, 30, 40]
+    return () => xs[0] + xs[1] + xs[2] + xs[3]
+}
+
+fn makeDirectListGetter() -> () -> List<int> {
+    let xs = [7, 8, 9]
+    return () => xs
+}
+
+fn makeBlockListGetter() -> (bool) -> List<int> {
+    let left = [1, 2]
+    let right = [3, 4, 5]
+    return (pickLeft: bool) => {
+        if pickLeft {
+            return left
+        }
+        return right
+    }
+}
+
+fn assignTrack(setter: (Track) -> Unit, id: int) {
+    let t = Track(id)
+    setter(t)
+}
+
+fn exerciseClosureRcLifetime() {
+    let before = trackDeinitCount
+    let t1 = Track(1)
+    let readT1 = () -> int => t1.id
+    var cur: Track? = null
+    let setCur = (t: Track) -> Unit => {
+        cur = t
+    }
+    assignTrack(setCur, 2)
+    assignTrack(setCur, 3)
+    assert(trackDeinitCount == before + 1, "reassigned mutable captured Track? released prior Track")
+    assert(readT1() == 1, "captured Track stays live inside closure")
+    let curRef = cur
+    assert(curRef != null, "mutable captured Track? updated")
+}
+
+fn exerciseMutableOptionalBoxed() {
+    var xi: int? = null
+    let setI = (v: int?) -> Unit => {
+        xi = v
+    }
+    setI(42)
+    assert((xi ?? -1) == 42, "captured int? mutated from null to 42")
+    let zeroI: int? = 0
+    setI(zeroI)
+    assert(xi != null && (xi ?? -1) == 0, "captured int? holds zero cleanly")
+    let nullI: int? = null
+    setI(nullI)
+    assert(xi == null, "captured int? reset to null")
+
+    var xf: float? = null
+    let setF = (v: float) -> Unit => {
+        xf = v
+    }
+    setF(3.5)
+    assert((xf ?? -1.0) == 3.5, "captured float? mutated to 3.5")
+
+    var xb: bool? = null
+    let setB = (v: bool) -> Unit => {
+        xb = v
+    }
+    setB(false)
+    assert(xb != null && !(xb ?? true), "captured bool? holds false cleanly")
 }
 
 fn main() {
@@ -53,4 +147,58 @@ fn main() {
     total = total + 1.5
     addTotal(1.0)
     assert(total == 15.0, "outer and closure share captured float var")
+
+    // Closure capturing List returned past creator scope
+    let readSum = makeListReader()
+    let overwriteStack = [99, 99, 99, 99, 99, 99]
+    assert(readSum() == 100 && overwriteStack[0] == 99, "closure retains captured List past creator return")
+
+    // Closure returning captured List directly (expr-body & block-body)
+    let getDirect = makeDirectListGetter()
+    let gotDirect = getDirect()
+    assert(gotDirect.len == 3 && gotDirect[2] == 9, "expr closure returning captured List preserves refcount")
+    let getBlock = makeBlockListGetter()
+    let gotLeft = getBlock(true)
+    let gotRight = getBlock(false)
+    assert(gotLeft.len == 2 && gotRight.len == 3, "block closure returning captured List preserves refcounts")
+
+    // Captured Class and boxed mutable Class? ARC cleanup
+    let baseDeinit = trackDeinitCount
+    exerciseClosureRcLifetime()
+    assert(trackDeinitCount == baseDeinit + 3, "closure deinit releases captured Track and boxed Track?")
+
+    // Captured mutable boxed optional primitives
+    exerciseMutableOptionalBoxed()
+
+    // Closure returning null before concrete value
+    let explicitOptFn = (cond: bool) -> int? => {
+        if cond {
+            return null
+        }
+        return 42
+    }
+    assert(explicitOptFn(true) == null && (explicitOptFn(false) ?? -1) == 42, "annotated optional closure null-first")
+
+    let inferredOptFn = (cond: bool) => {
+        if cond {
+            return null
+        }
+        return 77
+    }
+    assert(inferredOptFn(true) == null && (inferredOptFn(false) ?? -1) == 77, "unannotated optional closure null-first")
+
+    let optPairFn = (cond: bool) -> PairVal? => {
+        if cond {
+            return null
+        }
+        return PairVal(a: 3, b: 4)
+    }
+    let gotPair = optPairFn(false)
+    assert(optPairFn(true) == null && gotPair != null, "closure returning optional struct null-first")
+
+    // Closures stored in List and Class fields
+    let cbs: List<() -> int> = [() => 11, () => 22]
+    assert(cbs[0]() + cbs[1]() == 33, "List of closures")
+    let holder = CallbackBox(cb: () => 55)
+    assert(holder.cb() == 55, "closure in Class field")
 }

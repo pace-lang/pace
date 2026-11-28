@@ -67,7 +67,8 @@ impl CGenerator {
             | Ty::List(_)
             | Ty::Map(_, _)
             | Ty::Set(_)
-            | Ty::StringBuilder => true,
+            | Ty::StringBuilder
+            | Ty::Closure(_, _) => true,
             Ty::Optional(inner) => matches!(
                 inner.as_ref(),
                 Ty::Class(_)
@@ -76,9 +77,15 @@ impl CGenerator {
                     | Ty::Map(_, _)
                     | Ty::Set(_)
                     | Ty::StringBuilder
+                    | Ty::Closure(_, _)
             ),
             _ => false,
         }
+    }
+
+    pub(super) fn is_closure_env_release_ty(ty: &Ty) -> bool {
+        Self::is_class_deinit_release_ty(ty)
+            || matches!(ty, Ty::Optional(inner) if **inner == Ty::Void)
     }
 
     pub(super) fn emit_box_for_result(&self, local: pace_mir::Local, ty: &Ty) -> String {

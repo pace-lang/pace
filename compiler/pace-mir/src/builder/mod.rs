@@ -7,15 +7,22 @@ use pace_hir::HirId;
 use pace_ty::{Ty, TypeChecker};
 use std::collections::HashMap;
 
-pub(super) fn tc_get_type(tc: &TypeChecker, ty: &pace_ast::Type) -> Option<Ty> {
-    if let Ok(t) = tc.get_type(ty) {
-        return Some(t);
-    }
+pub(super) fn resolve_ast_type(
+    named_types: &HashMap<String, (HirId, u8)>,
+    ty: &pace_ast::Type,
+) -> Option<Ty> {
     match ty {
-        pace_ast::Type::Named(id) => {
-            let suffix = format!("_{}", id.name);
-            for (mangled, &(hir_id, kind)) in &tc.named_types {
-                if mangled == id.name || mangled.ends_with(&suffix) {
+        pace_ast::Type::Named(id) => match id.name.as_str() {
+            "Int" | "int" => Some(Ty::Int),
+            "Float" | "float" => Some(Ty::Float),
+            "String" | "string" => Some(Ty::String),
+            "StringBuilder" => Some(Ty::StringBuilder),
+            "Bool" | "bool" => Some(Ty::Bool),
+            "Unit" | "Void" | "void" => Some(Ty::Void),
+            "Never" => Some(Ty::Never),
+            other => {
+                let suffix = format!("_{}", other);
+                if let Some(&(hir_id, kind)) = named_types.get(other) {
                     return Some(match kind {
                         1 => Ty::Class(hir_id),
                         0 => Ty::Struct(hir_id),
@@ -23,38 +30,77 @@ pub(super) fn tc_get_type(tc: &TypeChecker, ty: &pace_ast::Type) -> Option<Ty> {
                         _ => Ty::Enum(hir_id),
                     });
                 }
+                for (mangled, &(hir_id, kind)) in named_types {
+                    if mangled.ends_with(&suffix) {
+                        return Some(match kind {
+                            1 => Ty::Class(hir_id),
+                            0 => Ty::Struct(hir_id),
+                            3 => Ty::Actor(hir_id),
+                            _ => Ty::Enum(hir_id),
+                        });
+                    }
+                }
+                None
             }
-            None
-        }
+        },
         pace_ast::Type::Optional(inner, _) => {
-            Some(Ty::Optional(Box::new(tc_get_type(tc, inner)?)))
+            Some(Ty::Optional(Box::new(resolve_ast_type(named_types, inner)?)))
         }
         pace_ast::Type::Generic(base, args, _) => {
             if let pace_ast::Type::Named(id) = base.as_ref() {
                 match (id.name.as_str(), args.as_slice()) {
-                    ("Option", [a]) => Some(Ty::Optional(Box::new(tc_get_type(tc, a)?))),
+                    ("Future", [a]) => Some(Ty::Future(Box::new(resolve_ast_type(named_types, a)?))),
+                    ("Option", [a]) => Some(Ty::Optional(Box::new(resolve_ast_type(named_types, a)?))),
                     ("Result", [ok, err]) => Some(Ty::Result(
-                        Box::new(tc_get_type(tc, ok)?),
-                        Box::new(tc_get_type(tc, err)?),
+                        Box::new(resolve_ast_type(named_types, ok)?),
+                        Box::new(resolve_ast_type(named_types, err)?),
                     )),
-                    ("List", [elem]) => Some(Ty::List(Box::new(tc_get_type(tc, elem)?))),
+                    ("List", [elem]) => Some(Ty::List(Box::new(resolve_ast_type(named_types, elem)?))),
                     ("Map", [k, v]) => Some(Ty::Map(
-                        Box::new(tc_get_type(tc, k)?),
-                        Box::new(tc_get_type(tc, v)?),
+                        Box::new(resolve_ast_type(named_types, k)?),
+                        Box::new(resolve_ast_type(named_types, v)?),
                     )),
-                    ("Set", [elem]) => Some(Ty::Set(Box::new(tc_get_type(tc, elem)?))),
-                    _ => None,
+                    ("Set", [elem]) => Some(Ty::Set(Box::new(resolve_ast_type(named_types, elem)?))),
+                    (other, args) => {
+                        let mut mono_name = other.to_string();
+                        for arg in args {
+                            let arg_ty = resolve_ast_type(named_types, arg)?;
+                            mono_name.push_str(
+                                &format!("_{:?}", arg_ty)
+                                    .replace(' ', "")
+                                    .replace('(', "_")
+                                    .replace(')', "_")
+                                    .replace(':', "_"),
+                            );
+                        }
+                        named_types.get(&mono_name).map(|&(hir_id, kind)| match kind {
+                            1 => Ty::Class(hir_id),
+                            0 => Ty::Struct(hir_id),
+                            3 => Ty::Actor(hir_id),
+                            _ => Ty::Enum(hir_id),
+                        })
+                    }
                 }
             } else {
                 None
             }
         }
         pace_ast::Type::Closure(params, ret, _) => {
-            let p_tys: Option<Vec<Ty>> = params.iter().map(|p| tc_get_type(tc, p)).collect();
-            let r_ty = tc_get_type(tc, ret)?;
-            Some(Ty::Function(p_tys?, Box::new(r_ty)))
+            let p_tys: Option<Vec<Ty>> = params
+                .iter()
+                .map(|p| resolve_ast_type(named_types, p))
+                .collect();
+            let r_ty = resolve_ast_type(named_types, ret)?;
+            Some(Ty::Closure(p_tys?, Box::new(r_ty)))
         }
     }
+}
+
+pub(super) fn tc_get_type(tc: &TypeChecker, ty: &pace_ast::Type) -> Option<Ty> {
+    if let Ok(t) = tc.get_type(ty) {
+        return Some(t);
+    }
+    resolve_ast_type(&tc.named_types, ty)
 }
 
 
@@ -74,6 +120,7 @@ pub struct MirBuilder<'a> {
     pub static_fields_env: &'a HashMap<String, Ty>,
     pub methods_env: &'a HashMap<String, Ty>,
     pub current_expected_ty: Option<Ty>,
+    pub current_return_ty: Option<Ty>,
     pub current_self_local: Option<Local>,
     pub class_parents: &'a HashMap<HirId, HirId>,
     pub global_functions_env: &'a HashMap<String, Ty>,
@@ -86,6 +133,8 @@ pub struct MirBuilder<'a> {
     pub scope_managed_locals: std::collections::HashSet<Local>,
     pub captured_vars_in_scope: std::collections::HashSet<HirId>,
     pub boxed_var_cells: HashMap<HirId, (Local, Ty)>,
+    pub boxed_cell_locals: std::collections::HashSet<Local>,
+    pub closure_env_locals: std::collections::HashSet<Local>,
 }
 
 impl<'a> MirBuilder<'a> {
@@ -116,6 +165,7 @@ impl<'a> MirBuilder<'a> {
             locals: Vec::new(),
             hir_to_local: HashMap::new(),
             current_expected_ty: None,
+            current_return_ty: None,
             current_self_local: None,
             global_fns,
             struct_defs,
@@ -138,13 +188,20 @@ impl<'a> MirBuilder<'a> {
             scope_managed_locals: std::collections::HashSet::new(),
             captured_vars_in_scope: std::collections::HashSet::new(),
             boxed_var_cells: HashMap::new(),
+            boxed_cell_locals: std::collections::HashSet::new(),
+            closure_env_locals: std::collections::HashSet::new(),
         }
     }
 
     pub(super) fn is_rc_ty(ty: &Ty) -> bool {
         matches!(
             ty,
-            Ty::Class(_) | Ty::List(_) | Ty::Map(_, _) | Ty::Set(_) | Ty::StringBuilder
+            Ty::Class(_)
+                | Ty::List(_)
+                | Ty::Map(_, _)
+                | Ty::Set(_)
+                | Ty::StringBuilder
+                | Ty::Closure(_, _)
         )
     }
 
@@ -178,6 +235,17 @@ impl<'a> MirBuilder<'a> {
         let is_rc = Self::is_rc_ty(&ty);
         self.locals.push(ty);
         if is_rc && self.scope_stack.len() > 1 {
+            self.scope_stack.last_mut().unwrap().push(l);
+            self.scope_managed_locals.insert(l);
+        }
+        l
+    }
+
+    pub(super) fn new_box_cell_local(&mut self) -> Local {
+        let l = Local(self.locals.len() as u32);
+        self.locals.push(Ty::Optional(Box::new(Ty::Void)));
+        self.boxed_cell_locals.insert(l);
+        if self.scope_stack.len() > 1 {
             self.scope_stack.last_mut().unwrap().push(l);
             self.scope_managed_locals.insert(l);
         }
@@ -218,7 +286,7 @@ impl<'a> MirBuilder<'a> {
             if let Some(Terminator::Return(ret_local)) = block.terminator {
                 for (i, ty) in self.locals.iter().enumerate() {
                     let local = Local(i as u32);
-                    if Self::is_rc_ty(ty)
+                    if (Self::is_rc_ty(ty) || self.boxed_cell_locals.contains(&local))
                         && local != ret_local
                         && !params.contains(&local)
                         && !self.scope_managed_locals.contains(&local)

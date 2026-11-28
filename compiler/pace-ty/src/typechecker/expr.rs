@@ -1625,21 +1625,27 @@ impl TypeChecker {
                     }
                     pace_hir::ClosureBody::Block(b) => {
                         let prev_ret = self.current_return_ty.take();
+                        let prev_inferring = self.is_inferring_return_ty;
                         let mut block_ret = Ty::Void;
                         if let Some(Ty::Closure(_, r_ty)) = &expected_closure_ty {
                             self.current_return_ty = Some((**r_ty).clone());
+                            self.is_inferring_return_ty = false;
                         } else if let Some(t) = return_type {
                             if let Ok(r) = self.resolve_type(t) {
                                 self.current_return_ty = Some(r);
                             }
+                            self.is_inferring_return_ty = false;
+                        } else {
+                            self.is_inferring_return_ty = true;
                         }
                         self.check_block(b, None)?;
-                        
+
                         if let Some(inferred_ret) = self.current_return_ty.take() {
                             block_ret = inferred_ret;
                         }
                         self.current_return_ty = prev_ret;
-                        
+                        self.is_inferring_return_ty = prev_inferring;
+
                         block_ret
                     }
                 };

@@ -193,4 +193,137 @@ mod tests {
             Statement::Retain(Lvalue::Local(l)) if *l == field_read
         )));
     }
+
+    #[test]
+    fn test_closure_captures_retains_and_optional_return() {
+        let mut local_types = HashMap::new();
+        // Captured List<int> (id 1), captured mutable int? (id 2), param cond: bool (id 3)
+        local_types.insert(HirId(1), pace_ty::Ty::List(Box::new(pace_ty::Ty::Int)));
+        local_types.insert(HirId(2), pace_ty::Ty::Optional(Box::new(pace_ty::Ty::Int)));
+        local_types.insert(HirId(3), pace_ty::Ty::Bool);
+
+        let block = pace_hir::Block {
+            statements: vec![
+                pace_hir::Stmt::Var {
+                    id: HirId(2),
+                    name: pace_span::intern("opt"),
+                    ty: None,
+                    value: Some(Expr::Null(Span::DUMMY)),
+                    span: Span::DUMMY,
+                },
+                pace_hir::Stmt::ExprStmt(
+                    Expr::Closure {
+                        params: vec![pace_hir::HirClosureParam {
+                            id: HirId(3),
+                            name: pace_span::intern("cond"),
+                            ty: Some(pace_ast::Type::Named(pace_ast::Ident {
+                                name: pace_span::intern("bool"),
+                                span: Span::DUMMY,
+                            })),
+                            span: Span::DUMMY,
+                        }],
+                        return_type: Some(pace_ast::Type::Optional(
+                            Box::new(pace_ast::Type::Named(pace_ast::Ident {
+                                name: pace_span::intern("int"),
+                                span: Span::DUMMY,
+                            })),
+                            Span::DUMMY,
+                        )),
+                        body: pace_hir::ClosureBody::Block(pace_hir::Block {
+                            statements: vec![pace_hir::Stmt::ExprStmt(
+                                Expr::If {
+                                    cond: Box::new(Expr::Ident(
+                                        HirId(3),
+                                        pace_span::intern("cond"),
+                                        None,
+                                        Span::DUMMY,
+                                    )),
+                                    then_block: pace_hir::Block {
+                                        statements: vec![pace_hir::Stmt::Return(
+                                            Some(Expr::Null(Span::DUMMY)),
+                                            Span::DUMMY,
+                                        )],
+                                        span: Span::DUMMY,
+                                    },
+                                    else_block: None,
+                                    span: Span::DUMMY,
+                                },
+                                Span::DUMMY,
+                            ),
+                            pace_hir::Stmt::Return(
+                                Some(Expr::IntLiteral("42".to_string(), Span::DUMMY)),
+                                Span::DUMMY,
+                            )],
+                            span: Span::DUMMY,
+                        }),
+                        captured_vars: vec![HirId(1), HirId(2)],
+                        span: Span::DUMMY,
+                    },
+                    Span::DUMMY,
+                ),
+            ],
+            span: Span::DUMMY,
+        };
+
+        let struct_defs = HashMap::new();
+        let class_defs = HashMap::new();
+        let class_vtables = HashMap::new();
+        let enum_defs = HashMap::new();
+        let global_env = HashMap::new();
+        let named_types = HashMap::new();
+        let static_fields_env = HashMap::new();
+        let methods_env = HashMap::new();
+        let class_parents = HashMap::new();
+        let global_functions_env = HashMap::new();
+        let global_vars_env = HashMap::new();
+        let resolved_global_names = HashMap::new();
+
+        let mut builder = MirBuilder::new(
+            HashMap::new(),
+            &struct_defs,
+            &class_defs,
+            &class_vtables,
+            &enum_defs,
+            &global_env,
+            &local_types,
+            &named_types,
+            &static_fields_env,
+            &methods_env,
+            &class_parents,
+            &global_functions_env,
+            &global_vars_env,
+            &resolved_global_names,
+        );
+        builder.locals.push(pace_ty::Ty::List(Box::new(pace_ty::Ty::Int)));
+        builder.hir_to_local.insert(HirId(1), Local(0));
+        builder.captured_vars_in_scope.insert(HirId(2));
+
+        builder.build_block(&block);
+        let closure_fn = builder
+            .closure_functions
+            .first()
+            .expect("Closure function emitted");
+        assert_eq!(
+            closure_fn.return_type,
+            pace_ty::Ty::Optional(Box::new(pace_ty::Ty::Int))
+        );
+
+        let outer_stmts = &builder.blocks[0].statements;
+        // Boxed var coerced null into PaceOptInt before BoxNew
+        assert!(outer_stmts.iter().any(|s| matches!(
+            s,
+            Statement::Assign(Lvalue::Local(cell), Rvalue::BoxNew(src))
+                if builder.boxed_cell_locals.contains(cell)
+                    && builder.locals[src.0 as usize] == pace_ty::Ty::Optional(Box::new(pace_ty::Ty::Int))
+        )));
+        // Captured List<int> and box cell are both retained before MakeClosure
+        assert!(outer_stmts.iter().any(|s| matches!(
+            s,
+            Statement::Retain(Lvalue::Local(Local(0)))
+        )));
+        assert!(outer_stmts.iter().any(|s| matches!(
+            s,
+            Statement::Retain(Lvalue::Local(cell)) if builder.boxed_cell_locals.contains(cell)
+        )));
+    }
 }

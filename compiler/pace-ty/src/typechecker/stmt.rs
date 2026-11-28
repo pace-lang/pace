@@ -149,8 +149,8 @@ impl TypeChecker {
                         Ty::Void
                     };
 
-                    let expected = expected_ret_ty.or(self.current_return_ty.as_ref());
-                    if let Some(expected) = expected {
+                    let expected = expected_ret_ty.cloned().or_else(|| self.current_return_ty.clone());
+                    if let Some(ref expected) = expected {
                         let mut type_matches = ret_ty == *expected;
                         if !type_matches {
                             if *expected == Ty::Optional(Box::new(ret_ty.clone())) {
@@ -161,6 +161,14 @@ impl TypeChecker {
                             {
                                 type_matches = true;
                             }
+                        }
+                        if !type_matches
+                            && expected_ret_ty.is_none()
+                            && self.is_inferring_return_ty
+                            && let Some(unified) = self.unify_types(expected, &ret_ty)
+                        {
+                            self.current_return_ty = Some(unified);
+                            type_matches = true;
                         }
                         if !type_matches {
                             self.reporter.report(

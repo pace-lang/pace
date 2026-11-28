@@ -194,8 +194,8 @@ impl<'a> MirBuilder<'a> {
                                 Ty::Void
                             };
                             collect_captured_vars_in_block(body, &mut fn_builder.captured_vars_in_scope);
-                            collect_captured_vars_in_block(body, &mut fn_builder.captured_vars_in_scope);
-                    fn_builder.build_block(body);
+                            fn_builder.current_return_ty = Some(ret_ty.clone());
+                            fn_builder.build_block(body);
                             let extracted_closures = std::mem::take(&mut fn_builder.closure_functions);
                             let fn_body = fn_builder.finish(&mir_params, &ret_ty);
 
@@ -267,6 +267,7 @@ impl<'a> MirBuilder<'a> {
                         Ty::Void
                     };
                     collect_captured_vars_in_block(body, &mut fn_builder.captured_vars_in_scope);
+                    fn_builder.current_return_ty = Some(ret_ty.clone());
                     fn_builder.build_block(body);
                     let extracted_closures = std::mem::take(&mut fn_builder.closure_functions);
                     let fn_body = fn_builder.finish(&mir_params, &ret_ty);
