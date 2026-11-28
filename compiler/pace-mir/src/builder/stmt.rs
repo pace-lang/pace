@@ -122,25 +122,15 @@ impl<'a> MirBuilder<'a> {
                         self.push_stmt(Statement::Retain(Lvalue::Local(local)));
                     }
 
-                    // Release inner-scope locals before early return
-                    let to_release: Vec<Local> = self
-                        .scope_stack
-                        .iter()
-                        .skip(1)
-                        .rev()
-                        .flat_map(|s| s.iter().rev().copied())
-                        .filter(|&l| l != local)
-                        .collect();
-                    for l in to_release {
-                        self.push_stmt(Statement::Release(Lvalue::Local(l)));
-                    }
+                    self.release_scopes_from(1, Some(local));
 
                     let current_bb = self.current_block.0 as usize;
                     self.blocks[current_bb].terminator = Some(Terminator::Return(local));
                     break;
                 }
                 pace_hir::Stmt::Break(_) => {
-                    if let Some(&(_, merge_bb)) = self.loop_stack.last() {
+                    if let Some(&(_, merge_bb, loop_scope_depth)) = self.loop_stack.last() {
+                        self.release_scopes_from(loop_scope_depth, None);
                         let current_bb = self.current_block.0 as usize;
                         self.blocks[current_bb].terminator = Some(Terminator::Goto(merge_bb));
                         self.current_block = self.new_block();
@@ -148,7 +138,8 @@ impl<'a> MirBuilder<'a> {
                     }
                 }
                 pace_hir::Stmt::Continue(_) => {
-                    if let Some(&(cond_bb, _)) = self.loop_stack.last() {
+                    if let Some(&(cond_bb, _, loop_scope_depth)) = self.loop_stack.last() {
+                        self.release_scopes_from(loop_scope_depth, None);
                         let current_bb = self.current_block.0 as usize;
                         self.blocks[current_bb].terminator = Some(Terminator::Goto(cond_bb));
                         self.current_block = self.new_block();
@@ -170,4 +161,17 @@ impl<'a> MirBuilder<'a> {
         }
     }
 
+    fn release_scopes_from(&mut self, start_depth: usize, skip_local: Option<Local>) {
+        let to_release: Vec<Local> = self
+            .scope_stack
+            .iter()
+            .skip(start_depth)
+            .rev()
+            .flat_map(|s| s.iter().rev().copied())
+            .filter(|&l| Some(l) != skip_local)
+            .collect();
+        for l in to_release {
+            self.push_stmt(Statement::Release(Lvalue::Local(l)));
+        }
+    }
 }

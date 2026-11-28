@@ -1982,7 +1982,8 @@ impl<'a> MirBuilder<'a> {
                 });
 
                 self.current_block = body_bb;
-                self.loop_stack.push((cond_bb, merge_bb));
+                let loop_scope_depth = self.scope_stack.len();
+                self.loop_stack.push((cond_bb, merge_bb, loop_scope_depth));
                 self.build_block(body);
                 self.loop_stack.pop();
                 if self.blocks[self.current_block.0 as usize]

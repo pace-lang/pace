@@ -385,4 +385,119 @@ mod tests {
             Statement::Retain(Lvalue::Local(l)) if *l == read_local
         )));
     }
+
+    #[test]
+    fn test_break_and_continue_release_loop_scope_locals() {
+        let mut local_types = HashMap::new();
+        local_types.insert(HirId(1), pace_ty::Ty::Class(HirId(10)));
+        local_types.insert(HirId(2), pace_ty::Ty::Class(HirId(10)));
+        local_types.insert(HirId(3), pace_ty::Ty::Bool);
+
+        let outer_block = pace_hir::Block {
+            statements: vec![
+                pace_hir::Stmt::Let {
+                    id: HirId(1),
+                    name: pace_span::intern("outer"),
+                    ty: None,
+                    value: None,
+                    span: Span::DUMMY,
+                },
+                pace_hir::Stmt::ExprStmt(
+                    Expr::While {
+                        cond: Box::new(Expr::BoolLiteral(true, Span::DUMMY)),
+                        body: pace_hir::Block {
+                            statements: vec![
+                                pace_hir::Stmt::Let {
+                                    id: HirId(2),
+                                    name: pace_span::intern("inner"),
+                                    ty: None,
+                                    value: None,
+                                    span: Span::DUMMY,
+                                },
+                                pace_hir::Stmt::ExprStmt(
+                                    Expr::If {
+                                        cond: Box::new(Expr::Ident(
+                                            HirId(3),
+                                            pace_span::intern("flag"),
+                                            None,
+                                            Span::DUMMY,
+                                        )),
+                                        then_block: pace_hir::Block {
+                                            statements: vec![pace_hir::Stmt::Continue(Span::DUMMY)],
+                                            span: Span::DUMMY,
+                                        },
+                                        else_block: Some(pace_hir::Block {
+                                            statements: vec![pace_hir::Stmt::Break(Span::DUMMY)],
+                                            span: Span::DUMMY,
+                                        }),
+                                        span: Span::DUMMY,
+                                    },
+                                    Span::DUMMY,
+                                ),
+                            ],
+                            span: Span::DUMMY,
+                        },
+                        span: Span::DUMMY,
+                    },
+                    Span::DUMMY,
+                ),
+            ],
+            span: Span::DUMMY,
+        };
+
+        let struct_defs = HashMap::new();
+        let class_defs = HashMap::new();
+        let class_vtables = HashMap::new();
+        let enum_defs = HashMap::new();
+        let global_env = HashMap::new();
+        let named_types = HashMap::new();
+        let static_fields_env = HashMap::new();
+        let methods_env = HashMap::new();
+        let class_parents = HashMap::new();
+        let global_functions_env = HashMap::new();
+        let global_vars_env = HashMap::new();
+        let resolved_global_names = HashMap::new();
+
+        let mut builder = MirBuilder::new(
+            HashMap::new(),
+            &struct_defs,
+            &class_defs,
+            &class_vtables,
+            &enum_defs,
+            &global_env,
+            &local_types,
+            &named_types,
+            &static_fields_env,
+            &methods_env,
+            &class_parents,
+            &global_functions_env,
+            &global_vars_env,
+            &resolved_global_names,
+        );
+        builder.locals.push(pace_ty::Ty::Bool);
+        builder.hir_to_local.insert(HirId(3), Local(0));
+
+        builder.build_block(&outer_block);
+        let outer_local = *builder.hir_to_local.get(&HirId(1)).unwrap();
+        let inner_local = *builder.hir_to_local.get(&HirId(2)).unwrap();
+        let body = builder.finish(&[], &pace_ty::Ty::Void);
+
+        // Both the continue branch (Goto cond_bb = 1) and break branch (Goto merge_bb = 3)
+        // must release `inner_local` right before jumping, without releasing `outer_local`.
+        let releases_before_goto = |target_bb: u32| -> bool {
+            body.blocks.iter().any(|b| {
+                matches!(b.terminator, Some(Terminator::Goto(bb)) if bb.0 == target_bb)
+                    && b.statements.iter().any(|s| matches!(
+                        s,
+                        Statement::Release(Lvalue::Local(l)) if *l == inner_local
+                    ))
+                    && !b.statements.iter().any(|s| matches!(
+                        s,
+                        Statement::Release(Lvalue::Local(l)) if *l == outer_local
+                    ))
+            })
+        };
+        assert!(releases_before_goto(1), "continue must release inner_local before Goto(cond_bb)");
+        assert!(releases_before_goto(3), "break must release inner_local before Goto(merge_bb)");
+    }
 }

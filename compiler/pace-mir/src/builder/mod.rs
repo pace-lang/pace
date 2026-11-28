@@ -128,7 +128,7 @@ pub struct MirBuilder<'a> {
     pub resolved_global_names: &'a HashMap<pace_hir::HirId, String>,
     pub closure_functions: Vec<MirFunction>,
     pub closure_counter: usize,
-    pub loop_stack: Vec<(BasicBlockId, BasicBlockId)>,
+    pub loop_stack: Vec<(BasicBlockId, BasicBlockId, usize)>,
     pub scope_stack: Vec<Vec<Local>>,
     pub scope_managed_locals: std::collections::HashSet<Local>,
     pub captured_vars_in_scope: std::collections::HashSet<HirId>,
