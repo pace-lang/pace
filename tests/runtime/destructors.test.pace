@@ -12,12 +12,85 @@ class Outer {
     }
 }
 
+var deinitSum = 0
+
+class Res {
+    id: int,
+    init(id: int) {
+        self.id = id
+    }
+    fn deinit() {
+        deinitSum = deinitSum + self.id
+    }
+}
+
+class StrBox {
+    s: string
+}
+
+class Bag {
+    items: List<int>
+    scores: Map<string, int>
+    tags: Set<string>
+    sb: StringBuilder
+}
+
+class LinkedNode {
+    val: int
+    next: LinkedNode?
+    init(val: int, next: LinkedNode?) {
+        self.val = val
+        self.next = next
+    }
+    fn deinit() {
+        deinitSum = deinitSum + self.val
+    }
+}
+
 fn testDestructors() {
     let o = Outer(100)
     println(o.inner.val)
 }
 
+fn exerciseUserDeinit() {
+    let r1 = Res(7)
+    let r2 = Res(13)
+    assert(r1.id + r2.id == 20, "Res fields readable before deinit")
+}
+
+fn exerciseSharedStringFields() {
+    let a = "hello"
+    let b = "world"
+    let shared = "${a}-${b}"
+    var b1 = StrBox(s: shared)
+    let b2 = StrBox(s: shared)
+    assert(b1.s == "hello-world" && b2.s == "hello-world", "shared string fields before reassign")
+    b1.s = "${b}-${a}"
+    assert(b1.s == "world-hello" && b2.s == "hello-world", "reassigned string field leaves sibling intact")
+}
+
+fn exerciseRcContainerAndOptionalFields() {
+    let tags: Set<string> = Set()
+    tags.add("alpha")
+    let sb = StringBuilder()
+    sb.append("ok")
+    let bag = Bag(items: [1, 2, 3], scores: {"k": 9}, tags: tags, sb: sb)
+    assert(bag.items.len == 3 && bag.scores["k"] == 9, "Bag List/Map fields")
+    assert(bag.tags.has("alpha") && bag.sb.toString() == "ok", "Bag Set/StringBuilder fields")
+
+    let noneNode: LinkedNode? = null
+    let tail: LinkedNode? = LinkedNode(5, noneNode)
+    var head = LinkedNode(10, tail)
+    assert(head.val == 10, "LinkedNode head value")
+    head.next = noneNode
+}
+
 fn main() {
     testDestructors()
+    exerciseUserDeinit()
+    assert(deinitSum == 20, "custom fn deinit ran on scope exit")
+    exerciseSharedStringFields()
+    exerciseRcContainerAndOptionalFields()
+    assert(deinitSum == 35, "LinkedNode custom deinit ran with Optional<Class> field")
     println(42)
 }

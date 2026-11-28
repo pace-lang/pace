@@ -1740,6 +1740,16 @@ impl<'a> MirBuilder<'a> {
                                 *arg_local = coerced;
                             }
                         }
+                        if matches!(ty, Ty::Class(_) | Ty::Actor(_)) {
+                            for (i, arg_local) in arg_locals.iter().enumerate() {
+                                if expected_field_tys
+                                    .get(i)
+                                    .is_some_and(Self::is_owned_field_rc_ty)
+                                {
+                                    self.push_stmt(Statement::Retain(Lvalue::Local(*arg_local)));
+                                }
+                            }
+                        }
                         self.push_stmt(Statement::Assign(
                             Lvalue::Local(temp),
                             Rvalue::Instantiate(ty, arg_locals),
@@ -2314,7 +2324,12 @@ impl<'a> MirBuilder<'a> {
                 self.current_expected_ty = Some(lval_ty.clone());
                 let rval = self.build_expr(value);
                 self.current_expected_ty = prev;
-                if matches!(lval_ty, Ty::Class(_) | Ty::List(_) | Ty::Map(_, _) | Ty::Set(_) | Ty::StringBuilder) {
+                let retain_field_store = matches!(
+                    &lvalue,
+                    Lvalue::FieldAccess(obj, _)
+                        if matches!(self.locals[obj.0 as usize], Ty::Class(_) | Ty::Actor(_))
+                ) && Self::is_owned_field_rc_ty(&lval_ty);
+                if Self::is_rc_ty(&lval_ty) || retain_field_store {
                     self.push_stmt(Statement::Retain(Lvalue::Local(rval)));
                     self.push_stmt(Statement::Release(lvalue.clone()));
                 }

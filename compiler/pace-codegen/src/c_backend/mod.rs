@@ -144,25 +144,6 @@ impl CGenerator {
                     .push_str(&format!("    {} {};\n", self.emit_c_type(fty), fname));
             }
             self.output.push_str("};\n\n");
-
-            self.output
-                .push_str(&format!("void pace_{}_deinit(void* ptr) {{\n", id.0));
-            self.output.push_str(&format!(
-                "    struct pace_{}* self = (struct pace_{}*)ptr;\n",
-                id.0, id.0
-            ));
-            for pace_ty::ResolvedField {
-                name: fname,
-                ty: fty,
-                ..
-            } in fields
-            {
-                if matches!(fty, Ty::Class(_)) || matches!(fty, Ty::String) {
-                    self.output
-                        .push_str(&format!("    pace_release(self->{});\n", fname));
-                }
-            }
-            self.output.push_str("}\n\n");
         }
 
         for (name, ty) in &program.global_vars {
@@ -202,6 +183,38 @@ impl CGenerator {
             self.output.push_str(");\n");
         }
         self.output.push('\n');
+
+        // Emit class ARC deinit functions after user method forward declarations so
+        // optional `fn deinit()` hooks can be called before releasing refcounted fields.
+        for (id, fields) in &program.class_defs {
+            self.output
+                .push_str(&format!("void pace_{}_deinit(void* ptr) {{\n", id.0));
+            self.output.push_str(&format!(
+                "    struct pace_{}* self = (struct pace_{}*)ptr;\n",
+                id.0, id.0
+            ));
+            if let Some(vt) = program.class_vtables.get(id)
+                && let Some(entry) = vt.iter().find(|e| {
+                    e.name == "deinit"
+                        && matches!(&e.ty, Ty::Function(params, ret) if params.len() == 1 && **ret == Ty::Void)
+                })
+            {
+                self.output
+                    .push_str(&format!("    {}((void*)self);\n", entry.mangled_name));
+            }
+            for pace_ty::ResolvedField {
+                name: fname,
+                ty: fty,
+                ..
+            } in fields
+            {
+                if Self::is_class_deinit_release_ty(fty) {
+                    self.output
+                        .push_str(&format!("    pace_release(self->{});\n", fname));
+                }
+            }
+            self.output.push_str("}\n\n");
+        }
 
         // V-Table globals
         for (id, methods) in &program.class_vtables {

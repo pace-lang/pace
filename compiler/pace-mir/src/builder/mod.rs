@@ -148,6 +148,15 @@ impl<'a> MirBuilder<'a> {
         )
     }
 
+    pub(super) fn is_owned_field_rc_ty(ty: &Ty) -> bool {
+        match ty {
+            ty if Self::is_rc_ty(ty) => true,
+            Ty::String => true,
+            Ty::Optional(inner) => Self::is_rc_ty(inner) || matches!(inner.as_ref(), Ty::String),
+            _ => false,
+        }
+    }
+
     pub(super) fn retain_if_rc(&mut self, local: Local) {
         if Self::is_rc_ty(&self.locals[local.0 as usize]) {
             self.push_stmt(Statement::Retain(Lvalue::Local(local)));

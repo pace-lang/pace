@@ -60,6 +60,27 @@ impl CGenerator {
         )
     }
 
+    pub(super) fn is_class_deinit_release_ty(ty: &Ty) -> bool {
+        match ty {
+            Ty::Class(_)
+            | Ty::String
+            | Ty::List(_)
+            | Ty::Map(_, _)
+            | Ty::Set(_)
+            | Ty::StringBuilder => true,
+            Ty::Optional(inner) => matches!(
+                inner.as_ref(),
+                Ty::Class(_)
+                    | Ty::String
+                    | Ty::List(_)
+                    | Ty::Map(_, _)
+                    | Ty::Set(_)
+                    | Ty::StringBuilder
+            ),
+            _ => false,
+        }
+    }
+
     pub(super) fn emit_box_for_result(&self, local: pace_mir::Local, ty: &Ty) -> String {
         if Self::is_refcounted_ptr(ty) {
             format!("pace_retain_ptr((void*)_{})", local.0)

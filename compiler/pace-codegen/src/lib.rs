@@ -51,4 +51,109 @@ mod tests {
         assert!(code.contains("_1 = pace_string_new(\"hello\");"));
         assert!(code.contains("pace_retain(_1);"));
     }
+
+    #[test]
+    fn test_class_deinit_releases_rc_fields_and_runs_user_deinit() {
+        use std::collections::HashMap;
+        use pace_hir::HirId;
+        use pace_mir::MirFunction;
+        use pace_ty::{ResolvedField, VTableEntry};
+
+        let class_id = HirId(10);
+        let mut class_defs = HashMap::new();
+        class_defs.insert(
+            class_id,
+            vec![
+                ResolvedField { name: "count".to_string(), ty: Ty::Int, is_mut: false, is_private: false },
+                ResolvedField { name: "name".to_string(), ty: Ty::String, is_mut: true, is_private: false },
+                ResolvedField { name: "items".to_string(), ty: Ty::List(Box::new(Ty::Int)), is_mut: false, is_private: false },
+                ResolvedField {
+                    name: "scores".to_string(),
+                    ty: Ty::Map(Box::new(Ty::String), Box::new(Ty::Int)),
+                    is_mut: false,
+                    is_private: false,
+                },
+                ResolvedField {
+                    name: "tags".to_string(),
+                    ty: Ty::Set(Box::new(Ty::String)),
+                    is_mut: false,
+                    is_private: false,
+                },
+                ResolvedField { name: "sb".to_string(), ty: Ty::StringBuilder, is_mut: false, is_private: false },
+                ResolvedField {
+                    name: "child".to_string(),
+                    ty: Ty::Optional(Box::new(Ty::Class(class_id))),
+                    is_mut: true,
+                    is_private: false,
+                },
+                ResolvedField {
+                    name: "opt_int".to_string(),
+                    ty: Ty::Optional(Box::new(Ty::Int)),
+                    is_mut: false,
+                    is_private: false,
+                },
+            ],
+        );
+
+        let mut class_vtables = HashMap::new();
+        class_vtables.insert(
+            class_id,
+            vec![VTableEntry {
+                name: "deinit".to_string(),
+                ty: Ty::Function(vec![Ty::Class(class_id)], Box::new(Ty::Void)),
+                mangled_name: "Box_deinit".to_string(),
+            }],
+        );
+
+        let deinit_fn = MirFunction {
+            name: "Box_deinit".to_string(),
+            params: vec![Local(0)],
+            return_type: Ty::Void,
+            is_async: false,
+            env_layout: None,
+            body: MirBody {
+                locals: vec![Ty::Class(class_id)],
+                blocks: vec![BasicBlock {
+                    statements: vec![],
+                    terminator: None,
+                }],
+            },
+        };
+
+        let program = MirProgram {
+            functions: vec![deinit_fn],
+            main_body: MirBody {
+                locals: vec![],
+                blocks: vec![BasicBlock {
+                    statements: vec![],
+                    terminator: None,
+                }],
+            },
+            struct_defs: Default::default(),
+            class_defs,
+            class_vtables,
+            enum_defs: Default::default(),
+            actor_defs: Default::default(),
+            global_vars: vec![],
+        };
+
+        let mut generator = CGenerator::new();
+        let code = generator.generate(&program);
+
+        let fwd_idx = code.find("void Box_deinit(struct pace_10* _0);").expect("forward decl for Box_deinit");
+        let deinit_idx = code.find("void pace_10_deinit(void* ptr)").expect("pace_10_deinit definition");
+        assert!(fwd_idx < deinit_idx, "Box_deinit must be forward-declared before pace_10_deinit");
+
+        let user_call_idx = code.find("Box_deinit((void*)self);").expect("user deinit call");
+        let rel_name_idx = code.find("pace_release(self->name);").expect("release string field");
+        assert!(user_call_idx < rel_name_idx, "user deinit must run before releasing fields");
+
+        assert!(code.contains("pace_release(self->items);"));
+        assert!(code.contains("pace_release(self->scores);"));
+        assert!(code.contains("pace_release(self->tags);"));
+        assert!(code.contains("pace_release(self->sb);"));
+        assert!(code.contains("pace_release(self->child);"));
+        assert!(!code.contains("pace_release(self->count);"));
+        assert!(!code.contains("pace_release(self->opt_int);"));
+    }
 }
