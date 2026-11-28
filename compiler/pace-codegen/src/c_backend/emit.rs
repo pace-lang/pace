@@ -406,6 +406,10 @@ impl CGenerator {
                     self.output.push_str(");\n");
                 }
                 Statement::GlobalWrite(name, local) => {
+                    let val_ty = &locals[local.0 as usize];
+                    if Self::is_class_deinit_release_ty(val_ty) {
+                        writeln!(&mut self.output, "    pace_release({});", name).unwrap();
+                    }
                     writeln!(&mut self.output, "    {} = _{};", name, local.0).unwrap();
                 }
                 Statement::BoxSet(cell, val) => {

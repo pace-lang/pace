@@ -69,11 +69,16 @@ impl<'a> MirBuilder<'a> {
                         .cloned()
                         .unwrap_or_else(|| name.to_string());
                     if let Some(val) = value {
+                        let declared_ty = main_builder.local_types.get(id).cloned();
+                        let prev = main_builder.current_expected_ty.take();
+                        main_builder.current_expected_ty = declared_ty.clone();
                         let rval_local = main_builder.build_expr(val);
-                        let var_ty = main_builder.locals[rval_local.0 as usize].clone();
+                        main_builder.current_expected_ty = prev;
+                        let var_ty = declared_ty
+                            .unwrap_or_else(|| main_builder.locals[rval_local.0 as usize].clone());
                         global_vars.push((global_name.clone(), var_ty.clone()));
-                        main_builder.push_stmt(Statement::GlobalWrite(global_name, rval_local));
-                        _main_last_local = rval_local;
+                        let stored = main_builder.emit_global_write(global_name, &var_ty, rval_local);
+                        _main_last_local = stored;
                     } else {
                         // Uninitialized global variable
                         let var_ty = main_builder
@@ -90,8 +95,11 @@ impl<'a> MirBuilder<'a> {
                     let global_name = format!("{}", name);
                     let ty = tc.env.get(id).cloned().unwrap_or(Ty::Int);
                     global_vars.push((global_name.clone(), ty.clone()));
+                    let prev = main_builder.current_expected_ty.take();
+                    main_builder.current_expected_ty = Some(ty.clone());
                     let rval_local = main_builder.build_expr(value);
-                    main_builder.push_stmt(Statement::GlobalWrite(global_name, rval_local));
+                    main_builder.current_expected_ty = prev;
+                    main_builder.emit_global_write(global_name, &ty, rval_local);
                 }
                 pace_hir::Decl::Struct {
                     id,
@@ -133,8 +141,11 @@ impl<'a> MirBuilder<'a> {
                         let ty = tc_get_type(tc, &sf_ty).unwrap_or(Ty::Int);
                         global_vars.push((global_name.clone(), ty.clone()));
 
+                        let prev = main_builder.current_expected_ty.take();
+                        main_builder.current_expected_ty = Some(ty.clone());
                         let rval_local = main_builder.build_expr(&sf_expr);
-                        main_builder.push_stmt(Statement::GlobalWrite(global_name, rval_local));
+                        main_builder.current_expected_ty = prev;
+                        main_builder.emit_global_write(global_name, &ty, rval_local);
                     }
                     for pace_hir::HirConstFieldDef {
                         name: cf_name,
@@ -147,8 +158,11 @@ impl<'a> MirBuilder<'a> {
                         let ty = tc_get_type(tc, &cf_ty).unwrap_or(Ty::Int);
                         global_vars.push((global_name.clone(), ty.clone()));
 
+                        let prev = main_builder.current_expected_ty.take();
+                        main_builder.current_expected_ty = Some(ty.clone());
                         let rval_local = main_builder.build_expr(&cf_expr);
-                        main_builder.push_stmt(Statement::GlobalWrite(global_name, rval_local));
+                        main_builder.current_expected_ty = prev;
+                        main_builder.emit_global_write(global_name, &ty, rval_local);
                     }
                     for method in methods {
                         if let pace_hir::Decl::Function {

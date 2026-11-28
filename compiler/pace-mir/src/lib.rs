@@ -326,4 +326,63 @@ mod tests {
             Statement::Retain(Lvalue::Local(cell)) if builder.boxed_cell_locals.contains(cell)
         )));
     }
+
+    #[test]
+    fn test_global_read_and_write_retain_rc() {
+        let mut global_env = HashMap::new();
+        global_env.insert(HirId(99), pace_ty::Ty::Class(HirId(10)));
+        let mut resolved_global_names = HashMap::new();
+        resolved_global_names.insert(HirId(99), "cfg".to_string());
+
+        let struct_defs = HashMap::new();
+        let class_defs = HashMap::new();
+        let class_vtables = HashMap::new();
+        let enum_defs = HashMap::new();
+        let local_types = HashMap::new();
+        let named_types = HashMap::new();
+        let static_fields_env = HashMap::new();
+        let methods_env = HashMap::new();
+        let class_parents = HashMap::new();
+        let global_functions_env = HashMap::new();
+        let mut global_vars_env = HashMap::new();
+        global_vars_env.insert("cfg".to_string(), pace_ty::Ty::Class(HirId(10)));
+
+        let mut builder = MirBuilder::new(
+            HashMap::new(),
+            &struct_defs,
+            &class_defs,
+            &class_vtables,
+            &enum_defs,
+            &global_env,
+            &local_types,
+            &named_types,
+            &static_fields_env,
+            &methods_env,
+            &class_parents,
+            &global_functions_env,
+            &global_vars_env,
+            &resolved_global_names,
+        );
+        builder.locals.push(pace_ty::Ty::Class(HirId(10)));
+        let written = builder.emit_global_write(
+            "cfg".to_string(),
+            &pace_ty::Ty::Class(HirId(10)),
+            Local(0),
+        );
+        let read_local = builder.build_global_read("cfg".to_string(), pace_ty::Ty::Class(HirId(10)));
+
+        let stmts = &builder.blocks[0].statements;
+        assert!(stmts.iter().any(|s| matches!(
+            s,
+            Statement::Retain(Lvalue::Local(l)) if *l == written
+        )));
+        assert!(stmts.iter().any(|s| matches!(
+            s,
+            Statement::GlobalWrite(name, l) if name == "cfg" && *l == written
+        )));
+        assert!(stmts.iter().any(|s| matches!(
+            s,
+            Statement::Retain(Lvalue::Local(l)) if *l == read_local
+        )));
+    }
 }

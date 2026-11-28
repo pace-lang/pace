@@ -54,6 +54,36 @@ fn useBox(b2: Box) {
     println(b2.val)
 }
 
+var globalTrackCount = 0
+
+class GlobalItem {
+    val: int
+    init(val: int) {
+        self.val = val
+    }
+    fn deinit() {
+        globalTrackCount = globalTrackCount + 1
+    }
+}
+
+let globalCfgBox = Box(77)
+let globalNumbers: List<int> = [10, 20, 30]
+let globalClosureFn = () -> int => 99
+var globalItem = GlobalItem(1)
+
+fn readGlobalTwice() -> int {
+    return globalCfgBox.val + globalNumbers[1] + globalClosureFn()
+}
+
+fn replaceGlobalItem() {
+    let next = GlobalItem(2)
+    globalItem = next
+}
+
+fn getGlobalItemVal() -> int {
+    return globalItem.val
+}
+
 fn main() {
     let myBox = createBox()
     useBox(myBox)
@@ -104,4 +134,13 @@ fn main() {
     })
     assert(mapSum == 33, "Map.forEach with Class values")
     assert(boxMap.getOrDefault("a", Box(0)).val == 11, "Map entry preserved after forEach")
+
+    // Module-level RC globals survive pace_init() and multiple GlobalRead / GlobalWrite
+    assert(globalCfgBox.val == 77, "global class survives pace_init")
+    assert(globalNumbers.len == 3 && globalNumbers[2] == 30, "global list survives pace_init")
+    assert(globalClosureFn() == 99, "global closure survives pace_init")
+    assert(readGlobalTwice() == 196 && readGlobalTwice() == 196, "repeated global RC reads retain safely")
+    assert(getGlobalItemVal() == 1 && globalTrackCount == 0, "initial global Item alive")
+    replaceGlobalItem()
+    assert(getGlobalItemVal() == 2 && globalTrackCount == 1, "reassigned global var releases prior instance")
 }

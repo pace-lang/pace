@@ -250,4 +250,43 @@ mod tests {
         // BoxSet on RC pointer box releases old value before overwrite
         assert!(code.contains("pace_release(*(void**)_1);"));
     }
+
+    #[test]
+    fn test_global_write_releases_previous_rc_value() {
+        use pace_hir::HirId;
+        use pace_mir::Statement;
+
+        let main_body = MirBody {
+            locals: vec![Ty::Class(HirId(10)), Ty::Int],
+            blocks: vec![BasicBlock {
+                statements: vec![
+                    Statement::GlobalWrite("g_cfg".to_string(), Local(0)),
+                    Statement::GlobalWrite("g_count".to_string(), Local(1)),
+                ],
+                terminator: None,
+            }],
+        };
+
+        let program = MirProgram {
+            functions: vec![],
+            main_body,
+            struct_defs: Default::default(),
+            class_defs: Default::default(),
+            class_vtables: Default::default(),
+            enum_defs: Default::default(),
+            actor_defs: Default::default(),
+            global_vars: vec![
+                ("g_cfg".to_string(), Ty::Class(HirId(10))),
+                ("g_count".to_string(), Ty::Int),
+            ],
+        };
+
+        let mut generator = CGenerator::new();
+        let code = generator.generate(&program);
+
+        let rel_idx = code.find("pace_release(g_cfg);").expect("release previous g_cfg");
+        let assign_idx = code.find("g_cfg = _0;").expect("assign g_cfg");
+        assert!(rel_idx < assign_idx);
+        assert!(!code.contains("pace_release(g_count);"));
+    }
 }

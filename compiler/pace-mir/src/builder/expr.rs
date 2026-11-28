@@ -175,12 +175,7 @@ impl<'a> MirBuilder<'a> {
                         .get(id)
                         .cloned()
                         .unwrap_or_else(|| name.to_string());
-                    let temp = self.new_local(ty.clone());
-                    self.push_stmt(Statement::Assign(
-                        Lvalue::Local(temp),
-                        Rvalue::GlobalRead(g_name),
-                    ));
-                    temp
+                    self.build_global_read(g_name, ty.clone())
                 } else {
                     eprintln!("ICE: Local not found for id {:?} name {}", id, name);
                     Local(0)
@@ -411,12 +406,7 @@ impl<'a> MirBuilder<'a> {
                     if let Some(target_module) = self.resolved_global_names.get(id) {
                         let g_name = format!("{}_{}", target_module, member);
                         if let Some(var_ty) = self.global_vars_env.get(&g_name) {
-                            let temp = self.new_local(var_ty.clone());
-                            self.push_stmt(Statement::Assign(
-                                Lvalue::Local(temp),
-                                Rvalue::GlobalRead(g_name),
-                            ));
-                            return temp;
+                            return self.build_global_read(g_name, var_ty.clone());
                         }
                     }
                     let is_type_name = self
@@ -456,12 +446,7 @@ impl<'a> MirBuilder<'a> {
                                 field_ty = mty.clone();
                             }
 
-                            let temp = self.new_local(field_ty);
-                            self.push_stmt(Statement::Assign(
-                                Lvalue::Local(temp),
-                                Rvalue::GlobalRead(static_name),
-                            ));
-                            return temp;
+                            return self.build_global_read(static_name, field_ty);
                         } else if let Ty::Enum(enum_id) = ty {
                             let temp = self.new_local(Ty::Enum(enum_id));
                             self.push_stmt(Statement::Assign(
@@ -745,11 +730,16 @@ impl<'a> MirBuilder<'a> {
                                         break;
                                     }
                                 }
-                            } else {
+                            } else if !matches!(ty, Ty::Closure(_, _)) {
                                 is_global = true;
                                 global_name = mangled.clone();
                             }
-                        } else {
+                        } else if !matches!(
+                            self.global_vars_env
+                                .get(mangled)
+                                .or_else(|| self.global_env.get(id)),
+                            Some(Ty::Closure(_, _))
+                        ) {
                             is_global = true;
                             global_name = mangled.clone();
                         }
@@ -2314,13 +2304,25 @@ impl<'a> MirBuilder<'a> {
                     }
                 };
                 if is_static_assign {
+                    let static_ty = match &**target {
+                        Expr::Ident(id, _, _, _) => self
+                            .global_vars_env
+                            .get(&static_name)
+                            .or_else(|| self.global_env.get(id))
+                            .or_else(|| self.local_types.get(id))
+                            .cloned()
+                            .unwrap_or(Ty::Int),
+                        _ => self
+                            .static_fields_env
+                            .get(&static_name)
+                            .cloned()
+                            .unwrap_or(Ty::Int),
+                    };
                     let prev = self.current_expected_ty.take();
-                    // We could lookup the exact static field type, but we can default to Int for expected
-                    self.current_expected_ty = Some(Ty::Int);
+                    self.current_expected_ty = Some(static_ty.clone());
                     let rval = self.build_expr(value);
                     self.current_expected_ty = prev;
-                    self.push_stmt(Statement::GlobalWrite(static_name, rval));
-                    return rval;
+                    return self.emit_global_write(static_name, &static_ty, rval);
                 }
 
                 let lval_ty = match &lvalue {
@@ -2571,6 +2573,40 @@ impl<'a> MirBuilder<'a> {
                 }
             }
         }
+    }
+
+    pub(crate) fn build_global_read(&mut self, global_name: String, ty: Ty) -> Local {
+        let temp = self.new_local(ty);
+        self.push_stmt(Statement::Assign(
+            Lvalue::Local(temp),
+            Rvalue::GlobalRead(global_name),
+        ));
+        self.retain_if_rc(temp);
+        temp
+    }
+
+    pub(crate) fn emit_global_write(
+        &mut self,
+        global_name: String,
+        target_ty: &Ty,
+        rval_local: Local,
+    ) -> Local {
+        let store_local = if &self.locals[rval_local.0 as usize] != target_ty {
+            let coerced = self.new_local(target_ty.clone());
+            self.push_stmt(Statement::Assign(
+                Lvalue::Local(coerced),
+                Rvalue::Use(rval_local),
+            ));
+            self.retain_if_rc(coerced);
+            coerced
+        } else {
+            rval_local
+        };
+        if Self::is_owned_field_rc_ty(target_ty) {
+            self.push_stmt(Statement::Retain(Lvalue::Local(store_local)));
+        }
+        self.push_stmt(Statement::GlobalWrite(global_name, store_local));
+        store_local
     }
 
     fn coerce_optional_args(&mut self, param_tys: &[Ty], arg_locals: &mut [Local]) {
