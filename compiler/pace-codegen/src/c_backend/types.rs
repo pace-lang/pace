@@ -7,6 +7,10 @@ impl CGenerator {
         matches!(ty, Ty::Struct(_) | Ty::Enum(_) | Ty::Float)
     }
 
+    pub(super) fn is_freshly_boxed_in_collection(ty: &Ty) -> bool {
+        Self::is_boxed_collection_ty(ty) || Self::is_primitive_opt(ty).is_some()
+    }
+
     pub(super) fn emit_box_for_collection(&self, local: pace_mir::Local, ty: &Ty) -> String {
         if let Some(opt_name) = Self::is_primitive_opt(ty) {
             if opt_name == "PaceOptFloat" {
@@ -16,7 +20,7 @@ impl CGenerator {
                 );
             }
             return format!(
-                "(_{}.has_value ? (void*)(intptr_t)_{}.value : NULL)",
+                "(_{}.has_value ? memcpy(pace_alloc(sizeof(long long), NULL), &_{}.value, sizeof(long long)) : NULL)",
                 local.0, local.0
             );
         }

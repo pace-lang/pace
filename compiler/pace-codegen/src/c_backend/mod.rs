@@ -50,8 +50,15 @@ impl CGenerator {
         self.output.push_str("typedef struct PaceOptFloat { int has_value; double value; } PaceOptFloat;\n");
         self.output.push_str("typedef struct PaceOptBool { int has_value; long long value; } PaceOptBool;\n");
         self.output.push_str("static inline PaceOptInt pace_opt_int_from_ptr(void* p) { return p ? (PaceOptInt){1, (long long)(intptr_t)p} : (PaceOptInt){0, 0}; }\n");
+        self.output.push_str("static inline PaceOptInt pace_opt_int_from_boxed_ptr(void* p) { return p ? (PaceOptInt){1, *(long long*)p} : (PaceOptInt){0, 0}; }\n");
         self.output.push_str("static inline PaceOptFloat pace_opt_float_from_ptr(void* p) { return p ? (PaceOptFloat){1, *(double*)p} : (PaceOptFloat){0, 0}; }\n");
-        self.output.push_str("static inline PaceOptBool pace_opt_bool_from_ptr(void* p) { return p ? (PaceOptBool){1, (long long)(intptr_t)p} : (PaceOptBool){0, 0}; }\n\n");
+        self.output.push_str("static inline PaceOptBool pace_opt_bool_from_ptr(void* p) { return p ? (PaceOptBool){1, (long long)(intptr_t)p} : (PaceOptBool){0, 0}; }\n");
+        self.output.push_str("static inline PaceOptBool pace_opt_bool_from_boxed_ptr(void* p) { return p ? (PaceOptBool){1, *(long long*)p} : (PaceOptBool){0, 0}; }\n");
+        self.output.push_str("static inline void pace_list_push_take(struct PaceList* l, void* p) { pace_list_push(l, p); pace_release(p); }\n");
+        self.output.push_str("static inline void pace_list_set_take(struct PaceList* l, long long i, void* p) { pace_list_set(l, i, p); pace_release(p); }\n");
+        self.output.push_str("static inline void pace_list_insert_take(struct PaceList* l, long long i, void* p) { pace_list_insert(l, i, p); pace_release(p); }\n");
+        self.output.push_str("static inline void pace_map_set_int_take(struct PaceMap* m, long long k, void* p) { pace_map_set_int(m, k, p); pace_release(p); }\n");
+        self.output.push_str("static inline void pace_map_set_str_take(struct PaceMap* m, struct PaceString* k, void* p) { pace_map_set_str(m, k, p); pace_release(p); }\n\n");
 
         for func in &program.functions {
             if let Some(env_layout) = &func.env_layout {

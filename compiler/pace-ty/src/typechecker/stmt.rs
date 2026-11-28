@@ -82,7 +82,14 @@ impl TypeChecker {
                 } => {
                     let mut ty = if let Some(val) = value {
                         self.initialized_bindings.insert(*id);
-                        let inferred = self.check_expr(val)?;
+                        let expected_val_ty = explicit_ty
+                            .as_ref()
+                            .and_then(|t| self.resolve_type(t).ok());
+                        let prev_expected = self.current_expected_ty.take();
+                        self.current_expected_ty = expected_val_ty;
+                        let res = self.check_expr(val);
+                        self.current_expected_ty = prev_expected;
+                        let inferred = res?;
                         if explicit_ty.is_none() && inferred != Ty::Void {
                             self.inlay_hints.push((*span, format!(": {}", self.display_ty(&inferred))));
                         }

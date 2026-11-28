@@ -8,6 +8,14 @@ use pace_errors::{Diagnostic, ErrorCode};
 use super::TypeChecker;
 
 impl TypeChecker {
+    fn wrap_optional(ty: &Ty) -> Ty {
+        if matches!(ty, Ty::Optional(_)) {
+            ty.clone()
+        } else {
+            Ty::Optional(Box::new(ty.clone()))
+        }
+    }
+
     pub fn check_expr(&mut self, expr: &Expr) -> Result<Ty, String> {
         let res = self.check_expr_inner(expr);
         if let Ok(ty) = &res {
@@ -588,9 +596,9 @@ impl TypeChecker {
                             "__iter" => Ok(Ty::Function(vec![], Box::new(Ty::List(elem.clone())))),
                             "len" => Ok(Ty::Int),
                             "isEmpty" | "isNotEmpty" => Ok(Ty::Bool),
-                            "first" | "last" => Ok(Ty::Optional(elem.clone())),
+                            "first" | "last" => Ok(Self::wrap_optional(elem.as_ref())),
                             "push" | "add" => Ok(Ty::Function(vec![*elem.clone()], Box::new(Ty::Void))),
-                            "pop" => Ok(Ty::Function(vec![], Box::new(Ty::Optional(elem.clone())))),
+                            "pop" => Ok(Ty::Function(vec![], Box::new(Self::wrap_optional(elem.as_ref())))),
                             "get" => Ok(Ty::Function(vec![Ty::Int], elem.clone())),
                             "set" => Ok(Ty::Function(vec![Ty::Int, *elem.clone()], Box::new(Ty::Void))),
                             "insert" => Ok(Ty::Function(vec![Ty::Int, *elem.clone()], Box::new(Ty::Void))),
@@ -626,7 +634,7 @@ impl TypeChecker {
                             "len" => Ok(Ty::Int),
                             "isEmpty" | "isNotEmpty" => Ok(Ty::Bool),
                             "set" => Ok(Ty::Function(vec![*k.clone(), *v.clone()], Box::new(Ty::Void))),
-                            "get" => Ok(Ty::Function(vec![*k.clone()], Box::new(Ty::Optional(v.clone())))),
+                            "get" => Ok(Ty::Function(vec![*k.clone()], Box::new(Self::wrap_optional(v.as_ref())))),
                             "getOrDefault" => Ok(Ty::Function(vec![*k.clone(), *v.clone()], v.clone())),
                             "has" | "containsKey" => Ok(Ty::Function(vec![*k.clone()], Box::new(Ty::Bool))),
                             "remove" => Ok(Ty::Function(vec![*k.clone()], Box::new(Ty::Bool))),
@@ -1760,17 +1768,26 @@ impl TypeChecker {
                 }
             }
             Expr::ListLiteral(elements, _span) => {
+                let expected_elem = if let Some(Ty::List(inner)) = &self.current_expected_ty {
+                    Some((**inner).clone())
+                } else {
+                    None
+                };
                 if elements.is_empty() {
-                    if let Some(Ty::List(inner)) = &self.current_expected_ty {
-                        return Ok(Ty::List(inner.clone()));
+                    if let Some(inner) = expected_elem {
+                        return Ok(Ty::List(Box::new(inner)));
                     }
                     return Ok(Ty::List(Box::new(Ty::Int)));
                 }
 
+                let prev_exp = self.current_expected_ty.take();
+                self.current_expected_ty = expected_elem.clone();
                 let mut first_elem_ty = self.check_expr(&elements[0])?;
+                self.current_expected_ty = prev_exp;
+
                 for elem in &elements[1..] {
                     let prev_exp = self.current_expected_ty.take();
-                    self.current_expected_ty = Some(first_elem_ty.clone());
+                    self.current_expected_ty = expected_elem.clone().or_else(|| Some(first_elem_ty.clone()));
                     let elem_ty = self.check_expr(elem)?;
                     self.current_expected_ty = prev_exp;
                     if let Some(unified) = self.unify_types(&first_elem_ty, &elem_ty) {
@@ -1786,22 +1803,40 @@ impl TypeChecker {
                         );
                     }
                 }
+                if let Some(exp) = expected_elem
+                    && self.is_assignable(&exp, &first_elem_ty)
+                {
+                    return Ok(Ty::List(Box::new(exp)));
+                }
                 Ok(Ty::List(Box::new(first_elem_ty)))
             }
             Expr::MapLiteral(entries, _span) => {
+                let expected_kv = if let Some(Ty::Map(k, v)) = &self.current_expected_ty {
+                    Some(((**k).clone(), (**v).clone()))
+                } else {
+                    None
+                };
                 if entries.is_empty() {
-                    if let Some(Ty::Map(k, v)) = &self.current_expected_ty {
-                        return Ok(Ty::Map(k.clone(), v.clone()));
+                    if let Some((k, v)) = expected_kv {
+                        return Ok(Ty::Map(Box::new(k), Box::new(v)));
                     }
                     return Ok(Ty::Map(Box::new(Ty::String), Box::new(Ty::Int)));
                 }
 
+                let prev_exp = self.current_expected_ty.take();
+                self.current_expected_ty = expected_kv.as_ref().map(|(k, _)| k.clone());
                 let first_k_ty = self.check_expr(&entries[0].0)?;
+                self.current_expected_ty = expected_kv.as_ref().map(|(_, v)| v.clone());
                 let mut first_v_ty = self.check_expr(&entries[0].1)?;
+                self.current_expected_ty = prev_exp;
 
                 for (k, v) in &entries[1..] {
+                    let prev_exp = self.current_expected_ty.take();
+                    self.current_expected_ty = expected_kv.as_ref().map(|(ek, _)| ek.clone());
                     let k_ty = self.check_expr(k)?;
+                    self.current_expected_ty = expected_kv.as_ref().map(|(_, ev)| ev.clone());
                     let v_ty = self.check_expr(v)?;
+                    self.current_expected_ty = prev_exp;
                     if k_ty != first_k_ty {
                         self.reporter.report(
                             Diagnostic::error(format!(
@@ -1824,6 +1859,12 @@ impl TypeChecker {
                             .with_span(v.span()),
                         );
                     }
+                }
+                if let Some((exp_k, exp_v)) = expected_kv
+                    && self.is_assignable(&exp_k, &first_k_ty)
+                    && self.is_assignable(&exp_v, &first_v_ty)
+                {
+                    return Ok(Ty::Map(Box::new(exp_k), Box::new(exp_v)));
                 }
                 Ok(Ty::Map(Box::new(first_k_ty), Box::new(first_v_ty)))
             }
@@ -1873,7 +1914,7 @@ impl TypeChecker {
                                 .with_span(index.span()),
                             );
                         }
-                        Ok(Ty::Optional(v))
+                        Ok(Self::wrap_optional(&v))
                     }
                     other => {
                         self.reporter.report(

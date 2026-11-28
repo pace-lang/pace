@@ -730,5 +730,42 @@ mod tests {
         tc.check_program(&hir)
             .expect("Unannotated closure returning null then int should typecheck");
     }
+
+    #[test]
+    fn test_optional_collection_literal_promotion() {
+        let source = "
+            fn main() {
+                let xs: List<int?> = [0, 1]
+                var bs: List<bool?> = [false, true]
+                let m: Map<string, int?> = {\"z\": 0}
+                println(xs.len + bs.len + m.len)
+            }
+        ";
+        let lexer = Lexer::new(source, pace_span::FileId::DUMMY);
+        let mut parser = Parser::new(lexer);
+        let (ast, diags, _) = parser.parse_program();
+        assert!(diags.is_empty(), "Parse errors: {:?}", diags);
+
+        let mut modules = std::collections::HashMap::new();
+        modules.insert(
+            pace_span::intern("main"),
+            pace_ast::Module {
+                name: pace_span::intern("main"),
+                file_id: pace_span::FileId::DUMMY,
+                declarations: ast,
+                comments: vec![],
+            },
+        );
+        let program = pace_ast::Program {
+            modules,
+            module_order: vec![pace_span::intern("main")],
+            span: pace_span::Span::DUMMY,
+        };
+        let mut lowerer = LoweringContext::new();
+        let hir = lowerer.lower_program(program).expect("HIR lowering failed");
+        let mut tc = TypeChecker::new();
+        tc.check_program(&hir)
+            .expect("Non-empty List<T?> and Map<K, T?> literals should promote T to T?");
+    }
 }
 

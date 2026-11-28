@@ -289,4 +289,70 @@ mod tests {
         assert!(rel_idx < assign_idx);
         assert!(!code.contains("pace_release(g_count);"));
     }
+
+    #[test]
+    fn test_collection_take_boxing_and_opt_zero_helpers() {
+        use pace_mir::Statement;
+
+        let main_body = MirBody {
+            locals: vec![
+                Ty::List(Box::new(Ty::Optional(Box::new(Ty::Int)))),
+                Ty::Int,
+                Ty::Optional(Box::new(Ty::Int)),
+                Ty::Void,
+                Ty::Float,
+                Ty::Map(Box::new(Ty::String), Box::new(Ty::Float)),
+                Ty::String,
+            ],
+            blocks: vec![BasicBlock {
+                statements: vec![
+                    Statement::Assign(
+                        Lvalue::Local(Local(0)),
+                        Rvalue::ListNew(Ty::Optional(Box::new(Ty::Int)), Local(1)),
+                    ),
+                    Statement::Assign(
+                        Lvalue::Local(Local(3)),
+                        Rvalue::BuiltinCall(
+                            "pace_list_push".to_string(),
+                            vec![Local(0), Local(2)],
+                        ),
+                    ),
+                    Statement::Assign(
+                        Lvalue::Local(Local(2)),
+                        Rvalue::ListGet(Local(0), Local(1)),
+                    ),
+                    Statement::Assign(
+                        Lvalue::Local(Local(5)),
+                        Rvalue::MapNew(Ty::String, Ty::Float),
+                    ),
+                    Statement::Assign(
+                        Lvalue::Local(Local(3)),
+                        Rvalue::MapSet(Local(5), Local(6), Local(4)),
+                    ),
+                ],
+                terminator: None,
+            }],
+        };
+
+        let program = MirProgram {
+            functions: vec![],
+            main_body,
+            struct_defs: Default::default(),
+            class_defs: Default::default(),
+            class_vtables: Default::default(),
+            enum_defs: Default::default(),
+            actor_defs: Default::default(),
+            global_vars: vec![],
+        };
+
+        let mut generator = CGenerator::new();
+        let code = generator.generate(&program);
+
+        assert!(code.contains("pace_list_new(_1, (void (*)(void*))pace_release)"));
+        assert!(code.contains("pace_list_push_take(_0,"));
+        assert!(code.contains("pace_alloc(sizeof(long long), NULL)"));
+        assert!(code.contains("pace_opt_int_from_boxed_ptr(pace_list_get(_0, _1))"));
+        assert!(code.contains("pace_map_new(16, 1, (void (*)(void*))pace_release)"));
+        assert!(code.contains("pace_map_set_str_take(_5, _6,"));
+    }
 }

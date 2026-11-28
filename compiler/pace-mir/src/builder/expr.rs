@@ -518,7 +518,7 @@ impl<'a> MirBuilder<'a> {
                                 Lvalue::Local(cond),
                                 Rvalue::BinaryOp(pace_ast::BinaryOp::Gt, len_local, zero),
                             ));
-                            let res = self.new_local(Ty::Optional(elem_ty.clone()));
+                            let res = self.new_local(Self::wrap_optional(elem_ty));
                             let then_bb = self.new_block();
                             let else_bb = self.new_block();
                             let merge_bb = self.new_block();
@@ -934,6 +934,7 @@ impl<'a> MirBuilder<'a> {
                                     self.current_expected_ty = Some(*elem_ty.clone());
                                     let arg_local = self.build_expr(&args[0].expr);
                                     self.current_expected_ty = prev;
+                                    let arg_local = self.coerce_to_ty(arg_local, elem_ty);
                                     let temp = self.new_local(Ty::Void);
                                     self.push_stmt(Statement::Assign(
                                         Lvalue::Local(temp),
@@ -947,6 +948,7 @@ impl<'a> MirBuilder<'a> {
                                     self.current_expected_ty = Some(*elem_ty.clone());
                                     let val_local = self.build_expr(&args[1].expr);
                                     self.current_expected_ty = prev;
+                                    let val_local = self.coerce_to_ty(val_local, elem_ty);
                                     let temp = self.new_local(Ty::Void);
                                     self.push_stmt(Statement::Assign(
                                         Lvalue::Local(temp),
@@ -1247,7 +1249,7 @@ impl<'a> MirBuilder<'a> {
                                     return res_local;
                                 }
                                 "pop" => {
-                                    let temp = self.new_local(Ty::Optional(elem_ty.clone()));
+                                    let temp = self.new_local(Self::wrap_optional(elem_ty));
                                     self.push_stmt(Statement::Assign(
                                         Lvalue::Local(temp),
                                         Rvalue::BuiltinCall("pace_list_pop".to_string(), vec![obj_local]),
@@ -1472,7 +1474,7 @@ impl<'a> MirBuilder<'a> {
                                     self.current_expected_ty = Some(*k_ty.clone());
                                     let key_local = self.build_expr(&args[0].expr);
                                     self.current_expected_ty = prev;
-                                    let temp = self.new_local(Ty::Optional(v_ty.clone()));
+                                    let temp = self.new_local(Self::wrap_optional(v_ty));
                                     self.push_stmt(Statement::Assign(
                                         Lvalue::Local(temp),
                                         Rvalue::MapGet(obj_local, key_local),
@@ -1486,6 +1488,7 @@ impl<'a> MirBuilder<'a> {
                                     self.current_expected_ty = Some(*v_ty.clone());
                                     let val_local = self.build_expr(&args[1].expr);
                                     self.current_expected_ty = prev;
+                                    let val_local = self.coerce_to_ty(val_local, v_ty);
                                     let temp = self.new_local(Ty::Void);
                                     self.push_stmt(Statement::Assign(
                                         Lvalue::Local(temp),
@@ -2216,14 +2219,16 @@ impl<'a> MirBuilder<'a> {
                     self.current_expected_ty = prev;
 
                     match obj_ty {
-                        Ty::List(_) => {
+                        Ty::List(elem_ty) => {
+                            let val_local = self.coerce_to_ty(val_local, &elem_ty);
                             let dummy = self.new_local(Ty::Void);
                             self.push_stmt(Statement::Assign(
                                 Lvalue::Local(dummy),
                                 Rvalue::ListSet(obj_local, idx_local, val_local),
                             ));
                         }
-                        Ty::Map(_, _) => {
+                        Ty::Map(_, val_ty) => {
+                            let val_local = self.coerce_to_ty(val_local, &val_ty);
                             let dummy = self.new_local(Ty::Void);
                             self.push_stmt(Statement::Assign(
                                 Lvalue::Local(dummy),
@@ -2471,11 +2476,12 @@ impl<'a> MirBuilder<'a> {
                 }
             }
             Expr::ListLiteral(elements, _) => {
-                let elem_ty = if let Some(Ty::List(inner)) = &self.current_expected_ty {
-                    *inner.clone()
-                } else {
-                    Ty::Int
-                };
+                let (has_expected, elem_ty) =
+                    if let Some(Ty::List(inner)) = &self.current_expected_ty {
+                        (true, *inner.clone())
+                    } else {
+                        (false, Ty::Int)
+                    };
                 let cap_val = elements.len().max(4);
                 let cap_local = self.new_local(Ty::Int);
                 self.push_stmt(Statement::Assign(
@@ -2490,8 +2496,26 @@ impl<'a> MirBuilder<'a> {
                     self.current_expected_ty = prev;
                     elem_locals.push(el);
                 }
-                let actual_elem_ty = if !elem_locals.is_empty() {
-                    self.locals[elem_locals[0].0 as usize].clone()
+                let actual_elem_ty = if has_expected {
+                    elem_ty
+                } else if !elem_locals.is_empty() {
+                    let mut inferred = self.locals[elem_locals[0].0 as usize].clone();
+                    for &el in &elem_locals[1..] {
+                        let t = &self.locals[el.0 as usize];
+                        if matches!(&inferred, Ty::Optional(inner) if **inner == Ty::Void)
+                            && !matches!(t, Ty::Optional(inner) if **inner == Ty::Void)
+                        {
+                            inferred = match t {
+                                Ty::Optional(_) => t.clone(),
+                                other => Ty::Optional(Box::new(other.clone())),
+                            };
+                        } else if matches!(t, Ty::Optional(inner) if **inner == Ty::Void)
+                            && !matches!(&inferred, Ty::Optional(_))
+                        {
+                            inferred = Ty::Optional(Box::new(inferred));
+                        }
+                    }
+                    inferred
                 } else {
                     elem_ty
                 };
@@ -2499,9 +2523,10 @@ impl<'a> MirBuilder<'a> {
                 let list_local = self.new_local(list_ty);
                 self.push_stmt(Statement::Assign(
                     Lvalue::Local(list_local),
-                    Rvalue::ListNew(actual_elem_ty, cap_local),
+                    Rvalue::ListNew(actual_elem_ty.clone(), cap_local),
                 ));
                 for el in elem_locals {
+                    let el = self.coerce_to_ty(el, &actual_elem_ty);
                     let dummy = self.new_local(Ty::Void);
                     self.push_stmt(Statement::Assign(
                         Lvalue::Local(dummy),
@@ -2511,11 +2536,12 @@ impl<'a> MirBuilder<'a> {
                 list_local
             }
             Expr::MapLiteral(entries, _) => {
-                let (mut k_ty, mut v_ty) = if let Some(Ty::Map(k, v)) = &self.current_expected_ty {
-                    (*k.clone(), *v.clone())
-                } else {
-                    (Ty::String, Ty::Int)
-                };
+                let (has_expected, mut k_ty, mut v_ty) =
+                    if let Some(Ty::Map(k, v)) = &self.current_expected_ty {
+                        (true, *k.clone(), *v.clone())
+                    } else {
+                        (false, Ty::String, Ty::Int)
+                    };
                 let mut evaluated_entries = Vec::new();
                 for (k, v) in entries {
                     let prev = self.current_expected_ty.take();
@@ -2526,17 +2552,34 @@ impl<'a> MirBuilder<'a> {
                     self.current_expected_ty = prev;
                     evaluated_entries.push((k_local, v_local));
                 }
-                if !evaluated_entries.is_empty() {
+                if !has_expected && !evaluated_entries.is_empty() {
                     k_ty = self.locals[evaluated_entries[0].0.0 as usize].clone();
                     v_ty = self.locals[evaluated_entries[0].1.0 as usize].clone();
+                    for &(_, vl) in &evaluated_entries[1..] {
+                        let t = &self.locals[vl.0 as usize];
+                        if matches!(&v_ty, Ty::Optional(inner) if **inner == Ty::Void)
+                            && !matches!(t, Ty::Optional(inner) if **inner == Ty::Void)
+                        {
+                            v_ty = match t {
+                                Ty::Optional(_) => t.clone(),
+                                other => Ty::Optional(Box::new(other.clone())),
+                            };
+                        } else if matches!(t, Ty::Optional(inner) if **inner == Ty::Void)
+                            && !matches!(&v_ty, Ty::Optional(_))
+                        {
+                            v_ty = Ty::Optional(Box::new(v_ty));
+                        }
+                    }
                 }
                 let map_ty = Ty::Map(Box::new(k_ty.clone()), Box::new(v_ty.clone()));
                 let map_local = self.new_local(map_ty);
                 self.push_stmt(Statement::Assign(
                     Lvalue::Local(map_local),
-                    Rvalue::MapNew(k_ty, v_ty),
+                    Rvalue::MapNew(k_ty.clone(), v_ty.clone()),
                 ));
                 for (k_local, v_local) in evaluated_entries {
+                    let k_local = self.coerce_to_ty(k_local, &k_ty);
+                    let v_local = self.coerce_to_ty(v_local, &v_ty);
                     let dummy = self.new_local(Ty::Void);
                     self.push_stmt(Statement::Assign(
                         Lvalue::Local(dummy),
@@ -2560,7 +2603,7 @@ impl<'a> MirBuilder<'a> {
                         temp
                     }
                     Ty::Map(_, val_ty) => {
-                        let temp = self.new_local(Ty::Optional(val_ty));
+                        let temp = self.new_local(Self::wrap_optional(&val_ty));
                         self.push_stmt(Statement::Assign(
                             Lvalue::Local(temp),
                             Rvalue::MapGet(obj_local, idx_local),
@@ -2608,6 +2651,28 @@ impl<'a> MirBuilder<'a> {
         }
         self.push_stmt(Statement::GlobalWrite(global_name, store_local));
         store_local
+    }
+
+    fn wrap_optional(ty: &Ty) -> Ty {
+        if matches!(ty, Ty::Optional(_)) {
+            ty.clone()
+        } else {
+            Ty::Optional(Box::new(ty.clone()))
+        }
+    }
+
+    fn coerce_to_ty(&mut self, local: Local, target_ty: &Ty) -> Local {
+        if &self.locals[local.0 as usize] != target_ty {
+            let coerced = self.new_local(target_ty.clone());
+            self.push_stmt(Statement::Assign(
+                Lvalue::Local(coerced),
+                Rvalue::Use(local),
+            ));
+            self.retain_if_rc(coerced);
+            coerced
+        } else {
+            local
+        }
     }
 
     fn coerce_optional_args(&mut self, param_tys: &[Ty], arg_locals: &mut [Local]) {
