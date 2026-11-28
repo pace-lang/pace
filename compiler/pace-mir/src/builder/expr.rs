@@ -530,6 +530,7 @@ impl<'a> MirBuilder<'a> {
                                 Lvalue::Local(val),
                                 Rvalue::ListGet(obj_local, idx),
                             ));
+                            self.retain_if_rc(val);
                             self.push_stmt(Statement::Assign(
                                 Lvalue::Local(res),
                                 Rvalue::Use(val),
@@ -597,9 +598,7 @@ impl<'a> MirBuilder<'a> {
                     Lvalue::Local(temp),
                     Rvalue::FieldAccess(obj_local, member.to_string()),
                 ));
-                if matches!(field_ty, Ty::Class(_)) {
-                    self.push_stmt(Statement::Retain(Lvalue::Local(temp))); // MVP: Retain classes when read from fields
-                }
+                self.retain_if_rc(temp);
                 temp
             }
             Expr::Call { callee, args, .. } => {
@@ -1109,6 +1108,7 @@ impl<'a> MirBuilder<'a> {
                                         Lvalue::Local(elem_local),
                                         Rvalue::ListGet(obj_local, idx_local),
                                     ));
+                                    self.retain_if_rc(elem_local);
                                     let call_args = if member == "reduce" {
                                         vec![res_local, elem_local]
                                     } else {
@@ -1211,6 +1211,7 @@ impl<'a> MirBuilder<'a> {
                                     }
 
                                     self.current_block = step_bb;
+                                    self.release_and_zero_if_rc(elem_local);
                                     self.push_stmt(Statement::Assign(
                                         Lvalue::Local(idx_local),
                                         Rvalue::BinaryOp(pace_ast::BinaryOp::Add, idx_local, one_local),
@@ -1244,6 +1245,7 @@ impl<'a> MirBuilder<'a> {
                                         Lvalue::Local(temp),
                                         Rvalue::ListGet(obj_local, idx_local),
                                     ));
+                                    self.retain_if_rc(temp);
                                     return temp;
                                 }
                                 "set" => {
@@ -1324,6 +1326,7 @@ impl<'a> MirBuilder<'a> {
                                         Lvalue::Local(val_local),
                                         Rvalue::MapGet(obj_local, key_local),
                                     ));
+                                    self.retain_if_rc(val_local);
                                     self.push_stmt(Statement::Assign(
                                         Lvalue::Local(res_local),
                                         Rvalue::Use(val_local),
@@ -1338,6 +1341,7 @@ impl<'a> MirBuilder<'a> {
                                     self.blocks[self.current_block.0 as usize].terminator =
                                         Some(Terminator::Goto(merge_bb));
                                     self.current_block = merge_bb;
+                                    self.retain_if_rc(res_local);
                                     return res_local;
                                 }
                                 "values" => {
@@ -1393,16 +1397,20 @@ impl<'a> MirBuilder<'a> {
                                         Lvalue::Local(k_local),
                                         Rvalue::ListGet(keys_list, idx_local),
                                     ));
+                                    self.retain_if_rc(k_local);
                                     let v_local = self.new_local(*v_ty.clone());
                                     self.push_stmt(Statement::Assign(
                                         Lvalue::Local(v_local),
                                         Rvalue::MapGet(obj_local, k_local),
                                     ));
+                                    self.retain_if_rc(v_local);
                                     let dummy = self.new_local(Ty::Void);
                                     self.push_stmt(Statement::Assign(
                                         Lvalue::Local(dummy),
                                         Rvalue::Call(fn_local, vec![k_local, v_local]),
                                     ));
+                                    self.release_and_zero_if_rc(v_local);
+                                    self.release_and_zero_if_rc(k_local);
                                     self.push_stmt(Statement::Assign(
                                         Lvalue::Local(idx_local),
                                         Rvalue::BinaryOp(pace_ast::BinaryOp::Add, idx_local, one_local),
@@ -2494,6 +2502,7 @@ impl<'a> MirBuilder<'a> {
                             Lvalue::Local(temp),
                             Rvalue::ListGet(obj_local, idx_local),
                         ));
+                        self.retain_if_rc(temp);
                         temp
                     }
                     Ty::Map(_, val_ty) => {

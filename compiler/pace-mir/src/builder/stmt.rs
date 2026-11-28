@@ -26,7 +26,7 @@ impl<'a> MirBuilder<'a> {
                             Lvalue::Local(var_local),
                             Rvalue::Use(rval_local),
                         ));
-                        if matches!(var_ty, Ty::Class(_) | Ty::List(_) | Ty::Map(_, _) | Ty::Set(_) | Ty::StringBuilder) {
+                        if Self::is_rc_ty(&var_ty) {
                             self.push_stmt(Statement::Retain(Lvalue::Local(var_local)));
                         }
                     } else {
@@ -47,7 +47,7 @@ impl<'a> MirBuilder<'a> {
                         let rval_local = self.build_expr(val);
                         self.current_expected_ty = prev;
                         if is_boxed {
-                            if matches!(var_ty, Ty::Class(_) | Ty::List(_) | Ty::Map(_, _) | Ty::Set(_) | Ty::StringBuilder) {
+                            if Self::is_rc_ty(&var_ty) {
                                 self.push_stmt(Statement::Retain(Lvalue::Local(rval_local)));
                             }
                             let cell_local = self.new_local(Ty::Optional(Box::new(Ty::Void)));
@@ -63,7 +63,7 @@ impl<'a> MirBuilder<'a> {
                                 Lvalue::Local(var_local),
                                 Rvalue::Use(rval_local),
                             ));
-                            if matches!(var_ty, Ty::Class(_) | Ty::List(_) | Ty::Map(_, _) | Ty::Set(_) | Ty::StringBuilder) {
+                            if Self::is_rc_ty(&var_ty) {
                                 self.push_stmt(Statement::Retain(Lvalue::Local(var_local)));
                             }
                         }

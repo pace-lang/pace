@@ -106,4 +106,91 @@ mod tests {
             _ => panic!("Expected Return(_5)"),
         }
     }
+
+    #[test]
+    fn test_list_index_and_rc_field_access_retain() {
+        let mut class_defs = HashMap::new();
+        class_defs.insert(
+            HirId(10),
+            vec![pace_ty::ResolvedField {
+                name: "items".to_string(),
+                ty: pace_ty::Ty::List(Box::new(pace_ty::Ty::Int)),
+                is_mut: false,
+                is_private: false,
+            }],
+        );
+        let mut local_types = HashMap::new();
+        local_types.insert(HirId(1), pace_ty::Ty::List(Box::new(pace_ty::Ty::Class(HirId(10)))));
+        local_types.insert(HirId(2), pace_ty::Ty::Class(HirId(10)));
+
+        let expr_idx = pace_hir::Expr::Index {
+            target: Box::new(pace_hir::Expr::Ident(
+                HirId(1),
+                pace_span::intern("xs"),
+                None,
+                pace_span::Span::DUMMY,
+            )),
+            index: Box::new(pace_hir::Expr::IntLiteral(
+                "0".to_string(),
+                pace_span::Span::DUMMY,
+            )),
+            span: pace_span::Span::DUMMY,
+        };
+        let expr_field = pace_hir::Expr::MemberAccess {
+            object: Box::new(pace_hir::Expr::Ident(
+                HirId(2),
+                pace_span::intern("h"),
+                None,
+                pace_span::Span::DUMMY,
+            )),
+            member: pace_span::intern("items"),
+            span: pace_span::Span::DUMMY,
+        };
+
+        let struct_defs = HashMap::new();
+        let class_vtables = HashMap::new();
+        let enum_defs = HashMap::new();
+        let global_env = HashMap::new();
+        let named_types = HashMap::new();
+        let static_fields_env = HashMap::new();
+        let methods_env = HashMap::new();
+        let class_parents = HashMap::new();
+        let global_functions_env = HashMap::new();
+        let global_vars_env = HashMap::new();
+        let resolved_global_names = HashMap::new();
+
+        let mut builder = MirBuilder::new(
+            HashMap::new(),
+            &struct_defs,
+            &class_defs,
+            &class_vtables,
+            &enum_defs,
+            &global_env,
+            &local_types,
+            &named_types,
+            &static_fields_env,
+            &methods_env,
+            &class_parents,
+            &global_functions_env,
+            &global_vars_env,
+            &resolved_global_names,
+        );
+        builder.locals.push(pace_ty::Ty::List(Box::new(pace_ty::Ty::Class(HirId(10)))));
+        builder.locals.push(pace_ty::Ty::Class(HirId(10)));
+        builder.hir_to_local.insert(HirId(1), Local(0));
+        builder.hir_to_local.insert(HirId(2), Local(1));
+
+        let indexed = builder.build_expr(&expr_idx);
+        let field_read = builder.build_expr(&expr_field);
+        let stmts = &builder.blocks[0].statements;
+
+        assert!(stmts.iter().any(|s| matches!(
+            s,
+            Statement::Retain(Lvalue::Local(l)) if *l == indexed
+        )));
+        assert!(stmts.iter().any(|s| matches!(
+            s,
+            Statement::Retain(Lvalue::Local(l)) if *l == field_read
+        )));
+    }
 }

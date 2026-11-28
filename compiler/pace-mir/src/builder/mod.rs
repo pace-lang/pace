@@ -141,9 +141,32 @@ impl<'a> MirBuilder<'a> {
         }
     }
 
+    pub(super) fn is_rc_ty(ty: &Ty) -> bool {
+        matches!(
+            ty,
+            Ty::Class(_) | Ty::List(_) | Ty::Map(_, _) | Ty::Set(_) | Ty::StringBuilder
+        )
+    }
+
+    pub(super) fn retain_if_rc(&mut self, local: Local) {
+        if Self::is_rc_ty(&self.locals[local.0 as usize]) {
+            self.push_stmt(Statement::Retain(Lvalue::Local(local)));
+        }
+    }
+
+    pub(super) fn release_and_zero_if_rc(&mut self, local: Local) {
+        if Self::is_rc_ty(&self.locals[local.0 as usize]) {
+            self.push_stmt(Statement::Release(Lvalue::Local(local)));
+            self.push_stmt(Statement::Assign(
+                Lvalue::Local(local),
+                Rvalue::Constant(Constant::Int("0".to_string())),
+            ));
+        }
+    }
+
     pub fn new_local(&mut self, ty: Ty) -> Local {
         let l = Local(self.locals.len() as u32);
-        let is_rc = matches!(ty, Ty::Class(_) | Ty::List(_) | Ty::Map(_, _) | Ty::Set(_) | Ty::StringBuilder);
+        let is_rc = Self::is_rc_ty(&ty);
         self.locals.push(ty);
         if is_rc && self.scope_stack.len() > 1 {
             self.scope_stack.last_mut().unwrap().push(l);
@@ -186,7 +209,7 @@ impl<'a> MirBuilder<'a> {
             if let Some(Terminator::Return(ret_local)) = block.terminator {
                 for (i, ty) in self.locals.iter().enumerate() {
                     let local = Local(i as u32);
-                    if matches!(ty, Ty::Class(_) | Ty::List(_) | Ty::Map(_, _) | Ty::Set(_) | Ty::StringBuilder)
+                    if Self::is_rc_ty(ty)
                         && local != ret_local
                         && !params.contains(&local)
                         && !self.scope_managed_locals.contains(&local)

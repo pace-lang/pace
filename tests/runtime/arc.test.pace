@@ -42,6 +42,14 @@ fn makeHolder() -> Holder {
     return Holder(pt: pt)
 }
 
+class ListHolder {
+    items: List<int>
+}
+
+fn getItemsLen(lh: ListHolder) -> int {
+    return lh.items.len
+}
+
 fn useBox(b2: Box) {
     println(b2.val)
 }
@@ -62,4 +70,38 @@ fn main() {
 
     let h = makeHolder()
     assert(h.pt.x == 7 && h.pt.y == 8, "trivial class escaping through wrapper constructor")
+
+    // List<Class> indexing, for-in iteration, get, first/last, and higher-order callbacks
+    let boxes = [Box(10), Box(20), Box(30)]
+    var sum = 0
+    for b in boxes {
+        sum = sum + b.val
+    }
+    assert(sum == 60, "for-in over List<Class>")
+    assert(boxes[0].val == 10 && boxes.get(1).val == 20, "index and get on List<Class>")
+    assert((boxes.first?.val ?? -1) == 10 && (boxes.last?.val ?? -1) == 30, "first and last on List<Class>")
+    var hoSum = 0
+    boxes.forEach((b: Box) => {
+        hoSum = hoSum + b.val
+    })
+    assert(hoSum == 60, "forEach over List<Class>")
+
+    // Non-Class RC field reads (List<int> field read without UAF)
+    let rawItems = [10, 20, 30]
+    let lh = ListHolder(items: rawItems)
+    assert(getItemsLen(lh) == 3, "first read of List field")
+    assert(getItemsLen(lh) == 3, "second read of List field")
+    assert(lh.items[0] == 10, "List field index still valid")
+
+    // Map<string, Class> getOrDefault and forEach
+    let boxMap: Map<string, Box> = {"a": Box(11), "b": Box(22)}
+    let gotA = boxMap.getOrDefault("a", Box(99))
+    let gotMissing = boxMap.getOrDefault("z", Box(99))
+    assert(gotA.val == 11 && gotMissing.val == 99, "Map.getOrDefault with Class values")
+    var mapSum = 0
+    boxMap.forEach((_k: string, v: Box) => {
+        mapSum = mapSum + v.val
+    })
+    assert(mapSum == 33, "Map.forEach with Class values")
+    assert(boxMap.getOrDefault("a", Box(0)).val == 11, "Map entry preserved after forEach")
 }
