@@ -62,7 +62,7 @@ pub struct Package {
     pub repository: Option<String>,
 }
 
-fn validate_package_name(name: &str) -> Result<(), String> {
+pub fn validate_package_name(name: &str) -> Result<(), String> {
     if name.len() < 2 || name.len() > 64 {
         return Err("Package name must be between 2 and 64 characters long".into());
     }
@@ -77,6 +77,30 @@ fn validate_package_name(name: &str) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// Validates a safe single path segment for cache directories / URLs.
+pub fn validate_safe_cache_key(name: &str, version: &str) -> Result<(), String> {
+    validate_package_name(name)?;
+    semver::Version::parse(version)
+        .map_err(|e| format!("Invalid SemVer version '{}': {}", version, e))?;
+    if version.contains('/') || version.contains('\\') || version.contains("..") {
+        return Err(format!("Unsafe version string '{}'", version));
+    }
+    Ok(())
+}
+
+/// Returns the user's Pace home directory (`~/.pace`) consistently across platforms.
+pub fn pace_home_dir() -> Result<PathBuf, String> {
+    if let Ok(override_dir) = std::env::var("PACE_HOME")
+        && !override_dir.trim().is_empty()
+    {
+        return Ok(PathBuf::from(override_dir));
+    }
+    dirs::home_dir()
+        .or_else(home::home_dir)
+        .map(|h| h.join(".pace"))
+        .ok_or_else(|| "Could not determine home directory (set HOME or PACE_HOME)".to_string())
 }
 
 pub fn scaffold_project(path: &str, is_lib: bool) -> Result<(), String> {
@@ -113,7 +137,7 @@ pub fn scaffold_project(path: &str, is_lib: bool) -> Result<(), String> {
     fs::write(project_dir.join("pace.toml"), toml_content)
         .map_err(|e| format!("Failed to write pace.toml: {}", e))?;
 
-    let gitignore_content = "/build\n/pace.lock\n/.pace\n";
+    let gitignore_content = "/build\n/target\n/pace.lock\n/.pace\n";
     fs::write(project_dir.join(".gitignore"), gitignore_content)
         .map_err(|e| format!("Failed to write .gitignore: {}", e))?;
 

@@ -106,6 +106,7 @@ fn get_virtual_stdlib_module(name: &str) -> Option<&'static str> {
 fn parse_file_and_imports(
     file_path: &Path,
     module_name_opt: Option<String>,
+    current_pkg: Option<&str>,
     visited: &mut std::collections::HashMap<PathBuf, String>,
     modules: &mut std::collections::HashMap<pace_span::Symbol, pace_ast::Module>,
     deps: &mut DependencyGraph,
@@ -185,7 +186,7 @@ fn parse_file_and_imports(
         if let pace_ast::Decl::Import { path, .. } = &decl {
             let first_ident = &path[0].name;
 
-            // Try to resolve logically
+            // Try to resolve locally relative to current file
             let mut import_path = file_path
                 .parent()
                 .ok_or_else(|| format!("Invalid file path: {:?}", file_path))?
@@ -197,10 +198,25 @@ fn parse_file_and_imports(
                     import_path.push(ident.name);
                 }
             }
+            if !import_path.exists() {
+                let mut lib_fallback = file_path
+                    .parent()
+                    .ok_or_else(|| format!("Invalid file path: {:?}", file_path))?
+                    .to_path_buf();
+                for ident in path.iter() {
+                    lib_fallback.push(ident.name);
+                }
+                lib_fallback.push("lib.pace");
+                if lib_fallback.exists() {
+                    import_path = lib_fallback;
+                }
+            }
 
+            let mut target_pkg: Option<String> = None;
             if !import_path.exists()
                 && let Some(pkg_path) = dependencies.get(&first_ident.to_string())
             {
+                target_pkg = Some(first_ident.to_string());
                 let mut resolved_path = pkg_path.join("src");
                 for (i, ident) in path.iter().skip(1).enumerate() {
                     if i == path.len() - 2 {
@@ -211,15 +227,26 @@ fn parse_file_and_imports(
                 }
                 if path.len() == 1 {
                     resolved_path.push("lib.pace");
+                } else if !resolved_path.exists() {
+                    let mut sub_lib = pkg_path.join("src");
+                    for ident in path.iter().skip(1) {
+                        sub_lib.push(ident.name);
+                    }
+                    sub_lib.push("lib.pace");
+                    if sub_lib.exists() {
+                        resolved_path = sub_lib;
+                    }
                 }
                 import_path = resolved_path;
             }
 
+            let mut is_stdlib_import = false;
             if !import_path.exists()
                 && path.len() == 1
                 && get_virtual_stdlib_module(first_ident.as_str()).is_some()
             {
                 import_path = PathBuf::from(format!("__pace_std__/{}.pace", first_ident));
+                is_stdlib_import = true;
             } else if !import_path.exists() {
                 return Err(format!(
                     "Could not resolve import {:?} (tried {})",
@@ -231,14 +258,31 @@ fn parse_file_and_imports(
                 ));
             }
 
-            let imported_module_name = path
+            let base_imported_name = path
                 .iter()
                 .map(|i| i.name.as_str())
                 .collect::<Vec<_>>()
                 .join("_");
+            let next_pkg: Option<&str> = if is_stdlib_import {
+                None
+            } else if target_pkg.is_some() {
+                target_pkg.as_deref()
+            } else {
+                current_pkg
+            };
+            let imported_module_name = if target_pkg.is_none()
+                && !is_stdlib_import
+                && let Some(pkg) = current_pkg
+            {
+                format!("{}__{}", pkg, base_imported_name)
+            } else {
+                base_imported_name.clone()
+            };
+
             let actual_imported_mod = parse_file_and_imports(
                 &import_path,
                 Some(imported_module_name.clone()),
+                next_pkg,
                 visited,
                 modules,
                 deps,
@@ -248,7 +292,7 @@ fn parse_file_and_imports(
                 all_diags,
             )?;
             deps.add_edge(module_name.clone(), actual_imported_mod.clone());
-            if actual_imported_mod != imported_module_name
+            if actual_imported_mod != base_imported_name
                 && let Some(pace_ast::Decl::Import { path, .. }) = module_decls.last_mut()
             {
                 let span = path.first().map(|i| i.span).unwrap_or(pace_span::Span::DUMMY);
@@ -297,6 +341,7 @@ pub fn analyze_workspace(
 
     parse_file_and_imports(
         file_path,
+        None,
         None,
         &mut visited,
         &mut modules,

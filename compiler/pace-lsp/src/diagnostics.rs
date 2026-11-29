@@ -104,6 +104,11 @@ impl Backend {
 
         let mut dependencies = std::collections::HashMap::new();
         if let Some(manifest_path) = pace_pkg::find_manifest(&file_path) {
+            if let Ok(toml) = pace_pkg::parse_manifest(&manifest_path)
+                && let Some(root) = manifest_path.parent()
+            {
+                dependencies.insert(toml.package.name.clone(), root.to_path_buf());
+            }
             if let Some(root) = manifest_path.parent() {
                 let lockfile_path = root.join("pace.lock");
                 if let Ok(lock) = pace_pkg::resolve::DependencyResolver::read_lockfile(&lockfile_path) {

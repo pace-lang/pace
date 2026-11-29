@@ -98,7 +98,11 @@ enum Commands {
     /// List outdated dependencies
     Outdated,
     /// Publish the package
-    Publish,
+    Publish {
+        /// Validate, typecheck, and bundle without uploading to the registry
+        #[arg(long, short = 'n')]
+        dry_run: bool,
+    },
     /// Login to the registry
     Login {
         /// Authentication token
@@ -175,7 +179,7 @@ async fn execute_build_or_run(
         {
             resolver.load_lock(lock);
         }
-        let lock = resolver.resolve(&toml).await?;
+        let lock = resolver.resolve_from_dir(&toml, &root, true).await?;
         resolver.write_lockfile(&lockfile_path, &lock)?;
 
         let main_file = root.join("src/main.pace");
@@ -191,30 +195,39 @@ async fn execute_build_or_run(
         };
 
         let cache = pace_pkg::cache::CacheManager::new();
-        let mut dependencies = std::collections::HashMap::new();
-        for (pkg_name, pkg_info) in &lock.packages {
-            let mut pkg_path = cache.get_package_path(pkg_name, &pkg_info.version);
-            if let Some(source) = &pkg_info.source {
-                if source.starts_with("local+") {
-                    let local_path = source
-                        .strip_prefix("local+")
-                        .ok_or("Invalid local+ prefix")?;
-                    pkg_path = root.join(local_path);
-                } else if !pkg_path.exists() {
-                    // Automatically download if missing from cache
-                    if let Some(checksum) = &pkg_info.checksum {
-                        println!("Downloading {} v{}...", pkg_name, pkg_info.version);
-                        if let Err(e) = cache
-                            .download_and_extract(pkg_name, &pkg_info.version, checksum)
-                            .await
-                        {
-                            eprintln!(
-                                "Warning: Failed to download {}. You may be offline, and this package is not in your local cache. Error: {}",
-                                pkg_name, e
-                            );
-                        }
+        if let Err(e) = pace_pkg::commands::download_lock_packages(&cache, &lock).await {
+            // Check if all required packages are already present in cache (offline mode)
+            let mut missing = Vec::new();
+            for (pkg_name, pkg_info) in &lock.packages {
+                if !pkg_info
+                    .source
+                    .as_deref()
+                    .is_some_and(|s| s.starts_with("local+"))
+                {
+                    let p = cache.get_package_path(pkg_name, &pkg_info.version);
+                    if !p.join("pace.toml").is_file() {
+                        missing.push(pkg_name.clone());
                     }
                 }
+            }
+            if !missing.is_empty() {
+                return Err(format!(
+                    "Failed to download dependencies ({}): {}",
+                    missing.join(", "),
+                    e
+                ));
+            }
+            eprintln!("warning: {}; using cached packages", e);
+        }
+
+        let mut dependencies = std::collections::HashMap::new();
+        dependencies.insert(toml.package.name.clone(), root.clone());
+        for (pkg_name, pkg_info) in &lock.packages {
+            let mut pkg_path = cache.get_package_path(pkg_name, &pkg_info.version);
+            if let Some(source) = &pkg_info.source
+                && let Some(local_path) = source.strip_prefix("local+")
+            {
+                pkg_path = root.join(local_path);
             }
             dependencies.insert(pkg_name.clone(), pkg_path);
         }
@@ -279,51 +292,71 @@ fn execute_fmt(file: Option<String>, write: bool) -> Result<(), String> {
     }
 }
 
-async fn resolve_package_deps_for_dir(
-    dir: &Path,
-) -> std::collections::HashMap<String, PathBuf> {
+async fn resolve_package_deps_for_root(
+    root: &Path,
+) -> Result<std::collections::HashMap<String, PathBuf>, String> {
     let mut deps = std::collections::HashMap::new();
+    let toml_path = root.join("pace.toml");
+    let toml = pace_pkg::parse_manifest(&toml_path)?;
 
-    let mut curr = Some(dir);
-    let mut manifest_dir = None;
-    while let Some(d) = curr {
-        if d.join("pace.toml").exists() {
-            manifest_dir = Some(d);
-            break;
-        }
-        curr = d.parent();
+    let req = semver::VersionReq::parse(&toml.environment.sdk)
+        .map_err(|_| format!("Invalid SDK version requirement: {}", toml.environment.sdk))?;
+    let compiler_version = semver::Version::parse(env!("CARGO_PKG_VERSION"))
+        .unwrap_or_else(|_| semver::Version::new(0, 1, 0));
+    if !req.matches(&compiler_version) {
+        return Err(format!(
+            "The current project requires Pace SDK version {}, but you are using {}",
+            toml.environment.sdk, compiler_version
+        ));
     }
 
-    if let Some(root) = manifest_dir {
-        let toml_path = root.join("pace.toml");
-        if let Ok(toml) = pace_pkg::parse_manifest(&toml_path) {
-            deps.insert(toml.package.name.clone(), root.to_path_buf());
+    deps.insert(toml.package.name.clone(), root.to_path_buf());
 
-            let mut resolver = pace_pkg::resolve::DependencyResolver::new();
-            let lockfile_path = root.join("pace.lock");
-            if lockfile_path.exists()
-                && let Ok(lock) =
-                    pace_pkg::resolve::DependencyResolver::read_lockfile(&lockfile_path)
+    let mut resolver = pace_pkg::resolve::DependencyResolver::new();
+    let lockfile_path = root.join("pace.lock");
+    if lockfile_path.exists()
+        && let Ok(lock) = pace_pkg::resolve::DependencyResolver::read_lockfile(&lockfile_path)
+    {
+        resolver.load_lock(lock);
+    }
+    let lock = resolver.resolve_from_dir(&toml, root, true).await?;
+    resolver.write_lockfile(&lockfile_path, &lock)?;
+
+    let cache = pace_pkg::cache::CacheManager::new();
+    if let Err(e) = pace_pkg::commands::download_lock_packages(&cache, &lock).await {
+        let mut missing = Vec::new();
+        for (name, info) in &lock.packages {
+            if !info
+                .source
+                .as_deref()
+                .is_some_and(|s| s.starts_with("local+"))
             {
-                resolver.load_lock(lock);
-            }
-            if let Ok(lock) = resolver.resolve(&toml).await {
-                let cache = pace_pkg::cache::CacheManager::new();
-                for (name, info) in &lock.packages {
-                    let mut path = cache.get_package_path(name, &info.version);
-                    if let Some(source) = &info.source {
-                        if source.starts_with("local+") {
-                            if let Some(local_path) = source.strip_prefix("local+") {
-                                path = root.join(local_path);
-                            }
-                        }
-                    }
-                    deps.insert(name.clone(), path);
+                let p = cache.get_package_path(name, &info.version);
+                if !p.join("pace.toml").is_file() {
+                    missing.push(name.clone());
                 }
             }
         }
+        if !missing.is_empty() {
+            return Err(format!(
+                "Failed to download test dependencies ({}): {}",
+                missing.join(", "),
+                e
+            ));
+        }
+        eprintln!("warning: {}; using cached packages", e);
     }
-    deps
+
+    for (name, info) in &lock.packages {
+        let mut path = cache.get_package_path(name, &info.version);
+        if let Some(source) = &info.source
+            && let Some(local_path) = source.strip_prefix("local+")
+        {
+            path = root.join(local_path);
+        }
+        deps.insert(name.clone(), path);
+    }
+    Ok(deps)
 }
 
 async fn execute_test(filter: Option<String>, fail_fast: bool) -> Result<(), String> {
@@ -402,9 +435,13 @@ async fn execute_test(filter: Option<String>, fail_fast: bool) -> Result<(), Str
 
     for test_file in &test_files {
         let test_dir = test_file.parent().unwrap_or(&current_dir);
-        if !package_deps_cache.contains_key(test_dir) {
-            let d = resolve_package_deps_for_dir(test_dir).await;
-            package_deps_cache.insert(test_dir.to_path_buf(), d);
+        if let Some(manifest_path) = pace_pkg::find_manifest(test_dir)
+            && let Some(manifest_root) = manifest_path.parent()
+        {
+            if !package_deps_cache.contains_key(manifest_root) {
+                let d = resolve_package_deps_for_root(manifest_root).await?;
+                package_deps_cache.insert(manifest_root.to_path_buf(), d);
+            }
         }
     }
 
@@ -426,9 +463,9 @@ async fn execute_test(filter: Option<String>, fail_fast: bool) -> Result<(), Str
             .to_string_lossy()
             .to_string();
         let test_dir = test_file.parent().unwrap_or(&current_dir);
-        let deps = package_deps_cache
-            .get(test_dir)
-            .cloned()
+        let deps = pace_pkg::find_manifest(test_dir)
+            .and_then(|p| p.parent().map(|r| r.to_path_buf()))
+            .and_then(|root| package_deps_cache.get(&root).cloned())
             .unwrap_or_default();
         let test_out_dir = output_dir.join(format!("test_{}", idx));
         let test_file = test_file.clone();
@@ -599,8 +636,12 @@ async fn main() {
                 fatal_exit(format!("Error: {}", e));
             }
         }
-        Commands::Publish => {
-            if let Err(e) = pace_pkg::commands::publish().await {
+        Commands::Publish { dry_run } => {
+            println!("Verifying package build before publishing...");
+            if let Err(e) = execute_build_or_run(None, false, false, true).await {
+                fatal_exit(format!("Pre-publish verification failed: {}", e));
+            }
+            if let Err(e) = pace_pkg::commands::publish_with_options(dry_run).await {
                 fatal_exit(format!("Error: {}", e));
             }
         }
