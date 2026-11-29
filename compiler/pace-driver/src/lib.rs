@@ -131,7 +131,10 @@ fn parse_file_and_imports(
         get_virtual_stdlib_module(vname)
             .ok_or_else(|| format!("Unknown virtual stdlib module: {}", vname))?
             .to_string()
-    } else if let Some(text) = overrides.get(file_path) {
+    } else if let Some(text) = overrides
+        .get(file_path)
+        .or_else(|| overrides.get(&canonical))
+    {
         text.clone()
     } else {
         fs::read_to_string(file_path)
@@ -369,6 +372,197 @@ pub fn analyze_workspace(
     Ok((ast, source_map, all_diags))
 }
 
+#[derive(Debug)]
+pub struct ContextAnalysis {
+    pub program: pace_ast::Program,
+    pub source_map: pace_span::SourceMap,
+    pub diagnostics: Vec<pace_errors::Diagnostic>,
+    pub entry_path: PathBuf,
+    pub is_lib: bool,
+}
+
+/// Resolves a filesystem path to its `FileId` inside `source_map`, handling relative paths and symlinks.
+pub fn find_file_id_in_source_map(
+    source_map: &pace_span::SourceMap,
+    file_path: &Path,
+) -> Option<pace_span::FileId> {
+    if let Some(id) = source_map.get_file_id(&file_path.display().to_string()) {
+        return Some(id);
+    }
+    let canonical_target = file_path.canonicalize().ok()?;
+    for (id, path_str) in source_map.iter_files() {
+        if !path_str.starts_with("__pace_std__/")
+            && Path::new(path_str).canonicalize().ok().as_ref() == Some(&canonical_target)
+        {
+            return Some(id);
+        }
+    }
+    None
+}
+
+fn collect_pace_files_recursive(dir: &Path, out: &mut Vec<PathBuf>) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    let mut paths: Vec<PathBuf> = entries.filter_map(|e| e.ok().map(|ent| ent.path())).collect();
+    paths.sort();
+    for path in paths {
+        if path.is_dir() {
+            collect_pace_files_recursive(&path, out);
+        } else if path.extension().is_some_and(|ext| ext == "pace") {
+            out.push(path);
+        }
+    }
+}
+
+fn read_source_with_overrides(
+    path: &Path,
+    canonical: &Path,
+    overrides: &std::collections::HashMap<PathBuf, String>,
+) -> Option<String> {
+    if let Some(text) = overrides.get(path).or_else(|| overrides.get(canonical)) {
+        return Some(text.clone());
+    }
+    fs::read_to_string(path).ok()
+}
+
+fn file_mentions_import(
+    candidate: &Path,
+    canonical_candidate: &Path,
+    target_tokens: &[String],
+    overrides: &std::collections::HashMap<PathBuf, String>,
+) -> bool {
+    let Some(content) = read_source_with_overrides(candidate, canonical_candidate, overrides) else {
+        return false;
+    };
+    content.lines().any(|line| {
+        let trimmed = line.trim_start();
+        trimmed.starts_with("import ")
+            && target_tokens.iter().any(|tok| trimmed.contains(tok.as_str()))
+    })
+}
+
+fn collect_importer_candidates(
+    file_path: &Path,
+    canonical_target: &Path,
+    overrides: &std::collections::HashMap<PathBuf, String>,
+    workspace_root: Option<&Path>,
+) -> Vec<PathBuf> {
+    let mut target_tokens = Vec::new();
+    if let Some(stem) = file_path.file_stem().and_then(|s| s.to_str()) {
+        if !stem.is_empty() {
+            target_tokens.push(stem.to_string());
+        }
+        if stem == "lib"
+            && let Some(parent_name) = file_path
+                .parent()
+                .and_then(|p| p.file_name())
+                .and_then(|s| s.to_str())
+        {
+            target_tokens.push(parent_name.to_string());
+        }
+    }
+
+    let mut raw_candidates = Vec::new();
+    let mut seen_canonical = std::collections::HashSet::new();
+    seen_canonical.insert(canonical_target.to_path_buf());
+
+    let mut push_unique = |p: PathBuf, require_import_hint: bool| {
+        let canon = p.canonicalize().unwrap_or_else(|_| p.clone());
+        if !p.exists() && !overrides.contains_key(&p) && !overrides.contains_key(&canon) {
+            return;
+        }
+        if !seen_canonical.insert(canon.clone()) {
+            return;
+        }
+        if !require_import_hint
+            || file_mentions_import(&p, &canon, &target_tokens, overrides)
+        {
+            raw_candidates.push(p);
+        }
+    };
+
+    if let Some(root) = workspace_root {
+        let src_dir = root.join("src");
+        let in_src = file_path.starts_with(&src_dir)
+            || canonical_target.starts_with(src_dir.canonicalize().unwrap_or_else(|_| src_dir.clone()));
+        if in_src {
+            push_unique(src_dir.join("main.pace"), false);
+            push_unique(src_dir.join("lib.pace"), false);
+        }
+        let mut src_files = Vec::new();
+        collect_pace_files_recursive(&src_dir, &mut src_files);
+        for p in src_files {
+            push_unique(p, true);
+        }
+        let mut test_files = Vec::new();
+        collect_pace_files_recursive(&root.join("tests"), &mut test_files);
+        for p in test_files {
+            push_unique(p, true);
+        }
+    } else if let Some(parent) = file_path.parent() {
+        let mut sibling_files = Vec::new();
+        collect_pace_files_recursive(parent, &mut sibling_files);
+        // Check non-test files before test files so callers in src modules take precedence.
+        sibling_files.sort_by_key(|p| {
+            (
+                p.to_string_lossy().ends_with(".test.pace"),
+                p.to_path_buf(),
+            )
+        });
+        for p in sibling_files {
+            push_unique(p, true);
+        }
+    }
+
+    raw_candidates
+}
+
+/// Analyzes `file_path` from its importing package entry point (`src/main.pace`, `src/lib.pace`,
+/// or a caller in the same project/directory) when possible so cross-file references are visible.
+pub fn analyze_file_in_context(
+    file_path: &Path,
+    overrides: &std::collections::HashMap<PathBuf, String>,
+    dependencies: &std::collections::HashMap<String, PathBuf>,
+    workspace_root: Option<&Path>,
+) -> Result<ContextAnalysis, String> {
+    let canonical_target = file_path
+        .canonicalize()
+        .unwrap_or_else(|_| file_path.to_path_buf());
+    let file_is_lib = file_path.file_name().is_some_and(|n| n == "lib.pace");
+    let is_test_file = file_path.to_string_lossy().ends_with(".test.pace");
+
+    if !is_test_file {
+        let candidates =
+            collect_importer_candidates(file_path, &canonical_target, overrides, workspace_root);
+        for candidate in candidates {
+            if let Ok((program, source_map, diagnostics)) =
+                analyze_workspace(&candidate, overrides, dependencies)
+                && find_file_id_in_source_map(&source_map, file_path).is_some()
+            {
+                let entry_is_lib = candidate.file_name().is_some_and(|n| n == "lib.pace");
+                return Ok(ContextAnalysis {
+                    program,
+                    source_map,
+                    diagnostics,
+                    entry_path: candidate,
+                    is_lib: entry_is_lib || file_is_lib,
+                });
+            }
+        }
+    }
+
+    let (program, source_map, diagnostics) =
+        analyze_workspace(file_path, overrides, dependencies)?;
+    Ok(ContextAnalysis {
+        program,
+        source_map,
+        diagnostics,
+        entry_path: file_path.to_path_buf(),
+        is_lib: file_is_lib,
+    })
+}
+
 pub struct CompileOptions<'a> {
     pub file_path: &'a Path,
     pub output_dir: &'a Path,
@@ -379,12 +573,62 @@ pub struct CompileOptions<'a> {
     pub dependencies: &'a std::collections::HashMap<String, PathBuf>,
     pub is_lib: bool,
     pub capture_output: bool,
+    pub workspace_root: Option<&'a Path>,
+    pub check_target_file: Option<&'a Path>,
+    pub allow_missing_main: bool,
+}
+
+fn is_external_or_stdlib_warning(
+    diag: &pace_errors::Diagnostic,
+    source_map: &pace_span::SourceMap,
+    workspace_root: Option<&Path>,
+    target_file_id: Option<pace_span::FileId>,
+) -> bool {
+    if diag.severity != pace_errors::Severity::Warning {
+        return false;
+    }
+    let Some(span) = diag.span else {
+        return false;
+    };
+    if let Some(target_id) = target_file_id {
+        return span.file_id != target_id;
+    }
+    let Some((path_str, _)) = source_map.get_file(span.file_id) else {
+        return false;
+    };
+    if path_str.starts_with("__pace_std__/") {
+        return true;
+    }
+    if let Some(root) = workspace_root
+        && let Ok(canon_root) = root.canonicalize()
+        && let Ok(canon_file) = Path::new(path_str).canonicalize()
+    {
+        return !canon_file.starts_with(canon_root);
+    }
+    false
 }
 
 pub fn compile_file(opts: CompileOptions) -> Result<(), String> {
     let empty_overrides = std::collections::HashMap::new();
-    let (ast, source_map, diags) =
-        analyze_workspace(opts.file_path, &empty_overrides, opts.dependencies)?;
+    let (ast, source_map, diags, effective_is_lib) =
+        if opts.check_only && opts.check_target_file.is_some() {
+            let ctx = analyze_file_in_context(
+                opts.file_path,
+                &empty_overrides,
+                opts.dependencies,
+                opts.workspace_root,
+            )?;
+            (
+                ctx.program,
+                ctx.source_map,
+                ctx.diagnostics,
+                opts.is_lib || ctx.is_lib,
+            )
+        } else {
+            let (ast, source_map, diags) =
+                analyze_workspace(opts.file_path, &empty_overrides, opts.dependencies)?;
+            (ast, source_map, diags, opts.is_lib)
+        };
 
     if !diags.is_empty() {
         let mut reporter = pace_errors::Reporter::new();
@@ -401,8 +645,12 @@ pub fn compile_file(opts: CompileOptions) -> Result<(), String> {
 
     // 3. Typecheck
     let mut tc = TypeChecker::new();
-    tc.is_lib = opts.is_lib;
+    tc.is_lib = effective_is_lib;
+    tc.allow_missing_main = opts.allow_missing_main;
     hir.resolve_traits(&mut tc.reporter);
+    let target_file_id = opts
+        .check_target_file
+        .and_then(|target| find_file_id_in_source_map(&source_map, target));
     if let Err(e) = tc.check_program(&hir) {
         if !tc.reporter.has_errors() {
             let mut reporter = pace_errors::Reporter::new();
@@ -410,24 +658,14 @@ pub fn compile_file(opts: CompileOptions) -> Result<(), String> {
             reporter.emit_all(&source_map);
         }
         tc.reporter.diagnostics.retain(|d| {
-        !(d.severity == pace_errors::Severity::Warning
-            && d.span.is_some_and(|s| {
-                source_map
-                    .get_file(s.file_id)
-                    .is_some_and(|f| f.0.starts_with("__pace_std__/"))
-            }))
-    });
-    tc.reporter.emit_all(&source_map);
+            !is_external_or_stdlib_warning(d, &source_map, opts.workspace_root, target_file_id)
+        });
+        tc.reporter.emit_all(&source_map);
         return Err("Compilation failed due to type errors.".to_string());
     }
 
     tc.reporter.diagnostics.retain(|d| {
-        !(d.severity == pace_errors::Severity::Warning
-            && d.span.is_some_and(|s| {
-                source_map
-                    .get_file(s.file_id)
-                    .is_some_and(|f| f.0.starts_with("__pace_std__/"))
-            }))
+        !is_external_or_stdlib_warning(d, &source_map, opts.workspace_root, target_file_id)
     });
     tc.reporter.emit_all(&source_map);
     if tc.reporter.has_errors() {

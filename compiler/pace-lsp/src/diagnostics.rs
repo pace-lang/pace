@@ -2,9 +2,21 @@ use tower_lsp::lsp_types::*;
 
 use crate::Backend;
 
+pub(crate) struct LspAnalysis {
+    pub program: pace_ast::Program,
+    pub source_map: pace_span::SourceMap,
+    pub diagnostics: Vec<pace_errors::Diagnostic>,
+    pub text: String,
+    pub is_lib: bool,
+    pub allow_missing_main: bool,
+}
+
 impl Backend {
     pub(crate) async fn publish_diagnostics(&self, uri: String, text: String) {
-        let analysis = self.analyze_uri(&uri).await;
+        let analysis = {
+            let docs = self.document_map.lock().await.clone();
+            analyze_uri_context(&docs, &uri)
+        };
         let lsp_diags = collect_diagnostics(&uri, &text, analysis);
 
         if let Ok(url) = Url::parse(&uri) {
@@ -26,29 +38,36 @@ impl Backend {
     }
 }
 
+#[allow(dead_code)]
+pub(crate) fn analyze_uri_with_docs(
+    docs: &std::collections::HashMap<String, String>,
+    uri: &str,
+) -> Option<(
+    pace_ast::Program,
+    pace_span::SourceMap,
+    Vec<pace_errors::Diagnostic>,
+    String,
+)> {
+    let a = analyze_uri_context(docs, uri)?;
+    Some((a.program, a.source_map, a.diagnostics, a.text))
+}
+
 pub(crate) fn collect_diagnostics(
     uri: &str,
     text: &str,
-    analysis: Option<(
-        pace_ast::Program,
-        pace_span::SourceMap,
-        Vec<pace_errors::Diagnostic>,
-        String,
-    )>,
+    analysis: Option<LspAnalysis>,
 ) -> Vec<Diagnostic> {
     let mut lsp_diags = Vec::new();
 
-    if let Some((ast, source_map, diags, _)) = analysis {
-        let mut current_file_id = None;
-        let mut is_non_main_file = false;
-        if let Ok(url) = Url::parse(uri)
-            && let Ok(file_path) = url.to_file_path()
-        {
-            current_file_id = source_map.get_file_id(&file_path.display().to_string());
-            is_non_main_file = file_path.file_name().is_some_and(|n| n != "main.pace");
-        }
+    if let Some(analysis) = analysis {
+        let current_file_id = Url::parse(uri)
+            .ok()
+            .and_then(|url| url.to_file_path().ok())
+            .and_then(|file_path| {
+                pace_driver::find_file_id_in_source_map(&analysis.source_map, &file_path)
+            });
 
-        for diag in diags {
+        for diag in analysis.diagnostics {
             if let Some(span) = diag.span {
                 if let Some(cf_id) = current_file_id
                     && span.file_id != cf_id
@@ -58,9 +77,8 @@ pub(crate) fn collect_diagnostics(
 
                 let start = offset_to_position(text, span.start as usize);
                 let end = offset_to_position(text, span.end as usize);
-                let range = Range { start, end };
                 lsp_diags.push(Diagnostic {
-                    range,
+                    range: Range { start, end },
                     severity: Some(DiagnosticSeverity::ERROR),
                     message: diag.message,
                     ..Default::default()
@@ -70,9 +88,10 @@ pub(crate) fn collect_diagnostics(
 
         if lsp_diags.is_empty() {
             let mut lowerer = pace_hir::LoweringContext::new();
-            if let Ok(mut hir) = lowerer.lower_program(ast) {
+            if let Ok(mut hir) = lowerer.lower_program(analysis.program) {
                 let mut tc = pace_ty::TypeChecker::new();
-                tc.is_lib = is_non_main_file;
+                tc.is_lib = analysis.is_lib;
+                tc.allow_missing_main = analysis.allow_missing_main;
                 hir.resolve_traits(&mut tc.reporter);
                 let res = tc.check_program(&hir);
                 for diag in &tc.reporter.diagnostics {
@@ -97,6 +116,7 @@ pub(crate) fn collect_diagnostics(
                     }
                 }
                 if let Err(msg) = res
+                    && !tc.reporter.has_errors()
                     && !lsp_diags
                         .iter()
                         .any(|d| d.severity == Some(DiagnosticSeverity::ERROR))
@@ -124,15 +144,10 @@ pub(crate) fn collect_diagnostics(
     lsp_diags
 }
 
-pub(crate) fn analyze_uri_with_docs(
+pub(crate) fn analyze_uri_context(
     docs: &std::collections::HashMap<String, String>,
     uri: &str,
-) -> Option<(
-    pace_ast::Program,
-    pace_span::SourceMap,
-    Vec<pace_errors::Diagnostic>,
-    String,
-)> {
+) -> Option<LspAnalysis> {
     let file_path = Url::parse(uri).ok()?.to_file_path().ok()?;
 
     let text = docs.get(uri).cloned().unwrap_or_default();
@@ -144,9 +159,6 @@ pub(crate) fn analyze_uri_with_docs(
             overrides.insert(doc_path, doc_text.clone());
         }
     }
-    overrides
-        .entry(file_path.clone())
-        .or_insert_with(|| text.clone());
 
     let mut dependencies = std::collections::HashMap::new();
     let mut workspace_root = None;
@@ -174,31 +186,23 @@ pub(crate) fn analyze_uri_with_docs(
         }
     }
 
-    // Analyze from package entry point (src/main.pace or src/lib.pace) when editing
-    // a module under src/ so cross-file callers count as usages and module imports resolve.
-    let is_test_file = file_path.to_string_lossy().ends_with(".test.pace");
-    if let Some(root) = workspace_root
-        && !is_test_file
-        && file_path.starts_with(root.join("src"))
-    {
-        let file_path_str = file_path.display().to_string();
-        for rel_entry in ["src/main.pace", "src/lib.pace"] {
-            let entry_path = root.join(rel_entry);
-            if entry_path != file_path
-                && entry_path.exists()
-                && let Ok((ast, source_map, diags)) =
-                    pace_driver::analyze_workspace(&entry_path, &overrides, &dependencies)
-                && source_map.get_file_id(&file_path_str).is_some()
-            {
-                return Some((ast, source_map, diags, text));
-            }
-        }
-    }
+    let ctx = pace_driver::analyze_file_in_context(
+        &file_path,
+        &overrides,
+        &dependencies,
+        workspace_root.as_deref(),
+    )
+    .ok()?;
+    let allow_missing_main = file_path.file_name().is_some_and(|n| n != "main.pace");
 
-    match pace_driver::analyze_workspace(&file_path, &overrides, &dependencies) {
-        Ok((ast, source_map, diags)) => Some((ast, source_map, diags, text)),
-        Err(_) => None,
-    }
+    Some(LspAnalysis {
+        program: ctx.program,
+        source_map: ctx.source_map,
+        diagnostics: ctx.diagnostics,
+        text,
+        is_lib: ctx.is_lib,
+        allow_missing_main,
+    })
 }
 
 pub(crate) fn offset_to_position(text: &str, offset: usize) -> Position {
@@ -260,7 +264,7 @@ mod tests {
 
         std::fs::write(
             root.join("pace.toml"),
-            "[package]\nname = \"lsp_diag_app\"\nversion = \"0.1.0\"\n",
+            "[package]\nname = \"lsp_diag_app\"\nversion = \"0.1.0\"\n\n[environment]\nsdk = \">=0.1.0\"\n",
         )
         .unwrap();
 
@@ -277,7 +281,7 @@ mod tests {
         let diags = collect_diagnostics(
             &actors_uri,
             actors_src,
-            analyze_uri_with_docs(&docs, &actors_uri),
+            analyze_uri_context(&docs, &actors_uri),
         );
         let _ = std::fs::remove_dir_all(&root);
 
@@ -307,6 +311,82 @@ mod tests {
                     character: 21
                 }
             }
+        );
+    }
+
+    #[test]
+    fn test_sibling_and_library_unused_diagnostics() {
+        let unique = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root =
+            std::env::temp_dir().join(format!("pace_lsp_ctx_{}_{}", std::process::id(), unique));
+        let src_dir = root.join("src");
+        let tests_dir = root.join("tests");
+        std::fs::create_dir_all(&src_dir).unwrap();
+        std::fs::create_dir_all(&tests_dir).unwrap();
+
+        std::fs::write(
+            root.join("pace.toml"),
+            "[package]\nname = \"lsp_lib_pkg\"\nversion = \"0.1.0\"\n\n[environment]\nsdk = \">=0.1.0\"\n",
+        )
+        .unwrap();
+
+        let lib_src = "fn publicApi() -> int { return 1 }\nprivate fn deadPriv() {}\n";
+        let lib_path = src_dir.join("lib.pace");
+        std::fs::write(&lib_path, lib_src).unwrap();
+
+        let helper_src = "fn usedInTest() -> int { return 2 }\n";
+        let helper_path = src_dir.join("helper.pace");
+        std::fs::write(&helper_path, helper_src).unwrap();
+
+        let test_src = "import lsp_lib_pkg.helper\nfn main() {\n    let _ = usedInTest()\n}\n";
+        std::fs::write(tests_dir.join("helper.test.pace"), test_src).unwrap();
+
+        let orphan_src = "fn orphanFn() {}\n";
+        let orphan_path = src_dir.join("orphan.pace");
+        std::fs::write(&orphan_path, orphan_src).unwrap();
+
+        let lib_uri = Url::from_file_path(&lib_path).unwrap().to_string();
+        let helper_uri = Url::from_file_path(&helper_path).unwrap().to_string();
+        let orphan_uri = Url::from_file_path(&orphan_path).unwrap().to_string();
+        let mut docs = HashMap::new();
+        docs.insert(lib_uri.clone(), lib_src.to_string());
+        docs.insert(helper_uri.clone(), helper_src.to_string());
+        docs.insert(orphan_uri.clone(), orphan_src.to_string());
+
+        let lib_diags = collect_diagnostics(&lib_uri, lib_src, analyze_uri_context(&docs, &lib_uri));
+        let helper_diags =
+            collect_diagnostics(&helper_uri, helper_src, analyze_uri_context(&docs, &helper_uri));
+        let orphan_diags =
+            collect_diagnostics(&orphan_uri, orphan_src, analyze_uri_context(&docs, &orphan_uri));
+        let _ = std::fs::remove_dir_all(&root);
+
+        assert!(
+            !lib_diags.iter().any(|d| d.message.contains("publicApi")),
+            "library public API should not warn unused: {:?}",
+            lib_diags
+        );
+        assert!(
+            lib_diags.iter().any(|d| d.message.contains("`deadPriv`")),
+            "private dead function in lib.pace should warn: {:?}",
+            lib_diags
+        );
+        assert!(
+            !helper_diags.iter().any(|d| d.message.contains("usedInTest")),
+            "module imported by tests should not warn unused: {:?}",
+            helper_diags
+        );
+        assert!(
+            !orphan_diags.iter().any(|d| d.message.contains("No 'main'")),
+            "standalone module should not emit missing main: {:?}",
+            orphan_diags
+        );
+        assert!(
+            orphan_diags.iter().any(|d| d.message.contains("`orphanFn`")),
+            "unimported module function should still warn unused: {:?}",
+            orphan_diags
         );
     }
 }

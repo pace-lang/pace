@@ -10,6 +10,9 @@ use super::TypeChecker;
 impl TypeChecker {
     pub fn check_program(&mut self, program: &Program) -> Result<(), String> {
         self.name_spans = program.name_spans.clone();
+        if self.is_lib {
+            self.collect_library_exports(program);
+        }
         // 0. Initialize module scopes
         for module_name in &program.module_order {
             let module = match program.modules.get(module_name) {
@@ -65,7 +68,7 @@ impl TypeChecker {
 
         // MVP: Assume it's an executable if it's not a library.
         // For now we will warn if main is missing instead of error, so we don't break old tests without main yet.
-        if !has_main && !self.is_lib {
+        if !has_main && !self.is_lib && !self.allow_missing_main {
             self.reporter.report(
                 Diagnostic::warning("No 'main' function found")
                     .with_hint("Executables must have an entry point 'fn main()'"),
@@ -946,6 +949,7 @@ impl TypeChecker {
             let is_compiler_generated = self.is_compiler_generated_name(*id, name);
             if !self.used_bindings.contains(id)
                 && !self.used_bindings_by_name.contains(name)
+                && !self.exported_bindings.contains(id)
                 && !name.starts_with('_')
                 && name != "main"
                 && name != "self"
@@ -965,6 +969,65 @@ impl TypeChecker {
         }
 
         Ok(())
+    }
+
+    fn collect_library_exports(&mut self, program: &Program) {
+        let lib_entry_mod = if program.modules.contains_key(&pace_span::intern("lib")) {
+            "lib"
+        } else if let Some(last) = program.module_order.last() {
+            last.as_str()
+        } else {
+            return;
+        };
+        let Some(module) = program.modules.get(&pace_span::intern(lib_entry_mod)) else {
+            return;
+        };
+        for decl in &module.declarations {
+            match decl {
+                Decl::Function {
+                    id, is_private, ..
+                }
+                | Decl::Let {
+                    id, is_private, ..
+                }
+                | Decl::Var {
+                    id, is_private, ..
+                }
+                | Decl::Const {
+                    id, is_private, ..
+                } if !*is_private => {
+                    self.exported_bindings.insert(*id);
+                }
+                Decl::Struct {
+                    is_private,
+                    methods,
+                    ..
+                }
+                | Decl::Class {
+                    is_private,
+                    methods,
+                    ..
+                }
+                | Decl::Actor {
+                    is_private,
+                    methods,
+                    ..
+                } if !*is_private => {
+                    for method in methods {
+                        if let Decl::Function {
+                            id,
+                            is_private: m_priv,
+                            ..
+                        } = method
+                            && !*m_priv
+                        {
+                            self.exported_bindings.insert(*id);
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
     }
 
     fn populate_wildcard_imports(&mut self, program: &Program) -> Result<(), String> {

@@ -82,6 +82,7 @@ pub struct TypeChecker {
     pub declared_bindings: Vec<(HirId, String, pace_span::Span)>,
     pub used_bindings: std::collections::HashSet<HirId>,
     pub used_bindings_by_name: std::collections::HashSet<String>,
+    pub exported_bindings: std::collections::HashSet<HirId>,
     pub initialized_bindings: std::collections::HashSet<HirId>,
     pub local_types: HashMap<HirId, Ty>, // Persisted types of all variables
     pub instantiated_generics: Vec<Decl>,
@@ -94,6 +95,7 @@ pub struct TypeChecker {
     pub name_spans: HashMap<HirId, pace_span::Span>,
     pub reporter: Reporter,
     pub is_lib: bool,
+    pub allow_missing_main: bool,
     pub in_async_context: bool,
 }
 
@@ -137,6 +139,7 @@ impl TypeChecker {
             declared_bindings: Vec::new(),
             used_bindings: std::collections::HashSet::new(),
             used_bindings_by_name: std::collections::HashSet::new(),
+            exported_bindings: std::collections::HashSet::new(),
             initialized_bindings: std::collections::HashSet::new(),
             local_types: HashMap::new(),
             instantiated_generics: Vec::new(),
@@ -151,6 +154,7 @@ impl TypeChecker {
             next_id: 1000000,
             reporter: Reporter::new(),
             is_lib: false,
+            allow_missing_main: false,
             in_async_context: false,
         }
     }

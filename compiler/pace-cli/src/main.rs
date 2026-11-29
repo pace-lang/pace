@@ -143,17 +143,54 @@ async fn execute_build_or_run(
             .and_then(|s| s.to_str())
             .ok_or("Invalid file name")?
             .to_string();
+        if check {
+            let abs_p = if p.is_absolute() {
+                p.clone()
+            } else {
+                env::current_dir()
+                    .map_err(|_| "Failed to get current directory")?
+                    .join(&p)
+            };
+            let (pkg_root, deps) = if let Some(manifest_path) = pace_pkg::find_manifest(&abs_p)
+                && let Some(root) = manifest_path.parent()
+            {
+                let root = root.to_path_buf();
+                let deps = resolve_package_deps_for_root(&root).await?;
+                (Some(root), deps)
+            } else {
+                (None, std::collections::HashMap::new())
+            };
+            let file_name = abs_p.file_name().and_then(|n| n.to_str());
+            return pace_driver::compile_file(pace_driver::CompileOptions {
+                file_path: &abs_p,
+                output_dir: Path::new("."),
+                output_name: &name,
+                run: false,
+                check_only: true,
+                release,
+                dependencies: &deps,
+                is_lib: file_name == Some("lib.pace"),
+                capture_output: false,
+                workspace_root: pkg_root.as_deref(),
+                check_target_file: Some(&abs_p),
+                allow_missing_main: file_name.is_some_and(|n| n != "main.pace"),
+            });
+        }
+
         let empty_deps = std::collections::HashMap::new();
         pace_driver::compile_file(pace_driver::CompileOptions {
             file_path: &p,
             output_dir: Path::new("."),
             output_name: &name,
             run,
-            check_only: check,
+            check_only: false,
             release,
             dependencies: &empty_deps,
             is_lib: false,
             capture_output: false,
+            workspace_root: None,
+            check_target_file: None,
+            allow_missing_main: false,
         })
     } else {
         let (root, project_name) = get_project_info()?;
@@ -243,6 +280,9 @@ async fn execute_build_or_run(
             dependencies: &dependencies,
             is_lib,
             capture_output: false,
+            workspace_root: Some(&root),
+            check_target_file: None,
+            allow_missing_main: false,
         })
     }
 }
@@ -463,9 +503,11 @@ async fn execute_test(filter: Option<String>, fail_fast: bool) -> Result<(), Str
             .to_string_lossy()
             .to_string();
         let test_dir = test_file.parent().unwrap_or(&current_dir);
-        let deps = pace_pkg::find_manifest(test_dir)
-            .and_then(|p| p.parent().map(|r| r.to_path_buf()))
-            .and_then(|root| package_deps_cache.get(&root).cloned())
+        let test_root = pace_pkg::find_manifest(test_dir)
+            .and_then(|p| p.parent().map(|r| r.to_path_buf()));
+        let deps = test_root
+            .as_ref()
+            .and_then(|root| package_deps_cache.get(root).cloned())
             .unwrap_or_default();
         let test_out_dir = output_dir.join(format!("test_{}", idx));
         let test_file = test_file.clone();
@@ -490,6 +532,9 @@ async fn execute_test(filter: Option<String>, fail_fast: bool) -> Result<(), Str
                     dependencies: &deps,
                     is_lib: false,
                     capture_output: true,
+                    workspace_root: test_root.as_deref(),
+                    check_target_file: None,
+                    allow_missing_main: false,
                 })
             })
             .await

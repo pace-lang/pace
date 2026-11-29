@@ -771,6 +771,8 @@ impl TypeChecker {
                         if let Ok((func_ty, mono_name)) =
                             self.instantiate_generic_named(gname, explicit_args)
                         {
+                            self.used_bindings.insert(*callee_id);
+                            self.used_bindings_by_name.insert(name.to_string());
                             self.resolved_global_names.insert(*callee_id, mono_name);
                             generic_instantiation = Some(func_ty);
                         }
@@ -822,6 +824,8 @@ impl TypeChecker {
                                 && let Ok((func_ty, mono_name)) =
                                     self.instantiate_generic_named(name, &ast_args)
                             {
+                                self.used_bindings.insert(*callee_id);
+                                self.used_bindings_by_name.insert(name.to_string());
                                 self.resolved_global_names.insert(*callee_id, mono_name);
                                 generic_instantiation = Some(func_ty);
                             }

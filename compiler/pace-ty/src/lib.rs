@@ -967,5 +967,130 @@ mod tests {
             .expect("expected unused warning for Unused_Var");
         assert_eq!(slice(unused_var), "Unused_Var");
     }
+
+    #[test]
+    fn test_library_exports_exempt_but_private_and_locals_still_warn() {
+        let src = concat!(
+            "fn add(a: int, b: int) -> int { return a + b }\n",
+            "fn greet(unused_param: int) {\n",
+            "    let dead_local = 1\n",
+            "}\n",
+            "private fn unused_priv() {}\n",
+        );
+        let lexer = Lexer::new(src, pace_span::FileId::DUMMY);
+        let (ast, _, _) = Parser::new(lexer).parse_program();
+        let mut modules = std::collections::HashMap::new();
+        modules.insert(
+            pace_span::intern("lib"),
+            pace_ast::Module {
+                name: pace_span::intern("lib"),
+                file_id: pace_span::FileId::DUMMY,
+                declarations: ast,
+                comments: vec![],
+            },
+        );
+        let program = pace_ast::Program {
+            modules,
+            module_order: vec![pace_span::intern("lib")],
+            span: pace_span::Span::DUMMY,
+        };
+        let hir = LoweringContext::new().lower_program(program).unwrap();
+        let mut tc = TypeChecker::new();
+        tc.is_lib = true;
+        tc.check_program(&hir).expect("library typecheck should succeed");
+
+        let unused_msgs: Vec<&str> = tc
+            .reporter
+            .diagnostics
+            .iter()
+            .filter(|d| d.code == Some(pace_errors::ErrorCode::UnusedVariable))
+            .map(|d| d.message.as_str())
+            .collect();
+        assert!(
+            !unused_msgs.iter().any(|m| m.contains("`add`") || m.contains("`greet`")),
+            "exported library functions must not warn unused: {:?}",
+            unused_msgs
+        );
+        assert!(
+            unused_msgs.iter().any(|m| m.contains("`unused_priv`")),
+            "private helper in library should still warn: {:?}",
+            unused_msgs
+        );
+        assert!(
+            unused_msgs.iter().any(|m| m.contains("`unused_param`")),
+            "unused param in library should still warn: {:?}",
+            unused_msgs
+        );
+        assert!(
+            unused_msgs.iter().any(|m| m.contains("`dead_local`")),
+            "unused local in library should still warn: {:?}",
+            unused_msgs
+        );
+    }
+
+    #[test]
+    fn test_cross_module_generic_and_normal_calls_not_unused() {
+        let helpers_src = concat!(
+            "fn identity<T>(x: T) -> T { return x }\n",
+            "fn greet() -> int { return 7 }\n",
+            "fn actually_unused() {}\n",
+        );
+        let main_src = concat!(
+            "import helpers\n",
+            "fn main() {\n",
+            "    let a = identity<int>(1)\n",
+            "    let b = identity(2)\n",
+            "    let c = greet()\n",
+            "    println(a + b + c)\n",
+            "}\n",
+        );
+        let (ast_h, _, _) = Parser::new(Lexer::new(helpers_src, pace_span::FileId::DUMMY)).parse_program();
+        let (ast_m, _, _) = Parser::new(Lexer::new(main_src, pace_span::FileId::DUMMY)).parse_program();
+        let mut modules = std::collections::HashMap::new();
+        modules.insert(
+            pace_span::intern("helpers"),
+            pace_ast::Module {
+                name: pace_span::intern("helpers"),
+                file_id: pace_span::FileId::DUMMY,
+                declarations: ast_h,
+                comments: vec![],
+            },
+        );
+        modules.insert(
+            pace_span::intern("main"),
+            pace_ast::Module {
+                name: pace_span::intern("main"),
+                file_id: pace_span::FileId::DUMMY,
+                declarations: ast_m,
+                comments: vec![],
+            },
+        );
+        let program = pace_ast::Program {
+            modules,
+            module_order: vec![pace_span::intern("helpers"), pace_span::intern("main")],
+            span: pace_span::Span::DUMMY,
+        };
+        let hir = LoweringContext::new().lower_program(program).unwrap();
+        let mut tc = TypeChecker::new();
+        tc.check_program(&hir).expect("typecheck should succeed");
+
+        let unused_msgs: Vec<&str> = tc
+            .reporter
+            .diagnostics
+            .iter()
+            .filter(|d| d.code == Some(pace_errors::ErrorCode::UnusedVariable))
+            .map(|d| d.message.as_str())
+            .collect();
+        assert!(
+            !unused_msgs.iter().any(|m| m.contains("identity") || m.contains("`greet`")),
+            "cross-module called functions must not warn unused: {:?}",
+            unused_msgs
+        );
+        assert!(
+            unused_msgs.iter().any(|m| m.contains("`actually_unused`")),
+            "uncalled function should still warn unused: {:?}",
+            unused_msgs
+        );
+    }
 }
 

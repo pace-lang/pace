@@ -44,6 +44,13 @@ impl SourceMap {
             .position(|(p, _)| p == path)
             .map(|i| FileId(i as u32))
     }
+
+    pub fn iter_files(&self) -> impl Iterator<Item = (FileId, &str)> {
+        self.files
+            .iter()
+            .enumerate()
+            .map(|(i, (p, _))| (FileId(i as u32), p.as_str()))
+    }
 }
 
 /// A range of bytes in the source code, tagged with the file it belongs to.

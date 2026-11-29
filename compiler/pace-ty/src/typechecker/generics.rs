@@ -258,11 +258,14 @@ impl TypeChecker {
 
         if let pace_hir::Decl::Function {
             id,
+            name,
             params,
             return_type,
             ..
         } = &new_decl
         {
+            self.used_bindings.insert(*id);
+            self.used_bindings_by_name.insert(name.to_string());
             let mut param_tys = Vec::new();
             for (_, _, ty) in params {
                 param_tys.push(self.resolve_type(ty)?);
