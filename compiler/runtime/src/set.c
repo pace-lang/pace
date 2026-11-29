@@ -191,13 +191,6 @@ int pace_set_remove_str(PaceSet* set, struct PaceString* key) {
     }
 }
 
-static uint64_t hash_float(double key) {
-    if (key == 0.0) key = 0.0; // normalize -0.0
-    uint64_t bits = 0;
-    memcpy(&bits, &key, sizeof(double));
-    return hash_int((int64_t)bits);
-}
-
 int pace_set_add_float(PaceSet* set, double key) {
     if (!set) return 0;
     if ((set->count + set->tombstones + 1) * 10 >= set->capacity * 7) {

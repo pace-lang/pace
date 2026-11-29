@@ -150,6 +150,14 @@ int64_t pace_list_index_of_int(PaceList* list, int64_t val) {
     return -1;
 }
 
+int64_t pace_list_index_of_float(PaceList* list, double val) {
+    if (!list) return -1;
+    for (size_t i = 0; i < list->length; i++) {
+        if (list->data[i] && *(double*)list->data[i] == val) return (int64_t)i;
+    }
+    return -1;
+}
+
 int64_t pace_list_index_of_str(PaceList* list, struct PaceString* val) {
     if (!list) return -1;
     for (size_t i = 0; i < list->length; i++) {
@@ -168,6 +176,10 @@ int64_t pace_list_index_of_ptr(PaceList* list, void* val) {
 
 int pace_list_contains_int(PaceList* list, int64_t val) {
     return pace_list_index_of_int(list, val) >= 0;
+}
+
+int pace_list_contains_float(PaceList* list, double val) {
+    return pace_list_index_of_float(list, val) >= 0;
 }
 
 int pace_list_contains_str(PaceList* list, struct PaceString* val) {

@@ -997,12 +997,16 @@ impl CGenerator {
                 write!(&mut self.output, "{}(_{}, _{}, {})", fn_name, list_local.0, idx_local.0, val_cast).unwrap();
             }
             Rvalue::MapNew(k_ty, v_ty) => {
-                let key_is_str = if matches!(k_ty, Ty::String) { "1" } else { "0" };
+                let key_kind = match k_ty {
+                    Ty::String => "1",
+                    Ty::Float => "2",
+                    _ => "0",
+                };
                 let is_ref = matches!(v_ty, Ty::Class(_) | Ty::String | Ty::List(_) | Ty::Map(_, _) | Ty::Set(_) | Ty::StringBuilder | Ty::Closure(_, _))
                     || Self::is_freshly_boxed_in_collection(v_ty)
                     || matches!(v_ty, Ty::Optional(inner) if Self::is_boxed_collection_ty(inner));
                 let dtor = if is_ref { "(void (*)(void*))pace_release" } else { "NULL" };
-                write!(&mut self.output, "pace_map_new(16, {}, {})", key_is_str, dtor).unwrap();
+                write!(&mut self.output, "pace_map_new(16, {}, {})", key_kind, dtor).unwrap();
             }
             Rvalue::SetNew(elem_ty) => {
                 let key_kind = match elem_ty {
@@ -1013,24 +1017,33 @@ impl CGenerator {
                 write!(&mut self.output, "pace_set_new(16, {})", key_kind).unwrap();
             }
             Rvalue::MapGet(map_local, key_local) => {
-                let key_ty = &locals[key_local.0 as usize];
-                if matches!(key_ty, Ty::String) {
-                    write!(&mut self.output, "pace_map_get_str(_{}, _{}, NULL)", map_local.0, key_local.0).unwrap();
-                } else {
-                    write!(&mut self.output, "pace_map_get_int(_{}, _{}, NULL)", map_local.0, key_local.0).unwrap();
-                }
+                let key_suffix = match &locals[key_local.0 as usize] {
+                    Ty::String => "str",
+                    Ty::Float => "float",
+                    _ => "int",
+                };
+                write!(&mut self.output, "pace_map_get_{}(_{}, _{}, NULL)", key_suffix, map_local.0, key_local.0).unwrap();
             }
             Rvalue::MapSet(map_local, key_local, val_local) => {
                 let key_ty = &locals[key_local.0 as usize];
                 let val_ty = &locals[val_local.0 as usize];
                 let val_cast = self.emit_box_for_collection(*val_local, val_ty);
-                let take = Self::is_freshly_boxed_in_collection(val_ty);
-                match (matches!(key_ty, Ty::String), take) {
-                    (true, true) => write!(&mut self.output, "pace_map_set_str_take(_{}, _{}, {})", map_local.0, key_local.0, val_cast).unwrap(),
-                    (true, false) => write!(&mut self.output, "pace_map_set_str(_{}, _{}, {})", map_local.0, key_local.0, val_cast).unwrap(),
-                    (false, true) => write!(&mut self.output, "pace_map_set_int_take(_{}, _{}, {})", map_local.0, key_local.0, val_cast).unwrap(),
-                    (false, false) => write!(&mut self.output, "pace_map_set_int(_{}, _{}, {})", map_local.0, key_local.0, val_cast).unwrap(),
-                }
+                let key_suffix = match key_ty {
+                    Ty::String => "str",
+                    Ty::Float => "float",
+                    _ => "int",
+                };
+                let take_suffix = if Self::is_freshly_boxed_in_collection(val_ty) {
+                    "_take"
+                } else {
+                    ""
+                };
+                write!(
+                    &mut self.output,
+                    "pace_map_set_{}{}(_{}, _{}, {})",
+                    key_suffix, take_suffix, map_local.0, key_local.0, val_cast
+                )
+                .unwrap();
             }
             Rvalue::ResultIsOk(res) => {
                 write!(&mut self.output, "_{}.is_ok", res.0).unwrap();

@@ -58,6 +58,7 @@ impl CGenerator {
         self.output.push_str("static inline void pace_list_set_take(struct PaceList* l, long long i, void* p) { pace_list_set(l, i, p); pace_release(p); }\n");
         self.output.push_str("static inline void pace_list_insert_take(struct PaceList* l, long long i, void* p) { pace_list_insert(l, i, p); pace_release(p); }\n");
         self.output.push_str("static inline void pace_map_set_int_take(struct PaceMap* m, long long k, void* p) { pace_map_set_int(m, k, p); pace_release(p); }\n");
+        self.output.push_str("static inline void pace_map_set_float_take(struct PaceMap* m, double k, void* p) { pace_map_set_float(m, k, p); pace_release(p); }\n");
         self.output.push_str("static inline void pace_map_set_str_take(struct PaceMap* m, struct PaceString* k, void* p) { pace_map_set_str(m, k, p); pace_release(p); }\n\n");
 
         for func in &program.functions {

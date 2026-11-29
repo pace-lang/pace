@@ -18,6 +18,13 @@ static inline uint64_t hash_int(int64_t x) {
     return z ^ (z >> 31);
 }
 
+static inline uint64_t hash_float(double x) {
+    if (x == 0.0) x = 0.0;
+    uint64_t bits = 0;
+    memcpy(&bits, &x, sizeof(double));
+    return hash_int((int64_t)bits);
+}
+
 static inline uint64_t hash_str(struct PaceString* str) {
     if (!str || !str->data) return 0;
     uint64_t h = UINT64_C(14695981039346656037);

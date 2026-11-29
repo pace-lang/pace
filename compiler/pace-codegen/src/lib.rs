@@ -355,4 +355,54 @@ mod tests {
         assert!(code.contains("pace_map_new(16, 1, (void (*)(void*))pace_release)"));
         assert!(code.contains("pace_map_set_str_take(_5, _6,"));
     }
+
+    #[test]
+    fn test_float_map_key_codegen() {
+        use pace_mir::Statement;
+
+        let main_body = MirBody {
+            locals: vec![
+                Ty::Map(Box::new(Ty::Float), Box::new(Ty::Float)),
+                Ty::Float,
+                Ty::Float,
+                Ty::Optional(Box::new(Ty::Float)),
+                Ty::Void,
+            ],
+            blocks: vec![BasicBlock {
+                statements: vec![
+                    Statement::Assign(
+                        Lvalue::Local(Local(0)),
+                        Rvalue::MapNew(Ty::Float, Ty::Float),
+                    ),
+                    Statement::Assign(
+                        Lvalue::Local(Local(4)),
+                        Rvalue::MapSet(Local(0), Local(1), Local(2)),
+                    ),
+                    Statement::Assign(
+                        Lvalue::Local(Local(3)),
+                        Rvalue::MapGet(Local(0), Local(1)),
+                    ),
+                ],
+                terminator: None,
+            }],
+        };
+
+        let program = MirProgram {
+            functions: vec![],
+            main_body,
+            struct_defs: Default::default(),
+            class_defs: Default::default(),
+            class_vtables: Default::default(),
+            enum_defs: Default::default(),
+            actor_defs: Default::default(),
+            global_vars: vec![],
+        };
+
+        let mut generator = CGenerator::new();
+        let code = generator.generate(&program);
+
+        assert!(code.contains("pace_map_new(16, 2, (void (*)(void*))pace_release)"));
+        assert!(code.contains("pace_map_set_float_take(_0, _1,"));
+        assert!(code.contains("pace_opt_float_from_ptr(pace_map_get_float(_0, _1, NULL))"));
+    }
 }

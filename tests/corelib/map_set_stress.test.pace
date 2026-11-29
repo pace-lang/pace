@@ -60,4 +60,29 @@ fn main() {
         fsum = fsum + v
     }
     assert(fsum == 2.25, "Set<float> iteration")
+
+    // List<float>.contains and indexOf
+    let fl = [1.5, 2.5, 3.5]
+    assert(fl.contains(2.5) && !fl.contains(4.5), "List<float>.contains")
+    assert(fl.indexOf(2.5) == 1 && fl.indexOf(9.0) == -1, "List<float>.indexOf")
+
+    // Map<float, string> and Map<float, float>
+    let fm: Map<float, string> = {1.1: "a", 1.9: "b"}
+    assert(fm.len == 2, "Map<float, string> distinct keys")
+    assert((fm[1.1] ?? "") == "a" && (fm[1.9] ?? "") == "b", "Map<float, string> lookup")
+    assert(fm.has(1.1) && fm.containsKey(1.9) && !fm.has(2.0), "Map<float, string> has")
+    assert(fm.getOrDefault(1.1, "x") == "a" && fm.getOrDefault(9.9, "x") == "x", "Map<float, string> getOrDefault")
+    fm[1.1] = "a2"
+    assert((fm[1.1] ?? "") == "a2" && fm.len == 2, "Map<float, string> overwrite")
+    var ksum = 0.0
+    var kconcat = ""
+    fm.forEach((k: float, v: string) => {
+        ksum = ksum + k
+        kconcat = "${kconcat}${v}"
+    })
+    assert(ksum == 3.0 && fm.keys().len == 2, "Map<float, string> keys and forEach")
+    assert(fm.remove(1.1) && !fm.has(1.1) && fm.len == 1, "Map<float, string> remove")
+
+    let ffm: Map<float, float> = {0.0: 10.5, 2.5: 20.5}
+    assert((ffm[-0.0] ?? -1.0) == 10.5 && (ffm[2.5] ?? -1.0) == 20.5, "Map<float, float> -0.0 and boxed float values")
 }

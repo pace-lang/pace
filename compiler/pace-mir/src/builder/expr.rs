@@ -972,7 +972,17 @@ impl<'a> MirBuilder<'a> {
                                     self.current_expected_ty = prev;
                                     let suffix = if matches!(**elem_ty, Ty::String) {
                                         "str"
-                                    } else if matches!(**elem_ty, Ty::Class(_) | Ty::List(_) | Ty::Map(_, _) | Ty::Set(_)) {
+                                    } else if matches!(**elem_ty, Ty::Float) {
+                                        "float"
+                                    } else if matches!(
+                                        **elem_ty,
+                                        Ty::Class(_)
+                                            | Ty::List(_)
+                                            | Ty::Map(_, _)
+                                            | Ty::Set(_)
+                                            | Ty::StringBuilder
+                                            | Ty::Closure(_, _)
+                                    ) {
                                         "ptr"
                                     } else {
                                         "int"
@@ -1312,12 +1322,16 @@ impl<'a> MirBuilder<'a> {
                                     self.current_expected_ty = Some(*k_ty.clone());
                                     let key_local = self.build_expr(&args[0].expr);
                                     self.current_expected_ty = prev;
-                                    let is_str = matches!(**k_ty, Ty::String);
-                                    let fn_name = if is_str { "pace_map_has_str" } else { "pace_map_has_int" };
+                                    let key_suffix = match k_ty.as_ref() {
+                                        Ty::String => "str",
+                                        Ty::Float => "float",
+                                        _ => "int",
+                                    };
+                                    let fn_name = format!("pace_map_has_{}", key_suffix);
                                     let temp = self.new_local(Ty::Bool);
                                     self.push_stmt(Statement::Assign(
                                         Lvalue::Local(temp),
-                                        Rvalue::BuiltinCall(fn_name.to_string(), vec![obj_local, key_local]),
+                                        Rvalue::BuiltinCall(fn_name, vec![obj_local, key_local]),
                                     ));
                                     return temp;
                                 }
@@ -1329,12 +1343,16 @@ impl<'a> MirBuilder<'a> {
                                     let def_local = self.build_expr(&args[1].expr);
                                     self.current_expected_ty = prev;
 
-                                    let is_str = matches!(**k_ty, Ty::String);
-                                    let has_fn = if is_str { "pace_map_has_str" } else { "pace_map_has_int" };
+                                    let key_suffix = match k_ty.as_ref() {
+                                        Ty::String => "str",
+                                        Ty::Float => "float",
+                                        _ => "int",
+                                    };
+                                    let has_fn = format!("pace_map_has_{}", key_suffix);
                                     let has_local = self.new_local(Ty::Bool);
                                     self.push_stmt(Statement::Assign(
                                         Lvalue::Local(has_local),
-                                        Rvalue::BuiltinCall(has_fn.to_string(), vec![obj_local, key_local]),
+                                        Rvalue::BuiltinCall(has_fn, vec![obj_local, key_local]),
                                     ));
                                     let res_local = self.new_local(*v_ty.clone());
                                     let then_bb = self.new_block();
@@ -1452,12 +1470,16 @@ impl<'a> MirBuilder<'a> {
                                     self.current_expected_ty = Some(*k_ty.clone());
                                     let key_local = self.build_expr(&args[0].expr);
                                     self.current_expected_ty = prev;
-                                    let is_str = matches!(**k_ty, Ty::String);
-                                    let fn_name = if is_str { "pace_map_remove_str" } else { "pace_map_remove_int" };
+                                    let key_suffix = match k_ty.as_ref() {
+                                        Ty::String => "str",
+                                        Ty::Float => "float",
+                                        _ => "int",
+                                    };
+                                    let fn_name = format!("pace_map_remove_{}", key_suffix);
                                     let temp = self.new_local(Ty::Bool);
                                     self.push_stmt(Statement::Assign(
                                         Lvalue::Local(temp),
-                                        Rvalue::BuiltinCall(fn_name.to_string(), vec![obj_local, key_local]),
+                                        Rvalue::BuiltinCall(fn_name, vec![obj_local, key_local]),
                                     ));
                                     return temp;
                                 }
