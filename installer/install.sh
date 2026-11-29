@@ -99,7 +99,7 @@ LATEST_RELEASE=$(curl -s "https://api.github.com/repos/$REPO/releases/latest" | 
 if [ -z "$LATEST_RELEASE" ]; then
     log_warn "Could not determine the latest release version."
     # Fallback to v0.1.0 if API fails (rate limits, etc)
-    LATEST_RELEASE="v0.1.0"
+    LATEST_RELEASE="v0.6.0"
     log_info "Falling back to $LATEST_RELEASE"
 fi
 

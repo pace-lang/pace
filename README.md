@@ -31,7 +31,7 @@ irm https://raw.githubusercontent.com/pace-lang/pace/main/installer/install.ps1 
 
 **Docker**
 ```bash
-docker pull ghcr.io/pace-lang/pace:0.2
+docker pull ghcr.io/pace-lang/pace:0.6
 ```
 
 ## 💻 Syntax Example

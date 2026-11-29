@@ -62,7 +62,7 @@ pub fn build_http_client() -> Client {
 }
 
 pub fn current_sdk_version() -> Version {
-    Version::parse(env!("CARGO_PKG_VERSION")).unwrap_or_else(|_| Version::new(0, 5, 0))
+    Version::parse(env!("CARGO_PKG_VERSION")).unwrap_or_else(|_| Version::new(0, 6, 0))
 }
 
 pub fn is_sdk_compatible(sdk_req: Option<&str>, sdk_version: &Version) -> bool {
