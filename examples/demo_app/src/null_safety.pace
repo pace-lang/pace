@@ -1,5 +1,5 @@
 class User {
-    name: string
+    var name: string
 }
 
 fn testNullSafety() {

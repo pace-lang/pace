@@ -1,5 +1,5 @@
 class Container<T> {
-    item: T
+    var item: T
 
     fn getItem() -> T {
         return self.item

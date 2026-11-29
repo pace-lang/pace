@@ -1,3 +1,5 @@
+import actors
+import async_await
 import closures
 import collections
 import conditionals
@@ -8,14 +10,11 @@ import loops
 import null_safety
 import operators
 import option_result
-import structs_classes
-import async_await
-import actors
-import traits
 import stdlib_showcase
+import structs_classes
+import traits
 
 async fn main() -> Future<Unit> {
-
     println("\n==================================")
     println("PACE FEATURES SHOWCASE")
     println("==================================")
@@ -30,16 +29,12 @@ async fn main() -> Future<Unit> {
     testOptionResult()
     testNullSafety()
     testClosures()
-    
     // Async/Await
     await testAsyncAwait()
-    
     // Actors
     await testActor()
-    
     // Traits
     testTraits()
-
     // Standard Library & Strings
     testStdlib()
 }
