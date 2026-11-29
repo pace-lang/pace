@@ -1,4 +1,4 @@
-#ifndef _WIN32
+#if !defined(_WIN32) && !defined(__APPLE__)
 #define _POSIX_C_SOURCE 200809L
 #endif
 #include <errno.h>
@@ -23,7 +23,12 @@
 #include <poll.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#ifdef __APPLE__
+#include <crt_externs.h>
+#include <sys/sysctl.h>
+#else
 extern char** environ;
+#endif
 #endif
 #include "../pace_runtime.h"
 
@@ -236,6 +241,12 @@ PaceResult pace_file_move(struct PaceString* src, struct PaceString* dst) {
     if (!src || !src->data || !dst || !dst->data) {
         return (PaceResult){0, NULL, pace_string_new("Invalid path")};
     }
+#ifdef _WIN32
+    if (!MoveFileExA(src->data, dst->data, MOVEFILE_REPLACE_EXISTING | MOVEFILE_COPY_ALLOWED)) {
+        return (PaceResult){0, NULL, pace_string_new("Failed to move file")};
+    }
+    return (PaceResult){1, NULL, NULL};
+#else
     if (rename(src->data, dst->data) == 0) {
         return (PaceResult){1, NULL, NULL};
     }
@@ -245,6 +256,7 @@ PaceResult pace_file_move(struct PaceString* src, struct PaceString* dst) {
         return pace_file_remove(src);
     }
     return (PaceResult){0, NULL, pace_string_new(strerror(errno))};
+#endif
 }
 
 PaceResult pace_file_size(struct PaceString* path) {
@@ -687,8 +699,13 @@ PaceMap* pace_env_vars(void) {
         FreeEnvironmentStringsA(env);
     }
 #else
-    if (environ) {
-        for (char** p = environ; *p != NULL; p++) {
+#ifdef __APPLE__
+    char** envp = *_NSGetEnviron();
+#else
+    char** envp = environ;
+#endif
+    if (envp) {
+        for (char** p = envp; *p != NULL; p++) {
             const char* eq = strchr(*p, '=');
             if (eq && eq > *p) {
                 struct PaceString* k = pace_stdlib_str_slice(*p, (size_t)(eq - *p));
@@ -767,6 +784,13 @@ int64_t pace_os_cpus(void) {
     SYSTEM_INFO sysinfo;
     GetSystemInfo(&sysinfo);
     return sysinfo.dwNumberOfProcessors > 0 ? (int64_t)sysinfo.dwNumberOfProcessors : 1;
+#elif defined(__APPLE__)
+    int count = 0;
+    size_t size = sizeof(count);
+    if (sysctlbyname("hw.ncpu", &count, &size, NULL, 0) == 0 && count > 0) {
+        return (int64_t)count;
+    }
+    return 1;
 #else
     long n = sysconf(_SC_NPROCESSORS_ONLN);
     return n > 0 ? (int64_t)n : 1;
