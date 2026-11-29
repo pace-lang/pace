@@ -3,9 +3,53 @@ class Box {
     init(v: int) {
         self.val = v
     }
+
+    static fn add(a: int, b: int) -> int {
+        return a + b
+    }
+}
+
+struct UserRec {
+    middle: string?
+    name: string
+    age: int
+}
+
+enum BuildStatus {
+    Ready,
+    Failed(code: int, msg: string?)
+}
+
+fn makeStatus(ok: bool) -> BuildStatus {
+    if ok {
+        return BuildStatus.Ready
+    }
+    return BuildStatus.Failed(msg: "oops", code: 500)
+}
+
+fn formatGreeting(prefix: string?, name: string, age: int) -> string {
+    let p = prefix ?? "Hi"
+    return "${p} ${name} (${age})"
 }
 
 fn main() {
     let b = Box(42)
     println(b.val)
+
+    assert(Box.add(3, 4) == 7, "static fn call")
+
+    let u1 = UserRec(age: 30, name: "Alice")
+    assert(u1.name == "Alice" && u1.age == 30 && u1.middle == null, "reordered struct named args + omitted optional")
+
+    let b2 = Box(v: 99)
+    assert(b2.val == 99, "named arg on init")
+
+    assert(formatGreeting(age: 25, name: "Bob") == "Hi Bob (25)", "reordered fn named args + omitted leading optional")
+
+    let st = makeStatus(false)
+    let code = match st {
+        Ready => 0,
+        Failed(c, m) => c
+    }
+    assert(code == 500, "function returning enum + reordered enum variant args")
 }

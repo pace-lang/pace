@@ -389,7 +389,12 @@ impl TypeChecker {
                         }
                     }
 
-                    if let Some(&(hir_id, kind)) = self.named_types.get(type_name) {
+                    let mangled_type_name = mangled_name.trim_end_matches("_init");
+                    if let Some(&(hir_id, kind)) = self
+                        .named_types
+                        .get(mangled_type_name)
+                        .or_else(|| self.named_types.get(type_name))
+                    {
                         if kind == 1 {
                             let mut calls_super = false;
                             for stmt in &body.statements {

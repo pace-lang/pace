@@ -93,10 +93,13 @@ impl<'a> Parser<'a> {
                 if self.check(&TokenKind::Fn) {
                     let mut func = self.parse_fn_decl(is_field_private, is_async, self.current_span())?;
                     if let Decl::Function {
-                        ref mut is_static, ..
+                        ref mut is_static,
+                        ref mut annotations,
+                        ..
                     } = func
                     {
                         *is_static = true;
+                        annotations.extend(member_annotations);
                     }
                     methods.push(func);
                 } else if let Some(Token {
@@ -447,10 +450,13 @@ impl<'a> Parser<'a> {
                 if self.check(&TokenKind::Fn) {
                     let mut func = self.parse_fn_decl(is_field_private, is_async, self.current_span())?;
                     if let Decl::Function {
-                        ref mut is_static, ..
+                        ref mut is_static,
+                        ref mut annotations,
+                        ..
                     } = func
                     {
                         *is_static = true;
+                        annotations.extend(member_annotations);
                     }
                     methods.push(func);
                 } else if let Some(Token {

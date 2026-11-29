@@ -57,6 +57,7 @@ impl<'a> MirBuilder<'a> {
             &tc.global_vars,
             &tc.resolved_global_names,
         );
+        main_builder.fn_param_names = tc.fn_param_names.clone();
         let mut _main_last_local = Local(0);
 
         for decl in declarations.iter().chain(tc.instantiated_generics.iter()) {
@@ -195,6 +196,7 @@ impl<'a> MirBuilder<'a> {
                                 &tc.global_vars,
                                 &tc.resolved_global_names,
                             );
+                            fn_builder.fn_param_names = tc.fn_param_names.clone();
                             let mut mir_params = Vec::new();
                             for (param_id, param_name, _pty) in params {
                                 let ty = tc.local_types.get(param_id).cloned().unwrap_or(Ty::Int);
@@ -262,6 +264,7 @@ impl<'a> MirBuilder<'a> {
                         &tc.global_vars,
                         &tc.resolved_global_names,
                     );
+                    fn_builder.fn_param_names = tc.fn_param_names.clone();
                     let mut mir_params = Vec::new();
                     for (param_id, param_name, _pty) in params {
                         let ty = tc.local_types.get(param_id).cloned().unwrap_or(Ty::Int);
@@ -343,6 +346,7 @@ impl<'a> MirBuilder<'a> {
                                 &tc.global_vars,
                                 &tc.resolved_global_names,
                             );
+                            builder.fn_param_names = tc.fn_param_names.clone();
                             
                             let mut mir_params = Vec::new();
                             for (p_id, param_name, _pty) in params {

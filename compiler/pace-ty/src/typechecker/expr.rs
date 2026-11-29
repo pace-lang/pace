@@ -840,46 +840,21 @@ impl TypeChecker {
                     if let Some(Ty::Function(param_tys, _)) =
                         self.methods_env.get(&init_name).cloned()
                     {
-                        if args.len() != param_tys.len() - 1 {
-                            self.reporter.report(
-                                Diagnostic::error(format!(
-                                    "{} takes {} arguments, got {}",
-                                    init_name,
-                                    param_tys.len() - 1,
-                                    args.len()
-                                ))
-                                .with_span(*span)
-                                .with_code(ErrorCode::ArityMismatch),
-                            );
-                            return Err(format!(
-                                "{} takes {} arguments, got {}",
-                                init_name,
-                                param_tys.len() - 1,
-                                args.len()
-                            ));
-                        }
-                        for (i, pace_hir::HirCallArg { expr: fexpr, .. }) in args.iter().enumerate()
-                        {
-                            let fty = self.check_expr(fexpr)?;
-                            if fty != param_tys[i + 1] {
-                                self.reporter.report(
-                                    Diagnostic::error(format!(
-                                        "Argument {} expects type {}, got {}",
-                                        i,
-                                        self.display_ty(&param_tys[i + 1]),
-                                        self.display_ty(&fty)
-                                    ))
-                                    .with_span(*span)
-                                    .with_code(ErrorCode::TypeMismatch),
-                                );
-                                return Err(format!(
-                                    "Argument {} expects type {}, got {}",
-                                    i,
-                                    self.display_ty(&param_tys[i + 1]),
-                                    self.display_ty(&fty)
-                                ));
+                        let p_names = self.fn_param_names.get(&init_name).cloned();
+                        let p_names_slice = p_names.as_deref().map(|ns| {
+                            if ns.first().map(|s| s.as_str()) == Some("self") {
+                                &ns[1..]
+                            } else {
+                                ns
                             }
-                        }
+                        });
+                        self.check_named_or_positional_args(
+                            args,
+                            &param_tys[1..],
+                            p_names_slice,
+                            &init_name,
+                            *span,
+                        )?;
                         return Ok(Ty::Struct(id));
                     }
 
@@ -982,46 +957,21 @@ impl TypeChecker {
                     if let Some(Ty::Function(param_tys, _)) =
                         self.methods_env.get(&init_name).cloned()
                     {
-                        if args.len() != param_tys.len() - 1 {
-                            self.reporter.report(
-                                Diagnostic::error(format!(
-                                    "{} takes {} arguments, got {}",
-                                    init_name,
-                                    param_tys.len() - 1,
-                                    args.len()
-                                ))
-                                .with_span(*span)
-                                .with_code(ErrorCode::ArityMismatch),
-                            );
-                            return Err(format!(
-                                "{} takes {} arguments, got {}",
-                                init_name,
-                                param_tys.len() - 1,
-                                args.len()
-                            ));
-                        }
-                        for (i, pace_hir::HirCallArg { expr: fexpr, .. }) in args.iter().enumerate()
-                        {
-                            let fty = self.check_expr(fexpr)?;
-                            if fty != param_tys[i + 1] {
-                                self.reporter.report(
-                                    Diagnostic::error(format!(
-                                        "Argument {} expects type {}, got {}",
-                                        i,
-                                        self.display_ty(&param_tys[i + 1]),
-                                        self.display_ty(&fty)
-                                    ))
-                                    .with_span(*span)
-                                    .with_code(ErrorCode::TypeMismatch),
-                                );
-                                return Err(format!(
-                                    "Argument {} expects type {}, got {}",
-                                    i,
-                                    self.display_ty(&param_tys[i + 1]),
-                                    self.display_ty(&fty)
-                                ));
+                        let p_names = self.fn_param_names.get(&init_name).cloned();
+                        let p_names_slice = p_names.as_deref().map(|ns| {
+                            if ns.first().map(|s| s.as_str()) == Some("self") {
+                                &ns[1..]
+                            } else {
+                                ns
                             }
-                        }
+                        });
+                        self.check_named_or_positional_args(
+                            args,
+                            &param_tys[1..],
+                            p_names_slice,
+                            &init_name,
+                            *span,
+                        )?;
                         if is_actor { return Ok(Ty::Actor(id)); } else { return Ok(Ty::Class(id)); }
                     }
 
@@ -1112,6 +1062,20 @@ impl TypeChecker {
 
                 if let Ty::Function(_, ret_ty) = &callee_ty
                     && let Ty::Enum(enum_id) = **ret_ty
+                    && match &**callee {
+                        Expr::MemberAccess { member, .. } => self
+                            .enum_defs
+                            .get(&enum_id)
+                            .is_some_and(|vs| vs.iter().any(|v| v.name == *member)),
+                        Expr::Ident(id, name, _, _) => {
+                            !self.resolved_global_names.contains_key(id)
+                                && self
+                                    .enum_defs
+                                    .get(&enum_id)
+                                    .is_some_and(|vs| vs.iter().any(|v| v.name == *name))
+                        }
+                        _ => false,
+                    }
                 {
                     // Enum variant instantiation!
                     let variants = match self.enum_defs.get(&enum_id) {
@@ -1162,7 +1126,7 @@ impl TypeChecker {
                         self.current_expected_ty = prev_expected;
                         if let Some(fname) = label {
                             if let Some(expected_ty) = def_map.remove(fname) {
-                                if fty != expected_ty {
+                                if !self.is_assignable(&expected_ty, &fty) {
                                     self.reporter.report(
                                         Diagnostic::error(format!(
                                             "Field '{}' expects type {}, got {}",
@@ -1223,8 +1187,28 @@ impl TypeChecker {
                     return Ok(Ty::Enum(enum_id));
                 }
 
-                for pace_hir::HirCallArg { expr: arg, .. } in args {
-                    self.check_expr(arg)?;
+                if let Ty::Function(ref param_tys, _) = callee_ty
+                    && args.iter().any(|a| a.label.is_some())
+                {
+                    let (fn_key, p_names) = self.resolve_callee_param_names(callee);
+                    let p_names_slice = p_names.as_deref().map(|ns| {
+                        if ns.first().map(|s| s.as_str()) == Some("self") {
+                            &ns[1..]
+                        } else {
+                            ns
+                        }
+                    });
+                    self.check_named_or_positional_args(
+                        args,
+                        param_tys,
+                        p_names_slice,
+                        &fn_key,
+                        *span,
+                    )?;
+                } else {
+                    for pace_hir::HirCallArg { expr: arg, .. } in args {
+                        self.check_expr(arg)?;
+                    }
                 }
                 self.function_calls.push((*span, callee_ty.clone()));
                 if let Ty::Function(_, ret_ty) | Ty::Closure(_, ret_ty) = callee_ty {
@@ -1931,4 +1915,196 @@ impl TypeChecker {
         }
     }
 
+    fn resolve_callee_param_names(&self, callee: &Expr) -> (String, Option<Vec<String>>) {
+        match callee {
+            Expr::Ident(id, name, _, _) => {
+                if let Some(mangled) = self.resolved_global_names.get(id)
+                    && let Some(p_names) = self.fn_param_names.get(mangled)
+                {
+                    return (mangled.clone(), Some(p_names.clone()));
+                }
+                (name.to_string(), self.fn_param_names.get(&name.to_string()).cloned())
+            }
+            Expr::MemberAccess { object, member, .. } => {
+                if let Expr::Ident(id, _, _, _) = &**object {
+                    if let Some(mangled) = self.resolved_global_names.get(id) {
+                        let key = format!("{}_{}", mangled, member);
+                        if let Some(p_names) = self.fn_param_names.get(&key) {
+                            return (key, Some(p_names.clone()));
+                        }
+                    }
+                    if let Some(ty) = self.env.get(id).or_else(|| self.local_types.get(id))
+                        && let Some(nid) = match ty {
+                            Ty::Struct(i) | Ty::Class(i) | Ty::Actor(i) => Some(*i),
+                            _ => None,
+                        }
+                    {
+                        for (tname, &(tid, _)) in &self.named_types {
+                            if tid == nid {
+                                let key = format!("{}_{}", tname, member);
+                                if let Some(p_names) = self.fn_param_names.get(&key) {
+                                    return (key, Some(p_names.clone()));
+                                }
+                            }
+                        }
+                    }
+                }
+                (member.to_string(), None)
+            }
+            _ => ("call".to_string(), None),
+        }
+    }
+
+    fn check_named_or_positional_args(
+        &mut self,
+        args: &[pace_hir::HirCallArg],
+        param_tys: &[Ty],
+        param_names: Option<&[String]>,
+        callee_name: &str,
+        span: pace_span::Span,
+    ) -> Result<(), String> {
+        let has_named = args.iter().any(|a| a.label.is_some());
+        if !has_named {
+            if args.len() != param_tys.len() {
+                let msg = format!(
+                    "{} takes {} arguments, got {}",
+                    callee_name,
+                    param_tys.len(),
+                    args.len()
+                );
+                self.reporter.report(
+                    Diagnostic::error(msg.clone())
+                        .with_span(span)
+                        .with_code(ErrorCode::ArityMismatch),
+                );
+                return Err(msg);
+            }
+            for (i, pace_hir::HirCallArg { expr: fexpr, .. }) in args.iter().enumerate() {
+                let prev_expected = self.current_expected_ty.take();
+                self.current_expected_ty = Some(param_tys[i].clone());
+                let fty = self.check_expr(fexpr)?;
+                self.current_expected_ty = prev_expected;
+                if !self.is_assignable(&param_tys[i], &fty) {
+                    let msg = format!(
+                        "Argument {} expects type {}, got {}",
+                        i,
+                        self.display_ty(&param_tys[i]),
+                        self.display_ty(&fty)
+                    );
+                    self.reporter.report(
+                        Diagnostic::error(msg.clone())
+                            .with_span(span)
+                            .with_code(ErrorCode::TypeMismatch),
+                    );
+                    return Err(msg);
+                }
+            }
+            return Ok(());
+        }
+
+        let names = match param_names {
+            Some(ns) if ns.len() == param_tys.len() => ns,
+            _ => {
+                let msg = format!("Named arguments are not supported for '{}'", callee_name);
+                self.reporter.report(
+                    Diagnostic::error(msg.clone())
+                        .with_span(span)
+                        .with_code(ErrorCode::InvalidArguments),
+                );
+                return Err(msg);
+            }
+        };
+
+        let mut filled = vec![false; param_tys.len()];
+        let mut seen_named = false;
+        let mut pos_idx = 0usize;
+
+        for pace_hir::HirCallArg { label, expr: fexpr } in args {
+            let slot = if let Some(lbl) = label {
+                seen_named = true;
+                let Some(idx) = names.iter().position(|n| n == lbl) else {
+                    let msg = format!("Unknown parameter '{}' in call to '{}'", lbl, callee_name);
+                    self.reporter.report(
+                        Diagnostic::error(msg.clone())
+                            .with_span(span)
+                            .with_code(ErrorCode::UnknownField),
+                    );
+                    return Err(msg);
+                };
+                if filled[idx] {
+                    let msg = format!("Duplicate argument for parameter '{}' in call to '{}'", lbl, callee_name);
+                    self.reporter.report(
+                        Diagnostic::error(msg.clone())
+                            .with_span(span)
+                            .with_code(ErrorCode::InvalidArguments),
+                    );
+                    return Err(msg);
+                }
+                idx
+            } else {
+                if seen_named {
+                    let msg = "Positional argument cannot follow a named argument".to_string();
+                    self.reporter.report(
+                        Diagnostic::error(msg.clone())
+                            .with_span(span)
+                            .with_code(ErrorCode::InvalidArguments),
+                    );
+                    return Err(msg);
+                }
+                let idx = pos_idx;
+                pos_idx += 1;
+                if idx >= param_tys.len() {
+                    let msg = format!(
+                        "{} takes at most {} arguments, got {}",
+                        callee_name,
+                        param_tys.len(),
+                        args.len()
+                    );
+                    self.reporter.report(
+                        Diagnostic::error(msg.clone())
+                            .with_span(span)
+                            .with_code(ErrorCode::ArityMismatch),
+                    );
+                    return Err(msg);
+                }
+                idx
+            };
+
+            filled[slot] = true;
+            let prev_expected = self.current_expected_ty.take();
+            self.current_expected_ty = Some(param_tys[slot].clone());
+            let fty = self.check_expr(fexpr)?;
+            self.current_expected_ty = prev_expected;
+            if !self.is_assignable(&param_tys[slot], &fty) {
+                let msg = format!(
+                    "Parameter '{}' expects type {}, got {}",
+                    names[slot],
+                    self.display_ty(&param_tys[slot]),
+                    self.display_ty(&fty)
+                );
+                self.reporter.report(
+                    Diagnostic::error(msg.clone())
+                        .with_span(span)
+                        .with_code(ErrorCode::TypeMismatch),
+                );
+                return Err(msg);
+            }
+        }
+
+        for (i, is_filled) in filled.iter().enumerate() {
+            if !is_filled && !matches!(param_tys[i], Ty::Optional(_)) {
+                let msg = format!(
+                    "Missing required parameter '{}' in call to '{}'",
+                    names[i], callee_name
+                );
+                self.reporter.report(
+                    Diagnostic::error(msg.clone())
+                        .with_span(span)
+                        .with_code(ErrorCode::MissingFields),
+                );
+                return Err(msg);
+            }
+        }
+        Ok(())
+    }
 }

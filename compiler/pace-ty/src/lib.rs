@@ -767,5 +767,42 @@ mod tests {
         tc.check_program(&hir)
             .expect("Non-empty List<T?> and Map<K, T?> literals should promote T to T?");
     }
+
+    #[test]
+    fn test_init_definite_assignment_and_static_override_errors() {
+        let check = |source: &str| {
+            let lexer = Lexer::new(source, pace_span::FileId::DUMMY);
+            let mut parser = Parser::new(lexer);
+            let (ast, diags, _) = parser.parse_program();
+            assert!(diags.is_empty(), "Parse errors: {:?}", diags);
+            let mut modules = std::collections::HashMap::new();
+            modules.insert(
+                pace_span::intern("main"),
+                pace_ast::Module {
+                    name: pace_span::intern("main"),
+                    file_id: pace_span::FileId::DUMMY,
+                    declarations: ast,
+                    comments: vec![],
+                },
+            );
+            let program = pace_ast::Program {
+                modules,
+                module_order: vec![pace_span::intern("main")],
+                span: pace_span::Span::DUMMY,
+            };
+            let mut lowerer = LoweringContext::new();
+            let hir = lowerer.lower_program(program).expect("HIR lowering failed");
+            let mut tc = TypeChecker::new();
+            tc.check_program(&hir)
+        };
+
+        let init_err = check("class Bad { x: int y: int init() { self.x = 1 } } fn main() {}")
+            .expect_err("Missing field in init should fail");
+        assert!(init_err.contains("Definite assignment error"), "got: {init_err}");
+
+        let static_err = check("class A { static fn f() -> int { return 1 } } class B extends A { @override static fn f() -> int { return 2 } } fn main() {}")
+            .expect_err("@override static should fail");
+        assert!(static_err.contains("Invalid static override"), "got: {static_err}");
+    }
 }
 

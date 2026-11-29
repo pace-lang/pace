@@ -47,6 +47,7 @@ impl<'a> MirBuilder<'a> {
                     self.global_vars_env,
                     self.resolved_global_names,
                 );
+                fn_builder.fn_param_names = self.fn_param_names.clone();
 
                 let mut mir_params = Vec::new();
                 let mut param_tys = Vec::new();
@@ -1689,10 +1690,25 @@ impl<'a> MirBuilder<'a> {
                                 global_name = method_name;
 
                                 // Insert the object as the first argument (self)
+                                let method_param_tys: Vec<Ty> = match self.methods_env.get(&global_name) {
+                                    Some(Ty::Function(ptys, _)) if ptys.len() > 1 => ptys[1..].to_vec(),
+                                    _ => Vec::new(),
+                                };
+                                let method_param_names: Option<Vec<String>> =
+                                    self.fn_param_names.get(&global_name).map(|ns| {
+                                        if ns.first().map(|s| s.as_str()) == Some("self") {
+                                            ns[1..].to_vec()
+                                        } else {
+                                            ns.clone()
+                                        }
+                                    });
+                                let ordered_args = self.build_ordered_call_args(
+                                    args,
+                                    method_param_names.as_deref(),
+                                    &method_param_tys,
+                                );
                                 let mut new_arg_locals = vec![obj_local];
-                                for pace_hir::HirCallArg { expr: arg, .. } in args {
-                                    new_arg_locals.push(self.build_expr(arg));
-                                }
+                                new_arg_locals.extend(ordered_args);
 
                                 let mut ret_ty = Ty::Int;
                                 if let Some(Ty::Function(_, ret)) =
@@ -1734,11 +1750,6 @@ impl<'a> MirBuilder<'a> {
                     }
                 }
 
-                let mut arg_locals = Vec::new();
-                for pace_hir::HirCallArg { expr: arg, .. } in args {
-                    arg_locals.push(self.build_expr(arg));
-                }
-
                 if is_instantiation {
                     let ty = inst_ty.unwrap();
                     let init_name = format!("{}_init", struct_name);
@@ -1756,6 +1767,23 @@ impl<'a> MirBuilder<'a> {
                     let temp = self.new_local(ty.clone());
 
                     if has_init {
+                        let init_param_tys: Vec<Ty> = match self.methods_env.get(&init_name) {
+                            Some(Ty::Function(ptys, _)) if ptys.len() > 1 => ptys[1..].to_vec(),
+                            _ => Vec::new(),
+                        };
+                        let init_param_names: Option<Vec<String>> =
+                            self.fn_param_names.get(&init_name).map(|ns| {
+                                if ns.first().map(|s| s.as_str()) == Some("self") {
+                                    ns[1..].to_vec()
+                                } else {
+                                    ns.clone()
+                                }
+                            });
+                        let arg_locals = self.build_ordered_call_args(
+                            args,
+                            init_param_names.as_deref(),
+                            &init_param_tys,
+                        );
                         self.push_stmt(Statement::Assign(
                             Lvalue::Local(temp),
                             Rvalue::Instantiate(ty.clone(), vec![]),
@@ -1770,31 +1798,35 @@ impl<'a> MirBuilder<'a> {
                             Rvalue::GlobalCall(init_name, call_args),
                         ));
                     } else {
-                        let expected_field_tys: Vec<Ty> = match &ty {
-                            Ty::Struct(id) => self
-                                .struct_defs
-                                .get(id)
-                                .map(|fs| fs.iter().map(|f| f.ty.clone()).collect())
-                                .unwrap_or_default(),
-                            Ty::Class(id) | Ty::Actor(id) => self
-                                .class_defs
-                                .get(id)
-                                .map(|fs| fs.iter().map(|f| f.ty.clone()).collect())
-                                .unwrap_or_default(),
-                            _ => Vec::new(),
-                        };
-                        for (i, arg_local) in arg_locals.iter_mut().enumerate() {
-                            if let Some(expected_ty) = expected_field_tys.get(i)
-                                && &self.locals[arg_local.0 as usize] != expected_ty
-                            {
-                                let coerced = self.new_local(expected_ty.clone());
-                                self.push_stmt(Statement::Assign(
-                                    Lvalue::Local(coerced),
-                                    Rvalue::Use(*arg_local),
-                                ));
-                                *arg_local = coerced;
-                            }
-                        }
+                        let (expected_field_names, expected_field_tys): (Vec<String>, Vec<Ty>) =
+                            match &ty {
+                                Ty::Struct(id) => self
+                                    .struct_defs
+                                    .get(id)
+                                    .map(|fs| {
+                                        (
+                                            fs.iter().map(|f| f.name.clone()).collect(),
+                                            fs.iter().map(|f| f.ty.clone()).collect(),
+                                        )
+                                    })
+                                    .unwrap_or_default(),
+                                Ty::Class(id) | Ty::Actor(id) => self
+                                    .class_defs
+                                    .get(id)
+                                    .map(|fs| {
+                                        (
+                                            fs.iter().map(|f| f.name.clone()).collect(),
+                                            fs.iter().map(|f| f.ty.clone()).collect(),
+                                        )
+                                    })
+                                    .unwrap_or_default(),
+                                _ => (Vec::new(), Vec::new()),
+                            };
+                        let arg_locals = self.build_ordered_call_args(
+                            args,
+                            Some(&expected_field_names),
+                            &expected_field_tys,
+                        );
                         if matches!(ty, Ty::Class(_) | Ty::Actor(_)) {
                             for (i, arg_local) in arg_locals.iter().enumerate() {
                                 if expected_field_tys
@@ -1822,23 +1854,10 @@ impl<'a> MirBuilder<'a> {
                     if let Some(Ty::Function(ptys, ret)) = self.global_functions_env.get(&global_name)
                     {
                         param_tys_opt = Some(ptys.clone());
-                        if let Ty::Enum(eid) = **ret {
-                            is_enum_variant = true;
-                            enum_id = Some(eid);
-                        } else {
-                            ret_ty = *ret.clone();
-                        }
+                        ret_ty = *ret.clone();
                     } else if let Some(Ty::Function(ptys, ret)) = self.methods_env.get(&global_name) {
                         param_tys_opt = Some(ptys.clone());
-                        if let Ty::Enum(eid) = **ret {
-                            is_enum_variant = true;
-                            enum_id = Some(eid);
-                        } else {
-                            ret_ty = *ret.clone();
-                        }
-                    }
-                    if let Some(ptys) = param_tys_opt {
-                        self.coerce_optional_args(&ptys, &mut arg_locals);
+                        ret_ty = *ret.clone();
                     }
 
                     if let Expr::MemberAccess { object, .. } = &**callee
@@ -1863,24 +1882,55 @@ impl<'a> MirBuilder<'a> {
                     }
 
                     if is_enum_variant {
-                        let temp = self.new_local(Ty::Enum(enum_id.unwrap()));
+                        let eid = enum_id.unwrap();
+                        let (v_names, v_tys): (Vec<String>, Vec<Ty>) = self
+                            .enum_defs
+                            .get(&eid)
+                            .and_then(|vs| vs.iter().find(|v| v.name == global_name))
+                            .and_then(|v| v.fields.as_ref())
+                            .map(|fs| {
+                                let mut ns = Vec::with_capacity(fs.len());
+                                let mut ts = Vec::with_capacity(fs.len());
+                                for (fname, fty) in fs {
+                                    ns.push(fname.to_string());
+                                    ts.push(
+                                        super::resolve_ast_type(self.named_types, fty)
+                                            .unwrap_or(Ty::Int),
+                                    );
+                                }
+                                (ns, ts)
+                            })
+                            .unwrap_or_default();
+                        let arg_locals = self.build_ordered_call_args(
+                            args,
+                            if v_names.is_empty() { None } else { Some(&v_names) },
+                            &v_tys,
+                        );
+                        let temp = self.new_local(Ty::Enum(eid));
                         self.push_stmt(Statement::Assign(
                             Lvalue::Local(temp),
-                            Rvalue::InstantiateEnum(
-                                enum_id.unwrap(),
-                                global_name.clone(),
-                                arg_locals,
-                            ),
+                            Rvalue::InstantiateEnum(eid, global_name.clone(), arg_locals),
                         ));
                         return temp;
                     }
 
+                    let param_names = self.fn_param_names.get(&global_name).cloned();
+                    let arg_locals = self.build_ordered_call_args(
+                        args,
+                        param_names.as_deref(),
+                        param_tys_opt.as_deref().unwrap_or(&[]),
+                    );
                     let temp = self.new_local(ret_ty);
                     self.push_stmt(Statement::Assign(
                         Lvalue::Local(temp),
                         Rvalue::GlobalCall(global_name, arg_locals),
                     ));
                     return temp;
+                }
+
+                let mut arg_locals = Vec::new();
+                for pace_hir::HirCallArg { expr: arg, .. } in args {
+                    arg_locals.push(self.build_expr(arg));
                 }
 
                 let callee_local = self.build_expr(callee);
@@ -2749,5 +2799,72 @@ impl<'a> MirBuilder<'a> {
             }
         }
         inferred.unwrap_or(Ty::Void)
+    }
+
+    fn build_ordered_call_args(
+        &mut self,
+        args: &[pace_hir::HirCallArg],
+        expected_names: Option<&[String]>,
+        expected_tys: &[Ty],
+    ) -> Vec<Local> {
+        let has_named = args.iter().any(|a| a.label.is_some());
+        if !has_named || expected_names.is_none() {
+            let mut built = Vec::with_capacity(args.len());
+            for (i, pace_hir::HirCallArg { expr: arg, .. }) in args.iter().enumerate() {
+                let prev = self.current_expected_ty.take();
+                self.current_expected_ty = expected_tys.get(i).cloned();
+                let mut l = self.build_expr(arg);
+                self.current_expected_ty = prev;
+                if let Some(exp_ty) = expected_tys.get(i) {
+                    l = self.coerce_to_ty(l, exp_ty);
+                }
+                built.push(l);
+            }
+            return built;
+        }
+
+        let names = expected_names.unwrap();
+        let slot_count = names.len().max(expected_tys.len());
+        let mut slots: Vec<Option<Local>> = vec![None; slot_count];
+        let mut pos_idx = 0usize;
+
+        for pace_hir::HirCallArg { label, expr: arg } in args {
+            let slot = if let Some(lbl) = label {
+                names.iter().position(|n| n == lbl)
+            } else {
+                let idx = pos_idx;
+                pos_idx += 1;
+                (idx < slot_count).then_some(idx)
+            };
+            if let Some(s) = slot {
+                let prev = self.current_expected_ty.take();
+                self.current_expected_ty = expected_tys.get(s).cloned();
+                let mut l = self.build_expr(arg);
+                self.current_expected_ty = prev;
+                if let Some(exp_ty) = expected_tys.get(s) {
+                    l = self.coerce_to_ty(l, exp_ty);
+                }
+                slots[s] = Some(l);
+            } else {
+                self.build_expr(arg);
+            }
+        }
+
+        slots
+            .into_iter()
+            .enumerate()
+            .map(|(i, opt_l)| {
+                if let Some(l) = opt_l {
+                    l
+                } else {
+                    let null_local = self.build_expr(&Expr::Null(pace_span::Span::DUMMY));
+                    if let Some(exp_ty) = expected_tys.get(i) {
+                        self.coerce_to_ty(null_local, exp_ty)
+                    } else {
+                        null_local
+                    }
+                }
+            })
+            .collect()
     }
 }

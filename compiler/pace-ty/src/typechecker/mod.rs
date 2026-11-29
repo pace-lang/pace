@@ -28,6 +28,7 @@ pub struct ResolvedMethod {
     pub ty: crate::ty::Ty,
     pub mangled_name: String,
     pub is_override: bool,
+    pub is_static: bool,
     pub is_private: bool,
     pub span: pace_span::Span,
 }
@@ -54,6 +55,7 @@ pub struct TypeChecker {
     pub next_id: u32,
     pub methods_env: HashMap<String, Ty>,
     pub methods_privacy: HashMap<String, bool>,
+    pub fn_param_names: HashMap<String, Vec<String>>,
     pub global_functions: HashMap<String, Ty>,
     pub global_vars: HashMap<String, Ty>,
     pub struct_defs: HashMap<HirId, Vec<ResolvedField>>,
@@ -107,6 +109,7 @@ impl TypeChecker {
             mutability_env: HashMap::new(),
             methods_env: HashMap::new(),
             methods_privacy: HashMap::new(),
+            fn_param_names: HashMap::new(),
             global_functions: HashMap::new(),
             global_vars: HashMap::new(),
             struct_defs: HashMap::new(),

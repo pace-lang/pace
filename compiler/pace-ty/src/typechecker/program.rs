@@ -98,6 +98,7 @@ impl TypeChecker {
                         continue;
                     }
                     self.named_types.insert(mangled_name.clone(), (*id, 0));
+                    self.resolved_global_names.insert(*id, mangled_name.clone());
                     self.global_spans.insert(mangled_name.clone(), *span);
                     if let Some(scope) = self.module_scopes.get_mut(module_name) {
                         scope
@@ -131,6 +132,7 @@ impl TypeChecker {
                         continue;
                     }
                     self.named_types.insert(mangled_name.clone(), (*id, 1));
+                    self.resolved_global_names.insert(*id, mangled_name.clone());
                     self.global_spans.insert(mangled_name.clone(), *span);
                     if let Some(scope) = self.module_scopes.get_mut(module_name) {
                         scope
@@ -164,6 +166,7 @@ impl TypeChecker {
                         continue;
                     }
                     self.named_types.insert(mangled_name.clone(), (*id, 3));
+                    self.resolved_global_names.insert(*id, mangled_name.clone());
                     self.global_spans.insert(mangled_name.clone(), *span);
                     if let Some(scope) = self.module_scopes.get_mut(module_name) {
                         scope
@@ -200,6 +203,7 @@ impl TypeChecker {
                         continue;
                     }
                     self.named_types.insert(mangled_name.clone(), (*id, 2));
+                    self.resolved_global_names.insert(*id, mangled_name.clone());
                     self.global_spans.insert(mangled_name.clone(), *span);
                     if let Some(scope) = self.module_scopes.get_mut(module_name) {
                         scope.visible_symbols.insert(name.to_string(), mangled_name);
@@ -262,12 +266,14 @@ impl TypeChecker {
                         } = method
                         {
                             let mut param_tys = Vec::new();
-                            for (_, _, pty) in params {
+                            let mut param_names = Vec::new();
+                            for (_, p_name, pty) in params {
                                 let p_ty = self.resolve_type(pty).map_err(|e| {
                                     self.reporter.report(pace_errors::Diagnostic::error(e).with_span(pty.span()));
                                     "Type resolution failed".to_string()
                                 })?;
                                 param_tys.push(p_ty);
+                                param_names.push(p_name.to_string());
                             }
                             let ret_ty = if let Some(r) = return_type {
                                 self.resolve_type(r).map_err(|e| {
@@ -282,6 +288,7 @@ impl TypeChecker {
                             let method_mangled_name =
                                 format!("{}_{}", mangled_name, short_method_name);
                             self.resolved_global_names.insert(*m_id, method_mangled_name.clone());
+                            self.fn_param_names.insert(method_mangled_name.clone(), param_names);
                             self.env.insert(
                                 *m_id,
                                 Ty::Function(param_tys.clone(), Box::new(ret_ty.clone())),
@@ -343,12 +350,14 @@ impl TypeChecker {
                         } = method
                         {
                             let mut param_tys = Vec::new();
-                            for (_, _, pty) in params {
+                            let mut param_names = Vec::new();
+                            for (_, p_name, pty) in params {
                                 let p_ty = self.resolve_type(pty).map_err(|e| {
                                     self.reporter.report(pace_errors::Diagnostic::error(e).with_span(pty.span()));
                                     "Type resolution failed".to_string()
                                 })?;
                                 param_tys.push(p_ty);
+                                param_names.push(p_name.to_string());
                             }
                             let ret_ty = if let Some(r) = return_type {
                                 self.resolve_type(r).map_err(|e| {
@@ -363,6 +372,7 @@ impl TypeChecker {
                             let method_mangled_name =
                                 format!("{}_{}", mangled_name, short_method_name);
                             self.resolved_global_names.insert(*m_id, method_mangled_name.clone());
+                            self.fn_param_names.insert(method_mangled_name.clone(), param_names);
                             self.env.insert(
                                 *m_id,
                                 Ty::Function(param_tys.clone(), Box::new(ret_ty.clone())),
@@ -396,12 +406,14 @@ impl TypeChecker {
                         } = method
                         {
                             let mut param_tys = Vec::new();
-                            for (_, _, pty) in params {
+                            let mut param_names = Vec::new();
+                            for (_, p_name, pty) in params {
                                 let p_ty = self.resolve_type(pty).map_err(|e| {
                                     self.reporter.report(pace_errors::Diagnostic::error(e).with_span(pty.span()));
                                     "Type resolution failed".to_string()
                                 })?;
                                 param_tys.push(p_ty);
+                                param_names.push(p_name.to_string());
                             }
                             let ret_ty = if let Some(r) = return_type {
                                 self.resolve_type(r).map_err(|e| {
@@ -416,6 +428,7 @@ impl TypeChecker {
                             let method_mangled_name =
                                 format!("{}_{}", mangled_name, short_method_name);
                             self.resolved_global_names.insert(*m_id, method_mangled_name.clone());
+                            self.fn_param_names.insert(method_mangled_name.clone(), param_names);
                             self.env.insert(
                                 *m_id,
                                 Ty::Function(param_tys.clone(), Box::new(ret_ty.clone())),
@@ -630,8 +643,10 @@ impl TypeChecker {
                     continue;
                 }
                 let mut param_tys = Vec::new();
-                for (_, _, pty) in params {
+                let mut param_names = Vec::new();
+                for (_, p_name, pty) in params {
                     param_tys.push(self.resolve_type(pty)?);
+                    param_names.push(p_name.to_string());
                 }
                 let ret_ty = if let Some(rty) = return_type {
                     self.resolve_type(rty)?
@@ -643,6 +658,7 @@ impl TypeChecker {
                 } else {
                     format!("{}_{}", module_name, name)
                 };
+                self.fn_param_names.insert(mangled_name.clone(), param_names);
                 self.global_functions.insert(
                     mangled_name.clone(),
                     Ty::Function(param_tys, Box::new(ret_ty)),
@@ -738,6 +754,7 @@ impl TypeChecker {
                         name,
                         annotations,
                         is_private,
+                        is_static,
                         span,
                         ..
                     } = m
@@ -755,6 +772,7 @@ impl TypeChecker {
                                 ty: ty.clone(),
                                 mangled_name: method_mangled_name,
                                 is_override: annotations.iter().any(|a| a.name.as_str() == "override"),
+                                is_static: *is_static,
                                 is_private: *is_private,
                                 span: *span,
                             });
@@ -781,10 +799,24 @@ impl TypeChecker {
                         ty,
                         mangled_name: full_name,
                         is_override,
+                        is_static,
                         span,
                         ..
                     } in methods
                     {
+                        if *is_static {
+                            if *is_override {
+                                self.reporter.report(
+                                    pace_errors::Diagnostic::error(format!(
+                                        "Static method '{}' cannot be marked as '@override'",
+                                        base_name
+                                    ))
+                                    .with_span(*span),
+                                );
+                                return Err("Invalid static override".to_string());
+                            }
+                            continue;
+                        }
                         if *is_override {
                             if let Some(pos) = vtable.iter().position(|v| &v.name == base_name) {
                                 // Validate signature (ignoring the first `self` parameter's exact type, but checking length and other params)
