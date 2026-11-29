@@ -1,0 +1,4 @@
+// expect-error: [E009]
+fn main() {
+    let x: MissingType? = null
+}

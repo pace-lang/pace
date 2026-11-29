@@ -56,6 +56,12 @@ enum Commands {
         /// Stop immediately on the first test failure
         #[arg(long)]
         fail_fast: bool,
+        /// Print stdout captured from passing tests
+        #[arg(long, short)]
+        verbose: bool,
+        /// Compile tests with release optimizations (-O3)
+        #[arg(long)]
+        release: bool,
     },
     /// Print the toolchain version
     Version,
@@ -174,6 +180,7 @@ async fn execute_build_or_run(
                 workspace_root: pkg_root.as_deref(),
                 check_target_file: Some(&abs_p),
                 allow_missing_main: file_name.is_some_and(|n| n != "main.pace"),
+                cache_dir: None,
             });
         }
 
@@ -191,6 +198,7 @@ async fn execute_build_or_run(
             workspace_root: None,
             check_target_file: None,
             allow_missing_main: false,
+            cache_dir: None,
         })
     } else {
         let (root, project_name) = get_project_info()?;
@@ -283,6 +291,7 @@ async fn execute_build_or_run(
             workspace_root: Some(&root),
             check_target_file: None,
             allow_missing_main: false,
+            cache_dir: None,
         })
     }
 }
@@ -399,7 +408,12 @@ async fn resolve_package_deps_for_root(
     Ok(deps)
 }
 
-async fn execute_test(filter: Option<String>, fail_fast: bool) -> Result<(), String> {
+async fn execute_test(
+    filter: Option<String>,
+    fail_fast: bool,
+    verbose: bool,
+    release: bool,
+) -> Result<(), String> {
     let current_dir = env::current_dir().map_err(|_| "Failed to get current directory")?;
 
     let mut test_files = Vec::new();
@@ -467,6 +481,7 @@ async fn execute_test(filter: Option<String>, fail_fast: bool) -> Result<(), Str
     let _guard = std::mem::DropGuard::new(output_dir.clone(), |dir| {
         let _ = fs::remove_dir_all(&dir);
     });
+    let test_cache_dir = std::env::temp_dir().join("pace-test-cache");
 
     let mut package_deps_cache: std::collections::HashMap<
         PathBuf,
@@ -510,6 +525,7 @@ async fn execute_test(filter: Option<String>, fail_fast: bool) -> Result<(), Str
             .and_then(|root| package_deps_cache.get(root).cloned())
             .unwrap_or_default();
         let test_out_dir = output_dir.join(format!("test_{}", idx));
+        let test_cache = test_cache_dir.clone();
         let test_file = test_file.clone();
         let sem = semaphore.clone();
         let aborted_flag = aborted.clone();
@@ -522,19 +538,20 @@ async fn execute_test(filter: Option<String>, fail_fast: bool) -> Result<(), Str
             let _ = fs::create_dir_all(&test_out_dir);
             let start = std::time::Instant::now();
             let res = tokio::task::spawn_blocking(move || {
-                pace_driver::compile_file(pace_driver::CompileOptions {
+                pace_driver::compile_and_capture(pace_driver::CompileOptions {
                     file_path: &test_file,
                     output_dir: &test_out_dir,
                     output_name: &test_name,
                     run: true,
                     check_only: false,
-                    release: false,
+                    release,
                     dependencies: &deps,
                     is_lib: false,
                     capture_output: true,
                     workspace_root: test_root.as_deref(),
                     check_target_file: None,
                     allow_missing_main: false,
+                    cache_dir: Some(&test_cache),
                 })
             })
             .await
@@ -558,12 +575,17 @@ async fn execute_test(filter: Option<String>, fail_fast: bool) -> Result<(), Str
         let duration_str = format!("{:.1}ms", duration.as_secs_f64() * 1000.0);
 
         match res {
-            Ok(()) => {
+            Ok(stdout) => {
                 println!(
                     "  \x1b[32m✓\x1b[0m {} \x1b[2m({})\x1b[0m",
                     rel_path.display(),
                     duration_str
                 );
+                if verbose && !stdout.trim().is_empty() {
+                    for line in stdout.lines() {
+                        println!("    \x1b[2m{}\x1b[0m", line);
+                    }
+                }
                 passed += 1;
             }
             Err(e) => {
@@ -634,8 +656,13 @@ async fn main() {
                 fatal_exit(e);
             }
         }
-        Commands::Test { filter, fail_fast } => {
-            if let Err(e) = execute_test(filter, fail_fast).await {
+        Commands::Test {
+            filter,
+            fail_fast,
+            verbose,
+            release,
+        } => {
+            if let Err(e) = execute_test(filter, fail_fast, verbose, release).await {
                 fatal_exit(e);
             }
         }

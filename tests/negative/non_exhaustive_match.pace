@@ -1,0 +1,12 @@
+// expect-error: Non-exhaustive match
+enum Color {
+    Red
+    Blue
+}
+
+fn main() {
+    let v = match Color.Red {
+        Red => 1
+    }
+    println(v)
+}

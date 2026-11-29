@@ -224,6 +224,7 @@ impl<'a> MirBuilder<'a> {
                                 params: mir_params,
                                 return_type: ret_ty,
                                 is_async: *is_async,
+                                is_inline: method.has_annotation("inline"),
                                 env_layout: None,
                                 body: fn_body,
                             });
@@ -243,11 +244,13 @@ impl<'a> MirBuilder<'a> {
                     body,
                     generic_params,
                     is_async,
+                    annotations,
                     ..
                 } => {
                     if generic_params.is_some() {
                         continue;
                     }
+                    let fn_is_inline = annotations.iter().any(|a| a.name.as_str() == "inline");
                     let mut fn_builder = MirBuilder::new(
                         global_fns.clone(),
                         &tc.struct_defs,
@@ -301,6 +304,7 @@ impl<'a> MirBuilder<'a> {
                         params: mir_params,
                         return_type: ret_ty,
                         is_async: *is_async,
+                        is_inline: fn_is_inline,
                         env_layout: None,
                         body: fn_body,
                     });
@@ -377,6 +381,7 @@ impl<'a> MirBuilder<'a> {
                                     blocks: fn_body.blocks,
                                 },
                                 is_async: *is_async,
+                                is_inline: method.has_annotation("inline"),
                             });
                             functions.extend(extracted_closures);
                         }

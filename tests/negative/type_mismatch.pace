@@ -1,0 +1,5 @@
+// expect-error: [E001]
+fn main() {
+    let x: int = "wrong"
+    println(x)
+}

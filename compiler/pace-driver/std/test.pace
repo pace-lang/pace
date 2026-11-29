@@ -66,6 +66,27 @@ fn assertNotNull<T>(val: T?) -> Unit {
     }
 }
 
+fn assertOk<T, E>(res: Result<T, E>) -> Unit {
+    if !res.isOk() {
+        __paceTestCurrentFailed = true
+        pace_eprintln("      Expected: Result.Ok, Actual: Result.Err")
+    }
+}
+
+fn assertErr<T, E>(res: Result<T, E>) -> Unit {
+    if !res.isError() {
+        __paceTestCurrentFailed = true
+        pace_eprintln("      Expected: Result.Err, Actual: Result.Ok")
+    }
+}
+
+fn assertContains(haystack: string, needle: string) -> Unit {
+    if !haystack.contains(needle) {
+        __paceTestCurrentFailed = true
+        pace_eprintln("      Expected \"$haystack\" to contain \"$needle\"")
+    }
+}
+
 fn finishTests() -> Unit {
     if __paceTestAnyFailed {
         pace_process_exit(1)

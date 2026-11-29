@@ -21,7 +21,14 @@ impl TypeChecker {
                 } => {
                     let mut expected_ty = None;
                     if let Some(explicit) = explicit_ty {
-                        expected_ty = Some(self.resolve_type(explicit)?);
+                        expected_ty = Some(self.resolve_type(explicit).map_err(|e| {
+                            self.reporter.report(
+                                Diagnostic::error(e.clone())
+                                    .with_span(explicit.span())
+                                    .with_code(ErrorCode::UndefinedType),
+                            );
+                            e
+                        })?);
                     }
 
                     let mut ty = if let Some(val) = value {
@@ -62,7 +69,8 @@ impl TypeChecker {
                                     self.display_ty(&expected),
                                     self.display_ty(&ty)
                                 ))
-                                .with_span(explicit_ty.as_ref().map(|t| t.span()).unwrap_or(*span)),
+                                .with_span(explicit_ty.as_ref().map(|t| t.span()).unwrap_or(*span))
+                                .with_code(pace_errors::ErrorCode::TypeMismatch),
                             );
                             return Err("Type mismatch".to_string());
                         }
@@ -137,7 +145,8 @@ impl TypeChecker {
                                     self.display_ty(&expected),
                                     self.display_ty(&ty)
                                 ))
-                                .with_span(explicit.span()),
+                                .with_span(explicit.span())
+                                .with_code(pace_errors::ErrorCode::TypeMismatch),
                             );
                             return Err("Type mismatch".to_string());
                         }

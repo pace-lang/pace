@@ -542,6 +542,7 @@ mod tests {
             params: vec![Local(0)],
             return_type: Ty::Class(cid),
             is_async: false,
+            is_inline: false,
             env_layout: None,
             body: MirBody {
                 locals: vec![Ty::Bool, Ty::Class(cid), Ty::Class(cid), Ty::Class(cid)],
@@ -616,6 +617,7 @@ mod tests {
             params: vec![Local(0)],
             return_type: Ty::Int,
             is_async: false,
+            is_inline: false,
             env_layout: None,
             body: MirBody {
                 locals: vec![Ty::Class(cid), Ty::Class(cid), Ty::Int],
@@ -669,6 +671,7 @@ mod tests {
             params: vec![Local(0)],
             return_type: Ty::Int,
             is_async: false,
+            is_inline: false,
             env_layout: None,
             body: MirBody {
                 locals: vec![Ty::Class(cid), Ty::Int],

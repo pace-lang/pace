@@ -126,6 +126,7 @@ impl<'a> MirBuilder<'a> {
                     params: mir_params,
                     return_type: ret_ty.clone(),
                     is_async: false,
+                    is_inline: false,
                     env_layout: Some(env_layout),
                     body: fn_body,
                 });

@@ -110,6 +110,7 @@ mod tests {
             params: vec![Local(0)],
             return_type: Ty::Void,
             is_async: false,
+            is_inline: false,
             env_layout: None,
             body: MirBody {
                 locals: vec![Ty::Class(class_id)],
@@ -166,6 +167,7 @@ mod tests {
             params: vec![Local(0)],
             return_type: Ty::Optional(Box::new(Ty::Int)),
             is_async: false,
+            is_inline: false,
             env_layout: Some(vec![
                 (Local(1), Ty::List(Box::new(Ty::Int))),
                 (Local(2), Ty::Optional(Box::new(Ty::Void))),
@@ -428,6 +430,7 @@ mod tests {
             params: vec![],
             return_type: Ty::Float,
             is_async: true,
+            is_inline: false,
             env_layout: None,
             body: MirBody {
                 locals: vec![Ty::Float],
@@ -446,6 +449,7 @@ mod tests {
             params: vec![],
             return_type: Ty::Struct(HirId(0)),
             is_async: true,
+            is_inline: false,
             env_layout: None,
             body: MirBody {
                 locals: vec![Ty::Struct(HirId(0))],
@@ -503,5 +507,75 @@ mod tests {
         assert!(code.contains("pace_fiber_set_current_result(memcpy(pace_alloc(sizeof(struct pace_0), NULL), &_0, sizeof(struct pace_0)));"));
         assert!(code.contains("_1 = *(double*)__aw; pace_release(__aw);"));
         assert!(code.contains("_2 = *(struct pace_0*)__aw; pace_release(__aw);"));
+    }
+
+    #[test]
+    fn test_direct_heap_object_initialization_without_memcpy() {
+        use pace_hir::HirId;
+        use pace_ty::ResolvedField;
+        use std::collections::HashMap;
+
+        let class_id = HirId(42);
+        let mut class_defs = HashMap::new();
+        class_defs.insert(
+            class_id,
+            vec![
+                ResolvedField {
+                    name: "x".to_string(),
+                    ty: Ty::Int,
+                    is_mut: false,
+                    is_private: false,
+                },
+                ResolvedField {
+                    name: "y".to_string(),
+                    ty: Ty::Int,
+                    is_mut: false,
+                    is_private: false,
+                },
+            ],
+        );
+        let mut class_vtables = HashMap::new();
+        class_vtables.insert(class_id, vec![]);
+
+        let main_body = MirBody {
+            locals: vec![Ty::Int, Ty::Int, Ty::Class(class_id)],
+            blocks: vec![BasicBlock {
+                statements: vec![
+                    Statement::Assign(
+                        Lvalue::Local(Local(0)),
+                        Rvalue::Constant(Constant::Int("10".to_string())),
+                    ),
+                    Statement::Assign(
+                        Lvalue::Local(Local(1)),
+                        Rvalue::Constant(Constant::Int("20".to_string())),
+                    ),
+                    Statement::Assign(
+                        Lvalue::Local(Local(2)),
+                        Rvalue::Instantiate(Ty::Class(class_id), vec![Local(0), Local(1)]),
+                    ),
+                ],
+                terminator: None,
+            }],
+        };
+
+        let program = MirProgram {
+            functions: vec![],
+            main_body,
+            struct_defs: Default::default(),
+            class_defs,
+            class_vtables,
+            enum_defs: Default::default(),
+            actor_defs: Default::default(),
+            global_vars: vec![],
+        };
+
+        let mut generator = CGenerator::new();
+        let code = generator.generate(&program);
+
+        assert!(code.contains("struct pace_42* __obj = (struct pace_42*)pace_alloc(sizeof(struct pace_42), pace_42_deinit);"));
+        assert!(code.contains("__obj->vtable = &pace_42_vtable_inst;"));
+        assert!(code.contains("__obj->x = _0;"));
+        assert!(code.contains("__obj->y = _1;"));
+        assert!(!code.contains("memcpy(pace_alloc(sizeof(struct pace_42)"));
     }
 }

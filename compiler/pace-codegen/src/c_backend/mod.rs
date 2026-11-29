@@ -11,6 +11,7 @@ pub struct CGenerator {
         pace_hir::HirId,
         Vec<(String, Option<Vec<(String, pace_ty::Ty)>>)>,
     >,
+    class_defs: std::collections::HashMap<pace_hir::HirId, Vec<pace_ty::ResolvedField>>,
     closure_env_deinits: std::collections::HashSet<String>,
 }
 
@@ -25,6 +26,7 @@ impl CGenerator {
         Self {
             output: String::with_capacity(1024 * 1024),
             enum_defs: std::collections::HashMap::new(),
+            class_defs: std::collections::HashMap::new(),
             closure_env_deinits: std::collections::HashSet::new(),
         }
     }
@@ -90,6 +92,7 @@ impl CGenerator {
         }
 
         self.enum_defs = program.enum_defs.clone();
+        self.class_defs = program.class_defs.clone();
 
         for (id, fields) in &program.struct_defs {
             self.output.push_str(&format!("struct pace_{} {{\n", id.0));

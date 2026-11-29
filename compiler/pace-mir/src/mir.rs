@@ -96,6 +96,7 @@ pub struct MirFunction {
     pub params: Vec<Local>,
     pub return_type: Ty,
     pub is_async: bool,
+    pub is_inline: bool,
     pub env_layout: Option<Vec<(Local, pace_ty::Ty)>>,
     pub body: MirBody,
 }

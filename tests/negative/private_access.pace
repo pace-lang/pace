@@ -1,0 +1,9 @@
+// expect-error: is private
+class Vault {
+    private pin: int = 1234
+}
+
+fn main() {
+    let v = Vault()
+    println(v.pin)
+}

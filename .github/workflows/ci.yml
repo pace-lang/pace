@@ -31,3 +31,15 @@ jobs:
       - name: Test
         run: cargo test
         working-directory: compiler
+
+      - name: Build Pace CLI
+        run: cargo build --bin pace
+        working-directory: compiler
+
+      - name: Run Pace Test Suite
+        run: ./compiler/target/debug/pace test
+
+      - name: Verify Code Formatting
+        run: |
+          ./compiler/target/debug/pace fmt examples/demo_app/src/main.pace --stdout > /dev/null
+          ./compiler/target/debug/pace fmt tests/language/edge_cases.test.pace --stdout > /dev/null

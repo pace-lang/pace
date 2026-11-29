@@ -253,6 +253,47 @@ impl CGenerator {
         for stmt in &block.statements {
             match stmt {
                 Statement::Assign(lval, rval) => {
+                    if let Rvalue::Instantiate(ty @ (Ty::Class(id) | Ty::Actor(id)), fields) = rval {
+                        let is_actor = matches!(ty, Ty::Actor(_));
+                        self.output.push_str("    {\n");
+                        writeln!(
+                            &mut self.output,
+                            "        struct pace_{}* __obj = (struct pace_{}*)pace_alloc(sizeof(struct pace_{}), pace_{}_deinit);",
+                            id.0, id.0, id.0, id.0
+                        )
+                        .unwrap();
+                        writeln!(
+                            &mut self.output,
+                            "        __obj->vtable = &pace_{}_vtable_inst;",
+                            id.0
+                        )
+                        .unwrap();
+                        if is_actor {
+                            self.output.push_str("#ifndef _WIN32\n        pthread_mutex_init(&__obj->__mailbox_mutex, NULL);\n#else\n        __obj->__mailbox_mutex = NULL;\n#endif\n");
+                            self.output.push_str("        __obj->__mailbox_head = NULL;\n        __obj->__mailbox_tail = NULL;\n        __obj->__is_running = 0;\n");
+                        }
+                        if let Some(def_fields) = self.class_defs.get(id).cloned() {
+                            for (field_def, arg) in def_fields.iter().zip(fields.iter()) {
+                                writeln!(
+                                    &mut self.output,
+                                    "        __obj->{} = _{};",
+                                    field_def.name, arg.0
+                                )
+                                .unwrap();
+                            }
+                        }
+                        self.output.push_str("        ");
+                        self.generate_lvalue(lval, locals);
+                        self.output.push_str(" = ");
+                        if let Lvalue::Local(dst) = lval {
+                            let c_dest_ty = self.emit_c_type(&locals[dst.0 as usize]);
+                            if c_dest_ty != format!("struct pace_{}*", id.0) {
+                                write!(&mut self.output, "({})", c_dest_ty).unwrap();
+                            }
+                        }
+                        self.output.push_str("__obj;\n    }\n");
+                        continue;
+                    }
                     self.output.push_str("    ");
 
                     let mut is_void = false;

@@ -1,0 +1,6 @@
+// expect-error: [E003]
+fn main() {
+    let x = 10
+    x = 20
+    println(x)
+}

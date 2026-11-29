@@ -1,0 +1,10 @@
+// expect-error: [E002]
+fn maybeInt(flag: bool) -> int {
+    if flag {
+        return 1
+    }
+}
+
+fn main() {
+    println(maybeInt(true))
+}

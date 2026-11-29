@@ -1,0 +1,9 @@
+// expect-error: [E006]
+struct Point {
+    x: int,
+}
+
+fn main() {
+    let p = Point(z: 1)
+    println(p.x)
+}

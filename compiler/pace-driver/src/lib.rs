@@ -1,6 +1,8 @@
+use sha2::{Digest, Sha256};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::OnceLock;
 
 const RUNTIME_LIB: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/libpace_rt.a"));
 const RUNTIME_HEADER: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/pace_runtime.h"));
@@ -576,6 +578,101 @@ pub struct CompileOptions<'a> {
     pub workspace_root: Option<&'a Path>,
     pub check_target_file: Option<&'a Path>,
     pub allow_missing_main: bool,
+    pub cache_dir: Option<&'a Path>,
+}
+
+fn hex_digest(h: Sha256) -> String {
+    h.finalize().iter().map(|b| format!("{:02x}", b)).collect()
+}
+
+fn runtime_hash_prefix() -> &'static str {
+    static RT_HASH: OnceLock<String> = OnceLock::new();
+    RT_HASH.get_or_init(|| {
+        let mut h = Sha256::new();
+        h.update(env!("CARGO_PKG_VERSION").as_bytes());
+        h.update(RUNTIME_LIB);
+        h.update(RUNTIME_HEADER);
+        hex_digest(h)
+    })
+}
+
+fn shared_runtime_dir() -> Result<&'static PathBuf, String> {
+    static RT_DIR: OnceLock<Result<PathBuf, String>> = OnceLock::new();
+    let res = RT_DIR.get_or_init(|| {
+        let dir = std::env::temp_dir().join(format!("pace-rt-{}", &runtime_hash_prefix()[..16]));
+        fs::create_dir_all(&dir)
+            .map_err(|e| format!("Failed to create shared runtime dir: {}", e))?;
+        let pid = std::process::id();
+        for (name, bytes) in [
+            ("libpace_rt.a", RUNTIME_LIB),
+            ("pace_runtime.h", RUNTIME_HEADER),
+        ] {
+            let target = dir.join(name);
+            if !target.is_file() {
+                let tmp = dir.join(format!("{}.tmp.{}", name, pid));
+                fs::write(&tmp, bytes)
+                    .map_err(|e| format!("Failed to write {}: {}", name, e))?;
+                let _ = fs::rename(&tmp, &target);
+            }
+        }
+        Ok(dir)
+    });
+    res.as_ref().map_err(Clone::clone)
+}
+
+fn compute_compile_cache_key(
+    source_map: &pace_span::SourceMap,
+    release: bool,
+    is_win32: bool,
+) -> String {
+    let mut h = Sha256::new();
+    h.update(runtime_hash_prefix().as_bytes());
+    h.update([if release { 1 } else { 0 }, if is_win32 { 1 } else { 0 }]);
+    let mut files: Vec<_> = source_map.iter_files().collect();
+    files.sort_by_key(|(id, _)| id.0);
+    for (id, path) in files {
+        h.update(path.as_bytes());
+        if let Some(src) = source_map.get_source(id) {
+            h.update(src.len().to_le_bytes());
+            h.update(src.as_bytes());
+        }
+    }
+    hex_digest(h)[..24].to_string()
+}
+
+fn run_compiled_binary(bin_file: &Path, capture_output: bool) -> Result<String, String> {
+    if capture_output {
+        let output = Command::new(bin_file)
+            .output()
+            .map_err(|e| format!("Failed to run executable: {}", e))?;
+        let stdout = String::from_utf8_lossy(&output.stdout).to_string();
+        let stderr = String::from_utf8_lossy(&output.stderr).to_string();
+        if !output.status.success() {
+            let mut msg = String::new();
+            if !stdout.is_empty() {
+                msg.push_str(&stdout);
+            }
+            if !stderr.is_empty() {
+                if !msg.is_empty() {
+                    msg.push('\n');
+                }
+                msg.push_str(&stderr);
+            }
+            if msg.is_empty() {
+                msg = "Execution failed with non-zero exit code".to_string();
+            }
+            return Err(msg);
+        }
+        Ok(stdout)
+    } else {
+        let run_status = Command::new(bin_file)
+            .status()
+            .map_err(|e| format!("Failed to run executable: {}", e))?;
+        if !run_status.success() {
+            return Err("Execution failed".to_string());
+        }
+        Ok(String::new())
+    }
 }
 
 fn is_external_or_stdlib_warning(
@@ -609,6 +706,10 @@ fn is_external_or_stdlib_warning(
 }
 
 pub fn compile_file(opts: CompileOptions) -> Result<(), String> {
+    compile_and_capture(opts).map(|_| ())
+}
+
+pub fn compile_and_capture(opts: CompileOptions) -> Result<String, String> {
     let empty_overrides = std::collections::HashMap::new();
     let (ast, source_map, diags, effective_is_lib) =
         if opts.check_only && opts.check_target_file.is_some() {
@@ -639,6 +740,21 @@ pub fn compile_file(opts: CompileOptions) -> Result<(), String> {
         return Err("Compilation failed due to syntax errors".to_string());
     }
 
+    let cache_key = opts
+        .cache_dir
+        .filter(|_| !opts.check_only && !effective_is_lib)
+        .map(|_| compute_compile_cache_key(&source_map, opts.release, cfg!(windows)));
+    if let (Some(cache_dir), Some(key)) = (opts.cache_dir, cache_key.as_ref()) {
+        let cached_bin = cache_dir.join(key);
+        let ok_marker = cache_dir.join(format!("{}.ok", key));
+        if cached_bin.is_file() && ok_marker.is_file() {
+            if opts.run {
+                return run_compiled_binary(&cached_bin, opts.capture_output);
+            }
+            return Ok(String::new());
+        }
+    }
+
     // 2. Lower to HIR
     let mut lowerer = LoweringContext::new();
     let mut hir = lowerer.lower_program(ast)?;
@@ -667,6 +783,7 @@ pub fn compile_file(opts: CompileOptions) -> Result<(), String> {
     tc.reporter.diagnostics.retain(|d| {
         !is_external_or_stdlib_warning(d, &source_map, opts.workspace_root, target_file_id)
     });
+    let had_warnings = !tc.reporter.diagnostics.is_empty();
     tc.reporter.emit_all(&source_map);
     if tc.reporter.has_errors() {
         return Err("Compilation failed due to type errors.".to_string());
@@ -674,22 +791,26 @@ pub fn compile_file(opts: CompileOptions) -> Result<(), String> {
 
     if opts.check_only {
         println!("Check finished successfully.");
-        return Ok(());
+        return Ok(String::new());
     }
 
     if opts.is_lib {
         println!("Library built successfully.");
-        return Ok(());
+        return Ok(String::new());
     }
 
     // 4. Build MIR
     let mut mir = MirBuilder::build_program(&hir, &mut tc);
 
     // 4.5 Optimize MIR
+    pace_mir::opt::MirInliner::new().optimize_program(&mut mir);
     pace_mir::opt::ConstantFolder::new().optimize_program(&mut mir);
+    pace_mir::opt::CopyPropagator::new().optimize_program(&mut mir);
+    pace_mir::opt::BranchSimplifier::new().optimize_program(&mut mir);
     pace_mir::opt::Devirtualizer::new().optimize_program(&mut mir);
     pace_mir::opt::EscapeAnalyzer::new().optimize_program(&mut mir);
     pace_mir::opt::DceOptimizer::new().optimize_program(&mut mir);
+    pace_mir::opt::TreeShaker::new().optimize_program(&mut mir);
 
     // 5. Generate C Code
     let mut codegen = CGenerator::new();
@@ -700,105 +821,74 @@ pub fn compile_file(opts: CompileOptions) -> Result<(), String> {
     let c_file = opts.output_dir.join(format!("{}.c", opts.output_name));
     fs::write(&c_file, c_code).map_err(|e| format!("Failed to write C file: {}", e))?;
 
-    let bin_file = opts.output_dir.join(opts.output_name);
+    let (bin_file, cache_target) = if let (Some(cache_dir), Some(key)) = (opts.cache_dir, cache_key) {
+        fs::create_dir_all(cache_dir)
+            .map_err(|e| format!("Failed to create test cache dir: {}", e))?;
+        let final_bin = cache_dir.join(&key);
+        let tmp_bin = cache_dir.join(format!("{}.tmp.{}", key, std::process::id()));
+        (tmp_bin, Some((final_bin, cache_dir.join(format!("{}.ok", key)), had_warnings)))
+    } else {
+        (opts.output_dir.join(opts.output_name), None)
+    };
 
-    // Find runtime paths (unique per compile invocation to avoid parallel test races)
-    static RT_TMP_COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let tmp_id = RT_TMP_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let tmp_dir = std::env::temp_dir().join(format!("pace-rt-{}-{}", std::process::id(), tmp_id));
-    let _tmp_guard = std::mem::DropGuard::new(tmp_dir.clone(), |dir| {
-        let _ = fs::remove_dir_all(&dir);
-    });
-    fs::create_dir_all(&tmp_dir).map_err(|e| format!("Failed to create tmp dir: {}", e))?;
-    let tmp_lib = tmp_dir.join("libpace_rt.a");
-    let tmp_header = tmp_dir.join("pace_runtime.h");
-    fs::write(&tmp_lib, RUNTIME_LIB).map_err(|e| format!("Failed to write libpace_rt.a: {}", e))?;
-    fs::write(&tmp_header, RUNTIME_HEADER)
-        .map_err(|e| format!("Failed to write pace_runtime.h: {}", e))?;
-
-    let runtime_dir = tmp_dir.clone();
-    let lib_dir = tmp_dir.clone();
+    let runtime_dir = shared_runtime_dir()?;
 
     let mut gcc_cmd = Command::new("gcc");
     if opts.release {
         gcc_cmd.arg("-O3");
+    } else {
+        gcc_cmd.arg("-O0").arg("-pipe");
     }
 
-    let gcc_res = gcc_cmd
+    let status = gcc_cmd
         .arg(format!("-I{}", runtime_dir.display()))
-        .arg(c_file)
+        .arg(&c_file)
         .arg("-L")
-        .arg(lib_dir)
+        .arg(runtime_dir)
         .arg("-lpace_rt")
         .arg("-lpthread")
         .arg("-lm")
         .arg("-o")
         .arg(&bin_file)
-        .status();
-
-    // Clean up temporary runtime directory immediately after gcc linking
-    let _ = fs::remove_dir_all(&tmp_dir);
-
-    let status = gcc_res.map_err(|e| format!("Failed to invoke gcc: {}", e))?;
+        .status()
+        .map_err(|e| format!("Failed to invoke gcc: {}", e))?;
 
     if !status.success() {
+        let _ = fs::remove_file(&bin_file);
         return Err("GCC compilation failed".to_string());
     }
 
+    let final_bin = if let Some((target_bin, ok_marker, has_warn)) = cache_target {
+        if fs::rename(&bin_file, &target_bin).is_ok() {
+            if !has_warn {
+                let _ = fs::write(&ok_marker, b"");
+            }
+            target_bin
+        } else {
+            bin_file
+        }
+    } else {
+        bin_file
+    };
+
     if !opts.run {
         let file_name = opts.file_path.file_name().unwrap_or_default().to_string_lossy();
-        let bin_name = bin_file.file_name().unwrap_or_default().to_string_lossy();
+        let bin_name = final_bin.file_name().unwrap_or_default().to_string_lossy();
         println!("build {} into ./build/{}", file_name, bin_name);
     }
 
     if opts.run {
-        if opts.capture_output {
-            let output = Command::new(&bin_file)
-                .output()
-                .map_err(|e| format!("Failed to run executable: {}", e))?;
-            if !output.status.success() {
-                let stdout = String::from_utf8_lossy(&output.stdout);
-                let stderr = String::from_utf8_lossy(&output.stderr);
-                let mut msg = String::new();
-                if !stdout.is_empty() {
-                    msg.push_str(&stdout);
-                }
-                if !stderr.is_empty() {
-                    if !msg.is_empty() {
-                        msg.push('\n');
-                    }
-                    msg.push_str(&stderr);
-                }
-                if msg.is_empty() {
-                    msg = "Execution failed with non-zero exit code".to_string();
-                }
-                return Err(msg);
-            }
-        } else {
-            let run_status = Command::new(&bin_file)
-                .status()
-                .map_err(|e| format!("Failed to run executable: {}", e))?;
-            if !run_status.success() {
-                return Err("Execution failed".to_string());
-            }
-        }
+        return run_compiled_binary(&final_bin, opts.capture_output);
     }
 
-    Ok(())
+    Ok(String::new())
 }
 
-pub fn format_file(file_path: &Path, write: bool) -> Result<bool, String> {
-    if !file_path.exists() {
-        return Err(format!("File not found: {}", file_path.display()));
-    }
-
-    let source = fs::read_to_string(file_path)
-        .map_err(|e| format!("Failed to read {}: {}", file_path.display(), e))?;
-
+pub fn format_source(source: &str, file_path: &Path) -> Result<String, String> {
     let mut source_map = pace_span::SourceMap::new();
-    let file_id = source_map.add_file(file_path.display().to_string(), source.clone());
+    let file_id = source_map.add_file(file_path.display().to_string(), source.to_string());
 
-    let lexer = Lexer::new(&source, file_id);
+    let lexer = Lexer::new(source, file_id);
     let mut parser = Parser::new(lexer);
 
     let (ast, diags, comments) = parser.parse_program();
@@ -822,8 +912,17 @@ pub fn format_file(file_path: &Path, write: bool) -> Result<bool, String> {
         comments,
     };
 
-    let formatted = pace_fmt::format_module(&module);
+    Ok(pace_fmt::format_module(&module))
+}
 
+pub fn format_file(file_path: &Path, write: bool) -> Result<bool, String> {
+    if !file_path.exists() {
+        return Err(format!("File not found: {}", file_path.display()));
+    }
+
+    let source = fs::read_to_string(file_path)
+        .map_err(|e| format!("Failed to read {}: {}", file_path.display(), e))?;
+    let formatted = format_source(&source, file_path)?;
     let changed = source != formatted;
 
     if write {
@@ -854,6 +953,129 @@ mod tests {
         assert_eq!(sanitize_module_name("123app"), "_123app");
         assert_eq!(sanitize_module_name("@scope/pkg"), "_scope_pkg");
         assert_eq!(sanitize_module_name(""), "unknown");
+    }
+
+    #[test]
+    fn test_negative_compile_error_suite() {
+        let neg_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/negative");
+        let mut files = Vec::new();
+        collect_pace_files_recursive(&neg_dir, &mut files);
+        assert!(
+            !files.is_empty(),
+            "Expected negative tests under {}",
+            neg_dir.display()
+        );
+
+        let overrides = std::collections::HashMap::new();
+        let deps = std::collections::HashMap::new();
+
+        for file in files {
+            let src = fs::read_to_string(&file).unwrap();
+            let expected: Vec<String> = src
+                .lines()
+                .filter_map(|line| {
+                    line.trim()
+                        .strip_prefix("// expect-error:")
+                        .map(|s| s.trim().to_string())
+                })
+                .collect();
+            assert!(
+                !expected.is_empty(),
+                "Negative test {} must declare at least one `// expect-error:` comment",
+                file.display()
+            );
+
+            let (ast, _sm, parse_diags) =
+                analyze_workspace(&file, &overrides, &deps).expect("workspace parse failed");
+            let mut rendered = Vec::new();
+            let mut failed = false;
+            for d in &parse_diags {
+                if d.severity == pace_errors::Severity::Error {
+                    failed = true;
+                }
+                rendered.push(match d.code {
+                    Some(c) => format!("[{}] {}", c.as_str(), d.message),
+                    None => d.message.clone(),
+                });
+            }
+
+            if parse_diags.is_empty() {
+                let mut lowerer = LoweringContext::new();
+                match lowerer.lower_program(ast) {
+                    Ok(mut hir) => {
+                        let mut tc = TypeChecker::new();
+                        hir.resolve_traits(&mut tc.reporter);
+                        let res = tc.check_program(&hir);
+                        if res.is_err() || tc.reporter.has_errors() {
+                            failed = true;
+                        }
+                        for d in &tc.reporter.diagnostics {
+                            rendered.push(match d.code {
+                                Some(c) => format!("[{}] {}", c.as_str(), d.message),
+                                None => d.message.clone(),
+                            });
+                        }
+                        if let Err(err_msg) = res {
+                            rendered.push(err_msg);
+                        }
+                    }
+                    Err(err_msg) => {
+                        failed = true;
+                        rendered.push(err_msg);
+                    }
+                }
+            }
+
+            assert!(
+                failed,
+                "Negative test {} unexpectedly succeeded; diagnostics={:?}",
+                file.display(),
+                rendered
+            );
+            let joined = rendered.join("\n");
+            for exp in expected {
+                assert!(
+                    joined.contains(&exp),
+                    "Negative test {} missing expected error '{}'. Actual diagnostics:\n{}",
+                    file.display(),
+                    exp,
+                    joined
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn test_fmt_roundtrip_all_tests() {
+        let tests_root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests");
+        let mut files = Vec::new();
+        for sub in ["corelib", "language", "runtime"] {
+            collect_pace_files_recursive(&tests_root.join(sub), &mut files);
+        }
+        assert!(
+            files.len() >= 30,
+            "Expected test files under {}",
+            tests_root.display()
+        );
+
+        for file in files {
+            let src = fs::read_to_string(&file).unwrap();
+            let formatted_once = format_source(&src, &file)
+                .unwrap_or_else(|e| panic!("First format failed for {}: {}", file.display(), e));
+            let formatted_twice = format_source(&formatted_once, &file).unwrap_or_else(|e| {
+                panic!(
+                    "Formatted output failed to re-parse for {}: {}",
+                    file.display(),
+                    e
+                )
+            });
+            assert_eq!(
+                formatted_twice,
+                formatted_once,
+                "pace fmt is not idempotent for {}",
+                file.display()
+            );
+        }
     }
 }
 

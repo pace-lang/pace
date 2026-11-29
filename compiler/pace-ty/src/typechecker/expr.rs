@@ -776,10 +776,12 @@ impl TypeChecker {
                             self.resolved_global_names.insert(*callee_id, mono_name);
                             generic_instantiation = Some(func_ty);
                         }
-                    } else if self.generic_templates.contains_key(&name.to_string()) {
+                    } else if let Some(gname) = gname
+                        && self.generic_templates.contains_key(gname)
+                    {
                         let template = self
                             .generic_templates
-                            .get(&name.to_string())
+                            .get(gname)
                             .unwrap()
                             .clone();
                         if let pace_hir::Decl::Function {
@@ -796,33 +798,29 @@ impl TypeChecker {
                                 if i < params.len() {
                                     let arg_ty = self.check_expr(arg_expr)?;
                                     let (_, _, param_ty) = &params[i];
-                                    if let pace_ast::Type::Named(ident) = param_ty
-                                        && generic_params.iter().any(|(p, _, _)| p == &ident.name)
-                                    {
-                                        inferred_args.insert(ident.name.to_string(), arg_ty);
-                                    }
+                                    infer_generic_args_from_param(
+                                        param_ty,
+                                        &arg_ty,
+                                        &generic_params,
+                                        &self.named_types,
+                                        &mut inferred_args,
+                                    );
                                 }
                             }
 
                             let mut ast_args = Vec::new();
                             for (param_name, _, _) in &generic_params {
-                                if let Some(ty) = inferred_args.get(&param_name.to_string()) {
-                                    let ty_str = format!("{:?}", ty)
-                                        .replace(" ", "")
-                                        .replace(",", "_")
-                                        .replace("(", "_")
-                                        .replace(")", "_")
-                                        .replace(":", "_");
-                                    ast_args.push(pace_ast::Type::Named(pace_ast::Ident {
-                                        name: pace_span::intern(&ty_str),
-                                        span: *span,
-                                    }));
+                                if let Some(ty) = inferred_args.get(&param_name.to_string())
+                                    && let Some(ast_ty) =
+                                        ty_to_ast_type(ty, &self.named_types, *span)
+                                {
+                                    ast_args.push(ast_ty);
                                 }
                             }
 
                             if ast_args.len() == generic_params.len()
                                 && let Ok((func_ty, mono_name)) =
-                                    self.instantiate_generic_named(name, &ast_args)
+                                    self.instantiate_generic_named(gname, &ast_args)
                             {
                                 self.used_bindings.insert(*callee_id);
                                 self.used_bindings_by_name.insert(name.to_string());
@@ -2187,5 +2185,148 @@ impl TypeChecker {
             }
         }
         Ok(())
+    }
+}
+
+fn infer_generic_args_from_param(
+    param_ty: &pace_ast::Type,
+    arg_ty: &Ty,
+    generic_params: &[(pace_span::Symbol, Vec<pace_ast::Type>, Option<pace_ast::Type>)],
+    named_types: &std::collections::HashMap<String, (pace_hir::HirId, u8)>,
+    inferred: &mut std::collections::HashMap<String, Ty>,
+) {
+    match (param_ty, arg_ty) {
+        (pace_ast::Type::Named(ident), _)
+            if generic_params.iter().any(|(p, _, _)| p == &ident.name) =>
+        {
+            inferred
+                .entry(ident.name.to_string())
+                .or_insert_with(|| arg_ty.clone());
+        }
+        (pace_ast::Type::Optional(inner_p, _), Ty::Optional(inner_a)) => {
+            infer_generic_args_from_param(inner_p, inner_a, generic_params, named_types, inferred);
+        }
+        (pace_ast::Type::Generic(base_p, args_p, _), Ty::Result(ok_a, err_a))
+            if matches!(base_p.as_ref(), pace_ast::Type::Named(id) if id.name == "Result")
+                && args_p.len() == 2 =>
+        {
+            infer_generic_args_from_param(&args_p[0], ok_a, generic_params, named_types, inferred);
+            infer_generic_args_from_param(&args_p[1], err_a, generic_params, named_types, inferred);
+        }
+        (pace_ast::Type::Generic(base_p, args_p, _), Ty::List(elem_a))
+            if matches!(base_p.as_ref(), pace_ast::Type::Named(id) if id.name == "List")
+                && args_p.len() == 1 =>
+        {
+            infer_generic_args_from_param(&args_p[0], elem_a, generic_params, named_types, inferred);
+        }
+        (pace_ast::Type::Generic(base_p, args_p, _), Ty::Set(elem_a))
+            if matches!(base_p.as_ref(), pace_ast::Type::Named(id) if id.name == "Set")
+                && args_p.len() == 1 =>
+        {
+            infer_generic_args_from_param(&args_p[0], elem_a, generic_params, named_types, inferred);
+        }
+        (pace_ast::Type::Generic(base_p, args_p, _), Ty::Map(k_a, v_a))
+            if matches!(base_p.as_ref(), pace_ast::Type::Named(id) if id.name == "Map")
+                && args_p.len() == 2 =>
+        {
+            infer_generic_args_from_param(&args_p[0], k_a, generic_params, named_types, inferred);
+            infer_generic_args_from_param(&args_p[1], v_a, generic_params, named_types, inferred);
+        }
+        (pace_ast::Type::Generic(base_p, args_p, _), Ty::Future(inner_a))
+            if matches!(base_p.as_ref(), pace_ast::Type::Named(id) if id.name == "Future")
+                && args_p.len() == 1 =>
+        {
+            infer_generic_args_from_param(&args_p[0], inner_a, generic_params, named_types, inferred);
+        }
+        (pace_ast::Type::Generic(base_p, args_p, _), Ty::Optional(inner_a))
+            if matches!(base_p.as_ref(), pace_ast::Type::Named(id) if id.name == "Option")
+                && args_p.len() == 1 =>
+        {
+            infer_generic_args_from_param(&args_p[0], inner_a, generic_params, named_types, inferred);
+        }
+        (
+            pace_ast::Type::Closure(params_p, ret_p, _),
+            Ty::Closure(params_a, ret_a) | Ty::Function(params_a, ret_a),
+        ) if params_p.len() == params_a.len() => {
+            for (pp, pa) in params_p.iter().zip(params_a.iter()) {
+                infer_generic_args_from_param(pp, pa, generic_params, named_types, inferred);
+            }
+            infer_generic_args_from_param(ret_p, ret_a, generic_params, named_types, inferred);
+        }
+        _ => {
+            let _ = named_types;
+        }
+    }
+}
+
+fn ty_to_ast_type(
+    ty: &Ty,
+    named_types: &std::collections::HashMap<String, (pace_hir::HirId, u8)>,
+    span: pace_span::Span,
+) -> Option<pace_ast::Type> {
+    let named = |s: &str| {
+        pace_ast::Type::Named(pace_ast::Ident {
+            name: pace_span::intern(s),
+            span,
+        })
+    };
+    match ty {
+        Ty::Int => Some(named("int")),
+        Ty::Float => Some(named("float")),
+        Ty::String => Some(named("string")),
+        Ty::Bool => Some(named("bool")),
+        Ty::Void => Some(named("Unit")),
+        Ty::Never => Some(named("Never")),
+        Ty::StringBuilder => Some(named("StringBuilder")),
+        Ty::Optional(inner) => Some(pace_ast::Type::Optional(
+            Box::new(ty_to_ast_type(inner, named_types, span)?),
+            span,
+        )),
+        Ty::List(elem) => Some(pace_ast::Type::Generic(
+            Box::new(named("List")),
+            vec![ty_to_ast_type(elem, named_types, span)?],
+            span,
+        )),
+        Ty::Set(elem) => Some(pace_ast::Type::Generic(
+            Box::new(named("Set")),
+            vec![ty_to_ast_type(elem, named_types, span)?],
+            span,
+        )),
+        Ty::Future(inner) => Some(pace_ast::Type::Generic(
+            Box::new(named("Future")),
+            vec![ty_to_ast_type(inner, named_types, span)?],
+            span,
+        )),
+        Ty::Map(k, v) => Some(pace_ast::Type::Generic(
+            Box::new(named("Map")),
+            vec![
+                ty_to_ast_type(k, named_types, span)?,
+                ty_to_ast_type(v, named_types, span)?,
+            ],
+            span,
+        )),
+        Ty::Result(ok, err) => Some(pace_ast::Type::Generic(
+            Box::new(named("Result")),
+            vec![
+                ty_to_ast_type(ok, named_types, span)?,
+                ty_to_ast_type(err, named_types, span)?,
+            ],
+            span,
+        )),
+        Ty::Struct(id) | Ty::Class(id) | Ty::Enum(id) | Ty::Actor(id) => named_types
+            .iter()
+            .find(|(_, (tid, _))| tid == id)
+            .map(|(name, _)| named(name)),
+        Ty::Closure(params, ret) | Ty::Function(params, ret) => {
+            let p: Option<Vec<_>> = params
+                .iter()
+                .map(|pt| ty_to_ast_type(pt, named_types, span))
+                .collect();
+            Some(pace_ast::Type::Closure(
+                p?,
+                Box::new(ty_to_ast_type(ret, named_types, span)?),
+                span,
+            ))
+        }
     }
 }

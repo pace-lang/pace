@@ -243,6 +243,15 @@ fn main() {
         wsum = wsum + wi
     }
     assert(wsum == 1 + 2 + 4 + 5, "while with continue")
+
+    // 18. Nested quotes inside string interpolation + test assertions
+    let emptyOpt: string? = null
+    let nested = "${emptyOpt ?? "fallback"}"
+    assertEq<string>(nested, "fallback")
+    let braced = "${emptyOpt ?? "a}b"}"
+    assertContains(braced, "}b")
+    assertOk(makePointResult(true))
+    assertErr(makePointResult(false))
 }
 
 fn fib(n: int) -> int {

@@ -1,7 +1,13 @@
 let moduleVersion = 5
+var moduleCounter = 10
 
 fn greet(name: string) -> string {
     return "hello ${name}"
+}
+
+@inline
+fn doubleVal(x: int) -> int {
+    return x * 2
 }
 
 struct Config {
