@@ -335,6 +335,19 @@ async fn execute_test(filter: Option<String>, fail_fast: bool) -> Result<(), Str
         let p = PathBuf::from(f);
         if p.is_file() {
             test_files.push(p);
+        } else if p.is_dir() {
+            for entry in walkdir::WalkDir::new(&p).into_iter().filter_map(|e| e.ok()) {
+                let path = entry.path();
+                if path.is_file()
+                    && path
+                        .file_name()
+                        .unwrap_or_default()
+                        .to_string_lossy()
+                        .ends_with(".test.pace")
+                {
+                    test_files.push(path.to_path_buf());
+                }
+            }
         }
     }
 

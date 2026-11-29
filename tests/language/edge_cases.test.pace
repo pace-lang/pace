@@ -114,9 +114,6 @@ fn main() {
     }
     assert(fnCap(1) == "hi:20", "closure captures string and List")
 
-    if true {
-        return
-    }
     // 8. Map resize + remove + re-insert (tombstone stress)
     let m: Map<string, int> = {}
     var i = 0

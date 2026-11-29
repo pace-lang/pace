@@ -35,14 +35,12 @@ impl Backend {
                         {
                             let span_text = source_map.get_source(span.file_id).unwrap_or_default();
                             let pos = offset_to_position(span_text, span.start as usize);
+                            let end_pos = offset_to_position(span_text, span.end as usize);
 
                             edits.push(TextEdit {
                                 range: Range {
                                     start: pos,
-                                    end: Position {
-                                        line: pos.line,
-                                        character: pos.character + new_name.len() as u32,
-                                    }, // approx
+                                    end: end_pos,
                                 },
                                 new_text: new_name.clone(),
                             });
@@ -54,6 +52,7 @@ impl Backend {
                                 let span_text =
                                     source_map.get_source(span.file_id).unwrap_or_default();
                                 let pos = offset_to_position(span_text, span.start as usize);
+                                let end_pos = offset_to_position(span_text, span.end as usize);
 
                                 let file_path =
                                     source_map.get_path(span.file_id).unwrap_or_default();
@@ -61,10 +60,7 @@ impl Backend {
                                     let edit = TextEdit {
                                         range: Range {
                                             start: pos,
-                                            end: Position {
-                                                line: pos.line,
-                                                character: pos.character + new_name.len() as u32,
-                                            }, // approx
+                                            end: end_pos,
                                         },
                                         new_text: new_name.clone(),
                                     };

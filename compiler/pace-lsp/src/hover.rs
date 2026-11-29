@@ -92,6 +92,12 @@ impl Backend {
                 hir.resolve_traits(&mut tc.reporter);
                 let _ = tc.check_program(&hir);
 
+                let file_path = std::path::PathBuf::from(uri.replace("file://", ""));
+                let Some(file_id) =
+                    source_map.get_file_id(file_path.to_string_lossy().as_ref())
+                else {
+                    return Ok(None);
+                };
                 let offset = find_node::position_to_offset(&text, position);
 
                 // Find the innermost function call whose span contains the offset
@@ -99,7 +105,8 @@ impl Backend {
                 let mut best_len = usize::MAX;
                 for (span, ty) in &tc.function_calls {
                     let span_len = span.end.saturating_sub(span.start) as usize;
-                    if offset >= span.start as usize
+                    if span.file_id == file_id
+                        && offset >= span.start as usize
                         && offset <= span.end as usize
                         && span_len < best_len
                     {
@@ -118,7 +125,9 @@ impl Backend {
                     }
 
                     let span_text = source_map.get_source(span.file_id).unwrap_or_default();
-                    let call_text = &span_text[span.start as usize..offset];
+                    let start = (span.start as usize).min(span_text.len());
+                    let end = offset.clamp(start, span_text.len());
+                    let call_text = &span_text[start..end];
                     let active_param = call_text.chars().filter(|&c| c == ',').count() as u32;
 
                     let sig_info = SignatureInformation {

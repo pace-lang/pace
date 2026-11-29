@@ -28,21 +28,24 @@ impl Backend {
                 if let Some(file_id) = source_map.get_file_id(file_path.to_string_lossy().as_ref())
                 {
                     let offset = find_node::position_to_offset(&text, position);
-                    let is_dot_completion = offset > 0 && text.chars().nth(offset - 1) == Some('.');
+                    let is_dot_completion =
+                        offset > 0 && text.as_bytes().get(offset - 1) == Some(&b'.');
 
                     if is_dot_completion {
                         let mut prev_offset = offset - 1;
-                        while prev_offset > 0
-                            && text
-                                .chars()
-                                .nth(prev_offset - 1)
-                                .unwrap_or(' ')
-                                .is_whitespace()
-                        {
-                            prev_offset -= 1;
+                        while prev_offset > 0 {
+                            let Some(ch) = text[..prev_offset].chars().next_back() else {
+                                break;
+                            };
+                            if ch.is_whitespace() {
+                                prev_offset -= ch.len_utf8();
+                            } else {
+                                break;
+                            }
                         }
-                        if let Some(id) =
-                            find_node::find_ident_at_offset(&hir, file_id, prev_offset - 1)
+                        if prev_offset > 0
+                            && let Some(id) =
+                                find_node::find_ident_at_offset(&hir, file_id, prev_offset - 1)
                             && let Some(ty) = tc.local_types.get(&id)
                         {
                             let mut add_fields = |fields: &Vec<pace_ty::ResolvedField>| {
