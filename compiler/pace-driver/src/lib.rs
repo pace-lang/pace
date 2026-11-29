@@ -28,27 +28,31 @@ impl DependencyGraph {
         let mut order = Vec::new();
         let mut visited = std::collections::HashSet::new();
         let mut temp_mark = std::collections::HashSet::new();
+        let mut stack = Vec::new();
 
         fn visit(
             node: &str,
             edges: &std::collections::HashMap<String, Vec<String>>,
             visited: &mut std::collections::HashSet<String>,
             temp_mark: &mut std::collections::HashSet<String>,
+            stack: &mut Vec<String>,
             order: &mut Vec<String>,
         ) -> Result<(), String> {
             if temp_mark.contains(node) {
-                return Err(format!(
-                    "Circular dependency detected involving module '{}'",
-                    node
-                ));
+                let start = stack.iter().position(|m| m == node).unwrap_or(0);
+                let mut cycle: Vec<&str> = stack[start..].iter().map(|s| s.as_str()).collect();
+                cycle.push(node);
+                return Err(format!("Circular import detected: {}", cycle.join(" -> ")));
             }
             if !visited.contains(node) {
                 temp_mark.insert(node.to_string());
+                stack.push(node.to_string());
                 if let Some(deps) = edges.get(node) {
                     for dep in deps {
-                        visit(dep, edges, visited, temp_mark, order)?;
+                        visit(dep, edges, visited, temp_mark, stack, order)?;
                     }
                 }
+                stack.pop();
                 temp_mark.remove(node);
                 visited.insert(node.to_string());
                 order.push(node.to_string());
@@ -62,7 +66,14 @@ impl DependencyGraph {
 
         for node in &sorted_modules {
             if !visited.contains(node) {
-                visit(node, &self.edges, &mut visited, &mut temp_mark, &mut order)?;
+                visit(
+                    node,
+                    &self.edges,
+                    &mut visited,
+                    &mut temp_mark,
+                    &mut stack,
+                    &mut order,
+                )?;
             }
         }
         Ok(order)
@@ -167,6 +178,8 @@ fn parse_file_and_imports(
                         span: pace_span::Span::DUMMY,
                     }],
                     alias: None,
+                    filter: None,
+                    is_export: false,
                     span: pace_span::Span::DUMMY,
                 },
             );
@@ -1076,6 +1089,67 @@ mod tests {
                 file.display()
             );
         }
+    }
+
+    #[test]
+    fn test_circular_import_diagnostic() {
+        let mut graph = DependencyGraph::default();
+        graph.add_edge("a".to_string(), "b".to_string());
+        graph.add_edge("b".to_string(), "c".to_string());
+        graph.add_edge("c".to_string(), "a".to_string());
+        let err = graph
+            .topological_sort(&["a".to_string(), "b".to_string(), "c".to_string()])
+            .unwrap_err();
+        assert_eq!(err, "Circular import detected: a -> b -> c -> a");
+    }
+
+    #[test]
+    fn test_selective_import_errors() {
+        let dir = std::env::temp_dir().join("pace_selective_import_err_test");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            dir.join("mod_a.pace"),
+            "fn alpha() -> int { return 1 }\nfn beta() -> int { return 2 }\n",
+        )
+        .unwrap();
+
+        let check_err = |path: &PathBuf| -> String {
+            let overrides = std::collections::HashMap::new();
+            let deps = std::collections::HashMap::new();
+            let (ast, _, _) = analyze_workspace(path, &overrides, &deps).unwrap();
+            let mut lowerer = LoweringContext::new();
+            let mut hir = lowerer.lower_program(ast).unwrap();
+            let mut tc = TypeChecker::new();
+            hir.resolve_traits(&mut tc.reporter);
+            tc.check_program(&hir).unwrap_err()
+        };
+
+        // 1. show non-existent symbol
+        let show_missing = dir.join("show_missing.pace");
+        fs::write(&show_missing, "import mod_a show nope\nfn main() {}\n").unwrap();
+        let err1 = check_err(&show_missing);
+        assert!(
+            err1.contains("does not export symbol 'nope'"),
+            "unexpected error: {}",
+            err1
+        );
+
+        // 2. hide on alias blocks access
+        let alias_hidden = dir.join("alias_hidden.pace");
+        fs::write(
+            &alias_hidden,
+            "import mod_a as m hide beta\nfn main() { let _ = m.beta() }\n",
+        )
+        .unwrap();
+        let err2 = check_err(&alias_hidden);
+        assert!(
+            err2.contains("type errors") || err2.contains("hidden"),
+            "unexpected error: {}",
+            err2
+        );
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }
 

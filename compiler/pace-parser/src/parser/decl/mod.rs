@@ -1,7 +1,7 @@
 mod annotations;
 mod types;
 
-use pace_ast::{Annotation, Decl, Ident};
+use pace_ast::{Annotation, Decl, Ident, ImportFilter};
 use pace_errors::Diagnostic;
 use pace_lexer::{Token, TokenKind};
 
@@ -32,8 +32,39 @@ impl<'a> Parser<'a> {
             is_private = true;
         }
 
+        let mut is_export = false;
+        if let Some(Token {
+            kind: TokenKind::Ident("export"),
+            span,
+        }) = &self.current
+        {
+            let mut lookahead = self.lexer.clone();
+            let mut next_is_import = false;
+            for item in lookahead.by_ref() {
+                match item {
+                    Ok(tok) => match tok.kind {
+                        TokenKind::Comment(_) | TokenKind::DocComment(_) => continue,
+                        TokenKind::Import => {
+                            next_is_import = true;
+                            break;
+                        }
+                        _ => break,
+                    },
+                    Err(_) => break,
+                }
+            }
+            if next_is_import {
+                start_span = *span;
+                is_export = true;
+                self.advance();
+            }
+        }
+
         if self.check(&TokenKind::Import) {
             let start_tok = self.expect(TokenKind::Import)?;
+            if !is_export {
+                start_span = start_tok.span;
+            }
             let mut path = Vec::new();
 
             loop {
@@ -84,15 +115,65 @@ impl<'a> Parser<'a> {
                 None
             };
 
-            let end_span = alias
+            let filter = if let Some(Token {
+                kind: TokenKind::Ident(kw),
+                ..
+            }) = &self.current
+                && (*kw == "show" || *kw == "hide")
+            {
+                let is_show = *kw == "show";
+                self.advance();
+                let mut names = Vec::new();
+                loop {
+                    match &self.current {
+                        Some(Token {
+                            kind: TokenKind::Ident(name),
+                            span,
+                        }) => {
+                            names.push(Ident {
+                                name: pace_span::intern(name),
+                                span: *span,
+                            });
+                            self.advance();
+                        }
+                        _ => {
+                            return Err(Diagnostic::error(if is_show {
+                                "Expected identifier after 'show'"
+                            } else {
+                                "Expected identifier after 'hide'"
+                            })
+                            .with_span(self.current_span()));
+                        }
+                    }
+                    if self.check(&TokenKind::Comma) {
+                        self.advance();
+                    } else {
+                        break;
+                    }
+                }
+                Some(if is_show {
+                    ImportFilter::Show(names)
+                } else {
+                    ImportFilter::Hide(names)
+                })
+            } else {
+                None
+            };
+
+            let end_span = filter
                 .as_ref()
-                .map(|a| a.span)
+                .and_then(|f| match f {
+                    ImportFilter::Show(v) | ImportFilter::Hide(v) => v.last().map(|i| i.span),
+                })
+                .or_else(|| alias.as_ref().map(|a| a.span))
                 .unwrap_or_else(|| path.last().unwrap().span);
 
             Ok(Decl::Import {
                 path,
                 alias,
-                span: start_tok.span.merge(end_span),
+                filter,
+                is_export,
+                span: start_span.merge(end_span),
             })
         } else if self.check(&TokenKind::Let) {
             let start_tok = self.expect(TokenKind::Let)?;

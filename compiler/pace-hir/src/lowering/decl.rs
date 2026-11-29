@@ -34,9 +34,24 @@ impl LoweringContext {
 
     pub(crate) fn lower_decl(&mut self, decl: ast::Decl) -> Result<Option<Decl>, String> {
         match decl {
-            ast::Decl::Import { path, alias, span } => Ok(Some(Decl::Import {
+            ast::Decl::Import {
+                path,
+                alias,
+                filter,
+                is_export,
+                span,
+            } => Ok(Some(Decl::Import {
                 path: path.into_iter().map(|i| i.name).collect(),
                 alias: alias.map(|i| i.name),
+                filter: filter.map(|f| match f {
+                    ast::ImportFilter::Show(ids) => {
+                        ImportFilter::Show(ids.into_iter().map(|i| i.name).collect())
+                    }
+                    ast::ImportFilter::Hide(ids) => {
+                        ImportFilter::Hide(ids.into_iter().map(|i| i.name).collect())
+                    }
+                }),
+                is_export,
                 span,
             })),
             ast::Decl::Let {

@@ -40,12 +40,22 @@ use crate::ty::Ty;
 
 use pace_errors::Reporter;
 
+#[derive(Debug, Clone)]
+pub struct ImportSpec {
+    pub target_module: String,
+    pub filter: Option<pace_hir::ImportFilter>,
+    pub is_export: bool,
+    pub span: pace_span::Span,
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct ModuleScope {
     pub visible_symbols: HashMap<String, String>, // e.g. "test_operators" -> "operators::test_operators"
+    pub exported_symbols: HashMap<String, String>,
+    pub imported_symbols: HashSet<String>,
     pub private_symbols: HashSet<String>,
-    pub aliases: HashMap<String, String>,         // e.g. "op" -> "operators"
-    pub wildcard_imports: Vec<String>,
+    pub aliases: HashMap<String, (String, Option<pace_hir::ImportFilter>)>, // e.g. "op" -> ("operators", filter)
+    pub wildcard_imports: Vec<ImportSpec>,
 }
 
 pub struct TypeChecker {

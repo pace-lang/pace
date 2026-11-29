@@ -71,10 +71,18 @@ pub struct GenericParam {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+pub enum ImportFilter {
+    Show(Vec<Ident>),
+    Hide(Vec<Ident>),
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub enum Decl {
     Import {
         path: Vec<Ident>,
         alias: Option<Ident>,
+        filter: Option<ImportFilter>,
+        is_export: bool,
         span: Span,
     },
     Let {

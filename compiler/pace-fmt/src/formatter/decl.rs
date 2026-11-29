@@ -1,4 +1,4 @@
-use pace_ast::{Decl, GenericParam, Type};
+use pace_ast::{Decl, GenericParam, ImportFilter, Type};
 
 use super::Formatter;
 
@@ -7,7 +7,16 @@ impl Formatter {
         self.print_pending_comments_before(decl.span());
         self.write_indent();
         match decl {
-            Decl::Import { path, alias, .. } => {
+            Decl::Import {
+                path,
+                alias,
+                filter,
+                is_export,
+                ..
+            } => {
+                if *is_export {
+                    self.write("export ");
+                }
                 self.write("import ");
                 let path_str = path
                     .iter()
@@ -18,6 +27,28 @@ impl Formatter {
                 if let Some(a) = alias {
                     self.write(" as ");
                     self.write(&a.name);
+                }
+                if let Some(f) = filter {
+                    match f {
+                        ImportFilter::Show(names) => {
+                            self.write(" show ");
+                            let s = names
+                                .iter()
+                                .map(|i| i.name.as_str())
+                                .collect::<Vec<_>>()
+                                .join(", ");
+                            self.write(&s);
+                        }
+                        ImportFilter::Hide(names) => {
+                            self.write(" hide ");
+                            let s = names
+                                .iter()
+                                .map(|i| i.name.as_str())
+                                .collect::<Vec<_>>()
+                                .join(", ");
+                            self.write(&s);
+                        }
+                    }
                 }
                 self.newline();
             }

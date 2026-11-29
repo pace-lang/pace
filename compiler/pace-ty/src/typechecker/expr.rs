@@ -420,9 +420,26 @@ impl TypeChecker {
                 if let Expr::Ident(id, name, _, _) = &**object
                     && let Some(curr) = &self.current_module
                     && let Some(scope) = self.module_scopes.get(curr)
-                    && let Some(target_module) = scope.aliases.get(&name.to_string())
+                    && let Some((target_module, alias_filter)) = scope.aliases.get(&name.to_string())
                 {
                     // It IS a module alias access!
+                    let allowed_by_filter = match alias_filter {
+                        None => true,
+                        Some(pace_hir::ImportFilter::Show(names)) => {
+                            names.iter().any(|n| n.as_str() == member.as_str())
+                        }
+                        Some(pace_hir::ImportFilter::Hide(names)) => {
+                            !names.iter().any(|n| n.as_str() == member.as_str())
+                        }
+                    };
+                    if !allowed_by_filter {
+                        let err = format!(
+                            "Symbol '{}' is hidden by import filter on alias '{}'",
+                            member, name
+                        );
+                        self.reporter.report(Diagnostic::error(&err).with_span(*span));
+                        return Err(err);
+                    }
                     if let Some(target_scope) = self.module_scopes.get(target_module) {
                         if target_scope.private_symbols.contains(&member.to_string()) {
                             let err = format!(
@@ -433,7 +450,7 @@ impl TypeChecker {
                             return Err(err);
                         }
                         if let Some(mangled_name) =
-                            target_scope.visible_symbols.get(&member.to_string())
+                            target_scope.exported_symbols.get(&member.to_string())
                         {
                         // The object is a module reference. Record the target module so MirBuilder can use it.
                         self.resolved_global_names

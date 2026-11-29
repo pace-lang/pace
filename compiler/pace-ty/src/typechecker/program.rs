@@ -1,4 +1,4 @@
-use super::{ModuleScope, ResolvedField, ResolvedMethod, VTableEntry};
+use super::{ImportSpec, ModuleScope, ResolvedField, ResolvedMethod, VTableEntry};
 use pace_hir::{Decl, HirId, Program};
 use std::collections::HashMap;
 
@@ -21,7 +21,13 @@ impl TypeChecker {
             };
             let mut scope = ModuleScope::default();
             for decl in &module.declarations {
-                if let Decl::Import { path, alias, .. } = decl
+                if let Decl::Import {
+                    path,
+                    alias,
+                    filter,
+                    is_export,
+                    span,
+                } = decl
                     && !path.is_empty()
                 {
                     let target_module = path
@@ -30,9 +36,24 @@ impl TypeChecker {
                         .collect::<Vec<_>>()
                         .join("_");
                     if let Some(a) = alias {
-                        scope.aliases.insert(a.to_string(), target_module);
+                        scope
+                            .aliases
+                            .insert(a.to_string(), (target_module.clone(), filter.clone()));
+                        if *is_export {
+                            scope.wildcard_imports.push(ImportSpec {
+                                target_module,
+                                filter: filter.clone(),
+                                is_export: true,
+                                span: *span,
+                            });
+                        }
                     } else {
-                        scope.wildcard_imports.push(target_module);
+                        scope.wildcard_imports.push(ImportSpec {
+                            target_module,
+                            filter: filter.clone(),
+                            is_export: *is_export,
+                            span: *span,
+                        });
                     }
                 }
             }
@@ -221,7 +242,7 @@ impl TypeChecker {
         }
 
         // Resolve wildcard-imported types before Passes 1.5-3
-        self.populate_wildcard_imports(program)?;
+        self.populate_wildcard_imports(program, false)?;
 
         // 1.5. Register static fields, const fields, methods, and enum variants
         for (module_name, decl) in &declarations {
@@ -717,7 +738,7 @@ impl TypeChecker {
         }
 
         // Resolve wildcard imports
-        self.populate_wildcard_imports(program)?;
+        self.populate_wildcard_imports(program, true)?;
 
         // Pass 3.5: Construct V-Tables and Validate Overrides
         let mut class_methods: HashMap<HirId, Vec<ResolvedMethod>> = HashMap::new();
@@ -1030,33 +1051,100 @@ impl TypeChecker {
         }
     }
 
-    fn populate_wildcard_imports(&mut self, program: &Program) -> Result<(), String> {
-        let mut wildcard_symbols_to_add: HashMap<String, Vec<(String, String)>> = HashMap::new();
+    fn populate_wildcard_imports(
+        &mut self,
+        program: &Program,
+        validate_missing: bool,
+    ) -> Result<(), String> {
         for module_name in &program.module_order {
-            let scope = match self.module_scopes.get(&module_name.to_string()) {
-                Some(s) => s,
+            if let Some(scope) = self.module_scopes.get_mut(&module_name.to_string()) {
+                let own_exports: Vec<(String, String)> = scope
+                    .visible_symbols
+                    .iter()
+                    .filter(|(k, _)| {
+                        !scope.private_symbols.contains(*k) && !scope.imported_symbols.contains(*k)
+                    })
+                    .map(|(k, v)| (k.clone(), v.clone()))
+                    .collect();
+                for (k, v) in own_exports {
+                    scope.exported_symbols.insert(k, v);
+                }
+            }
+        }
+
+        for module_name in &program.module_order {
+            let imports = match self.module_scopes.get(&module_name.to_string()) {
+                Some(s) => s.wildcard_imports.clone(),
                 None => return Err(format!("ICE: Module scope {} not found", module_name)),
             };
-            let mut symbols_to_add = Vec::new();
-            for target_module in &scope.wildcard_imports {
-                if let Some(target_scope) = self.module_scopes.get(target_module) {
-                    for (symbol_name, mangled_name) in &target_scope.visible_symbols {
-                        if !target_scope.private_symbols.contains(symbol_name)
-                            && !scope.visible_symbols.contains_key(symbol_name)
-                        {
-                            symbols_to_add.push((symbol_name.clone(), mangled_name.clone()));
+            let mut to_visible = Vec::new();
+            let mut to_export = Vec::new();
+
+            for spec in &imports {
+                let target_scope = match self.module_scopes.get(&spec.target_module) {
+                    Some(s) => s,
+                    None => continue,
+                };
+                let matched: Vec<(String, String)> = match &spec.filter {
+                    None => target_scope
+                        .exported_symbols
+                        .iter()
+                        .map(|(k, v)| (k.clone(), v.clone()))
+                        .collect(),
+                    Some(pace_hir::ImportFilter::Show(names)) => {
+                        let mut out = Vec::new();
+                        for n in names {
+                            let ns = n.as_str();
+                            if let Some(mangled) = target_scope.exported_symbols.get(ns) {
+                                out.push((ns.to_string(), mangled.clone()));
+                            } else if validate_missing {
+                                let msg = if target_scope.private_symbols.contains(ns) {
+                                    format!(
+                                        "Symbol '{}' is private in module '{}'",
+                                        ns, spec.target_module
+                                    )
+                                } else {
+                                    format!(
+                                        "Module '{}' does not export symbol '{}'",
+                                        spec.target_module, ns
+                                    )
+                                };
+                                self.reporter
+                                    .report(Diagnostic::error(&msg).with_span(spec.span));
+                                return Err(msg);
+                            }
                         }
+                        out
+                    }
+                    Some(pace_hir::ImportFilter::Hide(names)) => target_scope
+                        .exported_symbols
+                        .iter()
+                        .filter(|(k, _)| !names.iter().any(|h| h.as_str() == k.as_str()))
+                        .map(|(k, v)| (k.clone(), v.clone()))
+                        .collect(),
+                };
+                for (sym, mangled) in matched {
+                    to_visible.push((sym.clone(), mangled.clone(), spec.is_export));
+                    if spec.is_export {
+                        to_export.push((sym, mangled));
                     }
                 }
             }
-            wildcard_symbols_to_add.insert(module_name.to_string(), symbols_to_add);
-        }
-        for module_name in &program.module_order {
-            if let Some(symbols) = wildcard_symbols_to_add.remove(&module_name.to_string())
-                && let Some(scope) = self.module_scopes.get_mut(&module_name.to_string())
-            {
-                for (name, mangled) in symbols {
-                    scope.visible_symbols.insert(name, mangled);
+
+            if let Some(scope) = self.module_scopes.get_mut(&module_name.to_string()) {
+                for (name, mangled, is_export) in to_visible {
+                    if !scope.visible_symbols.contains_key(&name) {
+                        scope.visible_symbols.insert(name.clone(), mangled);
+                        if !is_export {
+                            scope.imported_symbols.insert(name);
+                        }
+                    }
+                }
+                for (name, mangled) in to_export {
+                    scope.exported_symbols.entry(name.clone()).or_insert(mangled);
+                    if self.is_lib {
+                        self.used_bindings_by_name.insert(name);
+                    }
                 }
             }
         }

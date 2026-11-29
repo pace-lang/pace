@@ -1,0 +1,12 @@
+import barrel
+import helper as h hide doubleVal
+import helper show doubleVal
+
+fn main() {
+    assert(greet("selective") == "hello selective", "re-exported greet")
+    let cfg = Config(port: 9090)
+    assert(cfg.port == 9090, "re-exported Config")
+    assert(barrelTag() == "barrel", "barrel local fn")
+    assert(doubleVal(6) == 12, "show doubleVal")
+    assert(h.greet("alias") == "hello alias", "alias with hide allows non-hidden")
+}

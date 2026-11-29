@@ -396,10 +396,18 @@ impl Program {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+pub enum ImportFilter {
+    Show(Vec<Symbol>),
+    Hide(Vec<Symbol>),
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub enum Decl {
     Import {
         path: Vec<Symbol>,
         alias: Option<Symbol>,
+        filter: Option<ImportFilter>,
+        is_export: bool,
         span: Span,
     },
     Let {

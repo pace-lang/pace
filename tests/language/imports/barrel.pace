@@ -1,0 +1,5 @@
+export import helper show greet, Config
+
+fn barrelTag() -> string {
+    return "barrel"
+}
