@@ -105,8 +105,43 @@ impl CGenerator {
             match &block.terminator {
                 Some(Terminator::Return(local)) => {
                     if func.is_async {
-                        if self.emit_c_type(&func.return_type) != "void" {
-                            self.output.push_str(&format!("    pace_fiber_set_current_result((void*)(long long)_{});\n", local.0));
+                        let inner_ret_ty = if let Ty::Future(inner) = &func.return_type {
+                            inner.as_ref()
+                        } else {
+                            &func.return_type
+                        };
+                        let c_ret_ty = self.emit_c_type(inner_ret_ty);
+                        if c_ret_ty != "void" {
+                            let loc_ty = &func.body.locals[local.0 as usize];
+                            if let Some(opt_name) = Self::is_primitive_opt(inner_ret_ty) {
+                                if matches!(loc_ty, Ty::Optional(inner) if **inner == Ty::Void) {
+                                    self.output.push_str(&format!(
+                                        "    {{ {} __ret = {{0, 0}}; pace_fiber_set_current_result(memcpy(pace_alloc(sizeof({}), NULL), &__ret, sizeof({}))); }}\n",
+                                        opt_name, opt_name, opt_name
+                                    ));
+                                } else if Self::is_primitive_opt(loc_ty).is_none() {
+                                    self.output.push_str(&format!(
+                                        "    {{ {} __ret = {{1, _{}}}; pace_fiber_set_current_result(memcpy(pace_alloc(sizeof({}), NULL), &__ret, sizeof({}))); }}\n",
+                                        opt_name, local.0, opt_name, opt_name
+                                    ));
+                                } else {
+                                    let boxed = self.emit_box_for_ptr(*local, inner_ret_ty);
+                                    self.output.push_str(&format!("    pace_fiber_set_current_result({});\n", boxed));
+                                }
+                            } else if matches!(inner_ret_ty, Ty::Optional(inner) if Self::is_boxed_collection_ty(inner)) {
+                                if matches!(loc_ty, Ty::Optional(inner) if **inner == Ty::Void) {
+                                    self.output.push_str("    pace_fiber_set_current_result(NULL);\n");
+                                } else if !matches!(loc_ty, Ty::Optional(_)) && Self::is_boxed_collection_ty(loc_ty) {
+                                    let boxed = self.emit_box_for_collection(*local, loc_ty);
+                                    self.output.push_str(&format!("    pace_fiber_set_current_result({});\n", boxed));
+                                } else {
+                                    let boxed = self.emit_box_for_ptr(*local, inner_ret_ty);
+                                    self.output.push_str(&format!("    pace_fiber_set_current_result({});\n", boxed));
+                                }
+                            } else {
+                                let boxed = self.emit_box_for_ptr(*local, inner_ret_ty);
+                                self.output.push_str(&format!("    pace_fiber_set_current_result({});\n", boxed));
+                            }
                         }
                         self.output.push_str("    return;\n");
                     } else {
@@ -282,15 +317,36 @@ impl CGenerator {
                     }
 
                     if !is_void {
+                        if let Rvalue::BuiltinCall(name, _) = rval
+                            && name == "pace_await_fiber"
+                            && let Lvalue::Local(local) = lval
+                        {
+                            let dest_ty = &locals[local.0 as usize];
+                            let c_dest_ty = self.emit_c_type(dest_ty);
+                            if c_dest_ty.contains('*') {
+                                self.generate_lvalue(lval, locals);
+                                write!(&mut self.output, " = ({})", c_dest_ty).unwrap();
+                                self.generate_rvalue(rval, locals, None);
+                                self.output.push_str(";\n");
+                            } else if Self::is_boxed_collection_ty(dest_ty)
+                                || Self::is_primitive_opt(dest_ty).is_some()
+                                || matches!(dest_ty, Ty::Float | Ty::Result(_, _))
+                            {
+                                self.output.push_str("{ void* __aw = ");
+                                self.generate_rvalue(rval, locals, None);
+                                self.output.push_str("; ");
+                                self.generate_lvalue(lval, locals);
+                                writeln!(&mut self.output, " = *({}*)__aw; pace_release(__aw); }}", c_dest_ty).unwrap();
+                            } else {
+                                self.generate_lvalue(lval, locals);
+                                write!(&mut self.output, " = ({})(intptr_t)", c_dest_ty).unwrap();
+                                self.generate_rvalue(rval, locals, None);
+                                self.output.push_str(";\n");
+                            }
+                            continue;
+                        }
                         self.generate_lvalue(lval, locals);
                         self.output.push_str(" = ");
-                        if let Rvalue::BuiltinCall(name, _) = rval {
-                            if name == "pace_await_fiber" {
-                                if let Lvalue::Local(local) = lval {
-                                    self.output.push_str(&format!("({})", self.emit_c_type(&locals[local.0 as usize])));
-                                }
-                            }
-                        }
                         if let Lvalue::Local(local) = lval {
                             let dest_ty = &locals[local.0 as usize];
                             if let Some(opt_name) = Self::is_primitive_opt(dest_ty) {

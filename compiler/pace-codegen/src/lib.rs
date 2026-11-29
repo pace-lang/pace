@@ -405,4 +405,103 @@ mod tests {
         assert!(code.contains("pace_map_set_float_take(_0, _1,"));
         assert!(code.contains("pace_opt_float_from_ptr(pace_map_get_float(_0, _1, NULL))"));
     }
+
+    #[test]
+    fn test_async_fn_float_and_struct_return_boxing() {
+        use pace_hir::HirId;
+        use pace_mir::MirFunction;
+        use pace_ty::ResolvedField;
+
+        let mut struct_defs = std::collections::HashMap::new();
+        struct_defs.insert(
+            HirId(0),
+            vec![ResolvedField {
+                name: "x".to_string(),
+                ty: Ty::Int,
+                is_mut: false,
+                is_private: false,
+            }],
+        );
+
+        let async_float_fn = MirFunction {
+            name: "async_float".to_string(),
+            params: vec![],
+            return_type: Ty::Float,
+            is_async: true,
+            env_layout: None,
+            body: MirBody {
+                locals: vec![Ty::Float],
+                blocks: vec![BasicBlock {
+                    statements: vec![Statement::Assign(
+                        Lvalue::Local(Local(0)),
+                        Rvalue::Constant(Constant::Float("3.5".to_string())),
+                    )],
+                    terminator: Some(Terminator::Return(Local(0))),
+                }],
+            },
+        };
+
+        let async_struct_fn = MirFunction {
+            name: "async_struct".to_string(),
+            params: vec![],
+            return_type: Ty::Struct(HirId(0)),
+            is_async: true,
+            env_layout: None,
+            body: MirBody {
+                locals: vec![Ty::Struct(HirId(0))],
+                blocks: vec![BasicBlock {
+                    statements: vec![],
+                    terminator: Some(Terminator::Return(Local(0))),
+                }],
+            },
+        };
+
+        let main_body = MirBody {
+            locals: vec![
+                Ty::Void,              // _0 fiber ptr
+                Ty::Float,             // _1 awaited float
+                Ty::Struct(HirId(0)),  // _2 awaited struct
+            ],
+            blocks: vec![BasicBlock {
+                statements: vec![
+                    Statement::Assign(
+                        Lvalue::Local(Local(1)),
+                        Rvalue::BuiltinCall(
+                            "pace_await_fiber".to_string(),
+                            vec![Local(0)],
+                        ),
+                    ),
+                    Statement::Assign(
+                        Lvalue::Local(Local(2)),
+                        Rvalue::BuiltinCall(
+                            "pace_await_fiber".to_string(),
+                            vec![Local(0)],
+                        ),
+                    ),
+                ],
+                terminator: None,
+            }],
+        };
+
+        let program = MirProgram {
+            functions: vec![async_float_fn, async_struct_fn],
+            main_body,
+            struct_defs,
+            class_defs: Default::default(),
+            class_vtables: Default::default(),
+            enum_defs: Default::default(),
+            actor_defs: Default::default(),
+            global_vars: vec![],
+        };
+
+        let mut generator = CGenerator::new();
+        let code = generator.generate(&program);
+
+        assert!(code.contains("void* async_float(void);"));
+        assert!(code.contains("void* async_struct(void);"));
+        assert!(code.contains("pace_fiber_set_current_result(memcpy(pace_alloc(sizeof(double), NULL), &_0, sizeof(double)));"));
+        assert!(code.contains("pace_fiber_set_current_result(memcpy(pace_alloc(sizeof(struct pace_0), NULL), &_0, sizeof(struct pace_0)));"));
+        assert!(code.contains("_1 = *(double*)__aw; pace_release(__aw);"));
+        assert!(code.contains("_2 = *(struct pace_0*)__aw; pace_release(__aw);"));
+    }
 }

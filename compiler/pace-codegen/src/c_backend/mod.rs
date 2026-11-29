@@ -190,9 +190,14 @@ impl CGenerator {
             } else {
                 &func.name
             };
+            let ret_ty = if func.is_async {
+                "void*".to_string()
+            } else {
+                self.emit_c_type(&func.return_type)
+            };
             self.output.push_str(&format!(
                 "{} {}(",
-                self.emit_c_type(&func.return_type),
+                ret_ty,
                 func_name
             ));
             if func.env_layout.is_some() {

@@ -176,14 +176,7 @@ impl CGenerator {
                     default_val
                 }
             }
-            Ty::Future(inner) => {
-                let default_val = self.emit_c_default_val(inner);
-                if default_val.is_empty() {
-                    "NULL".to_string()
-                } else {
-                    default_val
-                }
-            }
+            Ty::Future(_) => "NULL".to_string(),
             Ty::Result(_, _) => "{0, NULL, NULL}".to_string(),
             Ty::Void | Ty::Never => "".to_string(),
         }

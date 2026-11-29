@@ -1847,7 +1847,9 @@ impl<'a> MirBuilder<'a> {
                         }
                     }
 
-                    if let Some(expected) = &self.current_expected_ty
+                    if !self.global_functions_env.contains_key(&global_name)
+                        && !self.methods_env.contains_key(&global_name)
+                        && let Some(expected) = &self.current_expected_ty
                         && let Ty::Enum(eid) = expected
                     {
                         is_enum_variant = true;
@@ -2403,7 +2405,10 @@ impl<'a> MirBuilder<'a> {
                 rval
             }
             Expr::Await(inner, _) => {
+                let prev_expected = self.current_expected_ty.take();
+                self.current_expected_ty = prev_expected.clone().map(|t| Ty::Future(Box::new(t)));
                 let inner_local = self.build_expr(inner);
+                self.current_expected_ty = prev_expected;
                 let inner_ty = self.locals[inner_local.0 as usize].clone();
                 let ret_ty = if let Ty::Future(inner_t) = inner_ty {
                     *inner_t
