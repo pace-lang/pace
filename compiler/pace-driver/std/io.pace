@@ -26,6 +26,26 @@ class File {
     static fn writeText(path: string, contents: string) -> Result<Unit, string> {
         return pace_file_write_text(path, contents)
     }
+
+    static fn appendText(path: string, contents: string) -> Result<Unit, string> {
+        return pace_file_append_text(path, contents)
+    }
+
+    static fn remove(path: string) -> Result<Unit, string> {
+        return pace_file_remove(path)
+    }
+
+    static fn copy(src: string, dst: string) -> Result<Unit, string> {
+        return pace_file_copy(src, dst)
+    }
+
+    static fn move(src: string, dst: string) -> Result<Unit, string> {
+        return pace_file_move(src, dst)
+    }
+
+    static fn size(path: string) -> Result<int, string> {
+        return pace_file_size(path)
+    }
 }
 
 class Directory {
@@ -35,6 +55,32 @@ class Directory {
 
     static fn make(path: string) -> Result<Unit, string> {
         return pace_dir_make(path)
+    }
+
+    static fn list(path: string) -> Result<List<string>, string> {
+        return pace_dir_list(path)
+    }
+
+    static fn remove(path: string) -> Result<Unit, string> {
+        return pace_dir_remove(path)
+    }
+}
+
+class Path {
+    static fn join(a: string, b: string) -> string {
+        return pace_path_join(a, b)
+    }
+
+    static fn dirname(path: string) -> string {
+        return pace_path_dirname(path)
+    }
+
+    static fn basename(path: string) -> string {
+        return pace_path_basename(path)
+    }
+
+    static fn ext(path: string) -> string {
+        return pace_path_ext(path)
     }
 }
 

@@ -227,6 +227,10 @@ impl Backend {
                                         ("toLower", "() -> string", false),
                                         ("toUpper", "() -> string", false),
                                         ("split", "(string) -> List<string>", false),
+                                        ("toInt", "() -> Result<int, string>", false),
+                                        ("toFloat", "() -> Result<float, string>", false),
+                                        ("charAt", "(int) -> string?", false),
+                                        ("chars", "() -> List<string>", false),
                                     ] {
                                         items.push(CompletionItem {
                                             label: label.to_string(),

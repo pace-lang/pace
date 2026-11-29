@@ -1,4 +1,5 @@
 #include <ctype.h>
+#include <errno.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -210,5 +211,79 @@ void pace_sb_clear(PaceStringBuilder* sb) {
     if (!sb) return;
     sb->length = 0;
     if (sb->buf) sb->buf[0] = '\0';
+}
+
+PaceResult pace_string_to_int(struct PaceString* s) {
+    if (!s || !s->data || s->length == 0) {
+        return (PaceResult){0, NULL, pace_string_new("Cannot parse empty string as int")};
+    }
+    const char* start = s->data;
+    while (*start && isspace((unsigned char)*start)) start++;
+    if (*start == '\0') {
+        return (PaceResult){0, NULL, pace_string_new("Cannot parse whitespace string as int")};
+    }
+    errno = 0;
+    char* endptr = NULL;
+    long long val = strtoll(start, &endptr, 10);
+    if (errno == ERANGE) {
+        return (PaceResult){0, NULL, pace_string_new("Integer value out of range")};
+    }
+    while (endptr && *endptr && isspace((unsigned char)*endptr)) endptr++;
+    if (!endptr || *endptr != '\0') {
+        return (PaceResult){0, NULL, pace_string_new("Invalid integer literal")};
+    }
+    return (PaceResult){1, (void*)(intptr_t)val, NULL};
+}
+
+PaceResult pace_string_to_float(struct PaceString* s) {
+    if (!s || !s->data || s->length == 0) {
+        return (PaceResult){0, NULL, pace_string_new("Cannot parse empty string as float")};
+    }
+    const char* start = s->data;
+    while (*start && isspace((unsigned char)*start)) start++;
+    if (*start == '\0') {
+        return (PaceResult){0, NULL, pace_string_new("Cannot parse whitespace string as float")};
+    }
+    errno = 0;
+    char* endptr = NULL;
+    double val = strtod(start, &endptr);
+    if (errno == ERANGE) {
+        return (PaceResult){0, NULL, pace_string_new("Float value out of range")};
+    }
+    while (endptr && *endptr && isspace((unsigned char)*endptr)) endptr++;
+    if (!endptr || *endptr != '\0') {
+        return (PaceResult){0, NULL, pace_string_new("Invalid float literal")};
+    }
+    double* boxed = (double*)pace_alloc(sizeof(double), NULL);
+    *boxed = val;
+    return (PaceResult){1, boxed, NULL};
+}
+
+struct PaceString* pace_string_char_at(struct PaceString* s, int64_t index) {
+    if (!s || !s->data || index < 0 || (size_t)index >= s->length) {
+        return NULL;
+    }
+    return pace_string_from_slice(s->data + index, 1);
+}
+
+PaceList* pace_string_chars(struct PaceString* s) {
+    size_t cap = (s && s->length > 4) ? s->length : 4;
+    PaceList* out = pace_list_new(cap, pace_release);
+    if (!s || !s->data || s->length == 0) return out;
+    size_t i = 0;
+    while (i < s->length) {
+        unsigned char c = (unsigned char)s->data[i];
+        size_t char_len = 1;
+        if ((c & 0x80) == 0) char_len = 1;
+        else if ((c & 0xE0) == 0xC0) char_len = 2;
+        else if ((c & 0xF0) == 0xE0) char_len = 3;
+        else if ((c & 0xF8) == 0xF0) char_len = 4;
+        if (i + char_len > s->length) char_len = s->length - i;
+        struct PaceString* ch = pace_string_from_slice(s->data + i, char_len);
+        pace_list_push(out, ch);
+        pace_release(ch);
+        i += char_len;
+    }
+    return out;
 }
 

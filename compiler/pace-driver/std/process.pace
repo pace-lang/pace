@@ -1,3 +1,15 @@
+class ProcessOutput {
+    code: int
+    stdout: string
+    stderr: string
+
+    init(code: int, stdout: string, stderr: string) {
+        self.code = code
+        self.stdout = stdout
+        self.stderr = stderr
+    }
+}
+
 fn args() -> List<string> {
     return pace_process_args()
 }
@@ -8,5 +20,15 @@ fn cwd() -> string {
 
 fn exit(code: int) -> Never {
     pace_process_exit(code)
+}
+
+fn exec(cmd: string) -> Result<int, string> {
+    return pace_process_exec(cmd)
+}
+
+fn run(cmd: string) -> Result<ProcessOutput, string> {
+    let parts = pace_process_run_raw(cmd)?
+    let code = parts[0].toInt()?
+    return ok(ProcessOutput(code, parts[1], parts[2]))
 }
 

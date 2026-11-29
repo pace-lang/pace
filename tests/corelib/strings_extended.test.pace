@@ -1,3 +1,13 @@
+fn checkNumericParsing() -> Result<Unit, string> {
+    let a = "42".toInt()?
+    assert(a == 42, "toInt value 42")
+    let b = " -17 ".toInt()?
+    assert(b == -17, "toInt value -17")
+    let f = "3.5".toFloat()?
+    assert(f > 3.49 && f < 3.51, "toFloat value 3.5")
+    return ok()
+}
+
 fn main() {
     let s = "  Hello, Pace World!  "
     assert(s.len() == 22, "len")
@@ -21,6 +31,28 @@ fn main() {
     let parts = "a,b,c".split(",")
     assert(parts.len() == 3, "split len")
     assert(parts[0] == "a" && parts[1] == "b" && parts[2] == "c", "split parts")
+
+    // toInt / toFloat
+    let iOk = "42".toInt()
+    assert(iOk.isOk(), "toInt positive ok")
+    let iNeg = " -17 ".toInt()
+    assert(iNeg.isOk(), "toInt negative ok")
+    assert("12abc".toInt().isError(), "toInt trailing junk")
+    assert("".toInt().isError(), "toInt empty")
+    assert(checkNumericParsing().isOk(), "toInt / toFloat values")
+
+    let fOk = "3.5".toFloat()
+    assert(fOk.isOk(), "toFloat valid")
+    assert("abc".toFloat().isError(), "toFloat invalid")
+
+    // charAt / chars
+    assert(("pace".charAt(0) ?? "") == "p", "charAt 0")
+    assert(("pace".charAt(3) ?? "") == "e", "charAt 3")
+    assert("pace".charAt(-1) == null, "charAt negative")
+    assert("pace".charAt(4) == null, "charAt oob")
+    let cs = "abc".chars()
+    assert(cs.len() == 3 && cs[0] == "a" && cs[1] == "b" && cs[2] == "c", "chars")
+    assert("".chars().len() == 0, "chars empty")
 
     // StringBuilder
     let sb = StringBuilder()

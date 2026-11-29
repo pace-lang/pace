@@ -1605,6 +1605,10 @@ impl<'a> MirBuilder<'a> {
                                 "toLower" => ("pace_string_to_lower", Ty::String),
                                 "toUpper" => ("pace_string_to_upper", Ty::String),
                                 "split" => ("pace_string_split", Ty::List(Box::new(Ty::String))),
+                                "toInt" => ("pace_string_to_int", Ty::Result(Box::new(Ty::Int), Box::new(Ty::String))),
+                                "toFloat" => ("pace_string_to_float", Ty::Result(Box::new(Ty::Float), Box::new(Ty::String))),
+                                "charAt" => ("pace_string_char_at", Ty::Optional(Box::new(Ty::String))),
+                                "chars" => ("pace_string_chars", Ty::List(Box::new(Ty::String))),
                                 _ => ("", Ty::Void),
                             };
                             if !fn_name.is_empty() {
@@ -1958,17 +1962,26 @@ impl<'a> MirBuilder<'a> {
                     Ty::Future(Box::new(Ty::Void))
                 } else if name.as_str().starts_with("pace_") {
                     match name.as_str() {
-                        "pace_eprintln" | "pace_env_set" | "pace_time_sleep_ms" => Ty::Void,
+                        "pace_eprintln" | "pace_env_set" | "pace_env_remove" | "pace_time_sleep_ms" => Ty::Void,
                         "pace_process_exit" => Ty::Never,
                         "pace_file_exists" | "pace_dir_exists" | "pace_env_has" => Ty::Bool,
-                        "pace_time_now_ms" => Ty::Int,
-                        "pace_os_name" | "pace_process_cwd" => Ty::String,
-                        "pace_env_get" => Ty::Optional(Box::new(Ty::String)),
+                        "pace_time_now_ms" | "pace_os_cpus" | "pace_os_pid" => Ty::Int,
+                        "pace_os_name" | "pace_os_arch" | "pace_os_temp_dir" | "pace_process_cwd"
+                        | "pace_path_join" | "pace_path_dirname" | "pace_path_basename" | "pace_path_ext" => Ty::String,
+                        "pace_env_get" | "pace_os_home_dir" => Ty::Optional(Box::new(Ty::String)),
+                        "pace_env_vars" => Ty::Map(Box::new(Ty::String), Box::new(Ty::String)),
                         "pace_process_args" => Ty::List(Box::new(Ty::String)),
                         "pace_read_line" | "pace_file_read_text" => {
                             Ty::Result(Box::new(Ty::String), Box::new(Ty::String))
                         }
-                        "pace_file_write_text" | "pace_dir_make" => {
+                        "pace_file_size" | "pace_process_exec" => {
+                            Ty::Result(Box::new(Ty::Int), Box::new(Ty::String))
+                        }
+                        "pace_dir_list" | "pace_process_run_raw" => {
+                            Ty::Result(Box::new(Ty::List(Box::new(Ty::String))), Box::new(Ty::String))
+                        }
+                        "pace_file_write_text" | "pace_file_append_text" | "pace_file_remove"
+                        | "pace_file_copy" | "pace_file_move" | "pace_dir_make" | "pace_dir_remove" => {
                             Ty::Result(Box::new(Ty::Void), Box::new(Ty::String))
                         }
                         "pace_math_sqrt" | "pace_math_pow" | "pace_math_abs"

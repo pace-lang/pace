@@ -23,6 +23,51 @@ fn checkIo() -> Result<Unit, string> {
     return ok()
 }
 
+fn checkProcess() -> Result<Unit, string> {
+    let code = process.exec("true")?
+    assertEq<int>(code, 0)
+    let out = process.run("echo hello_out && echo hello_err 1>&2")?
+    assertEq<int>(out.code, 0)
+    assertTrue(out.stdout.contains("hello_out"))
+    assertTrue(out.stderr.contains("hello_err"))
+    return ok()
+}
+
+fn checkFsOps() -> Result<Unit, string> {
+    let base = Path.join(OS.tempDir(), "pace_stdlib_fs_test")
+    if Directory.exists(base) {
+        let _ = Directory.remove(base)?
+    }
+    let _ = Directory.make(base)?
+    let f1 = Path.join(base, "a.txt")
+    let f2 = Path.join(base, "b.txt")
+    let f3 = Path.join(base, "c.txt")
+
+    let _ = File.writeText(f1, "hello")?
+    let _ = File.appendText(f1, " world")?
+    let text1 = File.readText(f1)?
+    assertEq<string>(text1, "hello world")
+    let sz = File.size(f1)?
+    assertEq<int>(sz, 11)
+
+    let _ = File.copy(f1, f2)?
+    let text2 = File.readText(f2)?
+    assertEq<string>(text2, "hello world")
+
+    let _ = File.move(f2, f3)?
+    assertFalse(File.exists(f2))
+    assertTrue(File.exists(f3))
+
+    let entries = Directory.list(base)?
+    assertEq<int>(entries.len(), 2)
+
+    let _ = File.remove(f1)?
+    assertFalse(File.exists(f1))
+    let _ = Directory.remove(base)?
+    assertFalse(Directory.exists(base))
+    return ok()
+}
+
 fn main() {
     group("math", () => {
         test("constants and float ops", () => {
@@ -49,14 +94,28 @@ fn main() {
     group("os, env, process, time", () => {
         test("os and process", () => {
             assertTrue(OS.name().isNotEmpty)
+            assertTrue(OS.arch().isNotEmpty)
+            assertTrue(OS.tempDir().isNotEmpty)
+            assertTrue(OS.cpus() >= 1)
+            assertTrue(OS.pid() > 0)
+            let home = OS.homeDir()
+            if home != null {
+                assertTrue((home ?? "").isNotEmpty)
+            }
             assertTrue(process.cwd().isNotEmpty)
             assertTrue(process.args().len() >= 1)
+
+            assertOk<Unit, string>(checkProcess())
         })
 
-        test("env get/set/has", () => {
+        test("env get/set/has/remove/vars", () => {
             env.set("PACE_STDLIB_TEST", "ok")
             assertTrue(env.has("PACE_STDLIB_TEST"))
             assertEq<string>(env.get("PACE_STDLIB_TEST") ?? "", "ok")
+            let allVars = env.vars()
+            assertEq<string>(allVars.get("PACE_STDLIB_TEST") ?? "", "ok")
+            env.remove("PACE_STDLIB_TEST")
+            assertFalse(env.has("PACE_STDLIB_TEST"))
             assertNull<string>(env.get("PACE_STDLIB_MISSING_KEY_XYZ"))
         })
 
@@ -78,6 +137,16 @@ fn main() {
             assertTrue(missing.isError())
             let dirRead = File.readText(".")
             assertTrue(dirRead.isError())
+        })
+
+        test("File append/copy/move/size/remove, Directory list/remove, and Path", () => {
+            assertEq<string>(Path.join("/tmp/a", "b.txt"), "/tmp/a/b.txt")
+            assertEq<string>(Path.join("/tmp/a/", "b.txt"), "/tmp/a/b.txt")
+            assertEq<string>(Path.dirname("/tmp/a/b.txt"), "/tmp/a")
+            assertEq<string>(Path.basename("/tmp/a/b.txt"), "b.txt")
+            assertEq<string>(Path.ext("/tmp/a/b.txt"), ".txt")
+            assertEq<string>(Path.ext("/tmp/a/.hidden"), "")
+            assertOk<Unit, string>(checkFsOps())
         })
     })
 

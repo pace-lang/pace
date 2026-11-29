@@ -18,9 +18,24 @@
 #define S_ISDIR(m) (((m) & _S_IFMT) == _S_IFDIR)
 #endif
 #else
+#include <dirent.h>
+#include <fcntl.h>
+#include <poll.h>
+#include <sys/wait.h>
 #include <unistd.h>
+extern char** environ;
 #endif
 #include "../pace_runtime.h"
+
+static struct PaceString* pace_stdlib_str_slice(const char* src, size_t len) {
+    char* buf = (char*)malloc(len + 1);
+    if (!buf) return pace_string_new("");
+    if (len > 0 && src) memcpy(buf, src, len);
+    buf[len] = '\0';
+    struct PaceString* s = pace_string_new(buf);
+    free(buf);
+    return s;
+}
 
 static int g_pace_argc = 0;
 static char** g_pace_argv = NULL;
@@ -144,11 +159,11 @@ PaceResult pace_file_read_text(struct PaceString* path) {
     return (PaceResult){1, res, NULL};
 }
 
-PaceResult pace_file_write_text(struct PaceString* path, struct PaceString* contents) {
+static PaceResult pace_file_write_mode(struct PaceString* path, struct PaceString* contents, const char* mode) {
     if (!path || !path->data) {
         return (PaceResult){0, NULL, pace_string_new("Invalid path")};
     }
-    FILE* f = fopen(path->data, "wb");
+    FILE* f = fopen(path->data, mode);
     if (!f) {
         return (PaceResult){0, NULL, pace_string_new(strerror(errno))};
     }
@@ -162,6 +177,85 @@ PaceResult pace_file_write_text(struct PaceString* path, struct PaceString* cont
     }
     fclose(f);
     return (PaceResult){1, NULL, NULL};
+}
+
+PaceResult pace_file_write_text(struct PaceString* path, struct PaceString* contents) {
+    return pace_file_write_mode(path, contents, "wb");
+}
+
+PaceResult pace_file_append_text(struct PaceString* path, struct PaceString* contents) {
+    return pace_file_write_mode(path, contents, "ab");
+}
+
+PaceResult pace_file_remove(struct PaceString* path) {
+    if (!path || !path->data) {
+        return (PaceResult){0, NULL, pace_string_new("Invalid path")};
+    }
+    if (remove(path->data) != 0) {
+        return (PaceResult){0, NULL, pace_string_new(strerror(errno))};
+    }
+    return (PaceResult){1, NULL, NULL};
+}
+
+PaceResult pace_file_copy(struct PaceString* src, struct PaceString* dst) {
+    if (!src || !src->data || !dst || !dst->data) {
+        return (PaceResult){0, NULL, pace_string_new("Invalid path")};
+    }
+    FILE* in = fopen(src->data, "rb");
+    if (!in) {
+        return (PaceResult){0, NULL, pace_string_new(strerror(errno))};
+    }
+    FILE* out = fopen(dst->data, "wb");
+    if (!out) {
+        int err = errno;
+        fclose(in);
+        return (PaceResult){0, NULL, pace_string_new(strerror(err))};
+    }
+    char buf[8192];
+    size_t n;
+    while ((n = fread(buf, 1, sizeof(buf), in)) > 0) {
+        if (fwrite(buf, 1, n, out) != n) {
+            int err = errno;
+            fclose(in);
+            fclose(out);
+            return (PaceResult){0, NULL, pace_string_new(strerror(err))};
+        }
+    }
+    if (ferror(in)) {
+        int err = errno;
+        fclose(in);
+        fclose(out);
+        return (PaceResult){0, NULL, pace_string_new(strerror(err))};
+    }
+    fclose(in);
+    fclose(out);
+    return (PaceResult){1, NULL, NULL};
+}
+
+PaceResult pace_file_move(struct PaceString* src, struct PaceString* dst) {
+    if (!src || !src->data || !dst || !dst->data) {
+        return (PaceResult){0, NULL, pace_string_new("Invalid path")};
+    }
+    if (rename(src->data, dst->data) == 0) {
+        return (PaceResult){1, NULL, NULL};
+    }
+    if (errno == EXDEV) {
+        PaceResult cp = pace_file_copy(src, dst);
+        if (!cp.is_ok) return cp;
+        return pace_file_remove(src);
+    }
+    return (PaceResult){0, NULL, pace_string_new(strerror(errno))};
+}
+
+PaceResult pace_file_size(struct PaceString* path) {
+    if (!path || !path->data) {
+        return (PaceResult){0, NULL, pace_string_new("Invalid path")};
+    }
+    struct stat st;
+    if (stat(path->data, &st) != 0) {
+        return (PaceResult){0, NULL, pace_string_new(strerror(errno))};
+    }
+    return (PaceResult){1, (void*)(intptr_t)st.st_size, NULL};
 }
 
 int pace_dir_exists(struct PaceString* path) {
@@ -186,6 +280,364 @@ PaceResult pace_dir_make(struct PaceString* path) {
     return (PaceResult){1, NULL, NULL};
 }
 
+PaceResult pace_dir_list(struct PaceString* path) {
+    if (!path || !path->data) {
+        return (PaceResult){0, NULL, pace_string_new("Invalid path")};
+    }
+    PaceList* list = pace_list_new(16, pace_release);
+#ifdef _WIN32
+    size_t len = path->length;
+    char* pattern = (char*)malloc(len + 4);
+    if (!pattern) {
+        pace_release(list);
+        return (PaceResult){0, NULL, pace_string_new("Out of memory")};
+    }
+    memcpy(pattern, path->data, len);
+    if (len > 0 && path->data[len - 1] != '/' && path->data[len - 1] != '\\') {
+        pattern[len++] = '\\';
+    }
+    pattern[len++] = '*';
+    pattern[len] = '\0';
+    WIN32_FIND_DATAA fd;
+    HANDLE h = FindFirstFileA(pattern, &fd);
+    free(pattern);
+    if (h == INVALID_HANDLE_VALUE) {
+        pace_release(list);
+        return (PaceResult){0, NULL, pace_string_new("Failed to open directory")};
+    }
+    do {
+        if (strcmp(fd.cFileName, ".") != 0 && strcmp(fd.cFileName, "..") != 0) {
+            struct PaceString* entry = pace_string_new(fd.cFileName);
+            pace_list_push(list, entry);
+            pace_release(entry);
+        }
+    } while (FindNextFileA(h, &fd));
+    FindClose(h);
+#else
+    DIR* d = opendir(path->data);
+    if (!d) {
+        pace_release(list);
+        return (PaceResult){0, NULL, pace_string_new(strerror(errno))};
+    }
+    struct dirent* ent;
+    while ((ent = readdir(d)) != NULL) {
+        if (strcmp(ent->d_name, ".") != 0 && strcmp(ent->d_name, "..") != 0) {
+            struct PaceString* entry = pace_string_new(ent->d_name);
+            pace_list_push(list, entry);
+            pace_release(entry);
+        }
+    }
+    closedir(d);
+#endif
+    return (PaceResult){1, list, NULL};
+}
+
+static int pace_dir_remove_cstr(const char* path) {
+    struct stat st;
+    if (stat(path, &st) != 0) return -1;
+    if (!S_ISDIR(st.st_mode)) {
+        return remove(path);
+    }
+#ifdef _WIN32
+    size_t len = strlen(path);
+    char* pattern = (char*)malloc(len + 4);
+    if (!pattern) return -1;
+    memcpy(pattern, path, len);
+    if (len > 0 && path[len - 1] != '/' && path[len - 1] != '\\') pattern[len++] = '\\';
+    pattern[len++] = '*';
+    pattern[len] = '\0';
+    WIN32_FIND_DATAA fd;
+    HANDLE h = FindFirstFileA(pattern, &fd);
+    free(pattern);
+    if (h != INVALID_HANDLE_VALUE) {
+        do {
+            if (strcmp(fd.cFileName, ".") == 0 || strcmp(fd.cFileName, "..") == 0) continue;
+            size_t clen = len + 1 + strlen(fd.cFileName) + 2;
+            char* child = (char*)malloc(clen);
+            if (child) {
+                snprintf(child, clen, "%s\\%s", path, fd.cFileName);
+                pace_dir_remove_cstr(child);
+                free(child);
+            }
+        } while (FindNextFileA(h, &fd));
+        FindClose(h);
+    }
+    return _rmdir(path);
+#else
+    DIR* d = opendir(path);
+    if (!d) return -1;
+    struct dirent* ent;
+    int rc = 0;
+    while ((ent = readdir(d)) != NULL) {
+        if (strcmp(ent->d_name, ".") == 0 || strcmp(ent->d_name, "..") == 0) continue;
+        size_t clen = strlen(path) + 1 + strlen(ent->d_name) + 1;
+        char* child = (char*)malloc(clen);
+        if (!child) { rc = -1; break; }
+        snprintf(child, clen, "%s/%s", path, ent->d_name);
+        if (pace_dir_remove_cstr(child) != 0) rc = -1;
+        free(child);
+        if (rc != 0) break;
+    }
+    closedir(d);
+    if (rc != 0) return -1;
+    return rmdir(path);
+#endif
+}
+
+PaceResult pace_dir_remove(struct PaceString* path) {
+    if (!path || !path->data) {
+        return (PaceResult){0, NULL, pace_string_new("Invalid path")};
+    }
+    if (pace_dir_remove_cstr(path->data) != 0) {
+        return (PaceResult){0, NULL, pace_string_new(strerror(errno))};
+    }
+    return (PaceResult){1, NULL, NULL};
+}
+
+static int pace_is_sep(char c) {
+    return c == '/' || c == '\\';
+}
+
+struct PaceString* pace_path_join(struct PaceString* a, struct PaceString* b) {
+    const char* sa = (a && a->data) ? a->data : "";
+    size_t la = (a && a->data) ? a->length : 0;
+    const char* sb = (b && b->data) ? b->data : "";
+    size_t lb = (b && b->data) ? b->length : 0;
+    if (la == 0) return pace_stdlib_str_slice(sb, lb);
+    if (lb == 0) return pace_stdlib_str_slice(sa, la);
+    if (pace_is_sep(sb[0])) return pace_stdlib_str_slice(sb, lb);
+    while (la > 1 && pace_is_sep(sa[la - 1])) la--;
+    int need_sep = !pace_is_sep(sa[la - 1]);
+    char* buf = (char*)malloc(la + (size_t)need_sep + lb + 1);
+    if (!buf) return pace_string_new("");
+    memcpy(buf, sa, la);
+    size_t pos = la;
+    if (need_sep) buf[pos++] = '/';
+    memcpy(buf + pos, sb, lb);
+    buf[pos + lb] = '\0';
+    struct PaceString* res = pace_string_new(buf);
+    free(buf);
+    return res;
+}
+
+static size_t pace_trimmed_path_len(const char* s, size_t len) {
+    while (len > 1 && pace_is_sep(s[len - 1])) len--;
+    return len;
+}
+
+struct PaceString* pace_path_dirname(struct PaceString* path) {
+    if (!path || !path->data || path->length == 0) return pace_string_new(".");
+    size_t len = pace_trimmed_path_len(path->data, path->length);
+    for (size_t i = len; i > 0; i--) {
+        if (pace_is_sep(path->data[i - 1])) {
+            if (i == 1) return pace_stdlib_str_slice(path->data, 1);
+            return pace_stdlib_str_slice(path->data, i - 1);
+        }
+    }
+    return pace_string_new(".");
+}
+
+struct PaceString* pace_path_basename(struct PaceString* path) {
+    if (!path || !path->data || path->length == 0) return pace_string_new("");
+    size_t len = pace_trimmed_path_len(path->data, path->length);
+    for (size_t i = len; i > 0; i--) {
+        if (pace_is_sep(path->data[i - 1])) {
+            return pace_stdlib_str_slice(path->data + i, len - i);
+        }
+    }
+    return pace_stdlib_str_slice(path->data, len);
+}
+
+struct PaceString* pace_path_ext(struct PaceString* path) {
+    struct PaceString* base = pace_path_basename(path);
+    if (!base || !base->data || base->length == 0) {
+        if (base) pace_release(base);
+        return pace_string_new("");
+    }
+    struct PaceString* res = pace_string_new("");
+    for (size_t i = base->length; i > 1; i--) {
+        if (base->data[i - 1] == '.') {
+            pace_release(res);
+            res = pace_stdlib_str_slice(base->data + i - 1, base->length - (i - 1));
+            break;
+        }
+    }
+    pace_release(base);
+    return res;
+}
+
+PaceResult pace_process_exec(struct PaceString* cmd) {
+    if (!cmd || !cmd->data) {
+        return (PaceResult){0, NULL, pace_string_new("Invalid command")};
+    }
+    int rc = system(cmd->data);
+    if (rc == -1) {
+        return (PaceResult){0, NULL, pace_string_new(strerror(errno))};
+    }
+#ifdef _WIN32
+    int code = rc;
+#else
+    int code = WIFEXITED(rc) ? WEXITSTATUS(rc) : (WIFSIGNALED(rc) ? (128 + WTERMSIG(rc)) : rc);
+#endif
+    return (PaceResult){1, (void*)(intptr_t)code, NULL};
+}
+
+#ifndef _WIN32
+static char* pace_append_chunk(char* buf, size_t* len, size_t* cap, const char* chunk, size_t n) {
+    if (*len + n + 1 > *cap) {
+        size_t new_cap = (*cap == 0) ? 1024 : *cap * 2;
+        while (new_cap < *len + n + 1) new_cap *= 2;
+        char* next = (char*)realloc(buf, new_cap);
+        if (!next) return buf;
+        buf = next;
+        *cap = new_cap;
+    }
+    memcpy(buf + *len, chunk, n);
+    *len += n;
+    buf[*len] = '\0';
+    return buf;
+}
+#endif
+
+PaceResult pace_process_run_raw(struct PaceString* cmd) {
+    if (!cmd || !cmd->data) {
+        return (PaceResult){0, NULL, pace_string_new("Invalid command")};
+    }
+#ifdef _WIN32
+    FILE* pipe = _popen(cmd->data, "rb");
+    if (!pipe) {
+        return (PaceResult){0, NULL, pace_string_new(strerror(errno))};
+    }
+    size_t cap = 1024, len = 0;
+    char* out = (char*)malloc(cap);
+    if (!out) {
+        _pclose(pipe);
+        return (PaceResult){0, NULL, pace_string_new("Out of memory")};
+    }
+    out[0] = '\0';
+    char chunk[4096];
+    size_t n;
+    while ((n = fread(chunk, 1, sizeof(chunk), pipe)) > 0) {
+        if (len + n + 1 > cap) {
+            while (cap < len + n + 1) cap *= 2;
+            char* next = (char*)realloc(out, cap);
+            if (!next) break;
+            out = next;
+        }
+        memcpy(out + len, chunk, n);
+        len += n;
+        out[len] = '\0';
+    }
+    int rc = _pclose(pipe);
+    PaceList* res = pace_list_new(3, pace_release);
+    char code_buf[32];
+    snprintf(code_buf, sizeof(code_buf), "%d", rc);
+    struct PaceString* s_code = pace_string_new(code_buf);
+    struct PaceString* s_out = pace_stdlib_str_slice(out, len);
+    struct PaceString* s_err = pace_string_new("");
+    free(out);
+    pace_list_push(res, s_code);
+    pace_list_push(res, s_out);
+    pace_list_push(res, s_err);
+    pace_release(s_code);
+    pace_release(s_out);
+    pace_release(s_err);
+    return (PaceResult){1, res, NULL};
+#else
+    int out_pipe[2];
+    int err_pipe[2];
+    if (pipe(out_pipe) != 0) {
+        return (PaceResult){0, NULL, pace_string_new(strerror(errno))};
+    }
+    if (pipe(err_pipe) != 0) {
+        int err = errno;
+        close(out_pipe[0]);
+        close(out_pipe[1]);
+        return (PaceResult){0, NULL, pace_string_new(strerror(err))};
+    }
+    pid_t pid = fork();
+    if (pid < 0) {
+        int err = errno;
+        close(out_pipe[0]);
+        close(out_pipe[1]);
+        close(err_pipe[0]);
+        close(err_pipe[1]);
+        return (PaceResult){0, NULL, pace_string_new(strerror(err))};
+    }
+    if (pid == 0) {
+        dup2(out_pipe[1], STDOUT_FILENO);
+        dup2(err_pipe[1], STDERR_FILENO);
+        close(out_pipe[0]);
+        close(out_pipe[1]);
+        close(err_pipe[0]);
+        close(err_pipe[1]);
+        execl("/bin/sh", "sh", "-c", cmd->data, (char*)NULL);
+        _exit(127);
+    }
+    close(out_pipe[1]);
+    close(err_pipe[1]);
+
+    char* out_buf = (char*)malloc(1024);
+    char* err_buf = (char*)malloc(1024);
+    size_t out_len = 0, out_cap = out_buf ? 1024 : 0;
+    size_t err_len = 0, err_cap = err_buf ? 1024 : 0;
+    if (out_buf) out_buf[0] = '\0';
+    if (err_buf) err_buf[0] = '\0';
+
+    struct pollfd fds[2];
+    fds[0].fd = out_pipe[0];
+    fds[0].events = POLLIN;
+    fds[1].fd = err_pipe[0];
+    fds[1].events = POLLIN;
+    int open_fds = 2;
+    char chunk[4096];
+
+    while (open_fds > 0) {
+        int pr = poll(fds, 2, -1);
+        if (pr < 0) {
+            if (errno == EINTR) continue;
+            break;
+        }
+        for (int i = 0; i < 2; i++) {
+            if (fds[i].fd < 0) continue;
+            if (fds[i].revents & (POLLIN | POLLHUP | POLLERR)) {
+                ssize_t n = read(fds[i].fd, chunk, sizeof(chunk));
+                if (n > 0) {
+                    if (i == 0) out_buf = pace_append_chunk(out_buf, &out_len, &out_cap, chunk, (size_t)n);
+                    else err_buf = pace_append_chunk(err_buf, &err_len, &err_cap, chunk, (size_t)n);
+                } else if (n == 0 || (n < 0 && errno != EINTR)) {
+                    close(fds[i].fd);
+                    fds[i].fd = -1;
+                    open_fds--;
+                }
+            }
+        }
+    }
+    if (fds[0].fd >= 0) close(fds[0].fd);
+    if (fds[1].fd >= 0) close(fds[1].fd);
+
+    int status = 0;
+    while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
+    int code = WIFEXITED(status) ? WEXITSTATUS(status) : (WIFSIGNALED(status) ? (128 + WTERMSIG(status)) : status);
+
+    PaceList* res = pace_list_new(3, pace_release);
+    char code_buf[32];
+    snprintf(code_buf, sizeof(code_buf), "%d", code);
+    struct PaceString* s_code = pace_string_new(code_buf);
+    struct PaceString* s_out = pace_stdlib_str_slice(out_buf ? out_buf : "", out_len);
+    struct PaceString* s_err = pace_stdlib_str_slice(err_buf ? err_buf : "", err_len);
+    free(out_buf);
+    free(err_buf);
+    pace_list_push(res, s_code);
+    pace_list_push(res, s_out);
+    pace_list_push(res, s_err);
+    pace_release(s_code);
+    pace_release(s_out);
+    pace_release(s_err);
+    return (PaceResult){1, res, NULL};
+#endif
+}
+
 struct PaceString* pace_env_get(struct PaceString* key) {
     if (!key || !key->data) return NULL;
     const char* v = getenv(key->data);
@@ -208,6 +660,49 @@ int pace_env_has(struct PaceString* key) {
     return getenv(key->data) != NULL ? 1 : 0;
 }
 
+void pace_env_remove(struct PaceString* key) {
+    if (!key || !key->data) return;
+#ifdef _WIN32
+    _putenv_s(key->data, "");
+#else
+    unsetenv(key->data);
+#endif
+}
+
+PaceMap* pace_env_vars(void) {
+    PaceMap* map = pace_map_new(32, 1, pace_release);
+#ifdef _WIN32
+    LPCH env = GetEnvironmentStringsA();
+    if (env) {
+        for (const char* p = env; *p != '\0'; p += strlen(p) + 1) {
+            const char* eq = strchr(p, '=');
+            if (eq && eq > p) {
+                struct PaceString* k = pace_stdlib_str_slice(p, (size_t)(eq - p));
+                struct PaceString* v = pace_string_new(eq + 1);
+                pace_map_set_str(map, k, v);
+                pace_release(k);
+                pace_release(v);
+            }
+        }
+        FreeEnvironmentStringsA(env);
+    }
+#else
+    if (environ) {
+        for (char** p = environ; *p != NULL; p++) {
+            const char* eq = strchr(*p, '=');
+            if (eq && eq > *p) {
+                struct PaceString* k = pace_stdlib_str_slice(*p, (size_t)(eq - *p));
+                struct PaceString* v = pace_string_new(eq + 1);
+                pace_map_set_str(map, k, v);
+                pace_release(k);
+                pace_release(v);
+            }
+        }
+    }
+#endif
+    return map;
+}
+
 struct PaceString* pace_os_name(void) {
 #if defined(__APPLE__)
     return pace_string_new("macos");
@@ -215,6 +710,74 @@ struct PaceString* pace_os_name(void) {
     return pace_string_new("windows");
 #else
     return pace_string_new("linux");
+#endif
+}
+
+struct PaceString* pace_os_arch(void) {
+#if defined(__x86_64__) || defined(_M_X64)
+    return pace_string_new("x86_64");
+#elif defined(__aarch64__) || defined(_M_ARM64)
+    return pace_string_new("aarch64");
+#elif defined(__i386__) || defined(_M_IX86)
+    return pace_string_new("x86");
+#elif defined(__arm__) || defined(_M_ARM)
+    return pace_string_new("arm");
+#elif defined(__riscv)
+    return pace_string_new("riscv64");
+#else
+    return pace_string_new("unknown");
+#endif
+}
+
+struct PaceString* pace_os_home_dir(void) {
+#ifdef _WIN32
+    const char* home = getenv("USERPROFILE");
+    if (!home || !*home) home = getenv("HOME");
+#else
+    const char* home = getenv("HOME");
+#endif
+    if (!home || !*home) return NULL;
+    return pace_string_new(home);
+}
+
+struct PaceString* pace_os_temp_dir(void) {
+#ifdef _WIN32
+    char buf[MAX_PATH + 1];
+    DWORD n = GetTempPathA(MAX_PATH, buf);
+    if (n > 0 && n <= MAX_PATH) {
+        while (n > 1 && (buf[n - 1] == '\\' || buf[n - 1] == '/')) {
+            buf[--n] = '\0';
+        }
+        return pace_string_new(buf);
+    }
+    return pace_string_new("C:\\Windows\\Temp");
+#else
+    const char* tmp = getenv("TMPDIR");
+    if (tmp && *tmp) {
+        size_t len = strlen(tmp);
+        while (len > 1 && tmp[len - 1] == '/') len--;
+        return pace_stdlib_str_slice(tmp, len);
+    }
+    return pace_string_new("/tmp");
+#endif
+}
+
+int64_t pace_os_cpus(void) {
+#ifdef _WIN32
+    SYSTEM_INFO sysinfo;
+    GetSystemInfo(&sysinfo);
+    return sysinfo.dwNumberOfProcessors > 0 ? (int64_t)sysinfo.dwNumberOfProcessors : 1;
+#else
+    long n = sysconf(_SC_NPROCESSORS_ONLN);
+    return n > 0 ? (int64_t)n : 1;
+#endif
+}
+
+int64_t pace_os_pid(void) {
+#ifdef _WIN32
+    return (int64_t)GetCurrentProcessId();
+#else
+    return (int64_t)getpid();
 #endif
 }
 

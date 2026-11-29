@@ -2,5 +2,25 @@ class OS {
     static fn name() -> string {
         return pace_os_name()
     }
+
+    static fn arch() -> string {
+        return pace_os_arch()
+    }
+
+    static fn homeDir() -> string? {
+        return pace_os_home_dir()
+    }
+
+    static fn tempDir() -> string {
+        return pace_os_temp_dir()
+    }
+
+    static fn cpus() -> int {
+        return pace_os_cpus()
+    }
+
+    static fn pid() -> int {
+        return pace_os_pid()
+    }
 }
 

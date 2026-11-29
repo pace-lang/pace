@@ -721,6 +721,22 @@ impl TypeChecker {
                             vec![Ty::String],
                             Box::new(Ty::List(Box::new(Ty::String))),
                         )),
+                        "toInt" => Ok(Ty::Function(
+                            vec![],
+                            Box::new(Ty::Result(Box::new(Ty::Int), Box::new(Ty::String))),
+                        )),
+                        "toFloat" => Ok(Ty::Function(
+                            vec![],
+                            Box::new(Ty::Result(Box::new(Ty::Float), Box::new(Ty::String))),
+                        )),
+                        "charAt" => Ok(Ty::Function(
+                            vec![Ty::Int],
+                            Box::new(Ty::Optional(Box::new(Ty::String))),
+                        )),
+                        "chars" => Ok(Ty::Function(
+                            vec![],
+                            Box::new(Ty::List(Box::new(Ty::String))),
+                        )),
                         _ => Err(format!("string has no member '{}'", member)),
                     },
                     Ty::StringBuilder => match member.as_str() {
@@ -1283,17 +1299,26 @@ impl TypeChecker {
                     Ok(Ty::Int)
                 } else if name.as_str().starts_with("pace_") {
                     match name.as_str() {
-                        "pace_eprintln" | "pace_env_set" | "pace_time_sleep_ms" => Ok(Ty::Void),
+                        "pace_eprintln" | "pace_env_set" | "pace_env_remove" | "pace_time_sleep_ms" => Ok(Ty::Void),
                         "pace_process_exit" => Ok(Ty::Never),
                         "pace_file_exists" | "pace_dir_exists" | "pace_env_has" => Ok(Ty::Bool),
-                        "pace_time_now_ms" => Ok(Ty::Int),
-                        "pace_os_name" | "pace_process_cwd" => Ok(Ty::String),
-                        "pace_env_get" => Ok(Ty::Optional(Box::new(Ty::String))),
+                        "pace_time_now_ms" | "pace_os_cpus" | "pace_os_pid" => Ok(Ty::Int),
+                        "pace_os_name" | "pace_os_arch" | "pace_os_temp_dir" | "pace_process_cwd"
+                        | "pace_path_join" | "pace_path_dirname" | "pace_path_basename" | "pace_path_ext" => Ok(Ty::String),
+                        "pace_env_get" | "pace_os_home_dir" => Ok(Ty::Optional(Box::new(Ty::String))),
+                        "pace_env_vars" => Ok(Ty::Map(Box::new(Ty::String), Box::new(Ty::String))),
                         "pace_process_args" => Ok(Ty::List(Box::new(Ty::String))),
                         "pace_read_line" | "pace_file_read_text" => {
                             Ok(Ty::Result(Box::new(Ty::String), Box::new(Ty::String)))
                         }
-                        "pace_file_write_text" | "pace_dir_make" => {
+                        "pace_file_size" | "pace_process_exec" => {
+                            Ok(Ty::Result(Box::new(Ty::Int), Box::new(Ty::String)))
+                        }
+                        "pace_dir_list" | "pace_process_run_raw" => {
+                            Ok(Ty::Result(Box::new(Ty::List(Box::new(Ty::String))), Box::new(Ty::String)))
+                        }
+                        "pace_file_write_text" | "pace_file_append_text" | "pace_file_remove"
+                        | "pace_file_copy" | "pace_file_move" | "pace_dir_make" | "pace_dir_remove" => {
                             Ok(Ty::Result(Box::new(Ty::Void), Box::new(Ty::String)))
                         }
                         "pace_math_sqrt" | "pace_math_pow" | "pace_math_abs"
