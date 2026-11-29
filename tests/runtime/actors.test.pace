@@ -52,6 +52,16 @@ async fn getOptInt(flag: bool) -> Future<int?> {
     return null
 }
 
+async fn delayedInner() -> Future<int> {
+    await sleep(5)
+    return 99
+}
+
+async fn outerWaiter() -> Future<int> {
+    let v = await delayedInner()
+    return v + 1
+}
+
 async fn main() -> Future<Unit> {
     let r1 = await sumRange(10)
     let r2 = await sumRange(5)
@@ -80,4 +90,7 @@ async fn main() -> Future<Unit> {
     let o1 = await getOptInt(true)
     let o2 = await getOptInt(false)
     assert(o1 == 7 && o2 == null, "async fn optional int return")
+
+    let nested = await outerWaiter()
+    assert(nested == 100, "nested async await with sleep")
 }

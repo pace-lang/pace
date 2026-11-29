@@ -111,18 +111,30 @@ PaceResult pace_file_read_text(struct PaceString* path) {
     if (!path || !path->data) {
         return (PaceResult){0, NULL, pace_string_new("Invalid path")};
     }
+    struct stat st;
+    if (stat(path->data, &st) == 0 && S_ISDIR(st.st_mode)) {
+        return (PaceResult){0, NULL, pace_string_new(strerror(EISDIR))};
+    }
     FILE* f = fopen(path->data, "rb");
     if (!f) {
         return (PaceResult){0, NULL, pace_string_new(strerror(errno))};
     }
-    fseek(f, 0, SEEK_END);
+    if (fseek(f, 0, SEEK_END) != 0) {
+        int err = errno;
+        fclose(f);
+        return (PaceResult){0, NULL, pace_string_new(strerror(err ? err : EINVAL))};
+    }
     long sz = ftell(f);
+    if (sz < 0) {
+        int err = errno;
+        fclose(f);
+        return (PaceResult){0, NULL, pace_string_new(strerror(err ? err : EINVAL))};
+    }
     fseek(f, 0, SEEK_SET);
-    if (sz < 0) sz = 0;
     char* buf = (char*)malloc((size_t)sz + 1);
     if (!buf) {
         fclose(f);
-        pace_panic("Fatal error: out of memory in pace_file_read_text");
+        return (PaceResult){0, NULL, pace_string_new(strerror(ENOMEM))};
     }
     size_t read_n = fread(buf, 1, (size_t)sz, f);
     buf[read_n] = '\0';

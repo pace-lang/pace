@@ -177,6 +177,15 @@ void* pace_await_fiber(void* fiber_ptr) {
                 pace_check_sleep_queue();
                 PaceFiber* next_f = dequeue_fiber();
                 if (next_f && next_f->ctx) {
+                    if (next_f->waiting_on && next_f->waiting_on != (void*)1 && !next_f->waiting_on->is_done) {
+                        enqueue_fiber(next_f);
+                        if (ready_queue_head == next_f) {
+                            usleep(500);
+                        }
+                        continue;
+                    } else {
+                        next_f->waiting_on = NULL;
+                    }
                     current_fiber = next_f;
                     swapcontext(&main_loop_ctx, next_f->ctx);
                     current_fiber = NULL;
@@ -690,6 +699,15 @@ void* pace_await_fiber(void* fiber_ptr) {
                 pace_check_sleep_queue();
                 PaceFiber* next_f = dequeue_fiber();
                 if (next_f) {
+                    if (next_f->waiting_on && next_f->waiting_on != (void*)1 && !next_f->waiting_on->is_done) {
+                        enqueue_fiber(next_f);
+                        if (ready_queue_head == next_f) {
+                            Sleep(1);
+                        }
+                        continue;
+                    } else {
+                        next_f->waiting_on = NULL;
+                    }
                     current_fiber = next_f;
                     SwitchToFiber(next_f->win_fiber);
                     current_fiber = NULL;
@@ -789,7 +807,7 @@ void pace_thread_pool_init(size_t num_threads) {
     (void)num_threads;
 }
 
-void* pace_send_actor_message(void* actor_ptr, void (*func)(void*, void*), void* arg) {
+void* pace_send_actor_message(void* actor_ptr, void (*func)(void*), void* arg) {
     (void)actor_ptr;
     (void)func;
     (void)arg;

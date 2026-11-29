@@ -76,6 +76,8 @@ fn main() {
             assertFalse(Directory.exists("/tmp/pace_stdlib_test_dir/hello.txt"))
             let missing = File.readText("/tmp/pace_nonexistent_file_xyz_999.txt")
             assertTrue(missing.isError())
+            let dirRead = File.readText(".")
+            assertTrue(dirRead.isError())
         })
     })
 
