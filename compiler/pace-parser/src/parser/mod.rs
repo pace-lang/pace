@@ -34,7 +34,7 @@ impl<'a> Parser<'a> {
         loop {
             match self.lexer.next() {
                 Some(Ok(tok)) => {
-                    if let TokenKind::Comment(text) = tok.kind {
+                    if let TokenKind::Comment(text) | TokenKind::DocComment(text) = tok.kind {
                         self.comments.push((tok.span, text.to_string()));
                         continue;
                     }
@@ -122,11 +122,20 @@ impl<'a> Parser<'a> {
                     break;
                 }
             }
-            self.expect(TokenKind::RParen)?;
-            self.expect(TokenKind::Arrow)?;
-            let ret = self.parse_type()?;
-            let span = lparen.span.merge(ret.span());
-            let mut ty = Type::Closure(params, Box::new(ret), span);
+            let rparen = self.expect(TokenKind::RParen)?;
+            let mut ty = if self.check(&TokenKind::Arrow) {
+                self.advance();
+                let ret = self.parse_type()?;
+                let span = lparen.span.merge(ret.span());
+                Type::Closure(params, Box::new(ret), span)
+            } else if params.len() == 1 {
+                params.into_iter().next().unwrap()
+            } else {
+                return Err(
+                    Diagnostic::error("Expected '->' after closure parameter types")
+                        .with_span(rparen.span),
+                );
+            };
             if self.check(&TokenKind::Question) {
                 let q_span = ty.span().merge(self.current.as_ref().unwrap().span);
                 self.advance();

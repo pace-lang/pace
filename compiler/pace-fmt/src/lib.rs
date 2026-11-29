@@ -74,4 +74,16 @@ return a + x }";
         let expected = "fn calc(o1: int?, a: int, b: int, c: int) -> bool {\n    let x = (o1 ?? 99) == 1\n    let y = (a + b) * c\n    let z = a - (b + c)\n    let w = !(a == b)\n    return x && w\n}\n";
         assert_eq!(format_source(source), expected);
     }
+
+    #[test]
+    fn test_format_annotation_indentation() {
+        let source = "class Child extends Base {
+@override
+fn greet() -> string {
+return \"hi\"
+}
+}";
+        let expected = "class Child extends Base {\n\n    @override\n    fn greet() -> string {\n        return \"hi\"\n    }\n}\n";
+        assert_eq!(format_source(source), expected);
+    }
 }

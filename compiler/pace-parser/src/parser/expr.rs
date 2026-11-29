@@ -206,7 +206,24 @@ impl<'a> Parser<'a> {
         let saved_lexer = self.lexer.clone();
         let saved_current = self.current.clone();
         match self.parse_generic_args() {
-            Ok(Some(args)) => Some(args),
+            Ok(Some(args))
+                if self.current.as_ref().is_none_or(|t| {
+                    matches!(
+                        t.kind,
+                        TokenKind::LParen
+                            | TokenKind::Dot
+                            | TokenKind::Comma
+                            | TokenKind::RParen
+                            | TokenKind::RBracket
+                            | TokenKind::RBrace
+                            | TokenKind::Colon
+                            | TokenKind::Question
+                            | TokenKind::FatArrow
+                    )
+                }) =>
+            {
+                Some(args)
+            }
             _ => {
                 self.lexer = saved_lexer;
                 self.current = saved_current;
@@ -316,23 +333,7 @@ impl<'a> Parser<'a> {
         }
 
         if self.check(&TokenKind::If) {
-            let start_tok = self.expect(TokenKind::If)?;
-            let cond = self.parse_expr()?;
-            let then_block = self.parse_block()?;
-            let mut else_block = None;
-            let mut end_span = then_block.span;
-            if self.check(&TokenKind::Else) {
-                self.advance();
-                let b = self.parse_block()?;
-                end_span = b.span;
-                else_block = Some(b);
-            }
-            return Ok(Expr::If {
-                cond: Box::new(cond),
-                then_block,
-                else_block,
-                span: start_tok.span.merge(end_span),
-            });
+            return self.parse_if_expr();
         }
         if self.check(&TokenKind::While) {
             let start_tok = self.expect(TokenKind::While)?;
@@ -431,6 +432,18 @@ impl<'a> Parser<'a> {
                 let mut current_str = String::new();
 
                 while let Some((idx, c)) = chars.next() {
+                    if c == '\\' {
+                        if let Some(&(_, '$')) = chars.peek() {
+                            chars.next();
+                            current_str.push('$');
+                        } else {
+                            current_str.push('\\');
+                            if let Some((_, next_c)) = chars.next() {
+                                current_str.push(next_c);
+                            }
+                        }
+                        continue;
+                    }
                     if c == '$' {
                         if !current_str.is_empty() {
                             let end_idx = tok.span.start + 1 + idx as u32;
@@ -640,6 +653,35 @@ impl<'a> Parser<'a> {
             subject: Box::new(subject),
             arms,
             span: start_tok.span.merge(end_tok.span),
+        })
+    }
+
+    fn parse_if_expr(&mut self) -> Result<Expr, Diagnostic> {
+        let start_tok = self.expect(TokenKind::If)?;
+        let cond = self.parse_expr()?;
+        let then_block = self.parse_block()?;
+        let mut else_block = None;
+        let mut end_span = then_block.span;
+        if self.check(&TokenKind::Else) {
+            self.advance();
+            let b = if self.check(&TokenKind::If) {
+                let nested_if = self.parse_if_expr()?;
+                let span = nested_if.span();
+                pace_ast::Block {
+                    statements: vec![pace_ast::Stmt::ExprStmt(nested_if, span)],
+                    span,
+                }
+            } else {
+                self.parse_block()?
+            };
+            end_span = b.span;
+            else_block = Some(b);
+        }
+        Ok(Expr::If {
+            cond: Box::new(cond),
+            then_block,
+            else_block,
+            span: start_tok.span.merge(end_span),
         })
     }
 }

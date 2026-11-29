@@ -54,10 +54,10 @@ fn lex_string<'a>(lex: &mut logos::Lexer<'a, TokenKind<'a>>) -> Option<&'a str> 
 }
 
 #[derive(Logos, Debug, PartialEq, Clone)]
-#[logos(skip r"[ \t\n\f]+")] // Skip whitespace
+#[logos(skip r"[ \t\r\n\f]+")] // Skip whitespace
 pub enum TokenKind<'a> {
     // Comments
-    #[regex(r"//[^\n]*", |lex| lex.slice(), allow_greedy = true)]
+    #[regex(r"//[^\r\n]*", |lex| lex.slice(), allow_greedy = true)]
     Comment(&'a str),
     // Declarations
     #[token("let")]
@@ -163,7 +163,7 @@ pub enum TokenKind<'a> {
     String(&'a str),
 
     // Doc Comments
-    #[regex(r"///[^\n]*", |lex| lex.slice(), allow_greedy = true)]
+    #[regex(r"///[^\r\n]*", |lex| lex.slice(), allow_greedy = true)]
     DocComment(&'a str),
 
     // Operators & Punctuation

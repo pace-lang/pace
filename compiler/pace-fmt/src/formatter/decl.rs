@@ -115,6 +115,7 @@ impl Formatter {
                         self.write(")");
                     }
                     self.newline();
+                    self.write_indent();
                 }
                 if *is_private {
                     self.write("private ");

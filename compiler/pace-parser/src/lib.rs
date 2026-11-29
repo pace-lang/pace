@@ -220,4 +220,27 @@ mod tests {
             panic!("Expected function declaration");
         }
     }
+
+    #[test]
+    fn test_parser_doc_comment_else_if_fn_opt_generic_cmp_and_escaped_dollar() {
+        let source = r#"
+fn run(cb: ((int) -> string)?) -> int {
+    /// doc inside block
+    if false {
+        return 1
+    } else if true {
+        let ok = pair(1 < 2, 4 > 3)
+        let s = "price: \$10 and \$x"
+        return 2
+    } else {
+        return 3
+    }
+}
+"#;
+        let lexer = Lexer::new(source, pace_span::FileId::DUMMY);
+        let mut parser = Parser::new(lexer);
+        let (decls, diags, _) = parser.parse_program();
+        assert!(diags.is_empty(), "Unexpected parse errors: {:?}", diags);
+        assert_eq!(decls.len(), 1);
+    }
 }
