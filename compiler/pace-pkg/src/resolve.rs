@@ -38,6 +38,50 @@ pub struct VersionInfo {
     pub version: String,
     pub dependencies: HashMap<String, String>,
     pub tarball_sha256: Option<String>,
+    #[serde(default)]
+    pub sdk: Option<String>,
+}
+
+pub fn current_sdk_version() -> Version {
+    Version::parse(env!("CARGO_PKG_VERSION")).unwrap_or_else(|_| Version::new(0, 5, 0))
+}
+
+pub fn is_sdk_compatible(sdk_req: Option<&str>, sdk_version: &Version) -> bool {
+    let Some(req_str) = sdk_req.map(str::trim).filter(|s| !s.is_empty()) else {
+        return true;
+    };
+    match VersionReq::parse(req_str) {
+        Ok(req) => req.matches(sdk_version),
+        Err(_) => true,
+    }
+}
+
+fn minimum_comparator_version(req: &VersionReq) -> Option<Version> {
+    req.comparators
+        .iter()
+        .filter(|c| matches!(c.op, semver::Op::Greater | semver::Op::GreaterEq | semver::Op::Caret | semver::Op::Tilde | semver::Op::Exact))
+        .map(|c| Version::new(c.major, c.minor.unwrap_or(0), c.patch.unwrap_or(0)))
+        .max()
+}
+
+fn warn_if_stricter_sdk(pkg_name: &str, version: &str, dep_sdk: Option<&str>, project_sdk: &str) {
+    let Some(dep_sdk_str) = dep_sdk.map(str::trim).filter(|s| !s.is_empty()) else {
+        return;
+    };
+    let Ok(dep_req) = VersionReq::parse(dep_sdk_str) else {
+        return;
+    };
+    let Ok(proj_req) = VersionReq::parse(project_sdk.trim()) else {
+        return;
+    };
+    if let Some(proj_min) = minimum_comparator_version(&proj_req)
+        && !dep_req.matches(&proj_min)
+    {
+        eprintln!(
+            "warning: {} v{} requires Pace SDK {}, which is stricter than this project's sdk constraint ({})",
+            pkg_name, version, dep_sdk_str, project_sdk
+        );
+    }
 }
 
 impl Default for DependencyResolver {
@@ -87,9 +131,11 @@ impl DependencyResolver {
                         let ver_str = fname.trim_prefix(&prefix);
                         if Version::parse(ver_str).is_ok() {
                             let mut deps = HashMap::new();
+                            let mut dep_sdk = None;
                             if let Ok(manifest) =
                                 crate::parse_manifest(&entry.path().join("pace.toml"))
                             {
+                                dep_sdk = Some(manifest.environment.sdk);
                                 for (dname, dep) in manifest.dependencies {
                                     if let Some(v) = dep.version() {
                                         deps.insert(dname, v.to_string());
@@ -100,6 +146,7 @@ impl DependencyResolver {
                                 version: ver_str.to_string(),
                                 dependencies: deps,
                                 tarball_sha256: None,
+                                sdk: dep_sdk,
                             });
                         }
                     }
@@ -177,9 +224,11 @@ impl DependencyResolver {
             }
 
             let info = self.get_package_info(&name).await?;
+            let sdk_version = current_sdk_version();
 
             let mut best_match: Option<VersionInfo> = None;
             let mut highest_ver: Option<Version> = None;
+            let mut sdk_incompatible: Option<(String, String)> = None;
 
             for v_info in info.version_info {
                 let ver = match Version::parse(&v_info.version) {
@@ -193,6 +242,16 @@ impl DependencyResolver {
                     continue;
                 }
 
+                if !is_sdk_compatible(v_info.sdk.as_deref(), &sdk_version) {
+                    if sdk_incompatible.is_none() {
+                        sdk_incompatible = Some((
+                            v_info.version.clone(),
+                            v_info.sdk.clone().unwrap_or_default(),
+                        ));
+                    }
+                    continue;
+                }
+
                 if highest_ver.is_none() || highest_ver.as_ref().map_or(false, |hv| ver > *hv) {
                     highest_ver = Some(ver);
                     best_match = Some(v_info);
@@ -200,11 +259,25 @@ impl DependencyResolver {
             }
 
             let best_match = best_match.ok_or_else(|| {
-                format!(
-                    "No compatible versions found for {} satisfying {:?}",
-                    name, version_req_str
-                )
+                if let Some((ver, req_sdk)) = sdk_incompatible {
+                    format!(
+                        "No compatible versions found for {} satisfying {:?}: {} v{} requires Pace SDK {}, but current SDK is {}",
+                        name, version_req_str, name, ver, req_sdk, sdk_version
+                    )
+                } else {
+                    format!(
+                        "No compatible versions found for {} satisfying {:?}",
+                        name, version_req_str
+                    )
+                }
             })?;
+
+            warn_if_stricter_sdk(
+                &name,
+                &best_match.version,
+                best_match.sdk.as_deref(),
+                &toml.environment.sdk,
+            );
 
             self.resolved.insert(
                 name.clone(),
@@ -233,5 +306,19 @@ impl DependencyResolver {
     pub fn read_lockfile(path: &Path) -> Result<PaceLock, String> {
         let content = fs::read_to_string(path).map_err(|e| e.to_string())?;
         toml::from_str(&content).map_err(|e| e.to_string())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_sdk_compatibility() {
+        let sdk = Version::new(0, 5, 0);
+        assert!(is_sdk_compatible(None, &sdk));
+        assert!(is_sdk_compatible(Some(">=0.1.0"), &sdk));
+        assert!(is_sdk_compatible(Some(">=0.5.0"), &sdk));
+        assert!(!is_sdk_compatible(Some(">=0.6.0"), &sdk));
     }
 }

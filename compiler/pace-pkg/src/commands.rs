@@ -334,6 +334,7 @@ pub async fn list_outdated() -> Result<(), String> {
             let mut highest_ver = semver::Version::new(0, 0, 0);
             let mut highest_compatible_ver = semver::Version::new(0, 0, 0);
             let req_parsed = semver::VersionReq::parse(&required).ok();
+            let sdk_version = crate::resolve::current_sdk_version();
 
             for v_info in &info.version_info {
                 if let Ok(ver) = semver::Version::parse(&v_info.version) {
@@ -342,6 +343,7 @@ pub async fn list_outdated() -> Result<(), String> {
                     }
                     if let Some(req) = &req_parsed
                         && req.matches(&ver)
+                        && crate::resolve::is_sdk_compatible(v_info.sdk.as_deref(), &sdk_version)
                         && ver > highest_compatible_ver
                     {
                         highest_compatible_ver = ver.clone();
@@ -424,6 +426,13 @@ fn is_ignored_path(name: &str, relative: &std::path::Path, patterns: &[String]) 
     false
 }
 
+fn changelog_has_version(changelog: &str, version: &str) -> bool {
+    changelog.lines().any(|line| {
+        let trimmed = line.trim();
+        trimmed.starts_with('#') && trimmed.contains(version)
+    })
+}
+
 pub async fn publish() -> Result<(), String> {
     let current_dir = env::current_dir().map_err(|_| "Failed to get current directory")?;
     let manifest_path = find_manifest(&current_dir)
@@ -438,6 +447,22 @@ pub async fn publish() -> Result<(), String> {
     }
     if toml.package.version.is_empty() {
         return Err("Package version is required in pace.toml".to_string());
+    }
+
+    let changelog_path = root.join("CHANGELOG.md");
+    if !changelog_path.exists() {
+        return Err(format!(
+            "CHANGELOG.md not found. Please document version {} in CHANGELOG.md before publishing.",
+            toml.package.version
+        ));
+    }
+    let changelog = fs::read_to_string(&changelog_path)
+        .map_err(|e| format!("Failed to read CHANGELOG.md: {}", e))?;
+    if !changelog_has_version(&changelog, &toml.package.version) {
+        return Err(format!(
+            "Version {} is not documented in CHANGELOG.md. Add a heading for {} (e.g. `## [{}]`) before publishing.",
+            toml.package.version, toml.package.version, toml.package.version
+        ));
     }
 
     let token = env::var("PACE_TOKEN").or_else(|_| {
@@ -526,7 +551,6 @@ pub async fn publish() -> Result<(), String> {
     let tarball_bytes = fs::read(&tarball_path).map_err(|e| e.to_string())?;
     let manifest_json = serde_json::to_string(&toml).map_err(|e| e.to_string())?;
     let readme = fs::read_to_string(root.join("README.md")).unwrap_or_default();
-    let changelog = fs::read_to_string(root.join("CHANGELOG.md")).unwrap_or_default();
     let description = toml.package.description.unwrap_or_default();
 
     let registry_url = env::var("PACE_REGISTRY_URL")
@@ -591,5 +615,12 @@ mod tests {
 
         assert!(!is_ignored_path("main.pace", Path::new("src/main.pace"), &patterns));
         assert!(!is_ignored_path("pace.toml", Path::new("pace.toml"), &patterns));
+    }
+
+    #[test]
+    fn test_changelog_has_version() {
+        let log = "# Changelog\n\n## [0.2.0] - 2026-11-29\n- Added feature\n";
+        assert!(changelog_has_version(log, "0.2.0"));
+        assert!(!changelog_has_version(log, "0.3.0"));
     }
 }
