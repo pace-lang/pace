@@ -144,6 +144,7 @@ impl TypeChecker {
                         mono_name.push_str(
                             &format!("_{:?}", arg_ty)
                                 .replace(" ", "")
+                                .replace(",", "_")
                                 .replace("(", "_")
                                 .replace(")", "_")
                                 .replace(":", "_"),

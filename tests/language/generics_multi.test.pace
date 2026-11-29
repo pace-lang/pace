@@ -26,6 +26,35 @@ fn swapPair<A, B>(p: Pair<A, B>) -> Pair<B, A> {
     return Pair<B, A>(first: p.second, second: p.first)
 }
 
+trait Printable {
+    fn label() -> string
+}
+
+struct ValStruct<T> {
+    v: T
+
+    fn get() -> T {
+        return self.v
+    }
+}
+
+class BaseEntity {
+    id: int
+}
+
+class TaggedNode<T> extends BaseEntity with Printable {
+    val: T
+    next: TaggedNode<T>?
+
+    fn label() -> string {
+        return "node"
+    }
+}
+
+fn readLabel<T: Printable>(item: T) -> string {
+    return item.label()
+}
+
 fn main() {
     let p = Pair<int, string>(first: 42, second: "pace")
     assert(p.first == 42 && p.second == "pace", "multi-type-param struct")
@@ -40,4 +69,15 @@ fn main() {
     let b = firstOrNull<string>([])
     assert((a ?? -1) == 10, "firstOrNull present")
     assert((b ?? "none") == "none", "firstOrNull empty")
+
+    let vs = ValStruct<int>(v: 77)
+    assert(vs.get() == 77, "generic struct method")
+
+    let wm = Wrapper<Map<string, int>>({"k": 5})
+    assert(wm.get()["k"] == 5, "generic with Map<string, int> C identifier")
+
+    let n2 = TaggedNode<int>(id: 2, val: 20, next: null)
+    let n1 = TaggedNode<int>(id: 1, val: 10, next: n2)
+    assert(n1.id == 1 && n1.val == 10, "generic class extends BaseEntity")
+    assert(readLabel<TaggedNode<int>>(n1) == "node", "generic trait bound + recursive generic class")
 }

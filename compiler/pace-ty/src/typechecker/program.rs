@@ -871,6 +871,92 @@ impl TypeChecker {
             self.class_vtables.insert(id, vtable);
         }
 
+        // Pass 3.6: Validate trait implementation method signatures
+        for (module_name, decl) in &declarations {
+            self.current_module = Some(module_name.to_string());
+            if let Decl::Struct {
+                name: decl_name,
+                generic_params,
+                with,
+                span,
+                ..
+            }
+            | Decl::Class {
+                name: decl_name,
+                generic_params,
+                with,
+                span,
+                ..
+            }
+            | Decl::Actor {
+                name: decl_name,
+                generic_params,
+                with,
+                span,
+                ..
+            } = decl
+            {
+                if generic_params.is_some() {
+                    continue;
+                }
+                let mangled_type_name = format!("{}_{}", module_name, decl_name);
+                for trait_ident in with {
+                    let trait_name = trait_ident.to_string();
+                    if let Some(Decl::Trait {
+                        methods: t_methods, ..
+                    }) = self.trait_defs.get(&trait_name).cloned()
+                    {
+                        for t_method in &t_methods {
+                            if let Decl::Function {
+                                name: t_m_name,
+                                params: t_params,
+                                return_type: t_ret,
+                                ..
+                            } = t_method
+                            {
+                                let actual_name =
+                                    t_m_name.trim_prefix(&format!("{}_", trait_name));
+                                let impl_mangled =
+                                    format!("{}_{}", mangled_type_name, actual_name);
+                                let Some(Ty::Function(impl_params, impl_ret)) =
+                                    self.methods_env.get(&impl_mangled).cloned()
+                                else {
+                                    continue;
+                                };
+                                let mut trait_param_tys = Vec::new();
+                                for (_, _, pty) in t_params.iter().skip(1) {
+                                    trait_param_tys.push(self.resolve_type(pty)?);
+                                }
+                                let trait_ret_ty = if let Some(rty) = t_ret {
+                                    self.resolve_type(rty)?
+                                } else {
+                                    Ty::Void
+                                };
+                                let impl_non_self = if impl_params.is_empty() {
+                                    &[][..]
+                                } else {
+                                    &impl_params[1..]
+                                };
+                                if impl_non_self != trait_param_tys.as_slice()
+                                    || *impl_ret != trait_ret_ty
+                                {
+                                    let msg = format!(
+                                        "Method '{}' on '{}' does not match signature in trait '{}'",
+                                        actual_name, decl_name, trait_name
+                                    );
+                                    self.reporter.report(
+                                        pace_errors::Diagnostic::error(msg.clone())
+                                            .with_span(*span),
+                                    );
+                                    return Err(msg);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         for (module_name, decl) in &declarations {
             self.current_module = Some(module_name.to_string());
             self.check_decl(decl)?;

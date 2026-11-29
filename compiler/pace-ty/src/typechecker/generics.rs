@@ -80,8 +80,14 @@ impl TypeChecker {
                 let impl_traits = hir_id.and_then(|id| self.implemented_traits.get(&id).cloned());
                 if let Some(impl_traits) = impl_traits {
                     for bound in &trait_bounds {
-                        let bound_ty = self.resolve_type(bound)?;
-                        let bound_name = self.display_ty(&bound_ty);
+                        let bound_name = if let pace_ast::Type::Named(ident) = bound
+                            && self.trait_defs.contains_key(ident.name.as_str())
+                        {
+                            ident.name.to_string()
+                        } else {
+                            let bound_ty = self.resolve_type(bound)?;
+                            self.display_ty(&bound_ty)
+                        };
                         if !impl_traits.contains(&bound_name) {
                             return Err(format!(
                                 "Type {} does not implement required trait {}",
@@ -106,6 +112,7 @@ impl TypeChecker {
             mono_name.push_str(
                 &format!("_{:?}", arg_ty)
                     .replace(" ", "")
+                    .replace(",", "_")
                     .replace("(", "_")
                     .replace(")", "_")
                     .replace(":", "_"),
@@ -272,9 +279,17 @@ impl TypeChecker {
 
         match &new_decl {
             pace_hir::Decl::Struct {
-                id, name, fields, ..
+                id,
+                name,
+                with,
+                fields,
+                methods,
+                ..
             } => {
                 self.named_types.insert(name.to_string(), (*id, 0));
+                self.resolved_global_names.insert(*id, name.to_string());
+                self.implemented_traits
+                    .insert(*id, with.iter().map(|w| w.to_string()).collect());
                 let mut resolved_fields = Vec::new();
                 for pace_hir::HirFieldDef {
                     name: f_name,
@@ -293,16 +308,78 @@ impl TypeChecker {
                     });
                 }
                 self.struct_defs.insert(*id, resolved_fields);
+
+                for method in methods {
+                    if let pace_hir::Decl::Function {
+                        id: m_id,
+                        name: m_name,
+                        params,
+                        return_type,
+                        ..
+                    } = method
+                    {
+                        let mut param_tys = Vec::new();
+                        let mut param_names = Vec::new();
+                        for (_, p_name, pty) in params {
+                            param_tys.push(self.resolve_type(pty)?);
+                            param_names.push(p_name.to_string());
+                        }
+                        let ret_ty = if let Some(rty) = return_type {
+                            self.resolve_type(rty)?
+                        } else {
+                            Ty::Void
+                        };
+                        let func_ty = Ty::Function(param_tys, Box::new(ret_ty));
+                        self.resolved_global_names.insert(*m_id, m_name.to_string());
+                        self.fn_param_names.insert(m_name.to_string(), param_names);
+                        self.env.insert(*m_id, func_ty.clone());
+                        self.methods_env.insert(m_name.to_string(), func_ty);
+                    }
+                }
             }
             pace_hir::Decl::Class {
                 id,
                 name,
+                extends,
+                with,
                 fields,
                 methods,
                 ..
             } => {
                 self.named_types.insert(name.to_string(), (*id, 1));
+                self.resolved_global_names.insert(*id, name.to_string());
+                self.implemented_traits
+                    .insert(*id, with.iter().map(|w| w.to_string()).collect());
+
                 let mut resolved_fields = Vec::new();
+                let mut parent_id_opt = None;
+                if let Some(parent_sym) = extends {
+                    let mangled_parent = if let Some(curr) = &self.current_module {
+                        if let Some(scope) = self.module_scopes.get(curr) {
+                            scope
+                                .visible_symbols
+                                .get(parent_sym.as_str())
+                                .cloned()
+                                .unwrap_or_else(|| parent_sym.to_string())
+                        } else {
+                            parent_sym.to_string()
+                        }
+                    } else {
+                        parent_sym.to_string()
+                    };
+                    if let Some(&(pid, 1)) = self
+                        .named_types
+                        .get(&mangled_parent)
+                        .or_else(|| self.named_types.get(parent_sym.as_str()))
+                    {
+                        self.class_parents.insert(*id, pid);
+                        parent_id_opt = Some(pid);
+                        if let Some(p_fields) = self.class_defs.get(&pid) {
+                            resolved_fields.extend(p_fields.clone());
+                        }
+                    }
+                }
+
                 for pace_hir::HirFieldDef {
                     name: f_name,
                     ty: f_ty,
@@ -312,17 +389,20 @@ impl TypeChecker {
                 } in fields
                 {
                     let ty = self.resolve_type(f_ty)?;
-                    resolved_fields.push(ResolvedField {
-                        name: f_name.to_string(),
-                        ty: ty.clone(),
-                        is_mut: *is_pub,
-                        is_private: *is_private,
-                    });
+                    if !resolved_fields.iter().any(|rf| rf.name == f_name.as_str()) {
+                        resolved_fields.push(ResolvedField {
+                            name: f_name.to_string(),
+                            ty: ty.clone(),
+                            is_mut: *is_pub,
+                            is_private: *is_private,
+                        });
+                    }
                 }
                 self.class_defs.insert(*id, resolved_fields);
 
                 for method in methods {
                     if let pace_hir::Decl::Function {
+                        id: m_id,
                         name: m_name,
                         params,
                         return_type,
@@ -330,34 +410,49 @@ impl TypeChecker {
                     } = method
                     {
                         let mut param_tys = Vec::new();
-                        for (_, _, pty) in params {
+                        let mut param_names = Vec::new();
+                        for (_, p_name, pty) in params {
                             param_tys.push(self.resolve_type(pty)?);
+                            param_names.push(p_name.to_string());
                         }
                         let ret_ty = if let Some(rty) = return_type {
                             self.resolve_type(rty)?
                         } else {
                             Ty::Void
                         };
-                        self.methods_env.insert(
-                            m_name.to_string(),
-                            Ty::Function(param_tys, Box::new(ret_ty)),
-                        );
+                        let func_ty = Ty::Function(param_tys, Box::new(ret_ty));
+                        self.resolved_global_names.insert(*m_id, m_name.to_string());
+                        self.fn_param_names.insert(m_name.to_string(), param_names);
+                        self.env.insert(*m_id, func_ty.clone());
+                        self.methods_env.insert(m_name.to_string(), func_ty);
                     }
                 }
 
-                let mut vtable = Vec::new();
+                let mut vtable = parent_id_opt
+                    .and_then(|pid| self.class_vtables.get(&pid).cloned())
+                    .unwrap_or_default();
                 for method in methods {
-                    if let pace_hir::Decl::Function { name: m_name, .. } = method
+                    if let pace_hir::Decl::Function {
+                        name: m_name,
+                        is_static,
+                        ..
+                    } = method
+                        && !*is_static
                         && let Some(ty) = self.methods_env.get(&m_name.to_string())
                     {
                         let base_name = m_name
                             .trim_prefix(&format!("{}_", name))
                             .to_string();
-                        vtable.push(VTableEntry {
+                        let entry = VTableEntry {
                             name: base_name.clone(),
                             ty: ty.clone(),
                             mangled_name: m_name.to_string(),
-                        });
+                        };
+                        if let Some(pos) = vtable.iter().position(|v| v.name == base_name) {
+                            vtable[pos] = entry;
+                        } else {
+                            vtable.push(entry);
+                        }
                     }
                 }
                 self.class_vtables.insert(*id, vtable);
@@ -419,7 +514,11 @@ pub fn substitute_type(
             }
         }
         pace_ast::Type::Generic(base, args, span) => {
-            let sub_base = substitute_type(base, mapping);
+            let sub_base = if matches!(&**base, pace_ast::Type::Named(_)) {
+                (**base).clone()
+            } else {
+                substitute_type(base, mapping)
+            };
             let sub_args = args.iter().map(|a| substitute_type(a, mapping)).collect();
             pace_ast::Type::Generic(Box::new(sub_base), sub_args, *span)
         }

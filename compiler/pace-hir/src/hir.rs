@@ -90,6 +90,13 @@ pub struct Module {
 
 impl Program {
     pub fn resolve_traits(&mut self, reporter: &mut pace_errors::Reporter) {
+        let mut max_id = 0u32;
+        for module in self.modules.values() {
+            for decl in &module.declarations {
+                max_id = max_id.max(Self::decl_max_id(decl));
+            }
+        }
+        let mut next_id = max_id.saturating_add(10_000);
         let mut trait_methods = std::collections::HashMap::new();
 
         for module in self.modules.values() {
@@ -143,12 +150,12 @@ impl Program {
                                     });
 
                                     if !has_method {
-                                        if body.statements.is_empty() {
+                                        if body.statements.is_empty() && body.span.start == body.span.end {
                                             reporter.report(pace_errors::Diagnostic::error(format!("Class/Struct '{}' must implement required method '{}' from Trait '{}'", name, actual_name, trait_name))
                                             .with_span(*span));
                                         } else {
                                             let struct_name = *name;
-                                            // Clone and inject default method
+                                            // Clone and inject default method with fresh HirIds
                                             let mut new_method = t_method.clone();
                                             if let Decl::Function {
                                                 ref mut name,
@@ -168,6 +175,7 @@ impl Program {
                                                         });
                                                 }
                                             }
+                                            Self::remap_decl_ids(&mut new_method, &mut next_id);
                                             methods.push(new_method);
                                         }
                                     }
@@ -185,6 +193,203 @@ impl Program {
                     }
                 }
             }
+        }
+    }
+
+    fn decl_max_id(decl: &Decl) -> u32 {
+        match decl {
+            Decl::Let { id, .. }
+            | Decl::Var { id, .. }
+            | Decl::Const { id, .. }
+            | Decl::Enum { id, .. } => id.0,
+            Decl::Function { id, params, .. } => {
+                params.iter().fold(id.0, |acc, (pid, _, _)| acc.max(pid.0))
+            }
+            Decl::Struct { id, methods, .. }
+            | Decl::Class { id, methods, .. }
+            | Decl::Actor { id, methods, .. }
+            | Decl::Trait { id, methods, .. } => methods
+                .iter()
+                .fold(id.0, |acc, m| acc.max(Self::decl_max_id(m))),
+            _ => 0,
+        }
+    }
+
+    fn remap_decl_ids(decl: &mut Decl, next_id: &mut u32) {
+        let mut id_map = std::collections::HashMap::new();
+        if let Decl::Function {
+            id, params, body, ..
+        } = decl
+        {
+            let new_fn_id = HirId(*next_id);
+            *next_id += 1;
+            id_map.insert(*id, new_fn_id);
+            *id = new_fn_id;
+
+            for (pid, _, _) in params.iter_mut() {
+                let new_pid = HirId(*next_id);
+                *next_id += 1;
+                id_map.insert(*pid, new_pid);
+                *pid = new_pid;
+            }
+
+            Self::remap_block_ids(body, &mut id_map, next_id);
+        }
+    }
+
+    fn remap_block_ids(
+        block: &mut Block,
+        id_map: &mut std::collections::HashMap<HirId, HirId>,
+        next_id: &mut u32,
+    ) {
+        for stmt in &mut block.statements {
+            Self::remap_stmt_ids(stmt, id_map, next_id);
+        }
+    }
+
+    fn remap_stmt_ids(
+        stmt: &mut Stmt,
+        id_map: &mut std::collections::HashMap<HirId, HirId>,
+        next_id: &mut u32,
+    ) {
+        match stmt {
+            Stmt::Let { id, value, .. } | Stmt::Var { id, value, .. } => {
+                if let Some(val) = value {
+                    Self::remap_expr_ids(val, id_map, next_id);
+                }
+                let new_id = HirId(*next_id);
+                *next_id += 1;
+                id_map.insert(*id, new_id);
+                *id = new_id;
+            }
+            Stmt::Return(Some(expr), _) | Stmt::ExprStmt(expr, _) => {
+                Self::remap_expr_ids(expr, id_map, next_id);
+            }
+            Stmt::Return(None, _) | Stmt::Break(_) | Stmt::Continue(_) => {}
+        }
+    }
+
+    fn remap_expr_ids(
+        expr: &mut Expr,
+        id_map: &mut std::collections::HashMap<HirId, HirId>,
+        next_id: &mut u32,
+    ) {
+        match expr {
+            Expr::Ident(id, ..) => {
+                if let Some(&mapped) = id_map.get(id) {
+                    *id = mapped;
+                }
+            }
+            Expr::Binary { left, right, .. } => {
+                Self::remap_expr_ids(left, id_map, next_id);
+                Self::remap_expr_ids(right, id_map, next_id);
+            }
+            Expr::Unary { expr, .. } | Expr::Await(expr, _) | Expr::Try(expr, _) => {
+                Self::remap_expr_ids(expr, id_map, next_id);
+            }
+            Expr::Assign { target, value, .. } => {
+                Self::remap_expr_ids(target, id_map, next_id);
+                Self::remap_expr_ids(value, id_map, next_id);
+            }
+            Expr::Call { callee, args, .. } => {
+                Self::remap_expr_ids(callee, id_map, next_id);
+                for arg in args {
+                    Self::remap_expr_ids(&mut arg.expr, id_map, next_id);
+                }
+            }
+            Expr::BuiltinCall(_, args, _) => {
+                for arg in args {
+                    Self::remap_expr_ids(arg, id_map, next_id);
+                }
+            }
+            Expr::MemberAccess { object, .. } | Expr::OptionalMemberAccess { object, .. } => {
+                Self::remap_expr_ids(object, id_map, next_id);
+            }
+            Expr::Index { target, index, .. } => {
+                Self::remap_expr_ids(target, id_map, next_id);
+                Self::remap_expr_ids(index, id_map, next_id);
+            }
+            Expr::ListLiteral(items, _) | Expr::InterpolatedString(items, _) => {
+                for item in items {
+                    Self::remap_expr_ids(item, id_map, next_id);
+                }
+            }
+            Expr::MapLiteral(entries, _) => {
+                for (k, v) in entries {
+                    Self::remap_expr_ids(k, id_map, next_id);
+                    Self::remap_expr_ids(v, id_map, next_id);
+                }
+            }
+            Expr::If {
+                cond,
+                then_block,
+                else_block,
+                ..
+            } => {
+                Self::remap_expr_ids(cond, id_map, next_id);
+                Self::remap_block_ids(then_block, id_map, next_id);
+                if let Some(eb) = else_block {
+                    Self::remap_block_ids(eb, id_map, next_id);
+                }
+            }
+            Expr::While { cond, body, .. } => {
+                Self::remap_expr_ids(cond, id_map, next_id);
+                Self::remap_block_ids(body, id_map, next_id);
+            }
+            Expr::Match { subject, arms, .. } => {
+                Self::remap_expr_ids(subject, id_map, next_id);
+                for arm in arms {
+                    Self::remap_pattern_ids(&mut arm.pattern, id_map, next_id);
+                    Self::remap_expr_ids(&mut arm.body, id_map, next_id);
+                }
+            }
+            Expr::Closure {
+                params,
+                body,
+                captured_vars,
+                ..
+            } => {
+                for p in params.iter_mut() {
+                    let new_pid = HirId(*next_id);
+                    *next_id += 1;
+                    id_map.insert(p.id, new_pid);
+                    p.id = new_pid;
+                }
+                for cap in captured_vars.iter_mut() {
+                    if let Some(&mapped) = id_map.get(cap) {
+                        *cap = mapped;
+                    }
+                }
+                match body {
+                    ClosureBody::Expr(e) => Self::remap_expr_ids(e, id_map, next_id),
+                    ClosureBody::Block(b) => Self::remap_block_ids(b, id_map, next_id),
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn remap_pattern_ids(
+        pattern: &mut Pattern,
+        id_map: &mut std::collections::HashMap<HirId, HirId>,
+        next_id: &mut u32,
+    ) {
+        match pattern {
+            Pattern::Ident(id, _, _) => {
+                let new_id = HirId(*next_id);
+                *next_id += 1;
+                id_map.insert(*id, new_id);
+                *id = new_id;
+            }
+            Pattern::Variant { fields: Some(fs), .. } => {
+                for (id, _, _) in fs {
+                    let new_id = HirId(*next_id);
+                    *next_id += 1;
+                    id_map.insert(*id, new_id);
+                    *id = new_id;
+                }
+            }
+            Pattern::Variant { fields: None, .. } | Pattern::CatchAll(_) => {}
         }
     }
 }

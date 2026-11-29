@@ -4,6 +4,8 @@ trait Describable {
     fn tag() -> string {
         return "[item]"
     }
+
+    fn onHook() {}
 }
 
 trait Scorable {
@@ -38,6 +40,12 @@ class CustomTag with Describable {
     }
 }
 
+class SecondDefaultTag with Describable {
+    fn describe() -> string {
+        return "second"
+    }
+}
+
 fn main() {
     let a = Article("Pace v0.5", 100)
     assert(a.describe() == "Pace v0.5", "trait required method")
@@ -47,4 +55,8 @@ fn main() {
     let ct = CustomTag()
     assert(ct.describe() == "custom", "custom describe")
     assert(ct.tag() == "[custom]", "overridden default trait method")
+
+    let s = SecondDefaultTag()
+    s.onHook()
+    assert(s.tag() == "[item]", "second implementor inheriting default trait method without HirId collision")
 }

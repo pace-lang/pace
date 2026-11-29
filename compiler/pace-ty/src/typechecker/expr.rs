@@ -770,6 +770,7 @@ impl TypeChecker {
                                 if let Some(ty) = inferred_args.get(&param_name.to_string()) {
                                     let ty_str = format!("{:?}", ty)
                                         .replace(" ", "")
+                                        .replace(",", "_")
                                         .replace("(", "_")
                                         .replace(")", "_")
                                         .replace(":", "_");

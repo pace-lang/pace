@@ -358,7 +358,7 @@ impl<'a> Parser<'a> {
                 break;
             }
         }
-        self.expect(TokenKind::RParen)?;
+        let rparen_tok = self.expect(TokenKind::RParen)?;
 
         let mut return_type = None;
         if self.check(&TokenKind::Arrow) {
@@ -369,9 +369,13 @@ impl<'a> Parser<'a> {
         let body = if self.check(&TokenKind::LBrace) {
             self.parse_block()?
         } else {
+            let sig_end = return_type
+                .as_ref()
+                .map(|t| t.span())
+                .unwrap_or(rparen_tok.span);
             pace_ast::Block {
                 statements: vec![],
-                span: self.current_span(),
+                span: pace_span::Span::new(sig_end.file_id, sig_end.end, sig_end.end),
             }
         };
         let end_span = body.span;
