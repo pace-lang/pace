@@ -71,7 +71,9 @@ impl TypeChecker {
                     self.env.insert(*id, ty.clone());
                     self.local_types.insert(*id, ty.clone());
                     self.mutability_env.insert(*id, false); // Let is immutable
-                    self.declared_bindings.push((*id, name.to_string(), *span));
+                    let name_span = self.name_spans.get(id).copied().unwrap_or(*span);
+                    self.declared_bindings
+                        .push((*id, name.to_string(), name_span));
                 }
                 pace_hir::Stmt::Var {
                     id,
@@ -144,7 +146,9 @@ impl TypeChecker {
                     self.env.insert(*id, ty.clone());
                     self.local_types.insert(*id, ty.clone());
                     self.mutability_env.insert(*id, true); // Var is mutable
-                    self.declared_bindings.push((*id, name.to_string(), *span));
+                    let name_span = self.name_spans.get(id).copied().unwrap_or(*span);
+                    self.declared_bindings
+                        .push((*id, name.to_string(), name_span));
                 }
                 pace_hir::Stmt::ExprStmt(expr, _) => {
                     self.check_expr(expr)?;

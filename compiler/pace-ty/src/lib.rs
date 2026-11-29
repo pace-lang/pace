@@ -879,5 +879,93 @@ mod tests {
             .check_program(&hir)
             .expect("Wildcard-imported type should be visible in function signatures");
     }
+
+    #[test]
+    fn test_unused_and_naming_diagnostic_exact_name_spans() {
+        let src = concat!(
+            "async fn testActor() -> Unit {}\n",
+            "private async fn bad_name(UnusedParam: int) {}\n",
+            "fn main() {\n",
+            "    let Unused_Let = 1\n",
+            "    var Unused_Var = 2\n",
+            "}\n",
+        );
+        let lexer = Lexer::new(src, pace_span::FileId::DUMMY);
+        let (ast, _, _) = Parser::new(lexer).parse_program();
+        let mut modules = std::collections::HashMap::new();
+        modules.insert(
+            pace_span::intern("main"),
+            pace_ast::Module {
+                name: pace_span::intern("main"),
+                file_id: pace_span::FileId::DUMMY,
+                declarations: ast,
+                comments: vec![],
+            },
+        );
+        let program = pace_ast::Program {
+            modules,
+            module_order: vec![pace_span::intern("main")],
+            span: pace_span::Span::DUMMY,
+        };
+        let hir = LoweringContext::new().lower_program(program).unwrap();
+        let mut tc = TypeChecker::new();
+        tc.check_program(&hir).expect("typecheck should succeed");
+
+        let slice = |d: &pace_errors::Diagnostic| -> &str {
+            let sp = d.span.expect("diagnostic should have span");
+            &src[sp.start as usize..sp.end as usize]
+        };
+
+        let unused_actor = tc
+            .reporter
+            .diagnostics
+            .iter()
+            .find(|d| d.message.contains("`testActor`"))
+            .expect("expected unused warning for testActor");
+        assert_eq!(slice(unused_actor), "testActor");
+
+        let bad_name_snake = tc
+            .reporter
+            .diagnostics
+            .iter()
+            .find(|d| {
+                d.code == Some(pace_errors::ErrorCode::SnakeCaseName)
+                    && d.message.contains("'bad_name'")
+            })
+            .expect("expected snake_case warning for bad_name");
+        assert_eq!(slice(bad_name_snake), "bad_name");
+
+        let bad_name_unused = tc
+            .reporter
+            .diagnostics
+            .iter()
+            .find(|d| d.message.contains("`bad_name`"))
+            .expect("expected unused warning for bad_name");
+        assert_eq!(slice(bad_name_unused), "bad_name");
+
+        let unused_param = tc
+            .reporter
+            .diagnostics
+            .iter()
+            .find(|d| d.message.contains("`UnusedParam`"))
+            .expect("expected unused warning for UnusedParam");
+        assert_eq!(slice(unused_param), "UnusedParam");
+
+        let unused_let = tc
+            .reporter
+            .diagnostics
+            .iter()
+            .find(|d| d.message.contains("`Unused_Let`"))
+            .expect("expected unused warning for Unused_Let");
+        assert_eq!(slice(unused_let), "Unused_Let");
+
+        let unused_var = tc
+            .reporter
+            .diagnostics
+            .iter()
+            .find(|d| d.message.contains("`Unused_Var`"))
+            .expect("expected unused warning for Unused_Var");
+        assert_eq!(slice(unused_var), "Unused_Var");
+    }
 }
 

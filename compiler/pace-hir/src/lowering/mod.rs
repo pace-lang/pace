@@ -15,6 +15,7 @@ pub struct LoweringContext {
     scope: HashMap<Symbol, HirId>,
     closure_stack: Vec<ClosureContext>,
     globals: std::collections::HashSet<HirId>,
+    name_spans: HashMap<HirId, pace_span::Span>,
 }
 
 mod decl;
@@ -34,6 +35,7 @@ impl LoweringContext {
             scope: HashMap::new(),
             closure_stack: Vec::new(),
             globals: std::collections::HashSet::new(),
+            name_spans: HashMap::new(),
         }
     }
 
@@ -94,6 +96,7 @@ impl LoweringContext {
         Ok(Program {
             modules,
             module_order: ast.module_order,
+            name_spans: std::mem::take(&mut self.name_spans),
         })
     }
 }

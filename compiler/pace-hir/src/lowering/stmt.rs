@@ -16,6 +16,7 @@ impl LoweringContext {
                     span,
                 } => {
                     let id = self.generate_id();
+                    self.name_spans.insert(id, name.span);
                     let lowered_val = match value {
                         Some(expr) => Some(self.lower_expr(expr)?),
                         None => None,
@@ -36,6 +37,7 @@ impl LoweringContext {
                     span,
                 } => {
                     let id = self.generate_id();
+                    self.name_spans.insert(id, name.span);
                     let lowered_val = match value {
                         Some(expr) => Some(self.lower_expr(expr)?),
                         None => None,

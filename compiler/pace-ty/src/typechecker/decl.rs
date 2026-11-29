@@ -85,7 +85,9 @@ impl TypeChecker {
                     self.global_vars.insert(mangled_name, ty.clone());
                 }
                 self.mutability_env.insert(*id, false); // Let is immutable
-                self.declared_bindings.push((*id, name.to_string(), *span));
+                let name_span = self.name_spans.get(id).copied().unwrap_or(*span);
+                self.declared_bindings
+                    .push((*id, name.to_string(), name_span));
                 Ok(())
             }
             Decl::Var {
@@ -141,7 +143,9 @@ impl TypeChecker {
                     self.global_vars.insert(mangled_name, ty.clone());
                 }
                 self.mutability_env.insert(*id, true); // Var is mutable
-                self.declared_bindings.push((*id, name.to_string(), *span));
+                let name_span = self.name_spans.get(id).copied().unwrap_or(*span);
+                self.declared_bindings
+                    .push((*id, name.to_string(), name_span));
                 Ok(())
             }
             Decl::Const {
@@ -177,7 +181,9 @@ impl TypeChecker {
                 }
                 self.initialized_bindings.insert(*id);
                 self.mutability_env.insert(*id, false);
-                self.declared_bindings.push((*id, name.to_string(), *span));
+                let name_span = self.name_spans.get(id).copied().unwrap_or(*span);
+                self.declared_bindings
+                    .push((*id, name.to_string(), name_span));
                 Ok(())
             }
             Decl::Struct {
@@ -339,18 +345,20 @@ impl TypeChecker {
                 let is_compiler_generated = self.is_compiler_generated_name(*id, name);
 
                 if !is_compiler_generated {
-                    let offset = if *is_static {
-                        10
-                    } else if *is_async {
-                        9
-                    } else {
-                        3
-                    };
-                    let name_span = pace_span::Span::new(
-                        span.file_id,
-                        span.start + offset as u32,
-                        span.start + (offset + name.len()) as u32,
-                    );
+                    let name_span = self.name_spans.get(id).copied().unwrap_or_else(|| {
+                        let offset = if *is_static {
+                            10
+                        } else if *is_async {
+                            9
+                        } else {
+                            3
+                        };
+                        pace_span::Span::new(
+                            span.file_id,
+                            span.start + offset as u32,
+                            span.start + (offset + name.len()) as u32,
+                        )
+                    });
 
                     if name.contains('_') && name != "main" && !name.ends_with("_init") {
                         self.reporter.report(
@@ -443,8 +451,9 @@ impl TypeChecker {
                     let ty = self.resolve_type(pty)?;
                     self.env.insert(*param_id, ty.clone());
                     self.local_types.insert(*param_id, ty);
+                    let param_span = self.name_spans.get(param_id).copied().unwrap_or(*span);
                     self.declared_bindings
-                        .push((*param_id, param_name.to_string(), *span));
+                        .push((*param_id, param_name.to_string(), param_span));
                     self.initialized_bindings.insert(*param_id);
                 }
                 let ret_ty = if let Some(rty) = &return_type {

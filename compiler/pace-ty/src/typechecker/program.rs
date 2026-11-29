@@ -9,6 +9,7 @@ use super::TypeChecker;
 
 impl TypeChecker {
     pub fn check_program(&mut self, program: &Program) -> Result<(), String> {
+        self.name_spans = program.name_spans.clone();
         // 0. Initialize module scopes
         for module_name in &program.module_order {
             let module = match program.modules.get(module_name) {

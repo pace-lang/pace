@@ -48,6 +48,7 @@ impl LoweringContext {
             } => {
                 let id = self.generate_id();
                 self.bind_global(name.name, id);
+                self.name_spans.insert(id, name.span);
                 let lowered_value = match value {
                     Some(expr) => Some(self.lower_expr(expr)?),
                     None => None,
@@ -70,6 +71,7 @@ impl LoweringContext {
             } => {
                 let id = self.generate_id();
                 self.bind_global(name.name, id);
+                self.name_spans.insert(id, name.span);
                 let lowered_value = match value {
                     Some(expr) => Some(self.lower_expr(expr)?),
                     None => None,
@@ -92,6 +94,7 @@ impl LoweringContext {
             } => {
                 let id = self.generate_id();
                 self.bind_global(name.name, id);
+                self.name_spans.insert(id, name.span);
                 let lowered_value = self.lower_expr(value)?;
                 Ok(Some(Decl::Const {
                     id,
@@ -862,6 +865,7 @@ impl LoweringContext {
                 is_async,
             } => {
                 let id = self.generate_id();
+                self.name_spans.insert(id, name.span);
                 // We do NOT insert global functions into `self.scope` because they are resolved
                 // by the TypeChecker using names and module imports.
                 // However, if this is a method, we might need it? No, methods are resolved by TypeChecker too.
@@ -872,6 +876,7 @@ impl LoweringContext {
                 for (param_name, param_ty) in params {
                     let param_id = self.generate_id();
                     self.bind_local(param_name.name, param_id);
+                    self.name_spans.insert(param_id, param_name.span);
                     lowered_params.push((param_id, param_name.name, param_ty));
                 }
 

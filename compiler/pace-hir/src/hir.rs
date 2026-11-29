@@ -79,6 +79,7 @@ use std::collections::HashMap;
 pub struct Program {
     pub modules: HashMap<Symbol, Module>,
     pub module_order: Vec<Symbol>,
+    pub name_spans: HashMap<HirId, pace_span::Span>,
 }
 
 #[derive(Debug, Clone, PartialEq)]

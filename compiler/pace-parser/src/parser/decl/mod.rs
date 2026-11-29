@@ -390,7 +390,7 @@ impl<'a> Parser<'a> {
             is_private,
             is_async,
             annotations: Vec::new(),
-            span: if is_private {
+            span: if is_private || is_async {
                 start_span.merge(end_span)
             } else {
                 start_tok.span.merge(end_span)
