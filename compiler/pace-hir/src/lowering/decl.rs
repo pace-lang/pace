@@ -83,6 +83,25 @@ impl LoweringContext {
                     span,
                 }))
             }
+            ast::Decl::Const {
+                name,
+                ty,
+                value,
+                is_private,
+                span,
+            } => {
+                let id = self.generate_id();
+                self.bind_global(name.name, id);
+                let lowered_value = self.lower_expr(value)?;
+                Ok(Some(Decl::Const {
+                    id,
+                    name: name.name,
+                    ty,
+                    value: lowered_value,
+                    is_private,
+                    span,
+                }))
+            }
             ast::Decl::Struct {
                 name,
                 generic_params,
@@ -879,7 +898,6 @@ impl LoweringContext {
                     span,
                 }))
             }
-            _ => Ok(None),
         }
     }
 }

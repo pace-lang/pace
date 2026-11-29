@@ -1,3 +1,10 @@
+const TOP_CONST: int = 42
+
+fn shadowNames(List: int, Map: int) -> int {
+    let Set = 3
+    return List + Map + Set
+}
+
 fn main() {
     var x = 10
     x = 20
@@ -7,4 +14,7 @@ fn main() {
     
     println(x)
     println(y)
+
+    assert(TOP_CONST == 42, "top-level const")
+    assert(shadowNames(10, 20) == 33, "local/param named List/Map/Set")
 }

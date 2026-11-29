@@ -170,7 +170,12 @@ impl TypeChecker {
                         ty = expected;
                     }
                 }
-                self.env.insert(*id, ty);
+                self.env.insert(*id, ty.clone());
+                self.local_types.insert(*id, ty.clone());
+                if let Some(mangled_name) = self.resolved_global_names.get(id).cloned() {
+                    self.global_vars.insert(mangled_name, ty);
+                }
+                self.initialized_bindings.insert(*id);
                 self.mutability_env.insert(*id, false);
                 self.declared_bindings.push((*id, name.to_string(), *span));
                 Ok(())

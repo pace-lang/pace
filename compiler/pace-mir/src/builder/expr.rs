@@ -930,39 +930,45 @@ impl<'a> MirBuilder<'a> {
                                     return temp;
                                 }
                                 "push" | "add" => {
-                                    let prev = self.current_expected_ty.take();
-                                    self.current_expected_ty = Some(*elem_ty.clone());
-                                    let arg_local = self.build_expr(&args[0].expr);
-                                    self.current_expected_ty = prev;
-                                    let arg_local = self.coerce_to_ty(arg_local, elem_ty);
                                     let temp = self.new_local(Ty::Void);
-                                    self.push_stmt(Statement::Assign(
-                                        Lvalue::Local(temp),
-                                        Rvalue::BuiltinCall("pace_list_push".to_string(), vec![obj_local, arg_local]),
-                                    ));
+                                    if let Some(arg0) = args.first() {
+                                        let prev = self.current_expected_ty.take();
+                                        self.current_expected_ty = Some(*elem_ty.clone());
+                                        let arg_local = self.build_expr(&arg0.expr);
+                                        self.current_expected_ty = prev;
+                                        let arg_local = self.coerce_to_ty(arg_local, elem_ty);
+                                        self.push_stmt(Statement::Assign(
+                                            Lvalue::Local(temp),
+                                            Rvalue::BuiltinCall("pace_list_push".to_string(), vec![obj_local, arg_local]),
+                                        ));
+                                    }
                                     return temp;
                                 }
                                 "insert" => {
-                                    let idx_local = self.build_expr(&args[0].expr);
-                                    let prev = self.current_expected_ty.take();
-                                    self.current_expected_ty = Some(*elem_ty.clone());
-                                    let val_local = self.build_expr(&args[1].expr);
-                                    self.current_expected_ty = prev;
-                                    let val_local = self.coerce_to_ty(val_local, elem_ty);
                                     let temp = self.new_local(Ty::Void);
-                                    self.push_stmt(Statement::Assign(
-                                        Lvalue::Local(temp),
-                                        Rvalue::BuiltinCall("pace_list_insert".to_string(), vec![obj_local, idx_local, val_local]),
-                                    ));
+                                    if let (Some(arg0), Some(arg1)) = (args.first(), args.get(1)) {
+                                        let idx_local = self.build_expr(&arg0.expr);
+                                        let prev = self.current_expected_ty.take();
+                                        self.current_expected_ty = Some(*elem_ty.clone());
+                                        let val_local = self.build_expr(&arg1.expr);
+                                        self.current_expected_ty = prev;
+                                        let val_local = self.coerce_to_ty(val_local, elem_ty);
+                                        self.push_stmt(Statement::Assign(
+                                            Lvalue::Local(temp),
+                                            Rvalue::BuiltinCall("pace_list_insert".to_string(), vec![obj_local, idx_local, val_local]),
+                                        ));
+                                    }
                                     return temp;
                                 }
                                 "removeAt" => {
-                                    let idx_local = self.build_expr(&args[0].expr);
                                     let temp = self.new_local(*elem_ty.clone());
-                                    self.push_stmt(Statement::Assign(
-                                        Lvalue::Local(temp),
-                                        Rvalue::BuiltinCall("pace_list_remove_at".to_string(), vec![obj_local, idx_local]),
-                                    ));
+                                    if let Some(arg0) = args.first() {
+                                        let idx_local = self.build_expr(&arg0.expr);
+                                        self.push_stmt(Statement::Assign(
+                                            Lvalue::Local(temp),
+                                            Rvalue::BuiltinCall("pace_list_remove_at".to_string(), vec![obj_local, idx_local]),
+                                        ));
+                                    }
                                     return temp;
                                 }
                                 "contains" | "indexOf" => {

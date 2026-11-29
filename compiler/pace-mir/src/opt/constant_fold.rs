@@ -65,11 +65,11 @@ impl ConstantFolder {
             (Constant::Int(i1), Constant::Int(i2)) => {
                 if let (Ok(v1), Ok(v2)) = (i1.parse::<i64>(), i2.parse::<i64>()) {
                     match op {
-                        BinaryOp::Add => Some(Constant::Int((v1 + v2).to_string())),
-                        BinaryOp::Sub => Some(Constant::Int((v1 - v2).to_string())),
-                        BinaryOp::Mul => Some(Constant::Int((v1 * v2).to_string())),
-                        BinaryOp::Div if v2 != 0 => Some(Constant::Int((v1 / v2).to_string())),
-                        BinaryOp::Mod if v2 != 0 => Some(Constant::Int((v1 % v2).to_string())),
+                        BinaryOp::Add => v1.checked_add(v2).map(|r| Constant::Int(r.to_string())),
+                        BinaryOp::Sub => v1.checked_sub(v2).map(|r| Constant::Int(r.to_string())),
+                        BinaryOp::Mul => v1.checked_mul(v2).map(|r| Constant::Int(r.to_string())),
+                        BinaryOp::Div if v2 != 0 => v1.checked_div(v2).map(|r| Constant::Int(r.to_string())),
+                        BinaryOp::Mod if v2 != 0 => v1.checked_rem(v2).map(|r| Constant::Int(r.to_string())),
                         BinaryOp::EqEq => Some(Constant::Bool(v1 == v2)),
                         BinaryOp::NotEq => Some(Constant::Bool(v1 != v2)),
                         BinaryOp::Lt => Some(Constant::Bool(v1 < v2)),
@@ -191,5 +191,34 @@ mod tests {
             }
             _ => panic!("Expected folded constant!"),
         }
+    }
+
+    #[test]
+    fn test_constant_folding_overflow_no_panic() {
+        let folder = ConstantFolder::new();
+        assert_eq!(
+            folder.eval_binary_op(
+                &BinaryOp::Add,
+                &Constant::Int(i64::MAX.to_string()),
+                &Constant::Int("1".to_string()),
+            ),
+            None
+        );
+        assert_eq!(
+            folder.eval_binary_op(
+                &BinaryOp::Div,
+                &Constant::Int(i64::MIN.to_string()),
+                &Constant::Int("-1".to_string()),
+            ),
+            None
+        );
+        assert_eq!(
+            folder.eval_binary_op(
+                &BinaryOp::Mod,
+                &Constant::Int(i64::MIN.to_string()),
+                &Constant::Int("-1".to_string()),
+            ),
+            None
+        );
     }
 }

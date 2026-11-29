@@ -92,7 +92,11 @@ impl<'a> MirBuilder<'a> {
                 pace_hir::Decl::Const {
                     id, name, value, ..
                 } => {
-                    let global_name = format!("{}", name);
+                    let global_name = tc
+                        .resolved_global_names
+                        .get(id)
+                        .cloned()
+                        .unwrap_or_else(|| name.to_string());
                     let ty = tc.env.get(id).cloned().unwrap_or(Ty::Int);
                     global_vars.push((global_name.clone(), ty.clone()));
                     let prev = main_builder.current_expected_ty.take();
