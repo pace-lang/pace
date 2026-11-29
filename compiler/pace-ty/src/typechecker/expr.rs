@@ -298,17 +298,54 @@ impl TypeChecker {
                             ))
                         }
                     }
-                    pace_ast::BinaryOp::EqEq
-                    | pace_ast::BinaryOp::NotEq
-                    | pace_ast::BinaryOp::Gt
+                    pace_ast::BinaryOp::EqEq | pace_ast::BinaryOp::NotEq => {
+                        if self.is_assignable(&left_ty, &right_ty)
+                            || self.is_assignable(&right_ty, &left_ty)
+                        {
+                            Ok(Ty::Bool)
+                        } else {
+                            Err(format!(
+                                "Cannot compare {} and {}",
+                                self.display_ty(&left_ty),
+                                self.display_ty(&right_ty)
+                            ))
+                        }
+                    }
+                    pace_ast::BinaryOp::Gt
                     | pace_ast::BinaryOp::Lt
                     | pace_ast::BinaryOp::GtEq
-                    | pace_ast::BinaryOp::LtEq => Ok(Ty::Bool),
-                    pace_ast::BinaryOp::And | pace_ast::BinaryOp::Or => Ok(Ty::Bool),
+                    | pace_ast::BinaryOp::LtEq => {
+                        if left_ty == right_ty
+                            && matches!(left_ty, Ty::Int | Ty::Float | Ty::String)
+                        {
+                            Ok(Ty::Bool)
+                        } else {
+                            Err(format!(
+                                "Cannot order-compare {} and {}",
+                                self.display_ty(&left_ty),
+                                self.display_ty(&right_ty)
+                            ))
+                        }
+                    }
+                    pace_ast::BinaryOp::And | pace_ast::BinaryOp::Or => {
+                        if left_ty == Ty::Bool && right_ty == Ty::Bool {
+                            Ok(Ty::Bool)
+                        } else {
+                            Err(format!(
+                                "Logical operators require bool operands, found {} and {}",
+                                self.display_ty(&left_ty),
+                                self.display_ty(&right_ty)
+                            ))
+                        }
+                    }
                     pace_ast::BinaryOp::NullCoalesce => {
                         if let Ty::Optional(inner) = &left_ty {
-                            if **inner == right_ty {
+                            if self.is_assignable(inner, &right_ty) {
                                 Ok(right_ty.clone())
+                            } else if right_ty == left_ty
+                                || matches!(&right_ty, Ty::Optional(r_inner) if **r_inner == Ty::Void)
+                            {
+                                Ok(left_ty.clone())
                             } else {
                                 Err(format!(
                                     "Type mismatch in '??': left is {}, but right is {}",
@@ -1188,10 +1225,21 @@ impl TypeChecker {
                     return Ok(Ty::Enum(enum_id));
                 }
 
-                if let Ty::Function(ref param_tys, _) = callee_ty
-                    && args.iter().any(|a| a.label.is_some())
-                {
+                if let Ty::Function(ref param_tys, _) | Ty::Closure(ref param_tys, _) = callee_ty {
                     let (fn_key, p_names) = self.resolve_callee_param_names(callee);
+                    let is_super_call = matches!(
+                        &**callee,
+                        Expr::MemberAccess { object, .. } if matches!(&**object, Expr::Super(_))
+                    );
+                    let has_self_param = is_super_call
+                        || p_names
+                            .as_ref()
+                            .is_some_and(|ns| ns.first().map(|s| s.as_str()) == Some("self"));
+                    let effective_param_tys = if has_self_param && !param_tys.is_empty() {
+                        &param_tys[1..]
+                    } else {
+                        param_tys.as_slice()
+                    };
                     let p_names_slice = p_names.as_deref().map(|ns| {
                         if ns.first().map(|s| s.as_str()) == Some("self") {
                             &ns[1..]
@@ -1201,7 +1249,7 @@ impl TypeChecker {
                     });
                     self.check_named_or_positional_args(
                         args,
-                        param_tys,
+                        effective_param_tys,
                         p_names_slice,
                         &fn_key,
                         *span,
@@ -1322,22 +1370,46 @@ impl TypeChecker {
                 cond,
                 then_block,
                 else_block,
-                ..
+                span,
             } => {
-                self.check_expr(cond)?;
+                let cond_ty = self.check_expr(cond)?;
+                if cond_ty != Ty::Bool {
+                    let msg = format!(
+                        "'if' condition must be bool, found {}",
+                        self.display_ty(&cond_ty)
+                    );
+                    self.reporter.report(
+                        Diagnostic::error(msg.clone())
+                            .with_span(*span)
+                            .with_code(ErrorCode::TypeMismatch),
+                    );
+                    return Err(msg);
+                }
                 self.check_block(then_block, None)?;
                 if let Some(else_b) = else_block {
                     self.check_block(else_b, None)?;
                 }
-                Ok(Ty::Int)
+                Ok(Ty::Void)
             }
-            Expr::While { cond, body, .. } => {
-                self.check_expr(cond)?;
+            Expr::While { cond, body, span } => {
+                let cond_ty = self.check_expr(cond)?;
+                if cond_ty != Ty::Bool {
+                    let msg = format!(
+                        "'while' condition must be bool, found {}",
+                        self.display_ty(&cond_ty)
+                    );
+                    self.reporter.report(
+                        Diagnostic::error(msg.clone())
+                            .with_span(*span)
+                            .with_code(ErrorCode::TypeMismatch),
+                    );
+                    return Err(msg);
+                }
                 self.loop_depth += 1;
                 let res = self.check_block(body, None);
                 self.loop_depth -= 1;
                 res?;
-                Ok(Ty::Int)
+                Ok(Ty::Void)
             }
             Expr::Assign {
                 target,
@@ -1940,13 +2012,17 @@ impl TypeChecker {
                             _ => None,
                         }
                     {
-                        for (tname, &(tid, _)) in &self.named_types {
-                            if tid == nid {
-                                let key = format!("{}_{}", tname, member);
-                                if let Some(p_names) = self.fn_param_names.get(&key) {
-                                    return (key, Some(p_names.clone()));
+                        let mut curr = Some(nid);
+                        while let Some(cid) = curr {
+                            for (tname, &(tid, _)) in &self.named_types {
+                                if tid == cid {
+                                    let key = format!("{}_{}", tname, member);
+                                    if let Some(p_names) = self.fn_param_names.get(&key) {
+                                        return (key, Some(p_names.clone()));
+                                    }
                                 }
                             }
+                            curr = self.class_parents.get(&cid).copied();
                         }
                     }
                 }

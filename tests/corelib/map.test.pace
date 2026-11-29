@@ -35,4 +35,10 @@ fn main() {
     counts.remove(2)
     assert(counts.len() == 2)
     assert(counts.has(2) == false)
+
+    let optMap: Map<string, int?> = {"a": 10, "b": null}
+    let va: int? = optMap["a"]
+    let vb: int? = optMap["b"]
+    let vc: int? = optMap["missing"]
+    assert((va ?? -1) == 10 && vb == null && vc == null, "Map<string, int?> does not double-wrap")
 }

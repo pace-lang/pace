@@ -150,13 +150,18 @@ impl TypeChecker {
                     self.check_expr(expr)?;
                 }
                 pace_hir::Stmt::Return(expr, span) => {
+                    let expected = expected_ret_ty.cloned().or_else(|| self.current_return_ty.clone());
                     let ret_ty = if let Some(e) = expr {
-                        self.check_expr(e)?
+                        let prev_expected = self.current_expected_ty.take();
+                        if let Some(ref exp) = expected {
+                            self.current_expected_ty = Some(exp.clone());
+                        }
+                        let res = self.check_expr(e);
+                        self.current_expected_ty = prev_expected;
+                        res?
                     } else {
                         Ty::Void
                     };
-
-                    let expected = expected_ret_ty.cloned().or_else(|| self.current_return_ty.clone());
                     if let Some(ref expected) = expected {
                         let mut type_matches = ret_ty == *expected;
                         if !type_matches {

@@ -57,4 +57,15 @@ fn main() {
     let optStr: string? = null
     let msg = "${optStr ?? "none"}"
     assert(msg == "none", "nested string in interpolation")
+
+    assert(returnMatchOpt(Shape.Empty) == null, "return match null arm")
+    assert((returnMatchOpt(Shape.Circle(r: 2.0)) ?? 0.0) > 1.9, "return match value arm")
+}
+
+fn returnMatchOpt(s: Shape) -> float? {
+    return match s {
+        Empty => null,
+        Circle(r) => r,
+        Box(r) => 1.0
+    }
 }

@@ -12,8 +12,6 @@ use pace_mir::MirBuilder;
 use pace_parser::Parser;
 use pace_ty::TypeChecker;
 
-use std::collections::HashSet;
-
 #[derive(Debug, Default)]
 struct DependencyGraph {
     edges: std::collections::HashMap<String, Vec<String>>,
@@ -108,19 +106,19 @@ fn get_virtual_stdlib_module(name: &str) -> Option<&'static str> {
 fn parse_file_and_imports(
     file_path: &Path,
     module_name_opt: Option<String>,
-    visited: &mut HashSet<PathBuf>,
+    visited: &mut std::collections::HashMap<PathBuf, String>,
     modules: &mut std::collections::HashMap<pace_span::Symbol, pace_ast::Module>,
     deps: &mut DependencyGraph,
     dependencies: &std::collections::HashMap<String, PathBuf>,
     source_map: &mut pace_span::SourceMap,
     overrides: &std::collections::HashMap<PathBuf, String>,
     all_diags: &mut Vec<pace_errors::Diagnostic>,
-) -> Result<(), String> {
+) -> Result<String, String> {
     let canonical = file_path
         .canonicalize()
         .unwrap_or_else(|_| file_path.to_path_buf());
-    if !visited.insert(canonical.clone()) {
-        return Ok(());
+    if let Some(existing_mod) = visited.get(&canonical) {
+        return Ok(existing_mod.clone());
     }
 
     let virtual_name = file_path
@@ -178,6 +176,7 @@ fn parse_file_and_imports(
             .to_string()
     });
     let module_name = sanitize_module_name(&raw_module_name);
+    visited.insert(canonical, module_name.clone());
 
 
     for decl in ast {
@@ -237,10 +236,9 @@ fn parse_file_and_imports(
                 .map(|i| i.name.as_str())
                 .collect::<Vec<_>>()
                 .join("_");
-            deps.add_edge(module_name.clone(), imported_module_name.clone());
-            parse_file_and_imports(
+            let actual_imported_mod = parse_file_and_imports(
                 &import_path,
-                Some(imported_module_name),
+                Some(imported_module_name.clone()),
                 visited,
                 modules,
                 deps,
@@ -249,6 +247,16 @@ fn parse_file_and_imports(
                 overrides,
                 all_diags,
             )?;
+            deps.add_edge(module_name.clone(), actual_imported_mod.clone());
+            if actual_imported_mod != imported_module_name
+                && let Some(pace_ast::Decl::Import { path, .. }) = module_decls.last_mut()
+            {
+                let span = path.first().map(|i| i.span).unwrap_or(pace_span::Span::DUMMY);
+                *path = vec![pace_ast::Ident {
+                    name: pace_span::intern(&actual_imported_mod),
+                    span,
+                }];
+            }
         }
     }
 
@@ -262,7 +270,7 @@ fn parse_file_and_imports(
         },
     );
 
-    Ok(())
+    Ok(module_name)
 }
 
 pub fn analyze_workspace(
@@ -281,7 +289,7 @@ pub fn analyze_workspace(
         return Err(format!("File not found: {}", file_path.display()));
     }
 
-    let mut visited = HashSet::new();
+    let mut visited = std::collections::HashMap::new();
     let mut modules = std::collections::HashMap::<pace_span::Symbol, pace_ast::Module>::new();
     let mut source_map = pace_span::SourceMap::new();
     let mut deps = DependencyGraph::default();

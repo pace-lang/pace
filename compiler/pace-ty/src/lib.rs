@@ -808,5 +808,76 @@ mod tests {
             .expect_err("Mismatched trait method signature should fail");
         assert!(trait_sig_err.contains("does not match signature in trait"), "got: {trait_sig_err}");
     }
+
+    #[test]
+    fn test_call_op_cond_and_wildcard_type_checks() {
+        let check = |source: &str| {
+            let lexer = Lexer::new(source, pace_span::FileId::DUMMY);
+            let mut parser = Parser::new(lexer);
+            let (ast, diags, _) = parser.parse_program();
+            assert!(diags.is_empty(), "Parse errors: {:?}", diags);
+            let mut modules = std::collections::HashMap::new();
+            modules.insert(
+                pace_span::intern("main"),
+                pace_ast::Module {
+                    name: pace_span::intern("main"),
+                    file_id: pace_span::FileId::DUMMY,
+                    declarations: ast,
+                    comments: vec![],
+                },
+            );
+            let program = pace_ast::Program {
+                modules,
+                module_order: vec![pace_span::intern("main")],
+                span: pace_span::Span::DUMMY,
+            };
+            let mut lowerer = LoweringContext::new();
+            let hir = lowerer.lower_program(program).expect("HIR lowering failed");
+            let mut tc = TypeChecker::new();
+            tc.check_program(&hir)
+        };
+
+        assert!(check("fn f(x: int) -> int { return x } fn main() { f(\"bad\") }").is_err());
+        assert!(check("fn main() { let x = \"a\" == 1 }").is_err());
+        assert!(check("fn main() { let x = 1 && true }").is_err());
+        assert!(check("fn main() { if 42 {} }").is_err());
+        assert!(check("fn main() { while \"no\" {} }").is_err());
+        check("fn main() { let m: Map<string, int?> = {\"a\": 1} let v: int? = m[\"a\"] let x = v ?? 0 }")
+            .expect("Map<string, int?> indexing should not double-wrap into int??");
+
+        // Wildcard-imported type used in function signature
+        let lexer_b = Lexer::new("struct Foo { x: int }", pace_span::FileId::DUMMY);
+        let (ast_b, _, _) = Parser::new(lexer_b).parse_program();
+        let lexer_a = Lexer::new("import mod_b fn make(f: Foo) -> int { return f.x } fn main() {}", pace_span::FileId::DUMMY);
+        let (ast_a, _, _) = Parser::new(lexer_a).parse_program();
+        let mut modules = std::collections::HashMap::new();
+        modules.insert(
+            pace_span::intern("mod_b"),
+            pace_ast::Module {
+                name: pace_span::intern("mod_b"),
+                file_id: pace_span::FileId::DUMMY,
+                declarations: ast_b,
+                comments: vec![],
+            },
+        );
+        modules.insert(
+            pace_span::intern("mod_a"),
+            pace_ast::Module {
+                name: pace_span::intern("mod_a"),
+                file_id: pace_span::FileId::DUMMY,
+                declarations: ast_a,
+                comments: vec![],
+            },
+        );
+        let program = pace_ast::Program {
+            modules,
+            module_order: vec![pace_span::intern("mod_b"), pace_span::intern("mod_a")],
+            span: pace_span::Span::DUMMY,
+        };
+        let hir = LoweringContext::new().lower_program(program).unwrap();
+        TypeChecker::new()
+            .check_program(&hir)
+            .expect("Wildcard-imported type should be visible in function signatures");
+    }
 }
 

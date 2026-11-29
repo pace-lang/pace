@@ -18,14 +18,17 @@ impl TypeChecker {
             let mut scope = ModuleScope::default();
             for decl in &module.declarations {
                 if let Decl::Import { path, alias, .. } = decl
-                    && let Some(target_module) = path.first()
+                    && !path.is_empty()
                 {
+                    let target_module = path
+                        .iter()
+                        .map(|s| s.as_str())
+                        .collect::<Vec<_>>()
+                        .join("_");
                     if let Some(a) = alias {
-                        scope
-                            .aliases
-                            .insert(a.to_string(), target_module.to_string());
+                        scope.aliases.insert(a.to_string(), target_module);
                     } else {
-                        scope.wildcard_imports.push(target_module.to_string());
+                        scope.wildcard_imports.push(target_module);
                     }
                 }
             }
@@ -212,6 +215,9 @@ impl TypeChecker {
                 _ => {}
             }
         }
+
+        // Resolve wildcard-imported types before Passes 1.5-3
+        self.populate_wildcard_imports(program)?;
 
         // 1.5. Register static fields, const fields, methods, and enum variants
         for (module_name, decl) in &declarations {
@@ -707,35 +713,7 @@ impl TypeChecker {
         }
 
         // Resolve wildcard imports
-        let mut wildcard_symbols_to_add: HashMap<String, Vec<(String, String)>> = HashMap::new();
-        for module_name in &program.module_order {
-            let scope = match self.module_scopes.get(&module_name.to_string()) {
-                Some(s) => s,
-                None => return Err(format!("ICE: Module scope {} not found", module_name)),
-            };
-            let mut symbols_to_add = Vec::new();
-            for target_module in &scope.wildcard_imports {
-                if let Some(target_scope) = self.module_scopes.get(target_module) {
-                    for (symbol_name, mangled_name) in &target_scope.visible_symbols {
-                        if !target_scope.private_symbols.contains(symbol_name)
-                            && !scope.visible_symbols.contains_key(symbol_name)
-                        {
-                            symbols_to_add.push((symbol_name.clone(), mangled_name.clone()));
-                        }
-                    }
-                }
-            }
-            wildcard_symbols_to_add.insert(module_name.to_string(), symbols_to_add);
-        }
-        for module_name in &program.module_order {
-            if let Some(symbols) = wildcard_symbols_to_add.remove(&module_name.to_string())
-                && let Some(scope) = self.module_scopes.get_mut(&module_name.to_string())
-            {
-                for (name, mangled) in symbols {
-                    scope.visible_symbols.insert(name, mangled);
-                }
-            }
-        }
+        self.populate_wildcard_imports(program)?;
 
         // Pass 3.5: Construct V-Tables and Validate Overrides
         let mut class_methods: HashMap<HirId, Vec<ResolvedMethod>> = HashMap::new();
@@ -985,6 +963,39 @@ impl TypeChecker {
             }
         }
 
+        Ok(())
+    }
+
+    fn populate_wildcard_imports(&mut self, program: &Program) -> Result<(), String> {
+        let mut wildcard_symbols_to_add: HashMap<String, Vec<(String, String)>> = HashMap::new();
+        for module_name in &program.module_order {
+            let scope = match self.module_scopes.get(&module_name.to_string()) {
+                Some(s) => s,
+                None => return Err(format!("ICE: Module scope {} not found", module_name)),
+            };
+            let mut symbols_to_add = Vec::new();
+            for target_module in &scope.wildcard_imports {
+                if let Some(target_scope) = self.module_scopes.get(target_module) {
+                    for (symbol_name, mangled_name) in &target_scope.visible_symbols {
+                        if !target_scope.private_symbols.contains(symbol_name)
+                            && !scope.visible_symbols.contains_key(symbol_name)
+                        {
+                            symbols_to_add.push((symbol_name.clone(), mangled_name.clone()));
+                        }
+                    }
+                }
+            }
+            wildcard_symbols_to_add.insert(module_name.to_string(), symbols_to_add);
+        }
+        for module_name in &program.module_order {
+            if let Some(symbols) = wildcard_symbols_to_add.remove(&module_name.to_string())
+                && let Some(scope) = self.module_scopes.get_mut(&module_name.to_string())
+            {
+                for (name, mangled) in symbols {
+                    scope.visible_symbols.insert(name, mangled);
+                }
+            }
+        }
         Ok(())
     }
 }
