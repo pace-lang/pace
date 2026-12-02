@@ -34,6 +34,7 @@ typedef struct PaceResult {
 } PaceResult;
 
 struct PaceString* pace_string_new(const char* c_str);
+struct PaceString* pace_string_from_len(const char* ptr, size_t len);
 struct PaceString* pace_format_string(const char* fmt, ...);
 
 void pace_print_int(long long val);
@@ -192,6 +193,7 @@ struct PaceString* pace_path_basename(struct PaceString* path);
 struct PaceString* pace_path_ext(struct PaceString* path);
 PaceResult pace_process_exec(struct PaceString* cmd);
 PaceResult pace_process_run_raw(struct PaceString* cmd);
+PaceResult pace_process_run_args(PaceList* args);
 struct PaceString* pace_env_get(struct PaceString* key);
 void pace_env_set(struct PaceString* key, struct PaceString* val);
 int pace_env_has(struct PaceString* key);
@@ -204,6 +206,7 @@ struct PaceString* pace_os_temp_dir(void);
 int64_t pace_os_cpus(void);
 int64_t pace_os_pid(void);
 int64_t pace_time_now_ms(void);
+int64_t pace_time_monotonic_ms(void);
 void pace_time_sleep_ms(int64_t ms);
 double pace_math_sqrt(double x);
 double pace_math_pow(double x, double y);

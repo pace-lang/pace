@@ -6,27 +6,62 @@
 #include "../pace_runtime.h"
 
 static struct PaceString* pace_string_from_slice(const char* src, size_t len) {
-    char* buf = (char*)malloc(len + 1);
-    if (!buf) pace_panic("Fatal error: out of memory in pace_string_from_slice");
-    if (len > 0) memcpy(buf, src, len);
-    buf[len] = '\0';
-    struct PaceString* res = pace_string_new(buf);
-    free(buf);
-    return res;
+    return pace_string_from_len(src, len);
+}
+
+static size_t pace_utf8_char_len(const char* data, size_t byte_len, size_t offset) {
+    if (offset >= byte_len) return 0;
+    unsigned char c = (unsigned char)data[offset];
+    size_t char_len = 1;
+    if ((c & 0x80) == 0) char_len = 1;
+    else if ((c & 0xE0) == 0xC0) char_len = 2;
+    else if ((c & 0xF0) == 0xE0) char_len = 3;
+    else if ((c & 0xF8) == 0xF0) char_len = 4;
+    if (offset + char_len > byte_len) char_len = byte_len - offset;
+    return char_len;
+}
+
+static size_t pace_utf8_count_range(const char* data, size_t byte_len) {
+    size_t i = 0;
+    size_t count = 0;
+    while (i < byte_len) {
+        size_t cl = pace_utf8_char_len(data, byte_len, i);
+        if (cl == 0) break;
+        i += cl;
+        count++;
+    }
+    return count;
+}
+
+static size_t pace_utf8_byte_offset(const char* data, size_t byte_len, int64_t cp_index) {
+    if (cp_index <= 0) return 0;
+    size_t i = 0;
+    int64_t count = 0;
+    while (i < byte_len && count < cp_index) {
+        size_t cl = pace_utf8_char_len(data, byte_len, i);
+        if (cl == 0) break;
+        i += cl;
+        count++;
+    }
+    return i;
 }
 
 int64_t pace_string_len(struct PaceString* s) {
-    if (!s) return 0;
-    return (int64_t)s->length;
+    if (!s || !s->data) return 0;
+    return (int64_t)pace_utf8_count_range(s->data, s->length);
 }
 
 int64_t pace_string_index_of(struct PaceString* s, struct PaceString* sub) {
-    if (!s || !sub) return -1;
+    if (!s || !sub || !s->data || !sub->data) return -1;
     if (sub->length == 0) return 0;
     if (sub->length > s->length) return -1;
-    const char* found = strstr(s->data, sub->data);
-    if (!found) return -1;
-    return (int64_t)(found - s->data);
+    size_t limit = s->length - sub->length;
+    for (size_t i = 0; i <= limit; i++) {
+        if (memcmp(s->data + i, sub->data, sub->length) == 0) {
+            return (int64_t)pace_utf8_count_range(s->data, i);
+        }
+    }
+    return -1;
 }
 
 int pace_string_contains(struct PaceString* s, struct PaceString* sub) {
@@ -55,12 +90,14 @@ struct PaceString* pace_string_trim(struct PaceString* s) {
 }
 
 struct PaceString* pace_string_slice(struct PaceString* s, int64_t start, int64_t end) {
-    if (!s || s->length == 0) return pace_string_new("");
-    int64_t len = (int64_t)s->length;
+    if (!s || !s->data || s->length == 0) return pace_string_new("");
     if (start < 0) start = 0;
-    if (end > len) end = len;
     if (end <= start) return pace_string_new("");
-    return pace_string_from_slice(s->data + start, (size_t)(end - start));
+    size_t byte_start = pace_utf8_byte_offset(s->data, s->length, start);
+    if (byte_start >= s->length) return pace_string_new("");
+    size_t byte_end = pace_utf8_byte_offset(s->data, s->length, end);
+    if (byte_end <= byte_start) return pace_string_new("");
+    return pace_string_from_slice(s->data + byte_start, byte_end - byte_start);
 }
 
 struct PaceString* pace_string_to_lower(struct PaceString* s) {
@@ -131,10 +168,14 @@ PaceList* pace_string_split(struct PaceString* s, struct PaceString* delim) {
     PaceList* out = pace_list_new(8, pace_release);
     if (!s) return out;
     if (!delim || delim->length == 0) {
-        for (size_t i = 0; i < s->length; i++) {
-            struct PaceString* ch = pace_string_from_slice(s->data + i, 1);
+        size_t i = 0;
+        while (i < s->length) {
+            size_t char_len = pace_utf8_char_len(s->data, s->length, i);
+            if (char_len == 0) break;
+            struct PaceString* ch = pace_string_from_slice(s->data + i, char_len);
             pace_list_push(out, ch);
             pace_release(ch);
+            i += char_len;
         }
         return out;
     }
@@ -260,10 +301,15 @@ PaceResult pace_string_to_float(struct PaceString* s) {
 }
 
 struct PaceString* pace_string_char_at(struct PaceString* s, int64_t index) {
-    if (!s || !s->data || index < 0 || (size_t)index >= s->length) {
+    if (!s || !s->data || index < 0) {
         return NULL;
     }
-    return pace_string_from_slice(s->data + index, 1);
+    size_t byte_off = pace_utf8_byte_offset(s->data, s->length, index);
+    if (byte_off >= s->length) {
+        return NULL;
+    }
+    size_t char_len = pace_utf8_char_len(s->data, s->length, byte_off);
+    return pace_string_from_slice(s->data + byte_off, char_len);
 }
 
 PaceList* pace_string_chars(struct PaceString* s) {
@@ -272,13 +318,8 @@ PaceList* pace_string_chars(struct PaceString* s) {
     if (!s || !s->data || s->length == 0) return out;
     size_t i = 0;
     while (i < s->length) {
-        unsigned char c = (unsigned char)s->data[i];
-        size_t char_len = 1;
-        if ((c & 0x80) == 0) char_len = 1;
-        else if ((c & 0xE0) == 0xC0) char_len = 2;
-        else if ((c & 0xF0) == 0xE0) char_len = 3;
-        else if ((c & 0xF8) == 0xF0) char_len = 4;
-        if (i + char_len > s->length) char_len = s->length - i;
+        size_t char_len = pace_utf8_char_len(s->data, s->length, i);
+        if (char_len == 0) break;
         struct PaceString* ch = pace_string_from_slice(s->data + i, char_len);
         pace_list_push(out, ch);
         pace_release(ch);

@@ -187,21 +187,37 @@ extern "C" fn string_deinit(obj: *mut c_void) {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn pace_string_new(c_str: *const c_char) -> *mut PaceString {
+pub extern "C" fn pace_string_from_len(ptr: *const c_char, len: usize) -> *mut PaceString {
     unsafe {
-        let len = strlen(c_str);
         let obj_ptr =
             pace_alloc(core::mem::size_of::<PaceString>(), Some(string_deinit)) as *mut PaceString;
 
         let layout = Layout::from_size_align(len + 1, 1).unwrap();
         let data_ptr = alloc(layout) as *mut c_char;
+        if data_ptr.is_null() {
+            handle_alloc_error(layout);
+        }
 
-        memcpy(data_ptr as *mut c_void, c_str as *const c_void, len + 1);
+        if len > 0 && !ptr.is_null() {
+            memcpy(data_ptr as *mut c_void, ptr as *const c_void, len);
+        }
+        *data_ptr.add(len) = 0;
 
         (*obj_ptr).data = data_ptr;
         (*obj_ptr).length = len;
 
         obj_ptr
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn pace_string_new(c_str: *const c_char) -> *mut PaceString {
+    if c_str.is_null() {
+        return pace_string_from_len(core::ptr::null(), 0);
+    }
+    unsafe {
+        let len = strlen(c_str);
+        pace_string_from_len(c_str, len)
     }
 }
 
@@ -214,7 +230,7 @@ pub extern "C" fn pace_print_string(val: *mut PaceString) {
         return;
     }
     unsafe {
-        printf(c"%s\n".as_ptr(), (*val).data);
+        printf(c"%.*s\n".as_ptr(), (*val).length as c_int, (*val).data);
     }
 }
 

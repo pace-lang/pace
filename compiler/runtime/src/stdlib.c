@@ -33,13 +33,7 @@ extern char** environ;
 #include "../pace_runtime.h"
 
 static struct PaceString* pace_stdlib_str_slice(const char* src, size_t len) {
-    char* buf = (char*)malloc(len + 1);
-    if (!buf) return pace_string_new("");
-    if (len > 0 && src) memcpy(buf, src, len);
-    buf[len] = '\0';
-    struct PaceString* s = pace_string_new(buf);
-    free(buf);
-    return s;
+    return pace_string_from_len(src, len);
 }
 
 static int g_pace_argc = 0;
@@ -159,7 +153,7 @@ PaceResult pace_file_read_text(struct PaceString* path) {
     size_t read_n = fread(buf, 1, (size_t)sz, f);
     buf[read_n] = '\0';
     fclose(f);
-    struct PaceString* res = pace_string_new(buf);
+    struct PaceString* res = pace_string_from_len(buf, read_n);
     free(buf);
     return (PaceResult){1, res, NULL};
 }
@@ -400,6 +394,13 @@ PaceResult pace_dir_remove(struct PaceString* path) {
     if (!path || !path->data) {
         return (PaceResult){0, NULL, pace_string_new("Invalid path")};
     }
+    struct stat st;
+    if (stat(path->data, &st) != 0) {
+        return (PaceResult){0, NULL, pace_string_new(strerror(errno))};
+    }
+    if (!S_ISDIR(st.st_mode)) {
+        return (PaceResult){0, NULL, pace_string_new(strerror(ENOTDIR))};
+    }
     if (pace_dir_remove_cstr(path->data) != 0) {
         return (PaceResult){0, NULL, pace_string_new(strerror(errno))};
     }
@@ -424,7 +425,11 @@ struct PaceString* pace_path_join(struct PaceString* a, struct PaceString* b) {
     if (!buf) return pace_string_new("");
     memcpy(buf, sa, la);
     size_t pos = la;
+#ifdef _WIN32
+    if (need_sep) buf[pos++] = '\\';
+#else
     if (need_sep) buf[pos++] = '/';
+#endif
     memcpy(buf + pos, sb, lb);
     buf[pos + lb] = '\0';
     struct PaceString* res = pace_string_new(buf);
@@ -494,13 +499,14 @@ PaceResult pace_process_exec(struct PaceString* cmd) {
     return (PaceResult){1, (void*)(intptr_t)code, NULL};
 }
 
-#ifndef _WIN32
 static char* pace_append_chunk(char* buf, size_t* len, size_t* cap, const char* chunk, size_t n) {
-    if (*len + n + 1 > *cap) {
+    if (!buf || *len + n + 1 > *cap) {
         size_t new_cap = (*cap == 0) ? 1024 : *cap * 2;
         while (new_cap < *len + n + 1) new_cap *= 2;
         char* next = (char*)realloc(buf, new_cap);
-        if (!next) return buf;
+        if (!next) {
+            pace_panic("Fatal error: out of memory in pace_append_chunk");
+        }
         buf = next;
         *cap = new_cap;
     }
@@ -509,45 +515,14 @@ static char* pace_append_chunk(char* buf, size_t* len, size_t* cap, const char* 
     buf[*len] = '\0';
     return buf;
 }
-#endif
 
-PaceResult pace_process_run_raw(struct PaceString* cmd) {
-    if (!cmd || !cmd->data) {
-        return (PaceResult){0, NULL, pace_string_new("Invalid command")};
-    }
-#ifdef _WIN32
-    FILE* pipe = _popen(cmd->data, "rb");
-    if (!pipe) {
-        return (PaceResult){0, NULL, pace_string_new(strerror(errno))};
-    }
-    size_t cap = 1024, len = 0;
-    char* out = (char*)malloc(cap);
-    if (!out) {
-        _pclose(pipe);
-        return (PaceResult){0, NULL, pace_string_new("Out of memory")};
-    }
-    out[0] = '\0';
-    char chunk[4096];
-    size_t n;
-    while ((n = fread(chunk, 1, sizeof(chunk), pipe)) > 0) {
-        if (len + n + 1 > cap) {
-            while (cap < len + n + 1) cap *= 2;
-            char* next = (char*)realloc(out, cap);
-            if (!next) break;
-            out = next;
-        }
-        memcpy(out + len, chunk, n);
-        len += n;
-        out[len] = '\0';
-    }
-    int rc = _pclose(pipe);
+static PaceResult pace_make_process_output(int code, const char* out_buf, size_t out_len, const char* err_buf, size_t err_len) {
     PaceList* res = pace_list_new(3, pace_release);
     char code_buf[32];
-    snprintf(code_buf, sizeof(code_buf), "%d", rc);
+    snprintf(code_buf, sizeof(code_buf), "%d", code);
     struct PaceString* s_code = pace_string_new(code_buf);
-    struct PaceString* s_out = pace_stdlib_str_slice(out, len);
-    struct PaceString* s_err = pace_string_new("");
-    free(out);
+    struct PaceString* s_out = pace_stdlib_str_slice(out_buf ? out_buf : "", out_len);
+    struct PaceString* s_err = pace_stdlib_str_slice(err_buf ? err_buf : "", err_len);
     pace_list_push(res, s_code);
     pace_list_push(res, s_out);
     pace_list_push(res, s_err);
@@ -555,6 +530,184 @@ PaceResult pace_process_run_raw(struct PaceString* cmd) {
     pace_release(s_out);
     pace_release(s_err);
     return (PaceResult){1, res, NULL};
+}
+
+#ifdef _WIN32
+typedef struct {
+    HANDLE pipe;
+    char* buf;
+    size_t len;
+    size_t cap;
+} PacePipeReader;
+
+static DWORD WINAPI pace_win_pipe_reader_thread(LPVOID param) {
+    PacePipeReader* r = (PacePipeReader*)param;
+    char chunk[4096];
+    DWORD n = 0;
+    while (ReadFile(r->pipe, chunk, sizeof(chunk), &n, NULL) && n > 0) {
+        r->buf = pace_append_chunk(r->buf, &r->len, &r->cap, chunk, (size_t)n);
+    }
+    return 0;
+}
+
+static PaceResult pace_win_run_cmdline(char* cmdline) {
+    SECURITY_ATTRIBUTES sa;
+    sa.nLength = sizeof(sa);
+    sa.lpSecurityDescriptor = NULL;
+    sa.bInheritHandle = TRUE;
+
+    HANDLE out_read = NULL, out_write = NULL;
+    HANDLE err_read = NULL, err_write = NULL;
+    if (!CreatePipe(&out_read, &out_write, &sa, 0)) {
+        return (PaceResult){0, NULL, pace_string_new("Failed to create stdout pipe")};
+    }
+    SetHandleInformation(out_read, HANDLE_FLAG_INHERIT, 0);
+    if (!CreatePipe(&err_read, &err_write, &sa, 0)) {
+        CloseHandle(out_read);
+        CloseHandle(out_write);
+        return (PaceResult){0, NULL, pace_string_new("Failed to create stderr pipe")};
+    }
+    SetHandleInformation(err_read, HANDLE_FLAG_INHERIT, 0);
+
+    STARTUPINFOA si;
+    ZeroMemory(&si, sizeof(si));
+    si.cb = sizeof(si);
+    si.dwFlags = STARTF_USESTDHANDLES;
+    si.hStdOutput = out_write;
+    si.hStdError = err_write;
+    si.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
+
+    PROCESS_INFORMATION pi;
+    ZeroMemory(&pi, sizeof(pi));
+    BOOL ok = CreateProcessA(NULL, cmdline, NULL, NULL, TRUE, 0, NULL, NULL, &si, &pi);
+    CloseHandle(out_write);
+    CloseHandle(err_write);
+    if (!ok) {
+        CloseHandle(out_read);
+        CloseHandle(err_read);
+        return (PaceResult){0, NULL, pace_string_new("Failed to start process")};
+    }
+
+    PacePipeReader out_r = {out_read, (char*)malloc(1024), 0, 1024};
+    PacePipeReader err_r = {err_read, (char*)malloc(1024), 0, 1024};
+    if (out_r.buf) out_r.buf[0] = '\0'; else out_r.cap = 0;
+    if (err_r.buf) err_r.buf[0] = '\0'; else err_r.cap = 0;
+
+    HANDLE threads[2];
+    threads[0] = CreateThread(NULL, 0, pace_win_pipe_reader_thread, &out_r, 0, NULL);
+    threads[1] = CreateThread(NULL, 0, pace_win_pipe_reader_thread, &err_r, 0, NULL);
+    if (threads[0]) { WaitForSingleObject(threads[0], INFINITE); CloseHandle(threads[0]); }
+    if (threads[1]) { WaitForSingleObject(threads[1], INFINITE); CloseHandle(threads[1]); }
+    CloseHandle(out_read);
+    CloseHandle(err_read);
+
+    WaitForSingleObject(pi.hProcess, INFINITE);
+    DWORD exit_code = 1;
+    GetExitCodeProcess(pi.hProcess, &exit_code);
+    CloseHandle(pi.hProcess);
+    CloseHandle(pi.hThread);
+
+    PaceResult res = pace_make_process_output((int)exit_code, out_r.buf, out_r.len, err_r.buf, err_r.len);
+    free(out_r.buf);
+    free(err_r.buf);
+    return res;
+}
+
+static void pace_win_append_quoted_arg(char** buf, size_t* len, size_t* cap, const char* arg) {
+    int needs_quotes = (*arg == '\0');
+    for (const char* p = arg; *p; p++) {
+        if (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\v' || *p == '"') {
+            needs_quotes = 1;
+            break;
+        }
+    }
+    if (!needs_quotes) {
+        *buf = pace_append_chunk(*buf, len, cap, arg, strlen(arg));
+        return;
+    }
+    *buf = pace_append_chunk(*buf, len, cap, "\"", 1);
+    for (const char* p = arg; ; p++) {
+        size_t backslashes = 0;
+        while (*p == '\\') { backslashes++; p++; }
+        if (*p == '\0') {
+            for (size_t i = 0; i < backslashes * 2; i++) *buf = pace_append_chunk(*buf, len, cap, "\\", 1);
+            break;
+        } else if (*p == '"') {
+            for (size_t i = 0; i < backslashes * 2 + 1; i++) *buf = pace_append_chunk(*buf, len, cap, "\\", 1);
+            *buf = pace_append_chunk(*buf, len, cap, "\"", 1);
+        } else {
+            for (size_t i = 0; i < backslashes; i++) *buf = pace_append_chunk(*buf, len, cap, "\\", 1);
+            *buf = pace_append_chunk(*buf, len, cap, p, 1);
+        }
+    }
+    *buf = pace_append_chunk(*buf, len, cap, "\"", 1);
+}
+#else
+static PaceResult pace_posix_collect_process(pid_t pid, int out_fd, int err_fd) {
+    char* out_buf = (char*)malloc(1024);
+    char* err_buf = (char*)malloc(1024);
+    size_t out_len = 0, out_cap = out_buf ? 1024 : 0;
+    size_t err_len = 0, err_cap = err_buf ? 1024 : 0;
+    if (out_buf) out_buf[0] = '\0';
+    if (err_buf) err_buf[0] = '\0';
+
+    struct pollfd fds[2];
+    fds[0].fd = out_fd;
+    fds[0].events = POLLIN;
+    fds[1].fd = err_fd;
+    fds[1].events = POLLIN;
+    int open_fds = 2;
+    char chunk[4096];
+
+    while (open_fds > 0) {
+        int pr = poll(fds, 2, -1);
+        if (pr < 0) {
+            if (errno == EINTR) continue;
+            break;
+        }
+        for (int i = 0; i < 2; i++) {
+            if (fds[i].fd < 0) continue;
+            if (fds[i].revents & (POLLIN | POLLHUP | POLLERR)) {
+                ssize_t n = read(fds[i].fd, chunk, sizeof(chunk));
+                if (n > 0) {
+                    if (i == 0) out_buf = pace_append_chunk(out_buf, &out_len, &out_cap, chunk, (size_t)n);
+                    else err_buf = pace_append_chunk(err_buf, &err_len, &err_cap, chunk, (size_t)n);
+                } else if (n == 0 || (n < 0 && errno != EINTR)) {
+                    close(fds[i].fd);
+                    fds[i].fd = -1;
+                    open_fds--;
+                }
+            }
+        }
+    }
+    if (fds[0].fd >= 0) close(fds[0].fd);
+    if (fds[1].fd >= 0) close(fds[1].fd);
+
+    int status = 0;
+    while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
+    int code = WIFEXITED(status) ? WEXITSTATUS(status) : (WIFSIGNALED(status) ? (128 + WTERMSIG(status)) : status);
+
+    PaceResult res = pace_make_process_output(code, out_buf, out_len, err_buf, err_len);
+    free(out_buf);
+    free(err_buf);
+    return res;
+}
+#endif
+
+PaceResult pace_process_run_raw(struct PaceString* cmd) {
+    if (!cmd || !cmd->data) {
+        return (PaceResult){0, NULL, pace_string_new("Invalid command")};
+    }
+#ifdef _WIN32
+    size_t clen = cmd->length + 16;
+    char* cmdline = (char*)malloc(clen);
+    if (!cmdline) {
+        return (PaceResult){0, NULL, pace_string_new("Out of memory")};
+    }
+    snprintf(cmdline, clen, "cmd.exe /c %s", cmd->data);
+    PaceResult res = pace_win_run_cmdline(cmdline);
+    free(cmdline);
+    return res;
 #else
     int out_pipe[2];
     int err_pipe[2];
@@ -588,80 +741,107 @@ PaceResult pace_process_run_raw(struct PaceString* cmd) {
     }
     close(out_pipe[1]);
     close(err_pipe[1]);
+    return pace_posix_collect_process(pid, out_pipe[0], err_pipe[0]);
+#endif
+}
 
-    char* out_buf = (char*)malloc(1024);
-    char* err_buf = (char*)malloc(1024);
-    size_t out_len = 0, out_cap = out_buf ? 1024 : 0;
-    size_t err_len = 0, err_cap = err_buf ? 1024 : 0;
-    if (out_buf) out_buf[0] = '\0';
-    if (err_buf) err_buf[0] = '\0';
-
-    struct pollfd fds[2];
-    fds[0].fd = out_pipe[0];
-    fds[0].events = POLLIN;
-    fds[1].fd = err_pipe[0];
-    fds[1].events = POLLIN;
-    int open_fds = 2;
-    char chunk[4096];
-
-    while (open_fds > 0) {
-        int pr = poll(fds, 2, -1);
-        if (pr < 0) {
-            if (errno == EINTR) continue;
-            break;
-        }
-        for (int i = 0; i < 2; i++) {
-            if (fds[i].fd < 0) continue;
-            if (fds[i].revents & (POLLIN | POLLHUP | POLLERR)) {
-                ssize_t n = read(fds[i].fd, chunk, sizeof(chunk));
-                if (n > 0) {
-                    if (i == 0) out_buf = pace_append_chunk(out_buf, &out_len, &out_cap, chunk, (size_t)n);
-                    else err_buf = pace_append_chunk(err_buf, &err_len, &err_cap, chunk, (size_t)n);
-                } else if (n == 0 || (n < 0 && errno != EINTR)) {
-                    close(fds[i].fd);
-                    fds[i].fd = -1;
-                    open_fds--;
-                }
-            }
-        }
+PaceResult pace_process_run_args(PaceList* args) {
+    int64_t argc = pace_list_len(args);
+    if (!args || argc <= 0) {
+        return (PaceResult){0, NULL, pace_string_new("process.runArgs requires at least 1 argument")};
     }
-    if (fds[0].fd >= 0) close(fds[0].fd);
-    if (fds[1].fd >= 0) close(fds[1].fd);
+#ifdef _WIN32
+    size_t cap = 256, len = 0;
+    char* cmdline = (char*)malloc(cap);
+    if (!cmdline) {
+        return (PaceResult){0, NULL, pace_string_new("Out of memory")};
+    }
+    cmdline[0] = '\0';
+    for (int64_t i = 0; i < argc; i++) {
+        struct PaceString* s = (struct PaceString*)pace_list_get(args, i);
+        if (i > 0) cmdline = pace_append_chunk(cmdline, &len, &cap, " ", 1);
+        pace_win_append_quoted_arg(&cmdline, &len, &cap, (s && s->data) ? s->data : "");
+    }
+    PaceResult res = pace_win_run_cmdline(cmdline);
+    free(cmdline);
+    return res;
+#else
+    char** argv = (char**)calloc((size_t)argc + 1, sizeof(char*));
+    if (!argv) {
+        return (PaceResult){0, NULL, pace_string_new("Out of memory")};
+    }
+    for (int64_t i = 0; i < argc; i++) {
+        struct PaceString* s = (struct PaceString*)pace_list_get(args, i);
+        argv[i] = (s && s->data) ? s->data : "";
+    }
+    argv[argc] = NULL;
 
-    int status = 0;
-    while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
-    int code = WIFEXITED(status) ? WEXITSTATUS(status) : (WIFSIGNALED(status) ? (128 + WTERMSIG(status)) : status);
-
-    PaceList* res = pace_list_new(3, pace_release);
-    char code_buf[32];
-    snprintf(code_buf, sizeof(code_buf), "%d", code);
-    struct PaceString* s_code = pace_string_new(code_buf);
-    struct PaceString* s_out = pace_stdlib_str_slice(out_buf ? out_buf : "", out_len);
-    struct PaceString* s_err = pace_stdlib_str_slice(err_buf ? err_buf : "", err_len);
-    free(out_buf);
-    free(err_buf);
-    pace_list_push(res, s_code);
-    pace_list_push(res, s_out);
-    pace_list_push(res, s_err);
-    pace_release(s_code);
-    pace_release(s_out);
-    pace_release(s_err);
-    return (PaceResult){1, res, NULL};
+    int out_pipe[2];
+    int err_pipe[2];
+    if (pipe(out_pipe) != 0) {
+        free(argv);
+        return (PaceResult){0, NULL, pace_string_new(strerror(errno))};
+    }
+    if (pipe(err_pipe) != 0) {
+        int err = errno;
+        close(out_pipe[0]);
+        close(out_pipe[1]);
+        free(argv);
+        return (PaceResult){0, NULL, pace_string_new(strerror(err))};
+    }
+    pid_t pid = fork();
+    if (pid < 0) {
+        int err = errno;
+        close(out_pipe[0]);
+        close(out_pipe[1]);
+        close(err_pipe[0]);
+        close(err_pipe[1]);
+        free(argv);
+        return (PaceResult){0, NULL, pace_string_new(strerror(err))};
+    }
+    if (pid == 0) {
+        dup2(out_pipe[1], STDOUT_FILENO);
+        dup2(err_pipe[1], STDERR_FILENO);
+        close(out_pipe[0]);
+        close(out_pipe[1]);
+        close(err_pipe[0]);
+        close(err_pipe[1]);
+        execvp(argv[0], argv);
+        _exit(127);
+    }
+    close(out_pipe[1]);
+    close(err_pipe[1]);
+    free(argv);
+    return pace_posix_collect_process(pid, out_pipe[0], err_pipe[0]);
 #endif
 }
 
 struct PaceString* pace_env_get(struct PaceString* key) {
     if (!key || !key->data) return NULL;
+#ifdef _WIN32
+    DWORD needed = GetEnvironmentVariableA(key->data, NULL, 0);
+    if (needed == 0) {
+        if (GetLastError() == ERROR_ENVVAR_NOT_FOUND) return NULL;
+        return pace_string_new("");
+    }
+    char* buf = (char*)malloc(needed);
+    if (!buf) return NULL;
+    DWORD written = GetEnvironmentVariableA(key->data, buf, needed);
+    struct PaceString* res = pace_stdlib_str_slice(buf, (size_t)written);
+    free(buf);
+    return res;
+#else
     const char* v = getenv(key->data);
     if (!v) return NULL;
     return pace_string_new(v);
+#endif
 }
 
 void pace_env_set(struct PaceString* key, struct PaceString* val) {
     if (!key || !key->data) return;
     const char* v = (val && val->data) ? val->data : "";
 #ifdef _WIN32
-    _putenv_s(key->data, v);
+    SetEnvironmentVariableA(key->data, v);
 #else
     setenv(key->data, v, 1);
 #endif
@@ -669,13 +849,19 @@ void pace_env_set(struct PaceString* key, struct PaceString* val) {
 
 int pace_env_has(struct PaceString* key) {
     if (!key || !key->data) return 0;
+#ifdef _WIN32
+    DWORD needed = GetEnvironmentVariableA(key->data, NULL, 0);
+    if (needed == 0 && GetLastError() == ERROR_ENVVAR_NOT_FOUND) return 0;
+    return 1;
+#else
     return getenv(key->data) != NULL ? 1 : 0;
+#endif
 }
 
 void pace_env_remove(struct PaceString* key) {
     if (!key || !key->data) return;
 #ifdef _WIN32
-    _putenv_s(key->data, "");
+    SetEnvironmentVariableA(key->data, NULL);
 #else
     unsetenv(key->data);
 #endif
@@ -815,15 +1001,33 @@ int64_t pace_time_now_ms(void) {
     return (int64_t)ts.tv_sec * 1000 + (int64_t)(ts.tv_nsec / 1000000);
 }
 
+int64_t pace_time_monotonic_ms(void) {
+#ifdef _WIN32
+    static LARGE_INTEGER freq = {0};
+    LARGE_INTEGER counter;
+    if (freq.QuadPart == 0) {
+        QueryPerformanceFrequency(&freq);
+    }
+    QueryPerformanceCounter(&counter);
+    return (int64_t)((counter.QuadPart * 1000) / freq.QuadPart);
+#else
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (int64_t)ts.tv_sec * 1000 + (int64_t)(ts.tv_nsec / 1000000);
+#endif
+}
+
 void pace_time_sleep_ms(int64_t ms) {
     if (ms <= 0) return;
 #ifdef _WIN32
     Sleep((DWORD)ms);
 #else
-    struct timespec ts;
+    struct timespec ts, rem;
     ts.tv_sec = ms / 1000;
     ts.tv_nsec = (ms % 1000) * 1000000L;
-    nanosleep(&ts, NULL);
+    while (nanosleep(&ts, &rem) == -1 && errno == EINTR) {
+        ts = rem;
+    }
 #endif
 }
 
