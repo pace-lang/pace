@@ -278,6 +278,9 @@ impl<'a> MirBuilder<'a> {
                     Lvalue::Local(temp),
                     Rvalue::BinaryOp(*op, lhs, rhs),
                 ));
+                if *op == pace_ast::BinaryOp::NullCoalesce {
+                    self.retain_if_rc(temp);
+                }
                 temp
             }
             Expr::IntLiteral(val, _) => {
@@ -546,16 +549,11 @@ impl<'a> MirBuilder<'a> {
                                 ));
                                 last_idx
                             };
-                            let val = self.new_local(*elem_ty.clone());
-                            self.push_stmt(Statement::Assign(
-                                Lvalue::Local(val),
-                                Rvalue::ListGet(obj_local, idx),
-                            ));
-                            self.retain_if_rc(val);
                             self.push_stmt(Statement::Assign(
                                 Lvalue::Local(res),
-                                Rvalue::Use(val),
+                                Rvalue::ListGet(obj_local, idx),
                             ));
+                            self.retain_if_rc(res);
                             self.blocks[self.current_block.0 as usize].terminator =
                                 Some(Terminator::Goto(merge_bb));
                             self.current_block = else_bb;
@@ -1505,6 +1503,7 @@ impl<'a> MirBuilder<'a> {
                                         Lvalue::Local(temp),
                                         Rvalue::MapGet(obj_local, key_local),
                                     ));
+                                    self.retain_if_rc(temp);
                                     return temp;
                                 }
                                 "set" => {
@@ -2095,6 +2094,26 @@ impl<'a> MirBuilder<'a> {
                 let mut temp_ty = self.current_expected_ty.clone().unwrap_or(Ty::Void);
                 let temp = self.new_local(temp_ty.clone());
 
+                let assign_match_arm =
+                    |this: &mut Self, temp_ty: &mut Ty, arm_local: Local| {
+                        if *temp_ty == Ty::Void {
+                            *temp_ty = this.locals[arm_local.0 as usize].clone();
+                            this.locals[temp.0 as usize] = temp_ty.clone();
+                            if Self::is_rc_ty(temp_ty)
+                                && this.scope_stack.len() > 1
+                                && !this.scope_managed_locals.contains(&temp)
+                            {
+                                this.scope_stack.last_mut().unwrap().push(temp);
+                                this.scope_managed_locals.insert(temp);
+                            }
+                        }
+                        this.push_stmt(Statement::Assign(
+                            Lvalue::Local(temp),
+                            Rvalue::Use(arm_local),
+                        ));
+                        this.retain_if_rc(temp);
+                    };
+
                 let tag_local = self.new_local(Ty::Int);
                 self.push_stmt(Statement::Assign(
                     Lvalue::Local(tag_local),
@@ -2140,19 +2159,13 @@ impl<'a> MirBuilder<'a> {
                                 Lvalue::Local(f_local),
                                 Rvalue::Use(subject_local),
                             ));
+                            self.retain_if_rc(f_local);
 
                             self.blocks[current_bb.0 as usize].terminator =
                                 Some(Terminator::Goto(body_bb));
                             self.current_block = body_bb;
                             let arm_local = self.build_expr(&arm.body);
-                            if temp_ty == Ty::Void {
-                                temp_ty = self.locals[arm_local.0 as usize].clone();
-                                self.locals[temp.0 as usize] = temp_ty.clone();
-                            }
-                            self.push_stmt(Statement::Assign(
-                                Lvalue::Local(temp),
-                                Rvalue::Use(arm_local),
-                            ));
+                            assign_match_arm(self, &mut temp_ty, arm_local);
                             if self.blocks[self.current_block.0 as usize]
                                 .terminator
                                 .is_none()
@@ -2169,14 +2182,7 @@ impl<'a> MirBuilder<'a> {
                             Some(Terminator::Goto(body_bb));
                         self.current_block = body_bb;
                         let arm_local = self.build_expr(&arm.body);
-                        if temp_ty == Ty::Void {
-                            temp_ty = self.locals[arm_local.0 as usize].clone();
-                            self.locals[temp.0 as usize] = temp_ty.clone();
-                        }
-                        self.push_stmt(Statement::Assign(
-                            Lvalue::Local(temp),
-                            Rvalue::Use(arm_local),
-                        ));
+                        assign_match_arm(self, &mut temp_ty, arm_local);
                         if self.blocks[self.current_block.0 as usize]
                             .terminator
                             .is_none()
@@ -2231,20 +2237,14 @@ impl<'a> MirBuilder<'a> {
                                             vfields[i].0.to_string(),
                                         ),
                                     ));
+                                    self.retain_if_rc(f_local);
                                 }
                             }
                         }
                     }
 
                     let arm_local = self.build_expr(&arm.body);
-                    if temp_ty == Ty::Void {
-                        temp_ty = self.locals[arm_local.0 as usize].clone();
-                        self.locals[temp.0 as usize] = temp_ty.clone();
-                    }
-                    self.push_stmt(Statement::Assign(
-                        Lvalue::Local(temp),
-                        Rvalue::Use(arm_local),
-                    ));
+                    assign_match_arm(self, &mut temp_ty, arm_local);
 
                     if self.blocks[self.current_block.0 as usize]
                         .terminator
@@ -2701,6 +2701,7 @@ impl<'a> MirBuilder<'a> {
                             Lvalue::Local(temp),
                             Rvalue::MapGet(obj_local, idx_local),
                         ));
+                        self.retain_if_rc(temp);
                         temp
                     }
                     other => {
