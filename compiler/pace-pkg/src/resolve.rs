@@ -1,13 +1,22 @@
 use reqwest::Client;
-use semver::{Version, VersionReq};
+use semver::Version;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::env;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::future::Future;
+use std::path::{Component, Path, PathBuf};
+use std::pin::Pin;
 use std::time::Duration;
 
+use crate::semver_req::VersionConstraint;
 use crate::{PaceToml, pace_home_dir, parse_manifest, validate_package_name};
+
+const MAX_SOLVER_STEPS: usize = 4096;
+
+fn is_false(b: &bool) -> bool {
+    !*b
+}
 
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
 pub struct PaceLock {
@@ -19,6 +28,8 @@ pub struct LockedPackage {
     pub version: String,
     pub source: Option<String>,
     pub checksum: Option<String>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub dev: bool,
 }
 
 pub struct DependencyResolver {
@@ -26,6 +37,7 @@ pub struct DependencyResolver {
     registry_url: String,
     locked_hints: BTreeMap<String, LockedPackage>,
     info_cache: HashMap<String, RegistryResponse>,
+    offline: bool,
 }
 
 #[allow(dead_code)]
@@ -50,8 +62,11 @@ pub struct VersionInfo {
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum DepSource {
     Registry,
-    Local(String),
+    Local(PathBuf),
 }
+
+type LocalResolvedMap = BTreeMap<String, (LockedPackage, Vec<String>)>;
+type RegistrySelectedMap = BTreeMap<String, (VersionInfo, Vec<(String, VersionConstraint)>)>;
 
 pub fn build_http_client() -> Client {
     Client::builder()
@@ -61,69 +76,168 @@ pub fn build_http_client() -> Client {
         .unwrap_or_else(|_| Client::new())
 }
 
+/// Returns the installed Pace compiler/SDK SemVer version.
 pub fn current_sdk_version() -> Version {
     Version::parse(env!("CARGO_PKG_VERSION")).unwrap_or_else(|_| Version::new(0, 6, 0))
+}
+
+/// Returns the default `[environment].sdk` constraint for newly created projects (`>=X.Y.Z`).
+pub fn default_sdk_constraint() -> String {
+    format!(">={}", current_sdk_version())
 }
 
 pub fn is_sdk_compatible(sdk_req: Option<&str>, sdk_version: &Version) -> bool {
     let Some(req_str) = sdk_req.map(str::trim).filter(|s| !s.is_empty()) else {
         return true;
     };
-    match VersionReq::parse(req_str) {
+    match VersionConstraint::parse(req_str) {
         Ok(req) => req.matches(sdk_version),
         Err(_) => false,
     }
 }
 
-pub fn version_req_allows_prerelease(req: Option<&VersionReq>) -> bool {
-    match req {
-        Some(r) => r.comparators.iter().any(|c| !c.pre.is_empty()),
-        None => false,
-    }
+pub fn version_req_allows_prerelease(req: Option<&VersionConstraint>) -> bool {
+    req.is_some_and(VersionConstraint::allows_prerelease)
 }
 
-fn minimum_comparator_version(req: &VersionReq) -> Version {
-    req.comparators
-        .iter()
-        .filter_map(|c| match c.op {
-            semver::Op::Wildcard => Some(Version::new(0, 0, 0)),
-            semver::Op::Greater => {
-                let mut v = Version::new(c.major, c.minor.unwrap_or(0), c.patch.unwrap_or(0));
-                // Increment patch slightly so `>0.5.0` produces a representative sample >0.5.0
-                v.patch = v.patch.saturating_add(1);
-                Some(v)
-            }
-            semver::Op::GreaterEq | semver::Op::Caret | semver::Op::Tilde | semver::Op::Exact => {
-                let mut v = Version::new(c.major, c.minor.unwrap_or(0), c.patch.unwrap_or(0));
-                v.pre = c.pre.clone();
-                Some(v)
-            }
-            _ => None,
-        })
-        .min()
-        .unwrap_or_else(|| Version::new(0, 0, 0))
+fn minimum_constraint_version(req: &VersionConstraint) -> Version {
+    req.minimum_version()
 }
 
-fn warn_if_stricter_sdk(pkg_name: &str, version: &str, dep_sdk: Option<&str>, project_sdk: &str) {
+pub fn warn_if_stricter_sdk(
+    pkg_name: &str,
+    version: &str,
+    dep_sdk: Option<&str>,
+    project_sdk: &str,
+) {
     let Some(dep_sdk_str) = dep_sdk.map(str::trim).filter(|s| !s.is_empty()) else {
         return;
     };
     if dep_sdk_str == project_sdk.trim() {
         return;
     }
-    let Ok(dep_req) = VersionReq::parse(dep_sdk_str) else {
+    let Ok(dep_req) = VersionConstraint::parse(dep_sdk_str) else {
         return;
     };
-    let Ok(proj_req) = VersionReq::parse(project_sdk.trim()) else {
+    let Ok(proj_req) = VersionConstraint::parse(project_sdk.trim()) else {
         return;
     };
-    let proj_min = minimum_comparator_version(&proj_req);
+    let proj_min = minimum_constraint_version(&proj_req);
     if !dep_req.matches(&proj_min) {
         eprintln!(
             "warning: {} v{} requires Pace SDK {}, which is stricter than this project's sdk constraint ({})",
             pkg_name, version, dep_sdk_str, project_sdk
         );
     }
+}
+
+fn relative_path_between(from: &Path, to: &Path) -> Option<PathBuf> {
+    let from_comps: Vec<Component<'_>> = from.components().collect();
+    let to_comps: Vec<Component<'_>> = to.components().collect();
+
+    let mut common = 0;
+    while common < from_comps.len()
+        && common < to_comps.len()
+        && from_comps[common] == to_comps[common]
+    {
+        common += 1;
+    }
+
+    if common == 0 && cfg!(windows) {
+        return None;
+    }
+
+    let mut rel = PathBuf::new();
+    for comp in &from_comps[common..] {
+        if matches!(comp, Component::Normal(_)) {
+            rel.push("..");
+        }
+    }
+    for comp in &to_comps[common..] {
+        rel.push(comp.as_os_str());
+    }
+    if rel.as_os_str().is_empty() {
+        rel.push(".");
+    }
+    Some(rel)
+}
+
+fn format_local_source(root_dir: Option<&Path>, local_canon: &Path, raw_fallback: &str) -> String {
+    if let Some(root) = root_dir {
+        let root_canon = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+        if let Some(rel) = relative_path_between(&root_canon, local_canon) {
+            return format!("local+{}", rel.to_string_lossy().replace('\\', "/"));
+        }
+    }
+    format!("local+{}", raw_fallback)
+}
+
+fn read_cached_version_from_dir(
+    cache_dir: &Path,
+    name: &str,
+    version: &str,
+    hint_checksum: Option<String>,
+) -> Option<VersionInfo> {
+    if Version::parse(version).is_err() {
+        return None;
+    }
+    let pkg_dir = cache_dir.join(format!("{}-{}", name, version));
+    let manifest_path = pkg_dir.join("pace.toml");
+    if !pkg_dir.is_dir() || !manifest_path.is_file() {
+        return None;
+    }
+    let manifest = parse_manifest(&manifest_path).ok()?;
+    let mut deps = HashMap::new();
+    for (dname, dep) in manifest.dependencies {
+        if let Some(v) = dep.version() {
+            deps.insert(dname, v.to_string());
+        }
+    }
+    Some(VersionInfo {
+        version: version.to_string(),
+        dependencies: deps,
+        tarball_sha256: hint_checksum,
+        sdk: Some(manifest.environment.sdk),
+        yanked: false,
+    })
+}
+
+fn collect_transitive_constraints(
+    prod_roots: &[String],
+    local_packages: &LocalResolvedMap,
+    registry_selected: &RegistrySelectedMap,
+) -> HashSet<String> {
+    let mut visited = HashSet::new();
+    let mut stack: Vec<String> = prod_roots.to_vec();
+    while let Some(name) = stack.pop() {
+        if !visited.insert(name.clone()) {
+            continue;
+        }
+        if let Some((_, sub_deps)) = local_packages.get(&name) {
+            stack.extend(sub_deps.iter().cloned());
+        } else if let Some((_, sub_deps)) = registry_selected.get(&name) {
+            for (dep_name, _) in sub_deps {
+                stack.push(dep_name.clone());
+            }
+        }
+    }
+    visited
+}
+
+fn add_constraint(
+    map: &mut HashMap<String, Vec<VersionConstraint>>,
+    name: &str,
+    req: VersionConstraint,
+) {
+    let list = map.entry(name.to_string()).or_default();
+    if !list.contains(&req) {
+        list.push(req);
+    }
+}
+
+fn format_reqs(reqs: &[VersionConstraint]) -> String {
+    let parts: Vec<String> = reqs.iter().map(ToString::to_string).collect();
+    parts.join(" && ")
 }
 
 impl Default for DependencyResolver {
@@ -136,11 +250,17 @@ impl DependencyResolver {
     pub fn new() -> Self {
         Self {
             client: build_http_client(),
-            registry_url: env::var("PACE_REGISTRY_URL")
-                .unwrap_or_else(|_| "https://pace-registry.pace-lang.workers.dev/api/packages".to_string()),
+            registry_url: env::var("PACE_REGISTRY_URL").unwrap_or_else(|_| {
+                "https://pace-registry.pace-lang.workers.dev/api/packages".to_string()
+            }),
             locked_hints: BTreeMap::new(),
             info_cache: HashMap::new(),
+            offline: false,
         }
+    }
+
+    pub fn set_offline(&mut self, offline: bool) {
+        self.offline = offline;
     }
 
     pub fn load_lock(&mut self, lock: PaceLock) {
@@ -169,25 +289,9 @@ impl DependencyResolver {
                     continue;
                 }
                 if let Some(ver_str) = fname.strip_prefix(&prefix)
-                    && Version::parse(ver_str).is_ok()
+                    && let Some(info) = read_cached_version_from_dir(cache_dir, name, ver_str, None)
                 {
-                    let mut deps = HashMap::new();
-                    let mut dep_sdk = None;
-                    if let Ok(manifest) = parse_manifest(&path.join("pace.toml")) {
-                        dep_sdk = Some(manifest.environment.sdk);
-                        for (dname, dep) in manifest.dependencies {
-                            if let Some(v) = dep.version() {
-                                deps.insert(dname, v.to_string());
-                            }
-                        }
-                    }
-                    v_info.push(VersionInfo {
-                        version: ver_str.to_string(),
-                        dependencies: deps,
-                        tarball_sha256: None,
-                        sdk: dep_sdk,
-                        yanked: false,
-                    });
+                    v_info.push(info);
                 }
             }
         }
@@ -217,6 +321,17 @@ impl DependencyResolver {
             return Ok(cached.clone());
         }
 
+        if self.offline {
+            let cached = self.read_cached_package_info(name).map_err(|_| {
+                format!(
+                    "Offline mode: package '{}' metadata is not available in local cache",
+                    name
+                )
+            })?;
+            self.info_cache.insert(name.to_string(), cached.clone());
+            return Ok(cached);
+        }
+
         let url = format!("{}/{}", self.registry_url, name);
         match self.client.get(&url).send().await {
             Ok(resp) => {
@@ -236,19 +351,16 @@ impl DependencyResolver {
                     name
                 ))
             }
-            Err(net_err) => {
-                // Only fall back to local cache when the registry cannot be reached (offline)
-                self.read_cached_package_info(name).map_err(|_| {
-                    format!(
-                        "Failed to fetch package '{}' from registry ({}) and not present in local cache",
-                        name, net_err
-                    )
-                })
-            }
+            Err(net_err) => self.read_cached_package_info(name).map_err(|_| {
+                format!(
+                    "Failed to fetch package '{}' from registry ({}) and not present in local cache",
+                    name, net_err
+                )
+            }),
         }
     }
 
-    /// Resolves dependencies, reusing locked versions when compatible unless `refresh_locked` is true.
+    /// Resolves dependencies reusing locked versions when compatible.
     pub async fn resolve(&mut self, toml: &PaceToml) -> Result<PaceLock, String> {
         self.resolve_with_options(toml, None, true).await
     }
@@ -259,21 +371,56 @@ impl DependencyResolver {
         root_dir: &Path,
         prefer_locked: bool,
     ) -> Result<PaceLock, String> {
-        self.resolve_with_options(toml, Some(root_dir), prefer_locked).await
+        self.resolve_with_options(toml, Some(root_dir), prefer_locked)
+            .await
     }
 
-    async fn resolve_with_options(
+    /// Resolves dependencies while keeping packages other than `target_pkg` pinned to the loaded lockfile.
+    pub async fn resolve_for_update(
+        &mut self,
+        toml: &PaceToml,
+        root_dir: &Path,
+        target_pkg: Option<&str>,
+    ) -> Result<PaceLock, String> {
+        match target_pkg {
+            Some(target) => {
+                let mut unlocked = HashSet::new();
+                unlocked.insert(target.to_string());
+                self.resolve_inner(toml, Some(root_dir), true, Some(&unlocked))
+                    .await
+            }
+            None => self.resolve_inner(toml, Some(root_dir), false, None).await,
+        }
+    }
+
+    pub async fn resolve_with_options(
         &mut self,
         toml: &PaceToml,
         root_dir: Option<&Path>,
         prefer_locked: bool,
     ) -> Result<PaceLock, String> {
+        self.resolve_inner(toml, root_dir, prefer_locked, None).await
+    }
+
+    async fn resolve_inner(
+        &mut self,
+        toml: &PaceToml,
+        root_dir: Option<&Path>,
+        prefer_locked: bool,
+        unlocked_pkgs: Option<&HashSet<String>>,
+    ) -> Result<PaceLock, String> {
         let sdk_version = current_sdk_version();
 
-        // Ordered deterministic queue of (name, req_str_opt, local_path_opt, base_dir_for_rel_path)
-        let mut pending: Vec<(String, Option<String>, Option<String>, Option<PathBuf>)> = Vec::new();
-        let mut root_deps: BTreeMap<String, _> = BTreeMap::new();
+        let mut expected_sources: HashMap<String, DepSource> = HashMap::new();
+        let mut constraints: HashMap<String, Vec<VersionConstraint>> = HashMap::new();
+        let mut local_packages: LocalResolvedMap = BTreeMap::new();
+        let mut local_queue: Vec<(String, Option<String>, Option<String>, Option<PathBuf>)> =
+            Vec::new();
+        let mut prod_roots = Vec::new();
+
+        let mut root_deps: BTreeMap<String, crate::Dependency> = BTreeMap::new();
         for (name, dep) in &toml.dependencies {
+            prod_roots.push(name.clone());
             root_deps.insert(name.clone(), dep.clone());
         }
         for (name, dep) in &toml.dev_dependencies {
@@ -281,7 +428,7 @@ impl DependencyResolver {
         }
 
         for (name, dep) in root_deps {
-            pending.push((
+            local_queue.push((
                 name,
                 dep.version().map(|s| s.to_string()),
                 dep.path().map(|s| s.to_string()),
@@ -289,29 +436,29 @@ impl DependencyResolver {
             ));
         }
 
-        let mut constraints: HashMap<String, Vec<VersionReq>> = HashMap::new();
-        let mut expected_sources: HashMap<String, DepSource> = HashMap::new();
-        let mut resolved: BTreeMap<String, LockedPackage> = BTreeMap::new();
-        let mut expanded_edges: HashSet<(String, String)> = HashSet::new();
-        let mut selection_counts: HashMap<String, usize> = HashMap::new();
-
-        // Simple FIFO processing (reverse or index cursor) so order is deterministic
         let mut idx = 0;
-        while idx < pending.len() {
-            let (name, version_req_str, path_opt, base_dir) = pending[idx].clone();
+        while idx < local_queue.len() {
+            let (name, version_req_str, path_opt, base_dir) = local_queue[idx].clone();
             idx += 1;
 
             let req = version_req_str
                 .as_deref()
                 .map(|s| {
-                    VersionReq::parse(s).map_err(|e| {
-                        format!("Invalid version requirement '{}' for {}: {}", s, name, e)
+                    VersionConstraint::parse(s).map_err(|e| {
+                        format!("Invalid version constraint '{}' for {}: {}", s, name, e)
                     })
                 })
                 .transpose()?;
 
             let desired_source = match &path_opt {
-                Some(p) => DepSource::Local(p.clone()),
+                Some(p) => {
+                    let joined = match &base_dir {
+                        Some(dir) => dir.join(p),
+                        None => PathBuf::from(p),
+                    };
+                    let canon = joined.canonicalize().unwrap_or(joined);
+                    DepSource::Local(canon)
+                }
                 None => DepSource::Registry,
             };
 
@@ -326,239 +473,425 @@ impl DependencyResolver {
                 expected_sources.insert(name.clone(), desired_source.clone());
             }
 
-            if let Some(r) = req.clone() {
-                let list = constraints.entry(name.clone()).or_default();
-                if !list.iter().any(|existing| existing == &r) {
-                    list.push(r);
-                }
+            if let Some(r) = req {
+                add_constraint(&mut constraints, &name, r);
             }
 
-            // Local path dependency
-            if let Some(raw_path) = path_opt {
-                if resolved.contains_key(&name) {
-                    if let Some(existing) = resolved.get(&name)
-                        && let Ok(ver) = Version::parse(&existing.version)
-                        && let Some(reqs) = constraints.get(&name)
-                        && !reqs.iter().all(|r| r.matches(&ver))
-                    {
-                        return Err(format!(
-                            "Local dependency '{}' v{} does not satisfy required constraint {:?}",
-                            name, existing.version, reqs
-                        ));
-                    }
-                    continue;
-                }
+            let Some(raw_path) = path_opt else {
+                continue;
+            };
 
-                let local_root = match base_dir {
-                    Some(dir) => dir.join(&raw_path),
-                    None => PathBuf::from(&raw_path),
-                };
-                let manifest_path = local_root.join("pace.toml");
-                if !local_root.exists() || !manifest_path.exists() {
+            if let Some((existing, _)) = local_packages.get(&name) {
+                if let Ok(ver) = Version::parse(&existing.version)
+                    && let Some(reqs) = constraints.get(&name)
+                    && !reqs.iter().all(|r| r.matches(&ver))
+                {
                     return Err(format!(
-                        "Local path dependency '{}' not found at {}",
+                        "Local dependency '{}' v{} does not satisfy required constraint [{}]",
                         name,
-                        local_root.display()
+                        existing.version,
+                        format_reqs(reqs)
                     ));
-                }
-
-                let local_toml = parse_manifest(&manifest_path)?;
-                let local_ver = Version::parse(&local_toml.package.version).map_err(|e| {
-                    format!(
-                        "Local dependency '{}' has invalid version '{}': {}",
-                        name, local_toml.package.version, e
-                    )
-                })?;
-
-                if let Some(reqs) = constraints.get(&name)
-                    && !reqs.iter().all(|r| r.matches(&local_ver))
-                {
-                    return Err(format!(
-                        "Local dependency '{}' v{} does not satisfy constraint {:?}",
-                        name, local_toml.package.version, reqs
-                    ));
-                }
-
-                if !is_sdk_compatible(Some(&local_toml.environment.sdk), &sdk_version) {
-                    return Err(format!(
-                        "Local dependency '{}' v{} requires Pace SDK {}, but current SDK is {}",
-                        name, local_toml.package.version, local_toml.environment.sdk, sdk_version
-                    ));
-                }
-                warn_if_stricter_sdk(
-                    &name,
-                    &local_toml.package.version,
-                    Some(&local_toml.environment.sdk),
-                    &toml.environment.sdk,
-                );
-
-                resolved.insert(
-                    name.clone(),
-                    LockedPackage {
-                        version: local_toml.package.version.clone(),
-                        source: Some(format!("local+{}", raw_path)),
-                        checksum: None,
-                    },
-                );
-
-                if expanded_edges.insert((name.clone(), local_toml.package.version.clone())) {
-                    let mut sub_deps: BTreeMap<String, _> = BTreeMap::new();
-                    for (dname, dspec) in local_toml.dependencies {
-                        sub_deps.insert(dname, dspec);
-                    }
-                    for (dname, dspec) in sub_deps {
-                        pending.push((
-                            dname,
-                            dspec.version().map(|s| s.to_string()),
-                            dspec.path().map(|s| s.to_string()),
-                            Some(local_root.clone()),
-                        ));
-                    }
                 }
                 continue;
             }
 
-            // Registry dependency: check if already selected & satisfies all accumulated constraints
-            let all_reqs = constraints.get(&name).cloned().unwrap_or_default();
-            if let Some(existing) = resolved.get(&name)
-                && existing.source.as_deref() == Some("registry")
-                && let Ok(existing_ver) = Version::parse(&existing.version)
-                && all_reqs.iter().all(|r| r.matches(&existing_ver))
-            {
-                continue;
-            }
-
-            // Check locked hint in local cache first when `prefer_locked` (fast, zero-network pinned builds)
-            let mut chosen: Option<VersionInfo> = None;
-            if prefer_locked
-                && let Some(hint) = self.locked_hints.get(&name)
-                && hint.source.as_deref() == Some("registry")
-                && let Ok(hint_ver) = Version::parse(&hint.version)
-                && all_reqs.iter().all(|r| r.matches(&hint_ver))
-                && let Ok(cached_info) = self.read_cached_package_info(&name)
-                && let Some(matched) = cached_info
-                    .version_info
-                    .into_iter()
-                    .find(|v| v.version == hint.version)
-                && is_sdk_compatible(matched.sdk.as_deref(), &sdk_version)
-            {
-                chosen = Some(VersionInfo {
-                    version: matched.version,
-                    dependencies: matched.dependencies,
-                    tarball_sha256: hint.checksum.clone(),
-                    sdk: matched.sdk,
-                    yanked: false,
-                });
-            }
-
-            let mut registry_versions_count = 16usize;
-            if chosen.is_none() {
-                let info = self.get_package_info(&name).await?;
-                registry_versions_count = info.version_info.len();
-
-                if prefer_locked
-                    && let Some(hint) = self.locked_hints.get(&name)
-                    && hint.source.as_deref() == Some("registry")
-                    && let Ok(hint_ver) = Version::parse(&hint.version)
-                    && all_reqs.iter().all(|r| r.matches(&hint_ver))
-                    && let Some(matched) = info
-                        .version_info
-                        .iter()
-                        .find(|v| !v.yanked && v.version == hint.version)
-                    && is_sdk_compatible(matched.sdk.as_deref(), &sdk_version)
-                {
-                    chosen = Some(matched.clone());
-                }
-
-                if chosen.is_none() {
-                    let allow_prerelease = all_reqs
-                        .iter()
-                        .any(|r| version_req_allows_prerelease(Some(r)));
-                    let mut highest_ver: Option<Version> = None;
-                    let mut sdk_incompatible: Option<(String, String)> = None;
-
-                    for v_info in &info.version_info {
-                        if v_info.yanked {
-                            continue;
-                        }
-                        let ver = match Version::parse(&v_info.version) {
-                            Ok(v) => v,
-                            Err(_) => continue,
-                        };
-                        if !ver.pre.is_empty() && !allow_prerelease {
-                            continue;
-                        }
-                        if !all_reqs.iter().all(|r| r.matches(&ver)) {
-                            continue;
-                        }
-                        if !is_sdk_compatible(v_info.sdk.as_deref(), &sdk_version) {
-                            if sdk_incompatible.is_none() {
-                                sdk_incompatible = Some((
-                                    v_info.version.clone(),
-                                    v_info.sdk.clone().unwrap_or_default(),
-                                ));
-                            }
-                            continue;
-                        }
-                        if highest_ver.as_ref().is_none_or(|hv| ver > *hv) {
-                            highest_ver = Some(ver);
-                            chosen = Some(v_info.clone());
-                        }
-                    }
-
-                    if chosen.is_none() {
-                        if let Some((ver, req_sdk)) = sdk_incompatible {
-                            return Err(format!(
-                                "No compatible versions found for '{}' satisfying {:?}: v{} requires Pace SDK {}, but current SDK is {}",
-                                name, all_reqs, ver, req_sdk, sdk_version
-                            ));
-                        }
-                        return Err(format!(
-                            "Version conflict or missing release: no version of '{}' satisfies constraints {:?}",
-                            name, all_reqs
-                        ));
-                    }
-                }
-            }
-
-            let best_match = chosen.expect("checked Some above");
-            let count = selection_counts.entry(name.clone()).or_insert(0);
-            *count += 1;
-            if *count > registry_versions_count.saturating_mul(2).max(16) {
+            let local_root = match base_dir {
+                Some(dir) => dir.join(&raw_path),
+                None => PathBuf::from(&raw_path),
+            };
+            let local_canon = local_root.canonicalize().unwrap_or_else(|_| local_root.clone());
+            let manifest_path = local_root.join("pace.toml");
+            if !local_root.exists() || !manifest_path.exists() {
                 return Err(format!(
-                    "Cyclic or irreconcilable dependency version conflict involving '{}'",
-                    name
+                    "Local path dependency '{}' not found at {}",
+                    name,
+                    local_root.display()
                 ));
             }
 
+            let local_toml = parse_manifest(&manifest_path)?;
+            let local_ver = Version::parse(&local_toml.package.version).map_err(|e| {
+                format!(
+                    "Local dependency '{}' has invalid version '{}': {}",
+                    name, local_toml.package.version, e
+                )
+            })?;
+
+            if let Some(reqs) = constraints.get(&name)
+                && !reqs.iter().all(|r| r.matches(&local_ver))
+            {
+                return Err(format!(
+                    "Local dependency '{}' v{} does not satisfy constraint [{}]",
+                    name,
+                    local_toml.package.version,
+                    format_reqs(reqs)
+                ));
+            }
+
+            if !is_sdk_compatible(Some(&local_toml.environment.sdk), &sdk_version) {
+                return Err(format!(
+                    "Local dependency '{}' v{} requires Pace SDK {}, but current SDK is {}",
+                    name, local_toml.package.version, local_toml.environment.sdk, sdk_version
+                ));
+            }
             warn_if_stricter_sdk(
                 &name,
-                &best_match.version,
-                best_match.sdk.as_deref(),
+                &local_toml.package.version,
+                Some(&local_toml.environment.sdk),
                 &toml.environment.sdk,
             );
 
+            let sub_names: Vec<String> = local_toml.dependencies.keys().cloned().collect();
+            local_packages.insert(
+                name.clone(),
+                (
+                    LockedPackage {
+                        version: local_toml.package.version.clone(),
+                        source: Some(format_local_source(root_dir, &local_canon, &raw_path)),
+                        checksum: None,
+                        dev: false,
+                    },
+                    sub_names,
+                ),
+            );
+
+            let ordered_sub: BTreeMap<_, _> = local_toml.dependencies.into_iter().collect();
+            for (dname, dspec) in ordered_sub {
+                local_queue.push((
+                    dname,
+                    dspec.version().map(|s| s.to_string()),
+                    dspec.path().map(|s| s.to_string()),
+                    Some(local_root.clone()),
+                ));
+            }
+        }
+
+        // Ensure `constraints` contains entries for all registry roots (even unconstrained)
+        for name in expected_sources.keys() {
+            if !local_packages.contains_key(name) {
+                constraints.entry(name.clone()).or_default();
+            }
+        }
+
+        let mut selected: RegistrySelectedMap = BTreeMap::new();
+        let mut solver_steps = 0usize;
+        let registry_selected = self
+            .backtrack_solve(
+                &constraints,
+                &expected_sources,
+                &local_packages,
+                &mut selected,
+                &sdk_version,
+                prefer_locked,
+                unlocked_pkgs,
+                &mut solver_steps,
+            )
+            .await?;
+
+        let prod_reachable =
+            collect_transitive_constraints(&prod_roots, &local_packages, &registry_selected);
+
+        let mut resolved = BTreeMap::new();
+        for (name, (mut pkg, _)) in local_packages {
+            pkg.dev = !prod_reachable.contains(&name);
+            resolved.insert(name, pkg);
+        }
+        for (name, (v_info, _)) in registry_selected {
+            warn_if_stricter_sdk(
+                &name,
+                &v_info.version,
+                v_info.sdk.as_deref(),
+                &toml.environment.sdk,
+            );
             resolved.insert(
                 name.clone(),
                 LockedPackage {
-                    version: best_match.version.clone(),
+                    version: v_info.version,
                     source: Some("registry".to_string()),
-                    checksum: best_match.tarball_sha256.clone(),
+                    checksum: v_info.tarball_sha256,
+                    dev: !prod_reachable.contains(&name),
                 },
             );
+        }
 
-            if expanded_edges.insert((name.clone(), best_match.version.clone())) {
-                let mut sub_deps: BTreeMap<String, String> = BTreeMap::new();
-                for (dep_name, dep_ver) in best_match.dependencies {
-                    sub_deps.insert(dep_name, dep_ver);
+        Ok(PaceLock { packages: resolved })
+    }
+
+    async fn build_candidate_list(
+        &mut self,
+        name: &str,
+        reqs: &[VersionConstraint],
+        prefer_locked: bool,
+        unlocked_pkgs: Option<&HashSet<String>>,
+        sdk_version: &Version,
+    ) -> Result<Vec<VersionInfo>, String> {
+        let should_pin = prefer_locked && unlocked_pkgs.is_none_or(|s| !s.contains(name));
+        let allow_prerelease = reqs.iter().any(|r| version_req_allows_prerelease(Some(r)));
+
+        let mut candidates = Vec::new();
+        let mut seen_versions = HashSet::new();
+        let mut sdk_incompatible: Option<(String, String)> = None;
+
+        let mut fetched_registry = self.info_cache.contains_key(name);
+
+        if should_pin
+            && let Some(hint) = self.locked_hints.get(name).cloned()
+            && hint.source.as_deref() == Some("registry")
+            && let Ok(hint_ver) = Version::parse(&hint.version)
+            && (hint_ver.pre.is_empty() || allow_prerelease)
+            && reqs.iter().all(|r| r.matches(&hint_ver))
+        {
+            if let Ok(pace_dir) = pace_home_dir() {
+                let cache_dir = pace_dir.join("cache");
+                if let Some(cached) =
+                    read_cached_version_from_dir(&cache_dir, name, &hint.version, hint.checksum.clone())
+                    && is_sdk_compatible(cached.sdk.as_deref(), sdk_version)
+                {
+                    seen_versions.insert(cached.version.clone());
+                    candidates.push(cached);
                 }
-                for (dep_name, dep_ver) in sub_deps {
-                    pending.push((dep_name, Some(dep_ver), None, None));
+            }
+            if candidates.is_empty() && !self.offline {
+                fetched_registry = true;
+                let info = self.get_package_info(name).await?;
+                if let Some(matched) = info
+                    .version_info
+                    .iter()
+                    .find(|v| !v.yanked && v.version == hint.version)
+                    && is_sdk_compatible(matched.sdk.as_deref(), sdk_version)
+                {
+                    seen_versions.insert(matched.version.clone());
+                    candidates.push(matched.clone());
                 }
             }
         }
 
-        Ok(PaceLock { packages: resolved })
+        // If a locked candidate matched solely from O(1) cache, skip hitting registry unless needed later.
+        if candidates.is_empty() || !should_pin || fetched_registry {
+            let info = self.get_package_info(name).await?;
+            let mut extra: Vec<(Version, VersionInfo)> = Vec::new();
+            for v_info in &info.version_info {
+                if v_info.yanked || seen_versions.contains(&v_info.version) {
+                    continue;
+                }
+                let Ok(ver) = Version::parse(&v_info.version) else {
+                    continue;
+                };
+                if !ver.pre.is_empty() && !allow_prerelease {
+                    continue;
+                }
+                if !reqs.iter().all(|r| r.matches(&ver)) {
+                    continue;
+                }
+                if !is_sdk_compatible(v_info.sdk.as_deref(), sdk_version) {
+                    if sdk_incompatible.is_none() {
+                        sdk_incompatible = Some((
+                            v_info.version.clone(),
+                            v_info.sdk.clone().unwrap_or_default(),
+                        ));
+                    }
+                    continue;
+                }
+                extra.push((ver, v_info.clone()));
+            }
+            extra.sort_by(|a, b| b.0.cmp(&a.0));
+            for (_, v_info) in extra {
+                seen_versions.insert(v_info.version.clone());
+                candidates.push(v_info);
+            }
+        }
+
+        if candidates.is_empty() {
+            if let Some((ver, req_sdk)) = sdk_incompatible {
+                return Err(format!(
+                    "No compatible versions found for '{}' satisfying [{}]: v{} requires Pace SDK {}, but current SDK is {}",
+                    name,
+                    format_reqs(reqs),
+                    ver,
+                    req_sdk,
+                    sdk_version
+                ));
+            }
+            return Err(format!(
+                "Version conflict or missing release: no version of '{}' satisfies constraints [{}]",
+                name,
+                format_reqs(reqs)
+            ));
+        }
+
+        Ok(candidates)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn backtrack_solve<'a>(
+        &'a mut self,
+        constraints: &'a HashMap<String, Vec<VersionConstraint>>,
+        expected_sources: &'a HashMap<String, DepSource>,
+        local_packages: &'a LocalResolvedMap,
+        selected: &'a mut RegistrySelectedMap,
+        sdk_version: &'a Version,
+        prefer_locked: bool,
+        unlocked_pkgs: Option<&'a HashSet<String>>,
+        steps: &'a mut usize,
+    ) -> Pin<Box<dyn Future<Output = Result<RegistrySelectedMap, String>> + Send + 'a>> {
+        Box::pin(async move {
+            *steps += 1;
+            if *steps > MAX_SOLVER_STEPS {
+                return Err(
+                    "Cyclic or overly complex dependency version constraint graph exceeded solver step limit"
+                        .to_string(),
+                );
+            }
+
+            let next_pkg = constraints
+                .keys()
+                .filter(|name| !local_packages.contains_key(*name) && !selected.contains_key(*name))
+                .min()
+                .cloned();
+
+            let Some(name) = next_pkg else {
+                return Ok(selected.clone());
+            };
+
+            let reqs = constraints.get(&name).cloned().unwrap_or_default();
+            let mut candidates = self
+                .build_candidate_list(&name, &reqs, prefer_locked, unlocked_pkgs, sdk_version)
+                .await?;
+
+            // If only a fast-path locked candidate was tried initially and failed, allow fallback to full registry list
+            let had_single_locked =
+                prefer_locked && unlocked_pkgs.is_none_or(|s| !s.contains(&name)) && candidates.len() == 1 && !self.info_cache.contains_key(&name);
+
+            let mut tried_idx = 0usize;
+            let mut last_err: Option<String> = None;
+
+            loop {
+                if tried_idx >= candidates.len() {
+                    if had_single_locked && !self.offline {
+                        // Fetch full registry metadata for fallback candidates
+                        if let Ok(info) = self.get_package_info(&name).await {
+                            let allow_pre =
+                                reqs.iter().any(|r| version_req_allows_prerelease(Some(r)));
+                            let first_ver = candidates[0].version.clone();
+                            let mut extra: Vec<(Version, VersionInfo)> = info
+                                .version_info
+                                .into_iter()
+                                .filter(|v| !v.yanked && v.version != first_ver)
+                                .filter_map(|v| {
+                                    let ver = Version::parse(&v.version).ok()?;
+                                    if (!ver.pre.is_empty() && !allow_pre)
+                                        || !reqs.iter().all(|r| r.matches(&ver))
+                                        || !is_sdk_compatible(v.sdk.as_deref(), sdk_version)
+                                    {
+                                        return None;
+                                    }
+                                    Some((ver, v))
+                                })
+                                .collect();
+                            extra.sort_by(|a, b| b.0.cmp(&a.0));
+                            if !extra.is_empty() {
+                                for (_, v) in extra {
+                                    candidates.push(v);
+                                }
+                                continue;
+                            }
+                        }
+                    }
+                    break;
+                }
+
+                let cand = candidates[tried_idx].clone();
+                tried_idx += 1;
+
+                // Parse dependencies of this candidate and check for immediate compatibility conflicts
+                let mut parsed_sub_deps: Vec<(String, VersionConstraint)> = Vec::new();
+                let mut sub_conflict: Option<String> = None;
+                let mut sorted_deps: BTreeMap<String, String> = BTreeMap::new();
+                for (dep_name, dep_ver) in &cand.dependencies {
+                    sorted_deps.insert(dep_name.clone(), dep_ver.clone());
+                }
+
+                for (dep_name, dep_ver_str) in sorted_deps {
+                    let dep_req = match VersionConstraint::parse(&dep_ver_str) {
+                        Ok(r) => r,
+                        Err(e) => {
+                            sub_conflict = Some(format!(
+                                "Package '{}' v{} declares invalid version constraint '{}' for '{}': {}",
+                                name, cand.version, dep_ver_str, dep_name, e
+                            ));
+                            break;
+                        }
+                    };
+
+                    if let Some(DepSource::Local(_)) = expected_sources.get(&dep_name) {
+                        if let Some((local_pkg, _)) = local_packages.get(&dep_name)
+                            && let Ok(lver) = Version::parse(&local_pkg.version)
+                            && !dep_req.matches(&lver)
+                        {
+                            sub_conflict = Some(format!(
+                                "Dependency conflict on local package '{}': v{} does not satisfy '{}' required by '{}' v{}",
+                                dep_name, local_pkg.version, dep_ver_str, name, cand.version
+                            ));
+                            break;
+                        }
+                    } else if let Some((already_sel, _)) = selected.get(&dep_name)
+                        && let Ok(sel_ver) = Version::parse(&already_sel.version)
+                        && !dep_req.matches(&sel_ver)
+                    {
+                        sub_conflict = Some(format!(
+                            "Dependency conflict on '{}': '{}' v{} requires '{}', incompatible with selected v{}",
+                            dep_name, name, cand.version, dep_ver_str, already_sel.version
+                        ));
+                        break;
+                    }
+                    parsed_sub_deps.push((dep_name, dep_req));
+                }
+
+                if let Some(err) = sub_conflict {
+                    if last_err.is_none() {
+                        last_err = Some(err);
+                    }
+                    continue;
+                }
+
+                let mut next_constraints = constraints.clone();
+                for (dep_name, dep_req) in &parsed_sub_deps {
+                    add_constraint(&mut next_constraints, dep_name, dep_req.clone());
+                }
+                selected.insert(name.clone(), (cand, parsed_sub_deps));
+
+                match self
+                    .backtrack_solve(
+                        &next_constraints,
+                        expected_sources,
+                        local_packages,
+                        selected,
+                        sdk_version,
+                        prefer_locked,
+                        unlocked_pkgs,
+                        steps,
+                    )
+                    .await
+                {
+                    Ok(sol) => return Ok(sol),
+                    Err(e) => {
+                        selected.remove(&name);
+                        if last_err.is_none() {
+                            last_err = Some(e);
+                        }
+                    }
+                }
+            }
+
+            Err(last_err.unwrap_or_else(|| {
+                format!(
+                    "Version conflict involving '{}' with constraints [{}]",
+                    name,
+                    format_reqs(&reqs)
+                )
+            }))
+        })
     }
 
     pub fn write_lockfile(&self, path: &Path, lock: &PaceLock) -> Result<(), String> {
@@ -583,23 +916,24 @@ mod tests {
 
     #[test]
     fn test_sdk_compatibility() {
-        let sdk = Version::new(0, 5, 0);
+        let sdk = Version::new(0, 6, 0);
         assert!(is_sdk_compatible(None, &sdk));
         assert!(is_sdk_compatible(Some(">=0.1.0"), &sdk));
-        assert!(is_sdk_compatible(Some(">=0.5.0"), &sdk));
-        assert!(!is_sdk_compatible(Some(">=0.6.0"), &sdk));
+        assert!(is_sdk_compatible(Some(">=0.5.0 <1.0.0"), &sdk));
+        assert!(is_sdk_compatible(Some("^0.6.0"), &sdk));
+        assert!(!is_sdk_compatible(Some(">=0.7.0"), &sdk));
         assert!(!is_sdk_compatible(Some("not-a-semver"), &sdk));
     }
 
     #[test]
-    fn test_minimum_comparator_no_false_positive_on_greater() {
-        let gt_req = VersionReq::parse(">0.5.0").unwrap();
-        let min_v = minimum_comparator_version(&gt_req);
+    fn test_minimum_constraint_no_false_positive_on_greater() {
+        let gt_req = VersionConstraint::parse(">0.5.0").unwrap();
+        let min_v = minimum_constraint_version(&gt_req);
         assert!(gt_req.matches(&min_v));
 
-        let wildcard_req = VersionReq::parse("*").unwrap();
-        let dep_req = VersionReq::parse(">=0.5.0").unwrap();
-        assert!(!dep_req.matches(&minimum_comparator_version(&wildcard_req)));
+        let wildcard_req = VersionConstraint::parse("*").unwrap();
+        let dep_req = VersionConstraint::parse(">=0.5.0").unwrap();
+        assert!(!dep_req.matches(&minimum_constraint_version(&wildcard_req)));
     }
 
     #[test]
@@ -609,7 +943,7 @@ mod tests {
         fs::create_dir_all(dir.join("my_pkg-0.2.0")).unwrap();
         fs::write(
             dir.join("my_pkg-0.2.0/pace.toml"),
-            "[package]\nname = \"my_pkg\"\nversion = \"0.2.0\"\n\n[environment]\nsdk = \">=0.5.0\"\n",
+            "[package]\nname = \"my_pkg\"\nversion = \"0.2.0\"\n\n[environment]\nsdk = \">=0.5.0 <1.0.0\"\n",
         )
         .unwrap();
         fs::create_dir_all(dir.join("my_pkg-0.3.0-alpha.tmp")).unwrap();
@@ -620,7 +954,7 @@ mod tests {
 
         assert_eq!(info.version_info.len(), 1);
         assert_eq!(info.version_info[0].version, "0.2.0");
-        assert_eq!(info.version_info[0].sdk.as_deref(), Some(">=0.5.0"));
+        assert_eq!(info.version_info[0].sdk.as_deref(), Some(">=0.5.0 <1.0.0"));
     }
 
     #[tokio::test]
@@ -655,6 +989,7 @@ mod tests {
                 version: "1.0.0".to_string(),
                 source: Some("registry".to_string()),
                 checksum: None,
+                dev: false,
             },
         );
 
@@ -666,6 +1001,7 @@ mod tests {
         assert!(!lock.packages.contains_key("removed_pkg"));
         assert_eq!(lock.packages["lib_a"].version, "0.4.2");
         assert_eq!(lock.packages["lib_b"].version, "0.2.1");
+        assert!(!lock.packages["lib_a"].dev);
     }
 
     #[tokio::test]
@@ -677,6 +1013,7 @@ mod tests {
                 version: "0.1.0".to_string(),
                 source: Some("registry".to_string()),
                 checksum: Some("oldsum".to_string()),
+                dev: false,
             },
         );
 
@@ -717,14 +1054,99 @@ mod tests {
         )
         .unwrap();
 
-        // With prefer_locked = true (normal build/install), keeps pinned 0.1.0
         let pinned = resolver.resolve_with_options(&toml, None, true).await.unwrap();
         assert_eq!(pinned.packages["demo_pkg"].version, "0.1.0");
 
-        // With prefer_locked = false (update), updates to 0.1.5 without jumping to breaking 0.2.0!
         let updated = resolver.resolve_with_options(&toml, None, false).await.unwrap();
         assert_eq!(updated.packages["demo_pkg"].version, "0.1.5");
         assert_eq!(updated.packages["demo_pkg"].checksum.as_deref(), Some("newsum"));
+    }
+
+    #[tokio::test]
+    async fn test_backtracking_diamond_and_no_orphans() {
+        let mut resolver = DependencyResolver::new();
+        // `pkg_a` allows `^1.0.0` of `shared`.
+        // `shared 1.5.0` pulls in `orphan_dep`, while `shared 1.3.0` does not.
+        // `pkg_b` requires `>=1.0.0 <1.4.0` of `shared`.
+        resolver.info_cache.insert(
+            "pkg_a".to_string(),
+            RegistryResponse {
+                latest_version: Some("1.0.0".to_string()),
+                version_info: vec![VersionInfo {
+                    version: "1.0.0".to_string(),
+                    dependencies: HashMap::from([("shared".to_string(), "^1.0.0".to_string())]),
+                    tarball_sha256: None,
+                    sdk: None,
+                    yanked: false,
+                }],
+            },
+        );
+        resolver.info_cache.insert(
+            "pkg_b".to_string(),
+            RegistryResponse {
+                latest_version: Some("1.0.0".to_string()),
+                version_info: vec![VersionInfo {
+                    version: "1.0.0".to_string(),
+                    dependencies: HashMap::from([(
+                        "shared".to_string(),
+                        ">=1.0.0 <1.4.0".to_string(),
+                    )]),
+                    tarball_sha256: None,
+                    sdk: None,
+                    yanked: false,
+                }],
+            },
+        );
+        resolver.info_cache.insert(
+            "shared".to_string(),
+            RegistryResponse {
+                latest_version: Some("1.5.0".to_string()),
+                version_info: vec![
+                    VersionInfo {
+                        version: "1.5.0".to_string(),
+                        dependencies: HashMap::from([(
+                            "orphan_dep".to_string(),
+                            "1.0.0".to_string(),
+                        )]),
+                        tarball_sha256: None,
+                        sdk: None,
+                        yanked: false,
+                    },
+                    VersionInfo {
+                        version: "1.3.0".to_string(),
+                        dependencies: HashMap::new(),
+                        tarball_sha256: None,
+                        sdk: None,
+                        yanked: false,
+                    },
+                ],
+            },
+        );
+        resolver.info_cache.insert(
+            "orphan_dep".to_string(),
+            RegistryResponse {
+                latest_version: Some("1.0.0".to_string()),
+                version_info: vec![VersionInfo {
+                    version: "1.0.0".to_string(),
+                    dependencies: HashMap::new(),
+                    tarball_sha256: None,
+                    sdk: None,
+                    yanked: false,
+                }],
+            },
+        );
+
+        let toml: PaceToml = toml::from_str(
+            "[package]\nname = \"app\"\nversion = \"0.1.0\"\n\n[environment]\nsdk = \">=0.6.0 <1.0.0\"\n\n[dependencies]\npkg_a = \"1.0.0\"\npkg_b = \"^1.0.0\"\n",
+        )
+        .unwrap();
+
+        let lock = resolver.resolve_with_options(&toml, None, false).await.unwrap();
+        assert_eq!(lock.packages["shared"].version, "1.3.0");
+        assert!(
+            !lock.packages.contains_key("orphan_dep"),
+            "Backtracking must not leave orphaned sub-deps of rejected shared 1.5.0"
+        );
     }
 
     #[tokio::test]
@@ -787,5 +1209,166 @@ mod tests {
         let res = resolver.resolve_with_options(&toml, None, false).await;
         assert!(res.is_err());
         assert!(res.unwrap_err().contains("shared"));
+    }
+
+    #[tokio::test]
+    async fn test_dev_dependencies_flagged_and_shared_dep_stays_non_dev() {
+        let mut resolver = DependencyResolver::new();
+        resolver.info_cache.insert(
+            "runtime_pkg".to_string(),
+            RegistryResponse {
+                latest_version: Some("1.0.0".to_string()),
+                version_info: vec![VersionInfo {
+                    version: "1.0.0".to_string(),
+                    dependencies: HashMap::from([("shared".to_string(), "^1.0.0".to_string())]),
+                    tarball_sha256: None,
+                    sdk: None,
+                    yanked: false,
+                }],
+            },
+        );
+        resolver.info_cache.insert(
+            "test_helper".to_string(),
+            RegistryResponse {
+                latest_version: Some("1.0.0".to_string()),
+                version_info: vec![VersionInfo {
+                    version: "1.0.0".to_string(),
+                    dependencies: HashMap::from([
+                        ("shared".to_string(), "^1.0.0".to_string()),
+                        ("dev_only_sub".to_string(), "^1.0.0".to_string()),
+                    ]),
+                    tarball_sha256: None,
+                    sdk: None,
+                    yanked: false,
+                }],
+            },
+        );
+        for pkg in ["shared", "dev_only_sub"] {
+            resolver.info_cache.insert(
+                pkg.to_string(),
+                RegistryResponse {
+                    latest_version: Some("1.0.0".to_string()),
+                    version_info: vec![VersionInfo {
+                        version: "1.0.0".to_string(),
+                        dependencies: HashMap::new(),
+                        tarball_sha256: None,
+                        sdk: None,
+                        yanked: false,
+                    }],
+                },
+            );
+        }
+
+        let toml: PaceToml = toml::from_str(
+            "[package]\nname = \"app\"\nversion = \"0.1.0\"\n\n[environment]\nsdk = \">=0.1.0\"\n\n[dependencies]\nruntime_pkg = \"^1.0.0\"\n\n[dev-dependencies]\ntest_helper = \"^1.0.0\"\n",
+        )
+        .unwrap();
+
+        let lock = resolver.resolve_with_options(&toml, None, false).await.unwrap();
+        assert!(!lock.packages["runtime_pkg"].dev);
+        assert!(!lock.packages["shared"].dev);
+        assert!(lock.packages["test_helper"].dev);
+        assert!(lock.packages["dev_only_sub"].dev);
+    }
+
+    #[tokio::test]
+    async fn test_resolve_for_single_pkg_update_keeps_others_pinned() {
+        let mut hints = BTreeMap::new();
+        hints.insert(
+            "pkg_a".to_string(),
+            LockedPackage {
+                version: "1.0.0".to_string(),
+                source: Some("registry".to_string()),
+                checksum: None,
+                dev: false,
+            },
+        );
+        hints.insert(
+            "pkg_b".to_string(),
+            LockedPackage {
+                version: "1.0.0".to_string(),
+                source: Some("registry".to_string()),
+                checksum: None,
+                dev: false,
+            },
+        );
+
+        let mut resolver = DependencyResolver::new();
+        resolver.load_lock(PaceLock { packages: hints });
+        for pkg in ["pkg_a", "pkg_b"] {
+            resolver.info_cache.insert(
+                pkg.to_string(),
+                RegistryResponse {
+                    latest_version: Some("1.2.0".to_string()),
+                    version_info: vec![
+                        VersionInfo {
+                            version: "1.2.0".to_string(),
+                            dependencies: HashMap::new(),
+                            tarball_sha256: None,
+                            sdk: None,
+                            yanked: false,
+                        },
+                        VersionInfo {
+                            version: "1.0.0".to_string(),
+                            dependencies: HashMap::new(),
+                            tarball_sha256: None,
+                            sdk: None,
+                            yanked: false,
+                        },
+                    ],
+                },
+            );
+        }
+
+        let toml: PaceToml = toml::from_str(
+            "[package]\nname = \"app\"\nversion = \"0.1.0\"\n\n[environment]\nsdk = \">=0.6.0\"\n\n[dependencies]\npkg_a = \"^1.0.0\"\npkg_b = \"^1.0.0\"\n",
+        )
+        .unwrap();
+
+        let lock = resolver
+            .resolve_for_update(&toml, Path::new("."), Some("pkg_a"))
+            .await
+            .unwrap();
+        assert_eq!(lock.packages["pkg_a"].version, "1.2.0");
+        assert_eq!(lock.packages["pkg_b"].version, "1.0.0");
+    }
+
+    #[tokio::test]
+    async fn test_nested_local_path_rebasing_and_canonical_dedup() {
+        let base = std::env::temp_dir().join(format!("pace_local_rebase_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let app_dir = base.join("app");
+        let libs_a = base.join("libs/a");
+        let libs_b = base.join("libs/b");
+        fs::create_dir_all(&app_dir).unwrap();
+        fs::create_dir_all(&libs_a).unwrap();
+        fs::create_dir_all(&libs_b).unwrap();
+
+        fs::write(
+            libs_b.join("pace.toml"),
+            "[package]\nname = \"b\"\nversion = \"0.1.0\"\n\n[environment]\nsdk = \">=0.6.0\"\n",
+        )
+        .unwrap();
+        fs::write(
+            libs_a.join("pace.toml"),
+            "[package]\nname = \"a\"\nversion = \"0.1.0\"\n\n[environment]\nsdk = \">=0.6.0\"\n\n[dependencies]\nb = { path = \"../b\" }\n",
+        )
+        .unwrap();
+        fs::write(
+            app_dir.join("pace.toml"),
+            "[package]\nname = \"app\"\nversion = \"0.1.0\"\n\n[environment]\nsdk = \">=0.6.0\"\n\n[dependencies]\na = { path = \"../libs/a\" }\nb = { path = \"./../libs/b\" }\n",
+        )
+        .unwrap();
+
+        let toml = parse_manifest(&app_dir.join("pace.toml")).unwrap();
+        let mut resolver = DependencyResolver::new();
+        let lock = resolver.resolve_from_dir(&toml, &app_dir, true).await.unwrap();
+        assert_eq!(lock.packages["b"].source.as_deref(), Some("local+../libs/b"));
+        assert!(lock.packages.contains_key("a"));
+        assert_eq!(
+            app_dir.join("../libs/b").canonicalize().unwrap(),
+            libs_b.canonicalize().unwrap()
+        );
+        let _ = fs::remove_dir_all(&base);
     }
 }

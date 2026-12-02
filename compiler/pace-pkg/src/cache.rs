@@ -139,6 +139,14 @@ impl CacheManager {
         Ok(self.cache_dir.join(format!("{}-{}", name, version)))
     }
 
+    /// Returns `true` if `(name, version)` exists in the cache with a matching SHA-256 marker.
+    pub fn is_package_cached(&self, name: &str, version: &str, expected_sha256: &str) -> bool {
+        let Ok(pkg_dir) = self.try_get_package_path(name, version) else {
+            return false;
+        };
+        self.is_cached_valid(&pkg_dir, expected_sha256)
+    }
+
     fn is_cached_valid(&self, pkg_dir: &Path, expected_sha256: &str) -> bool {
         if !pkg_dir.is_dir() || !pkg_dir.join("pace.toml").is_file() {
             return false;

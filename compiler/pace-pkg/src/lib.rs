@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 pub mod cache;
 pub mod commands;
 pub mod resolve;
+pub mod semver_req;
 
 use std::collections::HashMap;
 
@@ -103,6 +104,95 @@ pub fn pace_home_dir() -> Result<PathBuf, String> {
         .ok_or_else(|| "Could not determine home directory (set HOME or PACE_HOME)".to_string())
 }
 
+fn write_if_missing(path: &Path, contents: &str, overwrite: bool) -> Result<(), String> {
+    if !overwrite && path.exists() {
+        return Ok(());
+    }
+    fs::write(path, contents).map_err(|e| format!("Failed to write {}: {}", path.display(), e))
+}
+
+fn write_project_files(
+    project_dir: &Path,
+    pkg_name: &str,
+    is_lib: bool,
+    overwrite: bool,
+) -> Result<(), String> {
+    fs::create_dir_all(project_dir.join("src"))
+        .map_err(|e| format!("Failed to create src directory: {}", e))?;
+    fs::create_dir_all(project_dir.join("tests"))
+        .map_err(|e| format!("Failed to create tests directory: {}", e))?;
+
+    let sdk = resolve::default_sdk_constraint();
+    let toml_content = if is_lib {
+        format!(
+            "[package]\nname = \"{}\"\nversion = \"0.1.0\"\ndescription = \"A pace package\"\nlicense = \"MIT\"\nauthors = [\"Your Name <you@example.com>\"]\nrepository = \"https://github.com/your/repo\"\n\n[environment]\nsdk = \"{}\"\n",
+            pkg_name, sdk
+        )
+    } else {
+        format!(
+            "[package]\nname = \"{}\"\nversion = \"0.1.0\"\n\n[environment]\nsdk = \"{}\"\n",
+            pkg_name, sdk
+        )
+    };
+
+    write_if_missing(&project_dir.join("pace.toml"), &toml_content, overwrite)?;
+    write_if_missing(
+        &project_dir.join(".gitignore"),
+        "/build\n/target\n/pace.lock\n/.pace\n",
+        overwrite,
+    )?;
+
+    let readme_content = if is_lib {
+        format!(
+            "# {}\n\nWelcome to your new Pace library!\n\n## Getting Started\n\nRun the test suite:\n\n```bash\npace test\n```\n",
+            pkg_name
+        )
+    } else {
+        format!(
+            "# {}\n\nWelcome to your new Pace project!\n\n## Getting Started\n\nRun the application:\n\n```bash\npace run\n```\n\nRun the test suite:\n\n```bash\npace test\n```\n",
+            pkg_name
+        )
+    };
+    write_if_missing(&project_dir.join("README.md"), &readme_content, overwrite)?;
+
+    if is_lib {
+        write_if_missing(
+            &project_dir.join("LICENSE"),
+            "MIT License\n\nCopyright (c) 2026 ...\n",
+            overwrite,
+        )?;
+        write_if_missing(
+            &project_dir.join("CHANGELOG.md"),
+            "# Changelog\n\n## [0.1.0] - Initial release\n",
+            overwrite,
+        )?;
+        write_if_missing(
+            &project_dir.join("src/lib.pace"),
+            "fn add(a: int, b: int) -> int {\n    return a + b\n}\n\nfn greet() {\n    println(\"⚡ Hello from your Pace library!\")\n}\n",
+            overwrite,
+        )?;
+        let test_content = format!(
+            "import {}\n\nfn main() {{\n    greet()\n    assert(add(2, 3) == 5, \"add(2, 3) should equal 5\")\n}}\n",
+            pkg_name
+        );
+        write_if_missing(&project_dir.join("tests/lib.test.pace"), &test_content, overwrite)?;
+    } else {
+        write_if_missing(
+            &project_dir.join("src/main.pace"),
+            "fn main() {\n    println(\"⚡ Pace is ready. Build something fast.\")\n}\n",
+            overwrite,
+        )?;
+        write_if_missing(
+            &project_dir.join("tests/main.test.pace"),
+            "fn main() {\n    assert(1 + 1 == 2, \"Sanity check\")\n}\n",
+            overwrite,
+        )?;
+    }
+
+    Ok(())
+}
+
+/// Creates a brand new Pace application or library package at `path`.
 pub fn scaffold_project(path: &str, is_lib: bool) -> Result<(), String> {
     let project_dir = Path::new(path);
     let pkg_name = project_dir
@@ -117,79 +207,29 @@ pub fn scaffold_project(path: &str, is_lib: bool) -> Result<(), String> {
         return Err(format!("Directory '{}' already exists", path));
     }
 
-    fs::create_dir_all(project_dir.join("src"))
-        .map_err(|e| format!("Failed to create src directory: {}", e))?;
-    fs::create_dir_all(project_dir.join("tests"))
-        .map_err(|e| format!("Failed to create tests directory: {}", e))?;
+    write_project_files(project_dir, pkg_name, is_lib, true)
+}
 
-    let toml_content = if is_lib {
-        format!(
-            "[package]\nname = \"{}\"\nversion = \"0.1.0\"\ndescription = \"A pace package\"\nlicense = \"MIT\"\nauthors = [\"Your Name <you@example.com>\"]\nrepository = \"https://github.com/your/repo\"\n\n[environment]\nsdk = \">=0.1.0\"\n",
-            pkg_name
-        )
-    } else {
-        format!(
-            "[package]\nname = \"{}\"\nversion = \"0.1.0\"\n\n[environment]\nsdk = \">=0.1.0\"\n",
-            pkg_name
-        )
-    };
-
-    fs::write(project_dir.join("pace.toml"), toml_content)
-        .map_err(|e| format!("Failed to write pace.toml: {}", e))?;
-
-    let gitignore_content = "/build\n/target\n/pace.lock\n/.pace\n";
-    fs::write(project_dir.join(".gitignore"), gitignore_content)
-        .map_err(|e| format!("Failed to write .gitignore: {}", e))?;
-
-    let readme_content = if is_lib {
-        format!(
-            "# {}\n\nWelcome to your new Pace library!\n\n## Getting Started\n\nRun the test suite:\n\n```bash\npace test\n```\n",
-            pkg_name
-        )
-    } else {
-        format!(
-            "# {}\n\nWelcome to your new Pace project!\n\n## Getting Started\n\nRun the application:\n\n```bash\npace run\n```\n\nRun the test suite:\n\n```bash\npace test\n```\n",
-            pkg_name
-        )
-    };
-    fs::write(project_dir.join("README.md"), readme_content)
-        .map_err(|e| format!("Failed to write README.md: {}", e))?;
-
-    if is_lib {
-        fs::write(
-            project_dir.join("LICENSE"),
-            "MIT License\n\nCopyright (c) 2026 ...\n",
-        )
-        .map_err(|e| format!("Failed to write LICENSE: {}", e))?;
-        fs::write(
-            project_dir.join("CHANGELOG.md"),
-            "# Changelog\n\n## [0.1.0] - Initial release\n",
-        )
-        .map_err(|e| format!("Failed to write CHANGELOG.md: {}", e))?;
-
-        let lib_content = "fn add(a: int, b: int) -> int {\n    return a + b\n}\n\nfn greet() {\n    println(\"⚡ Hello from your Pace library!\")\n}\n";
-        fs::write(project_dir.join("src/lib.pace"), lib_content)
-            .map_err(|e| format!("Failed to write src/lib.pace: {}", e))?;
-
-        let test_content = format!(
-            "import {}\n\nfn main() {{\n    greet()\n    assert(add(2, 3) == 5, \"add(2, 3) should equal 5\")\n}}\n",
-            pkg_name
-        );
-        fs::write(project_dir.join("tests/lib.test.pace"), test_content)
-            .map_err(|e| format!("Failed to write tests/lib.test.pace: {}", e))?;
-    } else {
-        let main_content =
-            "fn main() {\n    println(\"⚡ Pace is ready. Build something fast.\")\n}\n";
-        fs::write(project_dir.join("src/main.pace"), main_content)
-            .map_err(|e| format!("Failed to write src/main.pace: {}", e))?;
-
-        let test_content =
-            "fn main() {\n    assert(1 + 1 == 2, \"Sanity check\")\n}\n";
-        fs::write(project_dir.join("tests/main.test.pace"), test_content)
-            .map_err(|e| format!("Failed to write tests/main.test.pace: {}", e))?;
+/// Initializes an existing directory as a Pace application or library package without overwriting existing files.
+pub fn init_project(dir: &Path, name_override: Option<&str>, is_lib: bool) -> Result<String, String> {
+    if dir.join("pace.toml").exists() {
+        return Err("pace.toml already exists in this directory".to_string());
     }
 
-    Ok(())
+    let derived_name = if let Some(explicit) = name_override {
+        explicit.to_string()
+    } else {
+        let canonical = dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf());
+        canonical
+            .file_name()
+            .and_then(|s| s.to_str())
+            .ok_or("Could not infer package name from directory")?
+            .to_string()
+    };
+
+    validate_package_name(&derived_name)?;
+    write_project_files(dir, &derived_name, is_lib, false)?;
+    Ok(derived_name)
 }
 
 pub fn find_manifest(current_dir: &Path) -> Option<PathBuf> {
@@ -229,6 +269,9 @@ mod tests {
         assert!(temp_dir.join("tests/main.test.pace").exists());
         assert!(temp_dir.join("README.md").exists());
 
+        let parsed = parse_manifest(&temp_dir.join("pace.toml")).unwrap();
+        assert_eq!(parsed.environment.sdk, resolve::default_sdk_constraint());
+
         let _ = fs::remove_dir_all(&temp_dir);
     }
 
@@ -245,6 +288,40 @@ mod tests {
         assert!(temp_dir.join("tests/lib.test.pace").exists());
         assert!(temp_dir.join("LICENSE").exists());
         assert!(temp_dir.join("CHANGELOG.md").exists());
+
+        let parsed = parse_manifest(&temp_dir.join("pace.toml")).unwrap();
+        assert_eq!(parsed.environment.sdk, resolve::default_sdk_constraint());
+
+        let _ = fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn test_init_project_preserves_existing_files_and_sets_sdk() {
+        let temp_dir =
+            std::env::temp_dir().join(format!("pace_init_proj_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&temp_dir);
+        fs::create_dir_all(temp_dir.join("src")).unwrap();
+        fs::write(temp_dir.join("README.md"), "# Custom\n").unwrap();
+        fs::write(temp_dir.join("src/main.pace"), "fn main() {}\n").unwrap();
+
+        let pkg_name = init_project(&temp_dir, Some("custom_app"), false).unwrap();
+        assert_eq!(pkg_name, "custom_app");
+
+        let parsed = parse_manifest(&temp_dir.join("pace.toml")).unwrap();
+        assert_eq!(parsed.package.name, "custom_app");
+        assert_eq!(parsed.environment.sdk, resolve::default_sdk_constraint());
+        assert_eq!(
+            fs::read_to_string(temp_dir.join("README.md")).unwrap(),
+            "# Custom\n"
+        );
+        assert_eq!(
+            fs::read_to_string(temp_dir.join("src/main.pace")).unwrap(),
+            "fn main() {}\n"
+        );
+        assert!(temp_dir.join("tests/main.test.pace").exists());
+
+        // Re-initializing once pace.toml exists should error
+        assert!(init_project(&temp_dir, None, false).is_err());
 
         let _ = fs::remove_dir_all(&temp_dir);
     }
