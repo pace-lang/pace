@@ -1030,7 +1030,7 @@ mod tests {
 
     #[test]
     fn test_negative_compile_error_suite() {
-        let neg_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/negative");
+        let neg_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../test/negative");
         let mut files = Vec::new();
         collect_pace_files_recursive(&neg_dir, &mut files);
         assert!(
@@ -1120,7 +1120,7 @@ mod tests {
 
     #[test]
     fn test_fmt_roundtrip_all_tests() {
-        let tests_root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests");
+        let tests_root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../test");
         let mut files = Vec::new();
         for sub in ["corelib", "language", "runtime"] {
             collect_pace_files_recursive(&tests_root.join(sub), &mut files);
