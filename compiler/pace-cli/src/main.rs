@@ -229,6 +229,7 @@ async fn execute_build_or_run(
                 check_target_file: Some(&abs_p),
                 allow_missing_main: file_name.is_some_and(|n| n != "main.pace"),
                 cache_dir: None,
+                run_args: &[],
             });
         }
 
@@ -247,6 +248,7 @@ async fn execute_build_or_run(
             check_target_file: None,
             allow_missing_main: false,
             cache_dir: None,
+            run_args: &[],
         })
     } else {
         let (root, project_name) = get_project_info()?;
@@ -283,6 +285,7 @@ async fn execute_build_or_run(
             check_target_file: None,
             allow_missing_main: false,
             cache_dir: None,
+            run_args: &[],
         })
     }
 }
@@ -584,6 +587,7 @@ async fn execute_test(
                     check_target_file: None,
                     allow_missing_main: false,
                     cache_dir: Some(&test_cache),
+                    run_args: &[],
                 })
             })
             .await

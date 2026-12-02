@@ -652,6 +652,7 @@ pub struct CompileOptions<'a> {
     pub check_target_file: Option<&'a Path>,
     pub allow_missing_main: bool,
     pub cache_dir: Option<&'a Path>,
+    pub run_args: &'a [String],
 }
 
 fn hex_digest(h: Sha256) -> String {
@@ -676,10 +677,14 @@ fn shared_runtime_dir() -> Result<&'static PathBuf, String> {
         fs::create_dir_all(&dir)
             .map_err(|e| format!("Failed to create shared runtime dir: {}", e))?;
         let pid = std::process::id();
-        for (name, bytes) in [
+        let mut runtime_files = vec![
             ("libpace_rt.a", RUNTIME_LIB),
             ("pace_runtime.h", RUNTIME_HEADER),
-        ] {
+        ];
+        if cfg!(windows) {
+            runtime_files.push(("pace_rt.lib", RUNTIME_LIB));
+        }
+        for (name, bytes) in runtime_files {
             let target = dir.join(name);
             if !target.is_file() {
                 let tmp = dir.join(format!("{}.tmp.{}", name, pid));
@@ -713,9 +718,166 @@ fn compute_compile_cache_key(
     hex_digest(h)[..24].to_string()
 }
 
-fn run_compiled_binary(bin_file: &Path, capture_output: bool) -> Result<String, String> {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CompilerKind {
+    GnuLike,
+    Msvc,
+}
+
+fn compiler_kind_for(executable: &Path) -> CompilerKind {
+    let stem = executable
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    if matches!(stem.as_str(), "cl" | "clang-cl") {
+        CompilerKind::Msvc
+    } else {
+        CompilerKind::GnuLike
+    }
+}
+
+fn find_executable_in_path(
+    candidate: &str,
+    path_var: Option<&std::ffi::OsStr>,
+    is_windows: bool,
+) -> Option<PathBuf> {
+    if candidate.contains('/') || candidate.contains('\\') {
+        let p = PathBuf::from(candidate);
+        if p.is_file() {
+            return Some(p);
+        }
+        if is_windows && !candidate.to_ascii_lowercase().ends_with(".exe") {
+            let with_exe = PathBuf::from(format!("{}.exe", candidate));
+            if with_exe.is_file() {
+                return Some(with_exe);
+            }
+        }
+        return None;
+    }
+
+    let path_var = path_var?;
+    for dir in std::env::split_paths(path_var) {
+        let direct = dir.join(candidate);
+        if direct.is_file() {
+            return Some(direct);
+        }
+        if is_windows && !candidate.to_ascii_lowercase().ends_with(".exe") {
+            let with_exe = dir.join(format!("{}.exe", candidate));
+            if with_exe.is_file() {
+                return Some(with_exe);
+            }
+        }
+    }
+    None
+}
+
+fn resolve_c_compiler_with(
+    cc_env: Option<&str>,
+    path_var: Option<&std::ffi::OsStr>,
+    is_windows: bool,
+    is_msvc_env: bool,
+) -> Result<(PathBuf, CompilerKind), String> {
+    if let Some(cc) = cc_env.map(str::trim).filter(|s| !s.is_empty()) {
+        if let Some(found) = find_executable_in_path(cc, path_var, is_windows) {
+            let kind = compiler_kind_for(&found);
+            return Ok((found, kind));
+        }
+        return Err(format!(
+            "C compiler '{}' specified by CC was not found",
+            cc
+        ));
+    }
+
+    let candidates: &[&str] = if is_windows && is_msvc_env {
+        &["cl.exe", "clang-cl.exe", "clang.exe", "cc.exe", "gcc.exe"]
+    } else if is_windows {
+        &["cc.exe", "gcc.exe", "clang.exe", "cl.exe"]
+    } else {
+        &["cc", "clang", "gcc"]
+    };
+
+    for candidate in candidates {
+        if let Some(found) = find_executable_in_path(candidate, path_var, is_windows) {
+            let kind = compiler_kind_for(&found);
+            return Ok((found, kind));
+        }
+    }
+
+    Err(format!(
+        "No C compiler found in PATH (tried: {}). Set CC or install a C compiler.",
+        candidates.join(", ")
+    ))
+}
+
+fn resolve_c_compiler() -> Result<(PathBuf, CompilerKind), String> {
+    let cc_env = std::env::var("CC").ok();
+    let path_var = std::env::var_os("PATH");
+    resolve_c_compiler_with(
+        cc_env.as_deref(),
+        path_var.as_deref(),
+        cfg!(windows),
+        cfg!(target_env = "msvc"),
+    )
+}
+
+fn build_c_compile_command(
+    compiler: &Path,
+    kind: CompilerKind,
+    c_file: &Path,
+    bin_file: &Path,
+    runtime_dir: &Path,
+    release: bool,
+    is_windows: bool,
+) -> Command {
+    let mut cmd = Command::new(compiler);
+    match kind {
+        CompilerKind::Msvc => {
+            cmd.arg("/nologo").arg("/std:c11");
+            if release {
+                cmd.arg("/O2");
+            } else {
+                cmd.arg("/Od");
+            }
+            let obj_file = c_file.with_extension("obj");
+            cmd.arg(format!("/I{}", runtime_dir.display()))
+                .arg(c_file)
+                .arg(format!("/Fo:{}", obj_file.display()))
+                .arg(format!("/Fe:{}", bin_file.display()))
+                .arg("/link")
+                .arg(runtime_dir.join("pace_rt.lib"))
+                .arg("kernel32.lib")
+                .arg("advapi32.lib")
+                .arg("bcrypt.lib");
+        }
+        CompilerKind::GnuLike => {
+            if release {
+                cmd.arg("-O3");
+            } else {
+                cmd.arg("-O0").arg("-pipe");
+            }
+            cmd.arg(format!("-I{}", runtime_dir.display()))
+                .arg(c_file)
+                .arg("-L")
+                .arg(runtime_dir)
+                .arg("-lpace_rt");
+            if !is_windows {
+                cmd.arg("-lpthread").arg("-lm");
+            }
+            cmd.arg("-o").arg(bin_file);
+        }
+    }
+    cmd
+}
+
+fn run_compiled_binary(
+    bin_file: &Path,
+    args: &[String],
+    capture_output: bool,
+) -> Result<String, String> {
     if capture_output {
         let output = Command::new(bin_file)
+            .args(args)
             .output()
             .map_err(|e| format!("Failed to run executable: {}", e))?;
         let stdout = String::from_utf8_lossy(&output.stdout).to_string();
@@ -739,6 +901,7 @@ fn run_compiled_binary(bin_file: &Path, capture_output: bool) -> Result<String, 
         Ok(stdout)
     } else {
         let run_status = Command::new(bin_file)
+            .args(args)
             .status()
             .map_err(|e| format!("Failed to run executable: {}", e))?;
         if !run_status.success() {
@@ -813,16 +976,17 @@ pub fn compile_and_capture(opts: CompileOptions) -> Result<String, String> {
         return Err("Compilation failed due to syntax errors".to_string());
     }
 
+    let exe_suffix = std::env::consts::EXE_SUFFIX;
     let cache_key = opts
         .cache_dir
         .filter(|_| !opts.check_only && !effective_is_lib)
         .map(|_| compute_compile_cache_key(&source_map, opts.release, cfg!(windows)));
     if let (Some(cache_dir), Some(key)) = (opts.cache_dir, cache_key.as_ref()) {
-        let cached_bin = cache_dir.join(key);
+        let cached_bin = cache_dir.join(format!("{}{}", key, exe_suffix));
         let ok_marker = cache_dir.join(format!("{}.ok", key));
         if cached_bin.is_file() && ok_marker.is_file() {
             if opts.run {
-                return run_compiled_binary(&cached_bin, opts.capture_output);
+                return run_compiled_binary(&cached_bin, opts.run_args, opts.capture_output);
             }
             return Ok(String::new());
         }
@@ -897,38 +1061,39 @@ pub fn compile_and_capture(opts: CompileOptions) -> Result<String, String> {
     let (bin_file, cache_target) = if let (Some(cache_dir), Some(key)) = (opts.cache_dir, cache_key) {
         fs::create_dir_all(cache_dir)
             .map_err(|e| format!("Failed to create test cache dir: {}", e))?;
-        let final_bin = cache_dir.join(&key);
-        let tmp_bin = cache_dir.join(format!("{}.tmp.{}", key, std::process::id()));
+        let final_bin = cache_dir.join(format!("{}{}", key, exe_suffix));
+        let tmp_bin = cache_dir.join(format!("{}.tmp.{}{}", key, std::process::id(), exe_suffix));
         (tmp_bin, Some((final_bin, cache_dir.join(format!("{}.ok", key)), had_warnings)))
     } else {
-        (opts.output_dir.join(opts.output_name), None)
+        (
+            opts.output_dir
+                .join(format!("{}{}", opts.output_name, exe_suffix)),
+            None,
+        )
     };
 
     let runtime_dir = shared_runtime_dir()?;
+    let (compiler, compiler_kind) = resolve_c_compiler()?;
 
-    let mut gcc_cmd = Command::new("gcc");
-    if opts.release {
-        gcc_cmd.arg("-O3");
-    } else {
-        gcc_cmd.arg("-O0").arg("-pipe");
-    }
-
-    let status = gcc_cmd
-        .arg(format!("-I{}", runtime_dir.display()))
-        .arg(&c_file)
-        .arg("-L")
-        .arg(runtime_dir)
-        .arg("-lpace_rt")
-        .arg("-lpthread")
-        .arg("-lm")
-        .arg("-o")
-        .arg(&bin_file)
+    let mut c_cmd = build_c_compile_command(
+        &compiler,
+        compiler_kind,
+        &c_file,
+        &bin_file,
+        runtime_dir,
+        opts.release,
+        cfg!(windows),
+    );
+    let status = c_cmd
         .status()
-        .map_err(|e| format!("Failed to invoke gcc: {}", e))?;
+        .map_err(|e| format!("Failed to invoke C compiler '{}': {}", compiler.display(), e))?;
 
     if !status.success() {
         let _ = fs::remove_file(&bin_file);
-        return Err("GCC compilation failed".to_string());
+        return Err(format!(
+            "C compilation failed ({})",
+            compiler.display()
+        ));
     }
 
     let final_bin = if let Some((target_bin, ok_marker, has_warn)) = cache_target {
@@ -946,12 +1111,15 @@ pub fn compile_and_capture(opts: CompileOptions) -> Result<String, String> {
 
     if !opts.run {
         let file_name = opts.file_path.file_name().unwrap_or_default().to_string_lossy();
-        let bin_name = final_bin.file_name().unwrap_or_default().to_string_lossy();
-        println!("build {} into ./build/{}", file_name, bin_name);
+        let display_bin = std::env::current_dir()
+            .ok()
+            .and_then(|cwd| final_bin.strip_prefix(&cwd).ok().map(|p| p.to_path_buf()))
+            .unwrap_or_else(|| final_bin.clone());
+        println!("build {} into {}", file_name, display_bin.display());
     }
 
     if opts.run {
-        return run_compiled_binary(&final_bin, opts.capture_output);
+        return run_compiled_binary(&final_bin, opts.run_args, opts.capture_output);
     }
 
     Ok(String::new())
@@ -1274,6 +1442,91 @@ mod tests {
         let mut tc2 = TypeChecker::new();
         hir2.resolve_traits(&mut tc2.reporter);
         tc2.check_program(&hir2).unwrap();
+
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn test_resolve_c_compiler_and_build_commands() {
+        let base = std::env::temp_dir().join(format!("pace_cc_resolve_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let dir1 = base.join("bin1");
+        let dir2 = base.join("bin2");
+        fs::create_dir_all(&dir1).unwrap();
+        fs::create_dir_all(&dir2).unwrap();
+
+        fs::write(dir1.join("gcc"), "").unwrap();
+        fs::write(dir2.join("cc"), "").unwrap();
+        fs::write(dir2.join("clang"), "").unwrap();
+        fs::write(dir2.join("cl.exe"), "").unwrap();
+
+        let path_var = std::env::join_paths([&dir1, &dir2]).unwrap();
+
+        // Unix prefers cc -> clang -> gcc even if gcc is earlier in PATH
+        let (cc_path, cc_kind) =
+            resolve_c_compiler_with(None, Some(path_var.as_os_str()), false, false).unwrap();
+        assert_eq!(cc_path, dir2.join("cc"));
+        assert_eq!(cc_kind, CompilerKind::GnuLike);
+
+        // Windows MSVC prefers cl.exe over clang/gcc
+        let (msvc_path, msvc_kind) =
+            resolve_c_compiler_with(None, Some(path_var.as_os_str()), true, true).unwrap();
+        assert_eq!(msvc_path, dir2.join("cl.exe"));
+        assert_eq!(msvc_kind, CompilerKind::Msvc);
+
+        // Explicit CC override wins
+        let (override_path, override_kind) =
+            resolve_c_compiler_with(Some("clang"), Some(path_var.as_os_str()), false, false)
+                .unwrap();
+        assert_eq!(override_path, dir2.join("clang"));
+        assert_eq!(override_kind, CompilerKind::GnuLike);
+
+        // Invalid CC returns an explicit error
+        assert!(
+            resolve_c_compiler_with(Some("missing-cc"), Some(path_var.as_os_str()), false, false)
+                .is_err()
+        );
+
+        let rt_dir = base.join("rt");
+        let c_file = base.join("out/app.c");
+        let msvc_bin = base.join("out/app.exe");
+        let msvc_cmd = build_c_compile_command(
+            &msvc_path,
+            CompilerKind::Msvc,
+            &c_file,
+            &msvc_bin,
+            &rt_dir,
+            true,
+            true,
+        );
+        let msvc_args: Vec<String> = msvc_cmd
+            .get_args()
+            .map(|a| a.to_string_lossy().to_string())
+            .collect();
+        assert!(msvc_args.contains(&"/nologo".to_string()));
+        assert!(msvc_args.contains(&"/O2".to_string()));
+        assert!(msvc_args.iter().any(|a| a.starts_with("/Fo:") && a.ends_with("app.obj")));
+        assert!(msvc_args.iter().any(|a| a.starts_with("/Fe:") && a.ends_with("app.exe")));
+        assert!(!msvc_args.contains(&"-lpthread".to_string()));
+
+        let unix_bin = base.join("out/app");
+        let gnu_cmd = build_c_compile_command(
+            &cc_path,
+            CompilerKind::GnuLike,
+            &c_file,
+            &unix_bin,
+            &rt_dir,
+            false,
+            false,
+        );
+        let gnu_args: Vec<String> = gnu_cmd
+            .get_args()
+            .map(|a| a.to_string_lossy().to_string())
+            .collect();
+        assert!(gnu_args.contains(&"-O0".to_string()));
+        assert!(gnu_args.contains(&"-pipe".to_string()));
+        assert!(gnu_args.contains(&"-lpthread".to_string()));
+        assert!(gnu_args.contains(&"-lm".to_string()));
 
         let _ = fs::remove_dir_all(&base);
     }
