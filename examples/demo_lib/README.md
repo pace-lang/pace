@@ -6,7 +6,7 @@ A sample Pace library package demonstrating modular code organization, generic c
 
 - **Math Utilities**: Pure functions (`add`, `multiply`) with type-safe parameters.
 - **Generic Box Container**: `Box<T>` class with generic type parameters (`T`), encapsulation, and `get()`/`set()` methods.
-- **Native Testing**: Comprehensive unit tests in `tests/` using Pace's built-in `assert()` and the `pace test` runner.
+- **Native Testing**: Comprehensive unit tests in `test/` using Pace's built-in `assert()` and the `pace test` runner.
 
 ## Directory Structure
 
@@ -15,8 +15,8 @@ demo_lib/
 ├── pace.toml          # Package manifest
 ├── src/
 │   └── lib.pace       # Library exports (functions, Box<T>)
-└── tests/
-    └── lib.test.pace  # Unit tests using assert(...)
+└── test/
+    └── lib.pace       # Unit tests using assert(...)
 ```
 
 ## Running Tests

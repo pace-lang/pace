@@ -9,7 +9,7 @@ An end-to-end showcase application demonstrating core Pace language capabilities
 - **Object-Oriented Programming**: Struct value semantics, class reference semantics, and single inheritance.
 - **Generics**: Generic functions, classes, and monomorphization.
 - **Concurrency**: `async`/`await` fibers and multi-threaded actors.
-- **Native Testing**: Test suites in `tests/*.test.pace` validating collections and types with `assert()`.
+- **Native Testing**: Test suites in `test/*.pace` validating collections and types with `assert()`.
 
 ## Directory Structure
 
@@ -21,9 +21,9 @@ demo_app/
 │   ├── collections.pace
 │   ├── structs_classes.pace
 │   └── ...
-└── tests/
-    ├── collections.test.pace  # Tests for List and Map collections
-    └── types.test.pace        # Tests for Structs, Classes, and Inheritance
+└── test/
+    ├── collections.pace  # Tests for List and Map collections
+    └── types.pace        # Tests for Structs, Classes, and Inheritance
 ```
 
 ## Running the Application
