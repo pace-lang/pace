@@ -57,6 +57,9 @@ enum Commands {
         /// Run with release optimizations enabled
         #[arg(long)]
         release: bool,
+        /// Arguments passed to the executed Pace program (after `--`)
+        #[arg(last = true, allow_hyphen_values = true)]
+        args: Vec<String>,
     },
     /// Run test files inside `test/`
     Test {
@@ -189,6 +192,7 @@ async fn execute_build_or_run(
     run: bool,
     check: bool,
     release: bool,
+    run_args: &[String],
 ) -> Result<(), String> {
     if let Some(f) = file {
         let p = PathBuf::from(&f);
@@ -197,58 +201,59 @@ async fn execute_build_or_run(
             .and_then(|s| s.to_str())
             .ok_or("Invalid file name")?
             .to_string();
-        if check {
-            let abs_p = if p.is_absolute() {
-                p.clone()
-            } else {
-                env::current_dir()
-                    .map_err(|_| "Failed to get current directory")?
-                    .join(&p)
-            };
-            let (pkg_root, deps) = if let Some(manifest_path) = pace_pkg::find_manifest(&abs_p)
-                && let Some(root) = manifest_path.parent()
-            {
-                let root = root.to_path_buf();
-                let deps = resolve_package_deps_for_root(&root, false, true).await?;
-                (Some(root), deps)
-            } else {
-                (None, std::collections::HashMap::new())
-            };
-            let file_name = abs_p.file_name().and_then(|n| n.to_str());
-            return pace_driver::compile_file(pace_driver::CompileOptions {
-                file_path: &abs_p,
-                output_dir: Path::new("."),
-                output_name: &name,
-                run: false,
-                check_only: true,
-                release,
-                dependencies: &deps,
-                is_lib: file_name == Some("lib.pace"),
-                capture_output: false,
-                workspace_root: pkg_root.as_deref(),
-                check_target_file: Some(&abs_p),
-                allow_missing_main: file_name.is_some_and(|n| n != "main.pace"),
-                cache_dir: None,
-                run_args: &[],
-            });
-        }
+        let cwd = env::current_dir().map_err(|_| "Failed to get current directory")?;
+        let abs_p = if p.is_absolute() {
+            p.clone()
+        } else {
+            cwd.join(&p)
+        };
+        let (pkg_root, deps) = if let Some(manifest_path) = pace_pkg::find_manifest(&abs_p)
+            && let Some(root) = manifest_path.parent()
+        {
+            let root = root.to_path_buf();
+            let include_dev = check || pace_driver::is_in_test_dir(&abs_p);
+            let deps = resolve_package_deps_for_root(&root, !check, include_dev).await?;
+            (Some(root), deps)
+        } else {
+            (None, std::collections::HashMap::new())
+        };
 
-        let empty_deps = std::collections::HashMap::new();
+        let mut _temp_run_guard = None;
+        let output_dir = if check {
+            PathBuf::from(".")
+        } else if run {
+            let tmp = std::env::temp_dir().join(format!("pace-run-{}", std::process::id()));
+            let _ = fs::create_dir_all(&tmp);
+            let tmp_clone = tmp.clone();
+            _temp_run_guard = Some(std::mem::DropGuard::new(tmp_clone, |dir| {
+                let _ = fs::remove_dir_all(&dir);
+            }));
+            tmp
+        } else if let Some(root) = &pkg_root {
+            root.join("build")
+        } else {
+            cwd.join("build")
+        };
+
+        let file_name = abs_p.file_name().and_then(|n| n.to_str());
+        let is_lib = file_name == Some("lib.pace");
+        let allow_missing_main = check && file_name.is_some_and(|n| n != "main.pace");
+
         pace_driver::compile_file(pace_driver::CompileOptions {
-            file_path: &p,
-            output_dir: Path::new("."),
+            file_path: &abs_p,
+            output_dir: &output_dir,
             output_name: &name,
             run,
-            check_only: false,
+            check_only: check,
             release,
-            dependencies: &empty_deps,
-            is_lib: false,
+            dependencies: &deps,
+            is_lib,
             capture_output: false,
-            workspace_root: None,
-            check_target_file: None,
-            allow_missing_main: false,
+            workspace_root: pkg_root.as_deref(),
+            check_target_file: if check { Some(abs_p.as_path()) } else { None },
+            allow_missing_main,
             cache_dir: None,
-            run_args: &[],
+            run_args,
         })
     } else {
         let (root, project_name) = get_project_info()?;
@@ -285,7 +290,7 @@ async fn execute_build_or_run(
             check_target_file: None,
             allow_missing_main: false,
             cache_dir: None,
-            run_args: &[],
+            run_args,
         })
     }
 }
@@ -659,6 +664,43 @@ async fn execute_test(
     }
 }
 
+fn execute_upgrade() -> Result<(), String> {
+    println!("Upgrading Pace toolchain from GitHub...");
+    #[cfg(windows)]
+    let status = {
+        let ps_cmd =
+            "irm https://raw.githubusercontent.com/pace-lang/pace/main/installer/install.ps1 | iex";
+        Command::new("powershell")
+            .args([
+                "-NoProfile",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-Command",
+                ps_cmd,
+            ])
+            .status()
+            .or_else(|_| {
+                Command::new("pwsh")
+                    .args(["-NoProfile", "-Command", ps_cmd])
+                    .status()
+            })
+            .map_err(|e| format!("Failed to invoke PowerShell for upgrade: {}", e))?
+    };
+    #[cfg(not(windows))]
+    let status = Command::new("sh")
+        .arg("-c")
+        .arg("curl -fsSL https://raw.githubusercontent.com/pace-lang/pace/main/installer/install.sh | sh")
+        .status()
+        .map_err(|e| format!("Failed to invoke sh for upgrade: {}", e))?;
+
+    if status.success() {
+        println!("Upgrade complete!");
+        Ok(())
+    } else {
+        Err("Upgrade failed.".to_string())
+    }
+}
+
 fn fatal_exit(err: impl std::fmt::Display) -> ! {
     eprintln!("{}", err);
     std::process::exit(1);
@@ -685,17 +727,21 @@ async fn main() {
             }
         }
         Commands::Build { file, debug } => {
-            if let Err(e) = execute_build_or_run(file, false, false, !debug).await {
+            if let Err(e) = execute_build_or_run(file, false, false, !debug, &[]).await {
                 fatal_exit(e);
             }
         }
         Commands::Check { file } => {
-            if let Err(e) = execute_build_or_run(file, false, true, false).await {
+            if let Err(e) = execute_build_or_run(file, false, true, false, &[]).await {
                 fatal_exit(e);
             }
         }
-        Commands::Run { file, release } => {
-            if let Err(e) = execute_build_or_run(file, true, false, release).await {
+        Commands::Run {
+            file,
+            release,
+            args,
+        } => {
+            if let Err(e) = execute_build_or_run(file, true, false, release, &args).await {
                 fatal_exit(e);
             }
         }
@@ -713,16 +759,8 @@ async fn main() {
             println!("pace version {}", env!("CARGO_PKG_VERSION"));
         }
         Commands::Upgrade => {
-            println!("Upgrading Pace toolchain from GitHub...");
-            let status = Command::new("sh")
-                .arg("-c")
-                .arg("curl -sSf https://raw.githubusercontent.com/pace-lang/pace/main/installer/install.sh | sh")
-                .status()
-                .expect("Failed to run upgrade script");
-            if status.success() {
-                println!("Upgrade complete!");
-            } else {
-                fatal_exit("Upgrade failed.");
+            if let Err(e) = execute_upgrade() {
+                fatal_exit(e);
             }
         }
         Commands::Fmt { file, stdout } => {
@@ -773,7 +811,7 @@ async fn main() {
         }
         Commands::Publish { dry_run } => {
             println!("Verifying package build and tests before publishing...");
-            if let Err(e) = execute_build_or_run(None, false, false, true).await {
+            if let Err(e) = execute_build_or_run(None, false, false, true, &[]).await {
                 fatal_exit(format!("Pre-publish build verification failed: {}", e));
             }
             if let Ok((root, _)) = get_project_info() {
@@ -914,5 +952,38 @@ mod tests {
         assert_eq!(direct, vec![bench]);
 
         let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn test_cli_run_args_forwarding_parsing() {
+        let cli1 = Cli::try_parse_from(["pace", "run", "--", "-v", "--name", "pace"]).unwrap();
+        match cli1.command {
+            Commands::Run {
+                file,
+                release,
+                args,
+            } => {
+                assert_eq!(file, None);
+                assert!(!release);
+                assert_eq!(args, vec!["-v", "--name", "pace"]);
+            }
+            _ => panic!("expected Run"),
+        }
+
+        let cli2 =
+            Cli::try_parse_from(["pace", "run", "script.pace", "--release", "--", "a1", "--flag"])
+                .unwrap();
+        match cli2.command {
+            Commands::Run {
+                file,
+                release,
+                args,
+            } => {
+                assert_eq!(file.as_deref(), Some("script.pace"));
+                assert!(release);
+                assert_eq!(args, vec!["a1", "--flag"]);
+            }
+            _ => panic!("expected Run"),
+        }
     }
 }

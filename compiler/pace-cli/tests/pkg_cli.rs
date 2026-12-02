@@ -157,3 +157,87 @@ fn test_cli_new_lib_init_and_pkg_commands_e2e() {
 
     let _ = fs::remove_dir_all(&base);
 }
+
+#[test]
+fn test_cli_run_args_build_file_and_cc_override() {
+    let base = std::env::temp_dir().join(format!("pace_cli_run_args_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&base);
+    fs::create_dir_all(&base).unwrap();
+
+    assert!(run_pace(&base, &["new", "--lib", "my_lib"]).status.success());
+    assert!(run_pace(&base, &["new", "my_app"]).status.success());
+
+    let app_dir = base.join("my_app");
+    assert!(
+        run_pace(&app_dir, &["add", "my_lib", "--path", "../my_lib"])
+            .status
+            .success()
+    );
+
+    fs::write(
+        app_dir.join("src/main.pace"),
+        "import process\nfn main() {\n    for a in args() {\n        println(a)\n    }\n}\n",
+    )
+    .unwrap();
+    fs::write(
+        app_dir.join("src/extra.pace"),
+        "import my_lib\nimport process\nfn main() {\n    println(add(20, 22))\n    for a in args() {\n        println(a)\n    }\n}\n",
+    )
+    .unwrap();
+
+    // 1. `pace build src/extra.pace` resolves pace.toml deps and writes into build/ without polluting CWD
+    let build_file_out = run_pace(&app_dir, &["build", "src/extra.pace"]);
+    assert!(
+        build_file_out.status.success(),
+        "pace build src/extra.pace failed: {}",
+        String::from_utf8_lossy(&build_file_out.stderr)
+    );
+    assert!(
+        app_dir
+            .join("build")
+            .join(format!("extra{}", std::env::consts::EXE_SUFFIX))
+            .is_file()
+    );
+    assert!(!app_dir.join("extra.c").exists());
+    assert!(!app_dir.join(format!("extra{}", std::env::consts::EXE_SUFFIX)).exists());
+
+    // 2. `pace run src/extra.pace -- --flag hello` forwards args and does not pollute CWD
+    let run_file_out = run_pace(&app_dir, &["run", "src/extra.pace", "--", "--flag", "hello"]);
+    let run_file_stdout = String::from_utf8_lossy(&run_file_out.stdout);
+    assert!(
+        run_file_out.status.success(),
+        "pace run src/extra.pace failed: {}",
+        String::from_utf8_lossy(&run_file_out.stderr)
+    );
+    assert!(run_file_stdout.contains("42"));
+    assert!(run_file_stdout.contains("--flag"));
+    assert!(run_file_stdout.contains("hello"));
+    assert!(!app_dir.join("extra.c").exists());
+
+    // 3. `pace run -- --pkg-arg` forwards args to package main
+    let run_pkg_out = run_pace(&app_dir, &["run", "--", "--pkg-arg"]);
+    let run_pkg_stdout = String::from_utf8_lossy(&run_pkg_out.stdout);
+    assert!(
+        run_pkg_out.status.success(),
+        "pace run -- failed: {}",
+        String::from_utf8_lossy(&run_pkg_out.stderr)
+    );
+    assert!(run_pkg_stdout.contains("--pkg-arg"));
+
+    // 4. `CC` override is honored and missing compiler reports clear error
+    let bad_cc_out = Command::new(env!("CARGO_BIN_EXE_pace"))
+        .current_dir(&app_dir)
+        .env("CC", "pace-nonexistent-cc-12345")
+        .args(["build"])
+        .output()
+        .unwrap();
+    assert!(!bad_cc_out.status.success());
+    let bad_cc_err = String::from_utf8_lossy(&bad_cc_out.stderr);
+    assert!(
+        bad_cc_err.contains("pace-nonexistent-cc-12345"),
+        "expected missing CC error, got: {}",
+        bad_cc_err
+    );
+
+    let _ = fs::remove_dir_all(&base);
+}
