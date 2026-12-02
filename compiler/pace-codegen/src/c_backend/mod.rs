@@ -133,6 +133,56 @@ impl CGenerator {
             self.output.push_str("};\n\n");
         }
 
+        // Forward declarations and equality helpers for structs & enums
+        for id in program.struct_defs.keys() {
+            self.output.push_str(&format!(
+                "static int pace_eq_struct_{}(struct pace_{} a, struct pace_{} b);\n",
+                id.0, id.0, id.0
+            ));
+        }
+        for id in program.enum_defs.keys() {
+            self.output.push_str(&format!(
+                "static int pace_eq_enum_{}(struct pace_{} a, struct pace_{} b);\n",
+                id.0, id.0, id.0
+            ));
+        }
+        for (id, fields) in &program.struct_defs {
+            self.output.push_str(&format!(
+                "static int pace_eq_struct_{}(struct pace_{} a, struct pace_{} b) {{\n",
+                id.0, id.0, id.0
+            ));
+            for f in fields {
+                let lhs = format!("a.{}", f.name);
+                let rhs = format!("b.{}", f.name);
+                let eq_expr = self.emit_value_eq_expr(&f.ty, &lhs, &rhs);
+                self.output
+                    .push_str(&format!("    if (!({})) return 0;\n", eq_expr));
+            }
+            self.output.push_str("    return 1;\n}\n\n");
+        }
+        for (id, variants) in &program.enum_defs {
+            self.output.push_str(&format!(
+                "static int pace_eq_enum_{}(struct pace_{} a, struct pace_{} b) {{\n",
+                id.0, id.0, id.0
+            ));
+            self.output.push_str("    if (a.tag != b.tag) return 0;\n");
+            self.output.push_str("    switch (a.tag) {\n");
+            for (tag_idx, (v_name, v_fields)) in variants.iter().enumerate() {
+                if let Some(fields) = v_fields {
+                    self.output.push_str(&format!("        case {}:\n", tag_idx));
+                    for (fname, fty) in fields {
+                        let lhs = format!("a.payload.{}.{}", v_name, fname);
+                        let rhs = format!("b.payload.{}.{}", v_name, fname);
+                        let eq_expr = self.emit_value_eq_expr(fty, &lhs, &rhs);
+                        self.output
+                            .push_str(&format!("            if (!({})) return 0;\n", eq_expr));
+                    }
+                    self.output.push_str("            return 1;\n");
+                }
+            }
+            self.output.push_str("        default: return 1;\n    }\n}\n\n");
+        }
+
         // Forward declarations of class structs
         for id in program.class_defs.keys() {
             self.output.push_str(&format!("struct pace_{};\n", id.0));
@@ -315,4 +365,33 @@ impl CGenerator {
         self.output.clone()
     }
 
+    pub(super) fn emit_value_eq_expr(&self, ty: &Ty, lhs: &str, rhs: &str) -> String {
+        match ty {
+            Ty::String => format!("pace_string_equals({}, {})", lhs, rhs),
+            Ty::Struct(id) => format!("pace_eq_struct_{}({}, {})", id.0, lhs, rhs),
+            Ty::Enum(id) => format!("pace_eq_enum_{}({}, {})", id.0, lhs, rhs),
+            Ty::Optional(inner) if Self::is_primitive_opt(ty).is_some() => {
+                let _ = inner;
+                format!(
+                    "({}.has_value == {}.has_value && (!{}.has_value || {}.value == {}.value))",
+                    lhs, rhs, lhs, lhs, rhs
+                )
+            }
+            Ty::Optional(inner) if matches!(inner.as_ref(), Ty::String) => {
+                format!("pace_string_equals({}, {})", lhs, rhs)
+            }
+            Ty::Optional(inner) if Self::is_boxed_collection_ty(inner) => {
+                let deref_eq = self.emit_value_eq_expr(
+                    inner,
+                    &format!("(*{})", lhs),
+                    &format!("(*{})", rhs),
+                );
+                format!(
+                    "(({} == NULL && {} == NULL) || ({} != NULL && {} != NULL && {}))",
+                    lhs, rhs, lhs, rhs, deref_eq
+                )
+            }
+            _ => format!("({} == {})", lhs, rhs),
+        }
+    }
 }

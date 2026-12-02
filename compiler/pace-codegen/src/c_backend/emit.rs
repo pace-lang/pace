@@ -705,6 +705,33 @@ impl CGenerator {
                         write!(&mut self.output, "pace_string_equals(_{}, _{})", lhs.0, rhs.0).unwrap();
                     } else if is_string && matches!(op, BinaryOp::NotEq) {
                         write!(&mut self.output, "!pace_string_equals(_{}, _{})", lhs.0, rhs.0).unwrap();
+                    } else if matches!(op, BinaryOp::EqEq | BinaryOp::NotEq)
+                        && matches!(&locals[lhs.0 as usize], Ty::Struct(_) | Ty::Enum(_))
+                    {
+                        let neg = if matches!(op, BinaryOp::NotEq) { "!" } else { "" };
+                        match &locals[lhs.0 as usize] {
+                            Ty::Struct(id) => {
+                                write!(&mut self.output, "{}pace_eq_struct_{}(_{}, _{})", neg, id.0, lhs.0, rhs.0).unwrap();
+                            }
+                            Ty::Enum(id) => {
+                                write!(&mut self.output, "{}pace_eq_enum_{}(_{}, _{})", neg, id.0, lhs.0, rhs.0).unwrap();
+                            }
+                            _ => unreachable!(),
+                        }
+                    } else if matches!(op, BinaryOp::EqEq | BinaryOp::NotEq)
+                        && matches!(&locals[lhs.0 as usize], Ty::Optional(inner) if Self::is_boxed_collection_ty(inner))
+                        && matches!(&locals[rhs.0 as usize], Ty::Optional(inner) if Self::is_boxed_collection_ty(inner))
+                    {
+                        let eq_expr = self.emit_value_eq_expr(
+                            &locals[lhs.0 as usize],
+                            &format!("_{}", lhs.0),
+                            &format!("_{}", rhs.0),
+                        );
+                        if matches!(op, BinaryOp::NotEq) {
+                            write!(&mut self.output, "!({})", eq_expr).unwrap();
+                        } else {
+                            write!(&mut self.output, "{}", eq_expr).unwrap();
+                        }
                     } else if is_float && matches!(op, BinaryOp::Mod) {
                         write!(&mut self.output, "fmod(_{}, _{})", lhs.0, rhs.0).unwrap();
                     } else {
@@ -839,6 +866,18 @@ impl CGenerator {
                                 type_args.push(format!("(_{}.has_value ? (_{}.value ? \"true\" : \"false\") : \"null\")", arg.0, arg.0));
                             } else {
                                 type_args.push(format!("_{} ? \"true\" : \"false\"", arg.0));
+                            }
+                        } else if matches!(ty, Ty::Struct(_) | Ty::Enum(_) | Ty::Result(_, _)) {
+                            let label = match ty {
+                                Ty::Struct(_) => "<struct>",
+                                Ty::Enum(_) => "<enum>",
+                                _ => "<result>",
+                            };
+                            format_str.push_str("%s");
+                            if matches!(raw_ty, Ty::Optional(_)) {
+                                type_args.push(format!("(_{} ? \"{}\" : \"null\")", arg.0, label));
+                            } else {
+                                type_args.push(format!("\"{}\"", label));
                             }
                         } else {
                             format_str.push_str("%p");
