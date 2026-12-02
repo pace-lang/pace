@@ -63,5 +63,30 @@ fn main() {
         i = i + 1
     }
     assertEq<string>(acc, "seedxxxx")
+
+    // 6. List / Map / Set shared mutable reference semantics (ARC, not COW)
+    let origList = [1, 2]
+    let aliasList = origList
+    aliasList.push(3)
+    assertEq<int>(origList.len(), 3)
+    assertEq<int>(origList[2], 3)
+    let copiedList = origList.slice(0, origList.len())
+    copiedList.push(99)
+    assertEq<int>(origList.len(), 3)
+    assertEq<int>(copiedList.len(), 4)
+
+    let origMap: Map<string, int> = {"a": 1}
+    let aliasMap = origMap
+    aliasMap["b"] = 2
+    assertEq<int>(origMap.len(), 2)
+    assertEq<int>(origMap["b"] ?? 0, 2)
+
+    let origSet = Set<int>()
+    origSet.add(10)
+    let aliasSet = origSet
+    aliasSet.add(20)
+    assertTrue(origSet.has(20))
+    assertEq<int>(origSet.len(), 2)
+
     finishTests()
 }
