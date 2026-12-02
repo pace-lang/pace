@@ -2,6 +2,10 @@ fn now() -> int {
     return pace_time_now_ms()
 }
 
+fn monotonicMs() -> int {
+    return pace_time_monotonic_ms()
+}
+
 fn sleep(ms: int) -> Unit {
     pace_time_sleep_ms(ms)
 }

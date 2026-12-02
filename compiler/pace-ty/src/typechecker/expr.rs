@@ -657,7 +657,7 @@ impl TypeChecker {
                             "first" | "last" => Ok(Self::wrap_optional(elem.as_ref())),
                             "push" | "add" => Ok(Ty::Function(vec![*elem.clone()], Box::new(Ty::Void))),
                             "pop" => Ok(Ty::Function(vec![], Box::new(Self::wrap_optional(elem.as_ref())))),
-                            "get" => Ok(Ty::Function(vec![Ty::Int], elem.clone())),
+                            "get" => Ok(Ty::Function(vec![Ty::Int], Box::new(Self::wrap_optional(elem.as_ref())))),
                             "set" => Ok(Ty::Function(vec![Ty::Int, *elem.clone()], Box::new(Ty::Void))),
                             "insert" => Ok(Ty::Function(vec![Ty::Int, *elem.clone()], Box::new(Ty::Void))),
                             "removeAt" => Ok(Ty::Function(vec![Ty::Int], elem.clone())),
@@ -710,7 +710,7 @@ impl TypeChecker {
                             "get" => Ok(Ty::Function(vec![*k.clone()], Box::new(Self::wrap_optional(v.as_ref())))),
                             "getOrDefault" => Ok(Ty::Function(vec![*k.clone(), *v.clone()], v.clone())),
                             "has" | "containsKey" => Ok(Ty::Function(vec![*k.clone()], Box::new(Ty::Bool))),
-                            "remove" => Ok(Ty::Function(vec![*k.clone()], Box::new(Ty::Bool))),
+                            "remove" => Ok(Ty::Function(vec![*k.clone()], Box::new(Self::wrap_optional(v.as_ref())))),
                             "clear" => Ok(Ty::Function(vec![], Box::new(Ty::Void))),
                             "keys" => Ok(Ty::Function(vec![], Box::new(Ty::List(k.clone())))),
                             "values" => Ok(Ty::Function(vec![], Box::new(Ty::List(v.clone())))),
@@ -882,7 +882,7 @@ impl TypeChecker {
                         }
                     }
                 } else if let Expr::MemberAccess { object, member, .. } = &**callee
-                    && member == "len"
+                    && matches!(member.as_str(), "len" | "isEmpty" | "isNotEmpty")
                     && args.is_empty()
                 {
                     let obj_ty = self.check_expr(object)?;
@@ -890,7 +890,7 @@ impl TypeChecker {
                         obj_ty,
                         Ty::List(_) | Ty::Map(_, _) | Ty::Set(_) | Ty::String | Ty::StringBuilder
                     ) {
-                        return Ok(Ty::Int);
+                        return Ok(if member == "len" { Ty::Int } else { Ty::Bool });
                     }
                 } else if let Expr::MemberAccess { object, member, .. } = &**callee
                     && (member == "map" || member == "reduce")
@@ -1410,7 +1410,7 @@ impl TypeChecker {
                         "pace_eprintln" | "pace_env_set" | "pace_env_remove" | "pace_time_sleep_ms" => Ok(Ty::Void),
                         "pace_process_exit" => Ok(Ty::Never),
                         "pace_file_exists" | "pace_dir_exists" | "pace_env_has" => Ok(Ty::Bool),
-                        "pace_time_now_ms" | "pace_os_cpus" | "pace_os_pid" => Ok(Ty::Int),
+                        "pace_time_now_ms" | "pace_time_monotonic_ms" | "pace_os_cpus" | "pace_os_pid" => Ok(Ty::Int),
                         "pace_os_name" | "pace_os_arch" | "pace_os_temp_dir" | "pace_process_cwd"
                         | "pace_path_join" | "pace_path_dirname" | "pace_path_basename" | "pace_path_ext" => Ok(Ty::String),
                         "pace_env_get" | "pace_os_home_dir" => Ok(Ty::Optional(Box::new(Ty::String))),
@@ -1422,7 +1422,7 @@ impl TypeChecker {
                         "pace_file_size" | "pace_process_exec" => {
                             Ok(Ty::Result(Box::new(Ty::Int), Box::new(Ty::String)))
                         }
-                        "pace_dir_list" | "pace_process_run_raw" => {
+                        "pace_dir_list" | "pace_process_run_raw" | "pace_process_run_args" => {
                             Ok(Ty::Result(Box::new(Ty::List(Box::new(Ty::String))), Box::new(Ty::String)))
                         }
                         "pace_file_write_text" | "pace_file_append_text" | "pace_file_remove"

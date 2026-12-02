@@ -108,7 +108,7 @@ fn main() {
         sum = sum + b.val
     }
     assert(sum == 60, "for-in over List<Class>")
-    assert(boxes[0].val == 10 && boxes.get(1).val == 20, "index and get on List<Class>")
+    assert(boxes[0].val == 10 && (boxes.get(1)?.val ?? -1) == 20 && boxes.get(99) == null, "index and get on List<Class>")
     assert((boxes.first?.val ?? -1) == 10 && (boxes.last?.val ?? -1) == 30, "first and last on List<Class>")
     var hoSum = 0
     boxes.forEach((b: Box) => {

@@ -139,6 +139,13 @@ pub extern "C" fn pace_release(obj: *mut c_void) {
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn pace_print_int_raw(val: c_longlong) {
+    unsafe {
+        printf(c"%lld".as_ptr(), val);
+    }
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn pace_print_int(val: c_longlong) {
     unsafe {
         printf(c"%lld\n".as_ptr(), val);
@@ -146,9 +153,29 @@ pub extern "C" fn pace_print_int(val: c_longlong) {
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn pace_print_float_raw(val: c_double) {
+    unsafe {
+        printf(c"%f".as_ptr(), val);
+    }
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn pace_print_float(val: c_double) {
     unsafe {
         printf(c"%f\n".as_ptr(), val);
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn pace_print_bool_raw(val: c_int) {
+    if val != 0 {
+        unsafe {
+            printf(c"true".as_ptr());
+        }
+    } else {
+        unsafe {
+            printf(c"false".as_ptr());
+        }
     }
 }
 
@@ -218,6 +245,19 @@ pub extern "C" fn pace_string_new(c_str: *const c_char) -> *mut PaceString {
     unsafe {
         let len = strlen(c_str);
         pace_string_from_len(c_str, len)
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn pace_print_string_raw(val: *mut PaceString) {
+    if val.is_null() {
+        unsafe {
+            printf(c"null".as_ptr());
+        }
+        return;
+    }
+    unsafe {
+        printf(c"%.*s".as_ptr(), (*val).length as c_int, (*val).data);
     }
 }
 

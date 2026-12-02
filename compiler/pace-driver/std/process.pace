@@ -32,3 +32,9 @@ fn run(cmd: string) -> Result<ProcessOutput, string> {
     return ok(ProcessOutput(code, parts[1], parts[2]))
 }
 
+fn runArgs(args: List<string>) -> Result<ProcessOutput, string> {
+    let parts = pace_process_run_args(args)?
+    let code = parts[0].toInt()?
+    return ok(ProcessOutput(code, parts[1], parts[2]))
+}
+

@@ -154,24 +154,22 @@ int pace_map_has_int(PaceMap* map, int64_t key) {
     return found;
 }
 
-int pace_map_remove_int(PaceMap* map, int64_t key) {
-    if (!map || map->count == 0) return 0;
+void* pace_map_remove_int(PaceMap* map, int64_t key) {
+    if (!map || map->count == 0) return NULL;
     uint64_t h = hash_int(key);
     uint64_t mask = (uint64_t)(map->capacity - 1);
     size_t idx = (size_t)(h & mask);
 
     while (1) {
         PaceMapEntry* e = &map->entries[idx];
-        if (e->state == MAP_STATE_EMPTY) return 0;
+        if (e->state == MAP_STATE_EMPTY) return NULL;
         if (e->state == MAP_STATE_OCCUPIED && e->hash == h && (int64_t)(intptr_t)e->key == key) {
             e->state = MAP_STATE_TOMBSTONE;
-            if (map->val_deinit && e->val) {
-                map->val_deinit(e->val);
-            }
+            void* removed = e->val;
             e->val = NULL;
             map->count--;
             map->tombstones++;
-            return 1;
+            return removed;
         }
         idx = (idx + 1) & mask;
     }
@@ -250,8 +248,8 @@ int pace_map_has_float(PaceMap* map, double key) {
     return found;
 }
 
-int pace_map_remove_float(PaceMap* map, double key) {
-    if (!map || map->count == 0) return 0;
+void* pace_map_remove_float(PaceMap* map, double key) {
+    if (!map || map->count == 0) return NULL;
     if (key == 0.0) key = 0.0;
     uint64_t h = hash_float(key);
     uint64_t mask = (uint64_t)(map->capacity - 1);
@@ -259,20 +257,18 @@ int pace_map_remove_float(PaceMap* map, double key) {
 
     while (1) {
         PaceMapEntry* e = &map->entries[idx];
-        if (e->state == MAP_STATE_EMPTY) return 0;
+        if (e->state == MAP_STATE_EMPTY) return NULL;
         if (e->state == MAP_STATE_OCCUPIED && e->hash == h && e->key && *(double*)e->key == key) {
             e->state = MAP_STATE_TOMBSTONE;
             if (e->key) {
                 pace_release(e->key);
                 e->key = NULL;
             }
-            if (map->val_deinit && e->val) {
-                map->val_deinit(e->val);
-            }
+            void* removed = e->val;
             e->val = NULL;
             map->count--;
             map->tombstones++;
-            return 1;
+            return removed;
         }
         idx = (idx + 1) & mask;
     }
@@ -348,26 +344,24 @@ int pace_map_has_str(PaceMap* map, struct PaceString* key) {
     return found;
 }
 
-int pace_map_remove_str(PaceMap* map, struct PaceString* key) {
-    if (!map || !key || map->count == 0) return 0;
+void* pace_map_remove_str(PaceMap* map, struct PaceString* key) {
+    if (!map || !key || map->count == 0) return NULL;
     uint64_t h = hash_str(key);
     uint64_t mask = (uint64_t)(map->capacity - 1);
     size_t idx = (size_t)(h & mask);
 
     while (1) {
         PaceMapEntry* e = &map->entries[idx];
-        if (e->state == MAP_STATE_EMPTY) return 0;
+        if (e->state == MAP_STATE_EMPTY) return NULL;
         if (e->state == MAP_STATE_OCCUPIED && e->hash == h && key_str_eq((struct PaceString*)e->key, key)) {
             e->state = MAP_STATE_TOMBSTONE;
             pace_release(e->key);
             e->key = NULL;
-            if (map->val_deinit && e->val) {
-                map->val_deinit(e->val);
-            }
+            void* removed = e->val;
             e->val = NULL;
             map->count--;
             map->tombstones++;
-            return 1;
+            return removed;
         }
         idx = (idx + 1) & mask;
     }

@@ -5,6 +5,30 @@ use pace_ty::Ty;
 use super::MirBuilder;
 
 impl<'a> MirBuilder<'a> {
+    fn build_is_empty(&mut self, len_fn: &str, obj_local: Local, is_empty: bool) -> Local {
+        let len_local = self.new_local(Ty::Int);
+        self.push_stmt(Statement::Assign(
+            Lvalue::Local(len_local),
+            Rvalue::BuiltinCall(len_fn.to_string(), vec![obj_local]),
+        ));
+        let zero = self.new_local(Ty::Int);
+        self.push_stmt(Statement::Assign(
+            Lvalue::Local(zero),
+            Rvalue::Constant(Constant::Int("0".to_string())),
+        ));
+        let temp = self.new_local(Ty::Bool);
+        let op = if is_empty {
+            pace_ast::BinaryOp::EqEq
+        } else {
+            pace_ast::BinaryOp::NotEq
+        };
+        self.push_stmt(Statement::Assign(
+            Lvalue::Local(temp),
+            Rvalue::BinaryOp(op, len_local, zero),
+        ));
+        temp
+    }
+
     pub fn build_expr(&mut self, expr: &Expr) -> Local {
         match expr {
             Expr::Super(_) => {
@@ -483,27 +507,7 @@ impl<'a> MirBuilder<'a> {
                         return len_local;
                     }
                     if member == "isEmpty" || member == "isNotEmpty" {
-                        let len_local = self.new_local(Ty::Int);
-                        self.push_stmt(Statement::Assign(
-                            Lvalue::Local(len_local),
-                            Rvalue::BuiltinCall(fn_name.to_string(), vec![obj_local]),
-                        ));
-                        let zero = self.new_local(Ty::Int);
-                        self.push_stmt(Statement::Assign(
-                            Lvalue::Local(zero),
-                            Rvalue::Constant(Constant::Int("0".to_string())),
-                        ));
-                        let temp = self.new_local(Ty::Bool);
-                        let op = if member == "isEmpty" {
-                            pace_ast::BinaryOp::EqEq
-                        } else {
-                            pace_ast::BinaryOp::NotEq
-                        };
-                        self.push_stmt(Statement::Assign(
-                            Lvalue::Local(temp),
-                            Rvalue::BinaryOp(op, len_local, zero),
-                        ));
-                        return temp;
+                        return self.build_is_empty(fn_name, obj_local, member == "isEmpty");
                     }
                 }
                 if let Ty::List(elem_ty) = &obj_ty {
@@ -916,6 +920,19 @@ impl<'a> MirBuilder<'a> {
                         let is_super = matches!(&**object, Expr::Super(_));
                         let obj_local = self.build_expr(object);
                         let obj_ty = self.locals[obj_local.0 as usize].clone();
+                        if args.is_empty() && (member == "isEmpty" || member == "isNotEmpty") {
+                            let len_fn = match &obj_ty {
+                                Ty::List(_) => Some("pace_list_len"),
+                                Ty::String => Some("pace_string_len"),
+                                Ty::StringBuilder => Some("pace_sb_len"),
+                                Ty::Map(_, _) => Some("pace_map_len"),
+                                Ty::Set(_) => Some("pace_set_len"),
+                                _ => None,
+                            };
+                            if let Some(fn_name) = len_fn {
+                                return self.build_is_empty(fn_name, obj_local, member == "isEmpty");
+                            }
+                        }
                         if let Ty::List(elem_ty) = &obj_ty {
                             match member.as_str() {
                                 "__iter" => {
@@ -1282,13 +1299,66 @@ impl<'a> MirBuilder<'a> {
                                 }
                                 "get" => {
                                     let idx_local = self.build_expr(&args[0].expr);
-                                    let temp = self.new_local(*elem_ty.clone());
+                                    let zero = self.new_local(Ty::Int);
                                     self.push_stmt(Statement::Assign(
-                                        Lvalue::Local(temp),
+                                        Lvalue::Local(zero),
+                                        Rvalue::Constant(Constant::Int("0".to_string())),
+                                    ));
+                                    let non_neg = self.new_local(Ty::Bool);
+                                    self.push_stmt(Statement::Assign(
+                                        Lvalue::Local(non_neg),
+                                        Rvalue::BinaryOp(pace_ast::BinaryOp::GtEq, idx_local, zero),
+                                    ));
+                                    let res = self.new_local(Self::wrap_optional(elem_ty));
+                                    let upper_bb = self.new_block();
+                                    let then_bb = self.new_block();
+                                    let else_bb = self.new_block();
+                                    let merge_bb = self.new_block();
+                                    self.blocks[self.current_block.0 as usize].terminator =
+                                        Some(Terminator::Branch {
+                                            cond: non_neg,
+                                            then_block: upper_bb,
+                                            else_block: else_bb,
+                                        });
+                                    self.current_block = upper_bb;
+                                    let len_local = self.new_local(Ty::Int);
+                                    self.push_stmt(Statement::Assign(
+                                        Lvalue::Local(len_local),
+                                        Rvalue::BuiltinCall("pace_list_len".to_string(), vec![obj_local]),
+                                    ));
+                                    let in_upper = self.new_local(Ty::Bool);
+                                    self.push_stmt(Statement::Assign(
+                                        Lvalue::Local(in_upper),
+                                        Rvalue::BinaryOp(pace_ast::BinaryOp::Lt, idx_local, len_local),
+                                    ));
+                                    self.blocks[self.current_block.0 as usize].terminator =
+                                        Some(Terminator::Branch {
+                                            cond: in_upper,
+                                            then_block: then_bb,
+                                            else_block: else_bb,
+                                        });
+                                    self.current_block = then_bb;
+                                    self.push_stmt(Statement::Assign(
+                                        Lvalue::Local(res),
                                         Rvalue::ListGet(obj_local, idx_local),
                                     ));
-                                    self.retain_if_rc(temp);
-                                    return temp;
+                                    self.retain_if_rc(res);
+                                    self.blocks[self.current_block.0 as usize].terminator =
+                                        Some(Terminator::Goto(merge_bb));
+                                    self.current_block = else_bb;
+                                    let null_local = self.new_local(Ty::Optional(Box::new(Ty::Void)));
+                                    self.push_stmt(Statement::Assign(
+                                        Lvalue::Local(null_local),
+                                        Rvalue::Constant(Constant::Int("0".to_string())),
+                                    ));
+                                    self.push_stmt(Statement::Assign(
+                                        Lvalue::Local(res),
+                                        Rvalue::Use(null_local),
+                                    ));
+                                    self.blocks[self.current_block.0 as usize].terminator =
+                                        Some(Terminator::Goto(merge_bb));
+                                    self.current_block = merge_bb;
+                                    return res;
                                 }
                                 "set" => {
                                     let idx_local = self.build_expr(&args[0].expr);
@@ -1478,7 +1548,7 @@ impl<'a> MirBuilder<'a> {
                                         _ => "int",
                                     };
                                     let fn_name = format!("pace_map_remove_{}", key_suffix);
-                                    let temp = self.new_local(Ty::Bool);
+                                    let temp = self.new_local(Self::wrap_optional(v_ty));
                                     self.push_stmt(Statement::Assign(
                                         Lvalue::Local(temp),
                                         Rvalue::BuiltinCall(fn_name, vec![obj_local, key_local]),
@@ -1960,7 +2030,7 @@ impl<'a> MirBuilder<'a> {
                         "pace_eprintln" | "pace_env_set" | "pace_env_remove" | "pace_time_sleep_ms" => Ty::Void,
                         "pace_process_exit" => Ty::Never,
                         "pace_file_exists" | "pace_dir_exists" | "pace_env_has" => Ty::Bool,
-                        "pace_time_now_ms" | "pace_os_cpus" | "pace_os_pid" => Ty::Int,
+                        "pace_time_now_ms" | "pace_time_monotonic_ms" | "pace_os_cpus" | "pace_os_pid" => Ty::Int,
                         "pace_os_name" | "pace_os_arch" | "pace_os_temp_dir" | "pace_process_cwd"
                         | "pace_path_join" | "pace_path_dirname" | "pace_path_basename" | "pace_path_ext" => Ty::String,
                         "pace_env_get" | "pace_os_home_dir" => Ty::Optional(Box::new(Ty::String)),
@@ -1972,7 +2042,7 @@ impl<'a> MirBuilder<'a> {
                         "pace_file_size" | "pace_process_exec" => {
                             Ty::Result(Box::new(Ty::Int), Box::new(Ty::String))
                         }
-                        "pace_dir_list" | "pace_process_run_raw" => {
+                        "pace_dir_list" | "pace_process_run_raw" | "pace_process_run_args" => {
                             Ty::Result(Box::new(Ty::List(Box::new(Ty::String))), Box::new(Ty::String))
                         }
                         "pace_file_write_text" | "pace_file_append_text" | "pace_file_remove"

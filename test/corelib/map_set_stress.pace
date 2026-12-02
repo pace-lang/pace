@@ -81,7 +81,7 @@ fn main() {
         kconcat = "${kconcat}${v}"
     })
     assert(ksum == 3.0 && fm.keys().len == 2, "Map<float, string> keys and forEach")
-    assert(fm.remove(1.1) && !fm.has(1.1) && fm.len == 1, "Map<float, string> remove")
+    assert((fm.remove(1.1) ?? "") == "a2" && fm.remove(9.9) == null && !fm.has(1.1) && fm.len == 1, "Map<float, string> remove")
 
     let ffm: Map<float, float> = {0.0: 10.5, 2.5: 20.5}
     assert((ffm[-0.0] ?? -1.0) == 10.5 && (ffm[2.5] ?? -1.0) == 20.5, "Map<float, float> -0.0 and boxed float values")
