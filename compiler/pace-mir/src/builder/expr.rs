@@ -1298,6 +1298,7 @@ impl<'a> MirBuilder<'a> {
                                     self.current_expected_ty = Some(*elem_ty.clone());
                                     let val_local = self.build_expr(&args[1].expr);
                                     self.current_expected_ty = prev;
+                                    let val_local = self.coerce_to_ty(val_local, elem_ty);
                                     let temp = self.new_local(Ty::Void);
                                     self.push_stmt(Statement::Assign(
                                         Lvalue::Local(temp),
@@ -1373,16 +1374,11 @@ impl<'a> MirBuilder<'a> {
                                             else_block: else_bb,
                                         });
                                     self.current_block = then_bb;
-                                    let val_local = self.new_local(*v_ty.clone());
-                                    self.push_stmt(Statement::Assign(
-                                        Lvalue::Local(val_local),
-                                        Rvalue::MapGet(obj_local, key_local),
-                                    ));
-                                    self.retain_if_rc(val_local);
                                     self.push_stmt(Statement::Assign(
                                         Lvalue::Local(res_local),
-                                        Rvalue::Use(val_local),
+                                        Rvalue::MapGet(obj_local, key_local),
                                     ));
+                                    self.retain_if_rc(res_local);
                                     self.blocks[self.current_block.0 as usize].terminator =
                                         Some(Terminator::Goto(merge_bb));
                                     self.current_block = else_bb;
@@ -1390,10 +1386,10 @@ impl<'a> MirBuilder<'a> {
                                         Lvalue::Local(res_local),
                                         Rvalue::Use(def_local),
                                     ));
+                                    self.retain_if_rc(res_local);
                                     self.blocks[self.current_block.0 as usize].terminator =
                                         Some(Terminator::Goto(merge_bb));
                                     self.current_block = merge_bb;
-                                    self.retain_if_rc(res_local);
                                     return res_local;
                                 }
                                 "values" => {

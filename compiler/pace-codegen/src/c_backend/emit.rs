@@ -386,6 +386,25 @@ impl CGenerator {
                             }
                             continue;
                         }
+                        if matches!(rval, Rvalue::BuiltinCall(name, _) if name == "pace_list_pop" || name == "pace_list_remove_at")
+                            && let Lvalue::Local(local) = lval
+                        {
+                            let dest_ty = &locals[local.0 as usize];
+                            if Self::is_boxed_collection_ty(dest_ty) {
+                                let c_dest_ty = self.emit_c_type(dest_ty);
+                                self.output.push_str("{ void* __box = ");
+                                self.generate_rvalue(rval, locals, None);
+                                self.output.push_str("; ");
+                                self.generate_lvalue(lval, locals);
+                                writeln!(
+                                    &mut self.output,
+                                    " = *({}*)__box; pace_release(__box); }}",
+                                    c_dest_ty
+                                )
+                                .unwrap();
+                                continue;
+                            }
+                        }
                         self.generate_lvalue(lval, locals);
                         self.output.push_str(" = ");
                         if let Lvalue::Local(local) = lval {
@@ -409,18 +428,37 @@ impl CGenerator {
                                         }
                                         _ => false,
                                     };
+                                    let is_take = matches!(
+                                        rval,
+                                        Rvalue::BuiltinCall(name, _)
+                                            if name == "pace_list_pop" || name == "pace_list_remove_at"
+                                    );
                                     let helper = match opt_name {
-                                        "PaceOptFloat" => "pace_opt_float_from_ptr",
+                                        "PaceOptFloat" => {
+                                            if is_take {
+                                                "pace_opt_float_from_ptr_take"
+                                            } else {
+                                                "pace_opt_float_from_ptr"
+                                            }
+                                        }
                                         "PaceOptBool" => {
                                             if is_boxed_elem {
-                                                "pace_opt_bool_from_boxed_ptr"
+                                                if is_take {
+                                                    "pace_opt_bool_from_boxed_ptr_take"
+                                                } else {
+                                                    "pace_opt_bool_from_boxed_ptr"
+                                                }
                                             } else {
                                                 "pace_opt_bool_from_ptr"
                                             }
                                         }
                                         _ => {
                                             if is_boxed_elem {
-                                                "pace_opt_int_from_boxed_ptr"
+                                                if is_take {
+                                                    "pace_opt_int_from_boxed_ptr_take"
+                                                } else {
+                                                    "pace_opt_int_from_boxed_ptr"
+                                                }
                                             } else {
                                                 "pace_opt_int_from_ptr"
                                             }

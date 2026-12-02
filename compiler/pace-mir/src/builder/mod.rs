@@ -196,24 +196,21 @@ impl<'a> MirBuilder<'a> {
     }
 
     pub(super) fn is_rc_ty(ty: &Ty) -> bool {
-        matches!(
-            ty,
+        match ty {
             Ty::Class(_)
-                | Ty::List(_)
-                | Ty::Map(_, _)
-                | Ty::Set(_)
-                | Ty::StringBuilder
-                | Ty::Closure(_, _)
-        )
+            | Ty::String
+            | Ty::List(_)
+            | Ty::Map(_, _)
+            | Ty::Set(_)
+            | Ty::StringBuilder
+            | Ty::Closure(_, _) => true,
+            Ty::Optional(inner) => Self::is_rc_ty(inner),
+            _ => false,
+        }
     }
 
     pub(super) fn is_owned_field_rc_ty(ty: &Ty) -> bool {
-        match ty {
-            ty if Self::is_rc_ty(ty) => true,
-            Ty::String => true,
-            Ty::Optional(inner) => Self::is_rc_ty(inner) || matches!(inner.as_ref(), Ty::String),
-            _ => false,
-        }
+        Self::is_rc_ty(ty)
     }
 
     pub(super) fn retain_if_rc(&mut self, local: Local) {
