@@ -323,13 +323,13 @@ mod tests {
         let root =
             std::env::temp_dir().join(format!("pace_lsp_ctx_{}_{}", std::process::id(), unique));
         let src_dir = root.join("src");
-        let tests_dir = root.join("tests");
+        let test_dir = root.join("test");
         std::fs::create_dir_all(&src_dir).unwrap();
-        std::fs::create_dir_all(&tests_dir).unwrap();
+        std::fs::create_dir_all(&test_dir).unwrap();
 
         std::fs::write(
             root.join("pace.toml"),
-            "[package]\nname = \"lsp_lib_pkg\"\nversion = \"0.1.0\"\n\n[environment]\nsdk = \">=0.1.0\"\n",
+            "[package]\nname = \"lsp_lib_pkg\"\nversion = \"0.1.0\"\n\n[environment]\nsdk = \">=0.6.0\"\n",
         )
         .unwrap();
 
@@ -341,8 +341,13 @@ mod tests {
         let helper_path = src_dir.join("helper.pace");
         std::fs::write(&helper_path, helper_src).unwrap();
 
-        let test_src = "import lsp_lib_pkg.helper\nfn main() {\n    let _ = usedInTest()\n}\n";
-        std::fs::write(tests_dir.join("helper.test.pace"), test_src).unwrap();
+        let test_helper_src = "fn sharedFixture() -> int { return 42 }\n";
+        let test_helper_path = test_dir.join("fixture.pace");
+        std::fs::write(&test_helper_path, test_helper_src).unwrap();
+
+        let test_src =
+            "import lsp_lib_pkg.helper\nimport fixture\nfn main() {\n    let _ = usedInTest() + sharedFixture()\n}\n";
+        std::fs::write(test_dir.join("helper_runner.pace"), test_src).unwrap();
 
         let orphan_src = "fn orphanFn() {}\n";
         let orphan_path = src_dir.join("orphan.pace");
@@ -350,15 +355,22 @@ mod tests {
 
         let lib_uri = Url::from_file_path(&lib_path).unwrap().to_string();
         let helper_uri = Url::from_file_path(&helper_path).unwrap().to_string();
+        let test_helper_uri = Url::from_file_path(&test_helper_path).unwrap().to_string();
         let orphan_uri = Url::from_file_path(&orphan_path).unwrap().to_string();
         let mut docs = HashMap::new();
         docs.insert(lib_uri.clone(), lib_src.to_string());
         docs.insert(helper_uri.clone(), helper_src.to_string());
+        docs.insert(test_helper_uri.clone(), test_helper_src.to_string());
         docs.insert(orphan_uri.clone(), orphan_src.to_string());
 
         let lib_diags = collect_diagnostics(&lib_uri, lib_src, analyze_uri_context(&docs, &lib_uri));
         let helper_diags =
             collect_diagnostics(&helper_uri, helper_src, analyze_uri_context(&docs, &helper_uri));
+        let test_helper_diags = collect_diagnostics(
+            &test_helper_uri,
+            test_helper_src,
+            analyze_uri_context(&docs, &test_helper_uri),
+        );
         let orphan_diags =
             collect_diagnostics(&orphan_uri, orphan_src, analyze_uri_context(&docs, &orphan_uri));
         let _ = std::fs::remove_dir_all(&root);
@@ -377,6 +389,13 @@ mod tests {
             !helper_diags.iter().any(|d| d.message.contains("usedInTest")),
             "module imported by tests should not warn unused: {:?}",
             helper_diags
+        );
+        assert!(
+            !test_helper_diags
+                .iter()
+                .any(|d| d.message.contains("sharedFixture") || d.message.contains("No 'main'")),
+            "helper module in test/ should resolve test callers cleanly: {:?}",
+            test_helper_diags
         );
         assert!(
             !orphan_diags.iter().any(|d| d.message.contains("No 'main'")),

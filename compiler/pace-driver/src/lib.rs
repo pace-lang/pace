@@ -1,6 +1,6 @@
 use sha2::{Digest, Sha256};
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 use std::sync::OnceLock;
 
@@ -116,6 +116,55 @@ fn get_virtual_stdlib_module(name: &str) -> Option<&'static str> {
     }
 }
 
+/// Returns `true` if `path` resides inside a directory named `test`.
+pub fn is_in_test_dir(path: &Path) -> bool {
+    path.parent().is_some_and(|parent| {
+        parent
+            .components()
+            .any(|c| matches!(c, Component::Normal(name) if name == "test"))
+    })
+}
+
+/// Returns `true` if `path` lives under a `negative/` fixture directory or declares `// expect-error:`.
+pub fn is_compile_fail_fixture(path: &Path, source: &str) -> bool {
+    let in_negative_dir = path.parent().is_some_and(|parent| {
+        parent
+            .components()
+            .any(|c| matches!(c, Component::Normal(name) if name == "negative"))
+    });
+    if in_negative_dir {
+        return true;
+    }
+    source
+        .lines()
+        .any(|line| line.trim_start().starts_with("// expect-error:"))
+}
+
+/// Parses `source` and returns `true` if it defines a top-level `fn main(...)`.
+pub fn has_top_level_main(source: &str, path: &Path) -> bool {
+    let mut sm = pace_span::SourceMap::new();
+    let file_id = sm.add_file(path.display().to_string(), source.to_string());
+    let lexer = Lexer::new(source, file_id);
+    let mut parser = Parser::new(lexer);
+    let (ast, _diags, _comments) = parser.parse_program();
+    ast.iter()
+        .any(|decl| matches!(decl, pace_ast::Decl::Function { name, .. } if name.name == "main"))
+}
+
+/// Returns `true` if `path` is a runnable Pace test entry point inside a `test/` directory.
+pub fn is_test_entry_file(path: &Path) -> bool {
+    if !path.is_file()
+        || !path.extension().is_some_and(|ext| ext == "pace")
+        || !is_in_test_dir(path)
+    {
+        return false;
+    }
+    let Ok(source) = fs::read_to_string(path) else {
+        return false;
+    };
+    !is_compile_fail_fixture(path, &source) && has_top_level_main(&source, path)
+}
+
 fn parse_file_and_imports(
     file_path: &Path,
     module_name_opt: Option<String>,
@@ -160,12 +209,8 @@ fn parse_file_and_imports(
     let (mut ast, diags, comments) = parser.parse_program();
     all_diags.extend(diags);
 
-    if virtual_name.is_none()
-        && file_path
-            .file_name()
-            .and_then(|s| s.to_str())
-            .is_some_and(|n| n.ends_with(".test.pace"))
-    {
+    let mut injected_auto_test = false;
+    if virtual_name.is_none() && is_in_test_dir(file_path) {
         let already_imports_test = ast.iter().any(|d| {
             matches!(d, pace_ast::Decl::Import { path, .. } if path.len() == 1 && path[0].name == "test")
         });
@@ -183,32 +228,42 @@ fn parse_file_and_imports(
                     span: pace_span::Span::DUMMY,
                 },
             );
+            injected_auto_test = true;
         }
     }
 
     let mut module_decls = Vec::new();
     let raw_module_name = module_name_opt.unwrap_or_else(|| {
-        file_path
+        let stem = file_path
             .file_stem()
             .and_then(|s| s.to_str())
-            .unwrap_or("unknown")
-            .to_string()
+            .unwrap_or("unknown");
+        let sanitized_stem = sanitize_module_name(stem);
+        if is_in_test_dir(file_path)
+            && (sanitized_stem == "test"
+                || dependencies.contains_key(stem)
+                || dependencies.contains_key(&sanitized_stem))
+        {
+            format!("__test_entry_{}", stem)
+        } else {
+            stem.to_string()
+        }
     });
     let module_name = sanitize_module_name(&raw_module_name);
-    visited.insert(canonical, module_name.clone());
+    visited.insert(canonical.clone(), module_name.clone());
 
-
-    for decl in ast {
+    for (decl_idx, decl) in ast.into_iter().enumerate() {
+        let is_synthetic_auto_test = injected_auto_test && decl_idx == 0;
         module_decls.push(decl.clone());
 
         if let pace_ast::Decl::Import { path, .. } = &decl {
             let first_ident = &path[0].name;
 
             // Try to resolve locally relative to current file
-            let mut import_path = file_path
+            let parent_dir = file_path
                 .parent()
-                .ok_or_else(|| format!("Invalid file path: {:?}", file_path))?
-                .to_path_buf();
+                .ok_or_else(|| format!("Invalid file path: {:?}", file_path))?;
+            let mut import_path = parent_dir.to_path_buf();
             for (i, ident) in path.iter().enumerate() {
                 if i == path.len() - 1 {
                     import_path.push(format!("{}.pace", ident.name));
@@ -216,22 +271,27 @@ fn parse_file_and_imports(
                     import_path.push(ident.name);
                 }
             }
-            if !import_path.exists() {
-                let mut lib_fallback = file_path
-                    .parent()
-                    .ok_or_else(|| format!("Invalid file path: {:?}", file_path))?
-                    .to_path_buf();
+            let resolves_to_self = |candidate: &Path| {
+                candidate.canonicalize().ok().as_ref() == Some(&canonical)
+            };
+            let mut local_found =
+                !is_synthetic_auto_test && import_path.exists() && !resolves_to_self(&import_path);
+            if !is_synthetic_auto_test && !local_found {
+                let mut lib_fallback = parent_dir.to_path_buf();
                 for ident in path.iter() {
                     lib_fallback.push(ident.name);
                 }
                 lib_fallback.push("lib.pace");
-                if lib_fallback.exists() {
+                if lib_fallback.exists() && !resolves_to_self(&lib_fallback) {
                     import_path = lib_fallback;
+                    local_found = true;
                 }
             }
 
+            let mut resolved_path_exists = local_found;
             let mut target_pkg: Option<String> = None;
-            if !import_path.exists()
+            if !is_synthetic_auto_test
+                && !resolved_path_exists
                 && let Some(pkg_path) = dependencies.get(&first_ident.to_string())
             {
                 target_pkg = Some(first_ident.to_string());
@@ -256,16 +316,17 @@ fn parse_file_and_imports(
                     }
                 }
                 import_path = resolved_path;
+                resolved_path_exists = import_path.exists();
             }
 
             let mut is_stdlib_import = false;
-            if !import_path.exists()
+            if !resolved_path_exists
                 && path.len() == 1
                 && get_virtual_stdlib_module(first_ident.as_str()).is_some()
             {
                 import_path = PathBuf::from(format!("__pace_std__/{}.pace", first_ident));
                 is_stdlib_import = true;
-            } else if !import_path.exists() {
+            } else if !resolved_path_exists {
                 return Err(format!(
                     "Could not resolve import {:?} (tried {})",
                     path.iter()
@@ -511,20 +572,16 @@ fn collect_importer_candidates(
             push_unique(p, true);
         }
         let mut test_files = Vec::new();
-        collect_pace_files_recursive(&root.join("tests"), &mut test_files);
+        collect_pace_files_recursive(&root.join("test"), &mut test_files);
+        test_files.sort_by_key(|p| (!is_test_entry_file(p), p.to_path_buf()));
         for p in test_files {
             push_unique(p, true);
         }
     } else if let Some(parent) = file_path.parent() {
         let mut sibling_files = Vec::new();
         collect_pace_files_recursive(parent, &mut sibling_files);
-        // Check non-test files before test files so callers in src modules take precedence.
-        sibling_files.sort_by_key(|p| {
-            (
-                p.to_string_lossy().ends_with(".test.pace"),
-                p.to_path_buf(),
-            )
-        });
+        // Check non-test files before test files, and test entry points before helper barrels.
+        sibling_files.sort_by_key(|p| (is_in_test_dir(p), !is_test_entry_file(p), p.to_path_buf()));
         for p in sibling_files {
             push_unique(p, true);
         }
@@ -545,9 +602,12 @@ pub fn analyze_file_in_context(
         .canonicalize()
         .unwrap_or_else(|_| file_path.to_path_buf());
     let file_is_lib = file_path.file_name().is_some_and(|n| n == "lib.pace");
-    let is_test_file = file_path.to_string_lossy().ends_with(".test.pace");
+    let is_test_entry = is_in_test_dir(file_path)
+        && read_source_with_overrides(file_path, &canonical_target, overrides).is_some_and(|src| {
+            !is_compile_fail_fixture(file_path, &src) && has_top_level_main(&src, file_path)
+        });
 
-    if !is_test_file {
+    if !is_test_entry {
         let candidates =
             collect_importer_candidates(file_path, &canonical_target, overrides, workspace_root);
         for candidate in candidates {
@@ -1150,6 +1210,72 @@ mod tests {
         );
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_dir_detection_helpers_and_auto_import_collision_safety() {
+        let base = std::env::temp_dir().join(format!("pace_driver_testdir_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let test_dir = base.join("test");
+        let neg_dir = test_dir.join("negative");
+        let src_dir = base.join("src");
+        fs::create_dir_all(&neg_dir).unwrap();
+        fs::create_dir_all(&src_dir).unwrap();
+
+        let helper = test_dir.join("helper.pace");
+        let entry = test_dir.join("test.pace");
+        let pkg_named_entry = test_dir.join("my_pkg.pace");
+        let pkg_lib = src_dir.join("lib.pace");
+        let neg_file = neg_dir.join("bad.pace");
+        let inline_neg = test_dir.join("inline_neg.pace");
+        let src_test_named = src_dir.join("test.pace");
+
+        fs::write(&helper, "fn helperFn() -> int { return 1 }\n").unwrap();
+        fs::write(&entry, "fn main() {\n    assertEq<int>(1, 1)\n}\n").unwrap();
+        fs::write(&pkg_lib, "fn pkgVal() -> int { return 7 }\n").unwrap();
+        fs::write(
+            &pkg_named_entry,
+            "import my_pkg\nfn main() {\n    assertEq<int>(pkgVal(), 7)\n}\n",
+        )
+        .unwrap();
+        fs::write(&neg_file, "fn main() {}\n").unwrap();
+        fs::write(&inline_neg, "// expect-error: [E001]\nfn main() {}\n").unwrap();
+        fs::write(&src_test_named, "fn main() {}\n").unwrap();
+
+        assert!(is_in_test_dir(&entry));
+        assert!(is_in_test_dir(&helper));
+        assert!(!is_in_test_dir(&src_test_named));
+
+        assert!(!is_test_entry_file(&helper));
+        assert!(is_test_entry_file(&entry));
+        assert!(is_test_entry_file(&pkg_named_entry));
+        assert!(!is_test_entry_file(&neg_file));
+        assert!(!is_test_entry_file(&inline_neg));
+        assert!(!is_test_entry_file(&src_test_named));
+
+        // Verify test/test.pace auto-imports std/test without self-cycle or module collision.
+        let overrides = std::collections::HashMap::new();
+        let mut deps = std::collections::HashMap::new();
+        deps.insert("my_pkg".to_string(), base.clone());
+        let (ast_test, _sm1, diags1) = analyze_workspace(&entry, &overrides, &deps).unwrap();
+        assert!(diags1.is_empty(), "unexpected diags: {:?}", diags1);
+        let mut lower1 = LoweringContext::new();
+        let mut hir1 = lower1.lower_program(ast_test).unwrap();
+        let mut tc1 = TypeChecker::new();
+        hir1.resolve_traits(&mut tc1.reporter);
+        tc1.check_program(&hir1).unwrap();
+
+        // Verify test/my_pkg.pace can import package `my_pkg` cleanly.
+        let (ast_pkg, _sm2, diags2) =
+            analyze_workspace(&pkg_named_entry, &overrides, &deps).unwrap();
+        assert!(diags2.is_empty(), "unexpected diags: {:?}", diags2);
+        let mut lower2 = LoweringContext::new();
+        let mut hir2 = lower2.lower_program(ast_pkg).unwrap();
+        let mut tc2 = TypeChecker::new();
+        hir2.resolve_traits(&mut tc2.reporter);
+        tc2.check_program(&hir2).unwrap();
+
+        let _ = fs::remove_dir_all(&base);
     }
 }
 
