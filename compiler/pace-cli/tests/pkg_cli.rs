@@ -241,3 +241,56 @@ fn test_cli_run_args_build_file_and_cc_override() {
 
     let _ = fs::remove_dir_all(&base);
 }
+
+#[test]
+fn test_fmt_check_stdout_and_test_runner_reliability_e2e() {
+    let base = std::env::temp_dir().join(format!("pace_fmt_test_e2e_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&base);
+    fs::create_dir_all(&base).unwrap();
+
+    let new_out = run_pace(&base, &["new", "fmtapp"]);
+    assert!(new_out.status.success());
+    let app_dir = base.join("fmtapp");
+
+    // 1. `pace fmt --stdout` emits single trailing newline (no extra blank line)
+    let stdout_out = run_pace(&app_dir, &["fmt", "--stdout", "src/main.pace"]);
+    assert!(stdout_out.status.success());
+    let formatted_stdout = String::from_utf8_lossy(&stdout_out.stdout);
+    assert!(formatted_stdout.ends_with("}\n"));
+    assert!(!formatted_stdout.ends_with("}\n\n"));
+
+    // 2. Unformatted file in `test/` is caught by `pace fmt --check`, formatted by `pace fmt`, then passes `--check`
+    fs::create_dir_all(app_dir.join("test")).unwrap();
+    let test_file = app_dir.join("test/basic.pace");
+    fs::write(&test_file, "fn main() {\nassertTrue(true)\nfinishTests()\n}\n").unwrap();
+    let check_fail = run_pace(&app_dir, &["fmt", "--check"]);
+    assert!(!check_fail.status.success(), "expected --check to fail on unformatted test/");
+
+    let fmt_all = run_pace(&app_dir, &["fmt"]);
+    assert!(fmt_all.status.success());
+    let check_ok = run_pace(&app_dir, &["fmt", "--check"]);
+    assert!(check_ok.status.success(), "expected --check to pass after pace fmt");
+
+    // 3. `pace fmt` returns non-zero on parse error
+    fs::write(app_dir.join("test/bad_syntax.pace"), "fn broken( {\n").unwrap();
+    let fmt_err = run_pace(&app_dir, &["fmt"]);
+    assert!(!fmt_err.status.success(), "expected pace fmt to fail on syntax error");
+    let _ = fs::remove_file(app_dir.join("test/bad_syntax.pace"));
+
+    // 4. `pace test` fails if test() / assert* used without finishTests()
+    fs::write(&test_file, "fn main() {\n    assertTrue(true)\n}\n").unwrap();
+    let forgot_finish = run_pace(&app_dir, &["test"]);
+    assert!(
+        !forgot_finish.status.success(),
+        "expected pace test to fail when finishTests() is omitted"
+    );
+
+    // 5. `pace test` fails on 0 tests when unfiltered, succeeds when filtered intentionally
+    fs::remove_dir_all(app_dir.join("test")).unwrap();
+    let empty_unfiltered = run_pace(&app_dir, &["test"]);
+    assert!(!empty_unfiltered.status.success());
+    let empty_filtered = run_pace(&app_dir, &["test", "nonexistent_filter"]);
+    assert!(empty_filtered.status.success());
+
+    let _ = fs::remove_dir_all(&base);
+}

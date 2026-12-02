@@ -86,4 +86,39 @@ return \"hi\"
         let expected = "class Child extends Base {\n\n    @override\n    fn greet() -> string {\n        return \"hi\"\n    }\n}\n";
         assert_eq!(format_source(source), expected);
     }
+
+    #[test]
+    fn test_format_trait_bounds_and_type_annotations() {
+        let source = "@derive(Eq)
+struct Box<T: Show + Eq> {
+let v: T
+}
+
+@serializable
+class Node {
+let id: int
+}
+
+@isolated
+actor Worker {
+var count: int = 0
+}
+
+@marker
+trait Show {
+fn show() -> string
+}
+
+@repr
+enum Kind {
+Empty
+Val(x: int)
+}
+
+fn id<T: Show>(x: T) -> T {
+return x
+}";
+        let expected = "@derive(Eq)\nstruct Box<T: Show + Eq> {\n    let v: T\n}\n\n@serializable\nclass Node {\n    let id: int\n}\n\n@isolated\nactor Worker {\n    var count: int = 0\n}\n\n@marker\ntrait Show {\n    fn show() -> string {\n    }\n}\n\n@repr\nenum Kind {\n    Empty\n    Val(x: int)\n}\n\nfn id<T: Show>(x: T) -> T {\n    return x\n}\n";
+        assert_eq!(format_source(source), expected);
+    }
 }

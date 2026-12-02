@@ -12,4 +12,5 @@ fn main() {
 
     let cfg = Config(port: 8080)
     assert(cfg.port == 8080, "imported struct")
+    finishTests()
 }

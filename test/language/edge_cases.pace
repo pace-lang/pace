@@ -252,6 +252,7 @@ fn main() {
     assertContains(braced, "}b")
     assertOk(makePointResult(true))
     assertErr(makePointResult(false))
+    finishTests()
 }
 
 fn fib(n: int) -> int {

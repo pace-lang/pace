@@ -1,16 +1,27 @@
+import env as env
 import io
 import math
 import os
-import env as env
 import process as process
 import time as time
+
+struct Pair {
+    var name: string
+    var count: int
+}
+
+enum Shape {
+    Point
+    Circle(radius: int)
+    Named(label: string)
+}
 
 fn writeAndReadTmp() -> Result<string, string> {
     let dir = "/tmp/pace_stdlib_test_dir"
     if !Directory.exists(dir) {
         let _ = Directory.make(dir)?
     }
-    let path = "$dir/hello.txt"
+    let path = "${dir}/hello.txt"
     let _ = File.writeText(path, "hello pace stdlib")?
     assertTrue(File.exists(path))
     let content = File.readText(path)?
@@ -45,7 +56,6 @@ fn checkFsOps() -> Result<Unit, string> {
     let f1 = Path.join(base, "a.txt")
     let f2 = Path.join(base, "b.txt")
     let f3 = Path.join(base, "c.txt")
-
     let _ = File.writeText(f1, "hello")?
     assertTrue(Directory.remove(f1).isError())
     assertTrue(File.exists(f1))
@@ -54,18 +64,14 @@ fn checkFsOps() -> Result<Unit, string> {
     assertEq<string>(text1, "hello world")
     let sz = File.size(f1)?
     assertEq<int>(sz, 11)
-
     let _ = File.copy(f1, f2)?
     let text2 = File.readText(f2)?
     assertEq<string>(text2, "hello world")
-
     let _ = File.move(f2, f3)?
     assertFalse(File.exists(f2))
     assertTrue(File.exists(f3))
-
     let entries = Directory.list(base)?
     assertEq<int>(entries.len(), 2)
-
     let _ = File.remove(f1)?
     assertFalse(File.exists(f1))
     let _ = Directory.remove(base)?
@@ -87,7 +93,6 @@ fn main() {
             assertTrue(sin(0.0) > -0.01 && sin(0.0) < 0.01)
             assertTrue(cos(0.0) > 0.99 && cos(0.0) < 1.01)
         })
-
         test("int helpers", () => {
             assertEq<int>(min(10, 25), 10)
             assertEq<int>(max(10, 25), 25)
@@ -95,7 +100,6 @@ fn main() {
             assertTrue(isOdd(5))
         })
     })
-
     group("os, env, process, time", () => {
         test("os and process", () => {
             assertTrue(OS.name().isNotEmpty)
@@ -109,10 +113,8 @@ fn main() {
             }
             assertTrue(process.cwd().isNotEmpty)
             assertTrue(process.args().len() >= 1)
-
             assertOk<Unit, string>(checkProcess())
         })
-
         test("env get/set/has/remove/vars", () => {
             env.set("PACE_STDLIB_TEST", "ok")
             assertTrue(env.has("PACE_STDLIB_TEST"))
@@ -127,7 +129,6 @@ fn main() {
             assertFalse(env.has("PACE_STDLIB_TEST"))
             assertNull<string>(env.get("PACE_STDLIB_MISSING_KEY_XYZ"))
         })
-
         test("time now, monotonicMs, and sleep", () => {
             let t0 = time.now()
             let m0 = time.monotonicMs()
@@ -138,8 +139,15 @@ fn main() {
             assertTrue(m1 >= m0)
         })
     })
-
     group("io", () => {
+        test("assertEq on struct and enum", () => {
+            assertEq<Pair>(Pair(name: "a", count: 1), Pair(name: "a", count: 1))
+            assertNotEq<Pair>(Pair(name: "a", count: 1), Pair(name: "b", count: 1))
+            assertEq<Shape>(Shape.Point, Shape.Point)
+            assertEq<Shape>(Shape.Circle(radius: 5), Shape.Circle(radius: 5))
+            assertEq<Shape>(Shape.Named(label: "hi"), Shape.Named(label: "hi"))
+            assertNotEq<Shape>(Shape.Circle(radius: 5), Shape.Named(label: "hi"))
+        })
         test("Directory and File read/write", () => {
             let res = checkIo()
             assertTrue(res.isOk())
@@ -150,7 +158,6 @@ fn main() {
             let dirRead = File.readText(".")
             assertTrue(dirRead.isError())
         })
-
         test("File append/copy/move/size/remove, Directory list/remove, and Path", () => {
             assertEq<string>(Path.join("/tmp/a", "b.txt"), "/tmp/a/b.txt")
             assertEq<string>(Path.join("/tmp/a/", "b.txt"), "/tmp/a/b.txt")
@@ -161,6 +168,5 @@ fn main() {
             assertOk<Unit, string>(checkFsOps())
         })
     })
-
     finishTests()
 }
