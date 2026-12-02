@@ -135,6 +135,33 @@ TMP_DIR=$(mktemp -d)
         log_error "Failed to download $DOWNLOAD_URL. The release might not exist or the URL is incorrect."
         exit 1
     fi
+    CHECKSUM_FILE="${FILENAME}.sha256"
+    CHECKSUM_URL="${DOWNLOAD_URL}.sha256"
+    if ! curl -f -sSL -o "$CHECKSUM_FILE" "$CHECKSUM_URL"; then
+        log_error "Failed to download checksum $CHECKSUM_URL."
+        exit 1
+    fi
+    EXPECTED_HASH=$(awk '{print $1}' "$CHECKSUM_FILE" | tr '[:upper:]' '[:lower:]')
+    if [ "${#EXPECTED_HASH}" -ne 64 ]; then
+        log_error "Invalid SHA-256 checksum format in $CHECKSUM_FILE."
+        exit 1
+    fi
+    if command -v sha256sum >/dev/null 2>&1; then
+        ACTUAL_HASH=$(sha256sum "$FILENAME" | awk '{print $1}')
+    elif command -v shasum >/dev/null 2>&1; then
+        ACTUAL_HASH=$(shasum -a 256 "$FILENAME" | awk '{print $1}')
+    elif command -v openssl >/dev/null 2>&1; then
+        ACTUAL_HASH=$(openssl dgst -sha256 "$FILENAME" | awk '{print $NF}')
+    else
+        log_error "No SHA-256 verification tool found (sha256sum, shasum, or openssl)."
+        exit 1
+    fi
+    ACTUAL_HASH=$(printf '%s' "$ACTUAL_HASH" | tr '[:upper:]' '[:lower:]')
+    if [ "$ACTUAL_HASH" != "$EXPECTED_HASH" ]; then
+        log_error "SHA-256 checksum mismatch for $FILENAME (expected $EXPECTED_HASH, got $ACTUAL_HASH)."
+        exit 1
+    fi
+    log_info "Verified SHA-256 checksum."
 )
 
 log_info "Installing toolchain..."
@@ -144,12 +171,17 @@ mkdir -p "$BIN_DIR"
 mv "$TMP_DIR/$FILENAME" "$BIN_DIR/pace"
 
 # Add to PATH
-SHELL_NAME=$(basename "$SHELL")
+SHELL_NAME=$(basename "${SHELL:-sh}")
 PROFILE_FILE=""
+PATH_LINE="export PATH=\"\$PATH:$BIN_DIR\""
 
 case "$SHELL_NAME" in
     bash) PROFILE_FILE="$HOME/.bashrc" ;;
     zsh) PROFILE_FILE="$HOME/.zshrc" ;;
+    fish)
+        PROFILE_FILE="${XDG_CONFIG_HOME:-$HOME/.config}/fish/config.fish"
+        PATH_LINE="if not contains \"$BIN_DIR\" \$PATH; set -gx PATH \"$BIN_DIR\" \$PATH; end"
+        ;;
     *) PROFILE_FILE="$HOME/.profile" ;;
 esac
 
@@ -169,9 +201,10 @@ if ! grep -q "$BIN_DIR" "$PROFILE_FILE" 2>/dev/null; then
     fi
     
     if [ "$UPDATE_PATH" -eq 1 ]; then
+        mkdir -p "$(dirname "$PROFILE_FILE")"
         echo "" >> "$PROFILE_FILE"
         echo "# Pace Toolchain" >> "$PROFILE_FILE"
-        echo "export PATH=\"\$PATH:$BIN_DIR\"" >> "$PROFILE_FILE"
+        echo "$PATH_LINE" >> "$PROFILE_FILE"
         echo ""
         log_success "Pace Toolchain installed successfully!"
         echo "Please restart your terminal or run:"
@@ -181,7 +214,7 @@ if ! grep -q "$BIN_DIR" "$PROFILE_FILE" 2>/dev/null; then
         log_success "Pace Toolchain installed successfully!"
         log_warn "You chose not to update PATH automatically."
         echo "Please add the following line to your shell profile:"
-        echo "    export PATH=\"\$PATH:$BIN_DIR\""
+        echo "    $PATH_LINE"
     fi
 else
     echo ""
@@ -200,4 +233,4 @@ fi
 echo ""
 echo "Try running:"
 echo "    pace --version"
-echo "    pace create hello"
+echo "    pace new hello"

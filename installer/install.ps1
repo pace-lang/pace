@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
     [switch]$Interactive,
     [switch]$Uninstall
@@ -83,15 +83,39 @@ New-Item -ItemType Directory -Force -Path $TempDir | Out-Null
 
 try {
     $ExePath = Join-Path $TempDir $FileName
-    
+    $ChecksumPath = "$ExePath.sha256"
+
     Invoke-WebRequest -Uri $DownloadUrl -OutFile $ExePath -UseBasicParsing
-    
+    Invoke-WebRequest -Uri "$DownloadUrl.sha256" -OutFile $ChecksumPath -UseBasicParsing
+
+    $ExpectedHash = ((Get-Content -Path $ChecksumPath -Raw).Trim() -split '\s+')[0].ToLowerInvariant()
+    if ($ExpectedHash -notmatch '^[0-9a-f]{64}$') {
+        throw "Invalid SHA-256 checksum format in $ChecksumPath"
+    }
+    $ActualHash = (Get-FileHash -Path $ExePath -Algorithm SHA256).Hash.ToLowerInvariant()
+    if ($ActualHash -ne $ExpectedHash) {
+        throw "SHA-256 checksum mismatch for $FileName (expected $ExpectedHash, got $ActualHash)"
+    }
+    Write-Host "-> Verified SHA-256 checksum." -ForegroundColor Gray
+
     Write-Host "-> Installing toolchain..." -ForegroundColor Gray
     if (-not (Test-Path $BinDir)) {
         New-Item -ItemType Directory -Force -Path $BinDir | Out-Null
     }
-    
-    Move-Item -Path $ExePath -Destination "$BinDir\pace.exe" -Force
+
+    $TargetExe = Join-Path $BinDir "pace.exe"
+    $OldExe = Join-Path $BinDir "pace.exe.old"
+    if (Test-Path $OldExe) {
+        Remove-Item -Path $OldExe -Force -ErrorAction SilentlyContinue
+    }
+    if (Test-Path $TargetExe) {
+        # Rename running binary aside so in-place `pace upgrade` succeeds on Windows
+        Move-Item -Path $TargetExe -Destination $OldExe -Force
+    }
+    Move-Item -Path $ExePath -Destination $TargetExe -Force
+    if (Test-Path $OldExe) {
+        Remove-Item -Path $OldExe -Force -ErrorAction SilentlyContinue
+    }
 
 } catch {
     Write-Error "❌ Error during installation: $_"
@@ -108,7 +132,7 @@ Write-Host "-> Configuring PATH..." -ForegroundColor Gray
 $UserPath = [Environment]::GetEnvironmentVariable("Path", "User")
 $BinDirPattern = [regex]::Escape($BinDir)
 
-if ($UserPath -notmatch "(^|;)$BinDirPattern($|;)") {
+if ([string]::IsNullOrWhiteSpace($UserPath) -or ($UserPath -notmatch "(^|;)$BinDirPattern($|;)")) {
     $UpdatePath = $true
     if ($Interactive) {
         $Title = "Update PATH"
@@ -124,10 +148,22 @@ if ($UserPath -notmatch "(^|;)$BinDirPattern($|;)") {
     }
 
     if ($UpdatePath) {
-        $NewPath = if ($UserPath.EndsWith(";")) { "$UserPath$BinDir" } else { "$UserPath;$BinDir" }
+        $NewPath = if ([string]::IsNullOrWhiteSpace($UserPath)) {
+            $BinDir
+        } elseif ($UserPath.EndsWith(";")) {
+            "$UserPath$BinDir"
+        } else {
+            "$UserPath;$BinDir"
+        }
         [Environment]::SetEnvironmentVariable("Path", $NewPath, "User")
         # Also update current session path so it works immediately (in theory)
-        $env:Path = if ($env:Path.EndsWith(";")) { "$env:Path$BinDir" } else { "$env:Path;$BinDir" }
+        $env:Path = if ([string]::IsNullOrWhiteSpace($env:Path)) {
+            $BinDir
+        } elseif ($env:Path.EndsWith(";")) {
+            "$env:Path$BinDir"
+        } else {
+            "$env:Path;$BinDir"
+        }
         
         Write-Host ""
         Write-Host "✅ Pace Toolchain installed successfully!" -ForegroundColor Green
@@ -164,4 +200,4 @@ if (-not $compilerFound) {
 Write-Host ""
 Write-Host "Try running:"
 Write-Host "    pace --version" -ForegroundColor Cyan
-Write-Host "    pace create hello" -ForegroundColor Cyan
+Write-Host "    pace new hello" -ForegroundColor Cyan
