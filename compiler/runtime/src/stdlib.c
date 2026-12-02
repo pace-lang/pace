@@ -1041,3 +1041,26 @@ double pace_math_sin(double x) { return sin(x); }
 double pace_math_cos(double x) { return cos(x); }
 double pace_math_tan(double x) { return tan(x); }
 
+static int g_pace_test_used = 0;
+static int g_pace_test_finished = 0;
+static int g_pace_test_atexit_registered = 0;
+
+static void pace_test_atexit_check(void) {
+    if (g_pace_test_used && !g_pace_test_finished) {
+        fprintf(stderr, "Error: std/test assertions or test() blocks ran without calling finishTests()\n");
+        _Exit(1);
+    }
+}
+
+void pace_test_mark_used(void) {
+    g_pace_test_used = 1;
+    if (!g_pace_test_atexit_registered) {
+        g_pace_test_atexit_registered = 1;
+        atexit(pace_test_atexit_check);
+    }
+}
+
+void pace_test_mark_finished(void) {
+    g_pace_test_finished = 1;
+}
+

@@ -1,12 +1,21 @@
 var __paceTestCurrentFailed = false
 var __paceTestAnyFailed = false
 
+private fn __paceRecordFailure(message: string) -> Unit {
+    pace_test_mark_used()
+    __paceTestCurrentFailed = true
+    __paceTestAnyFailed = true
+    pace_eprintln(message)
+}
+
 fn group(name: string, body: () -> Unit) -> Unit {
+    pace_test_mark_used()
     println("  $name")
     body()
 }
 
 fn test(description: string, body: () -> Unit) -> Unit {
+    pace_test_mark_used()
     __paceTestCurrentFailed = false
     let start = pace_time_now_ms()
     body()
@@ -20,74 +29,74 @@ fn test(description: string, body: () -> Unit) -> Unit {
 }
 
 fn fail(message: string) -> Unit {
-    __paceTestCurrentFailed = true
-    pace_eprintln("      FAIL: $message")
+    __paceRecordFailure("      FAIL: $message")
 }
 
 fn assertTrue(cond: bool) -> Unit {
+    pace_test_mark_used()
     if !cond {
-        __paceTestCurrentFailed = true
-        pace_eprintln("      Expected: true, Actual: false")
+        __paceRecordFailure("      Expected: true, Actual: false")
     }
 }
 
 fn assertFalse(cond: bool) -> Unit {
+    pace_test_mark_used()
     if cond {
-        __paceTestCurrentFailed = true
-        pace_eprintln("      Expected: false, Actual: true")
+        __paceRecordFailure("      Expected: false, Actual: true")
     }
 }
 
 fn assertEq<T>(actual: T, expected: T) -> Unit {
+    pace_test_mark_used()
     if actual != expected {
-        __paceTestCurrentFailed = true
-        pace_eprintln("      Expected: $expected, Actual: $actual")
+        __paceRecordFailure("      Expected: $expected, Actual: $actual")
     }
 }
 
 fn assertNotEq<T>(actual: T, unexpected: T) -> Unit {
+    pace_test_mark_used()
     if actual == unexpected {
-        __paceTestCurrentFailed = true
-        pace_eprintln("      Expected value to differ from: $unexpected")
+        __paceRecordFailure("      Expected value to differ from: $unexpected")
     }
 }
 
 fn assertNull<T>(val: T?) -> Unit {
+    pace_test_mark_used()
     if val != null {
-        __paceTestCurrentFailed = true
-        pace_eprintln("      Expected: null, Actual: non-null")
+        __paceRecordFailure("      Expected: null, Actual: non-null")
     }
 }
 
 fn assertNotNull<T>(val: T?) -> Unit {
+    pace_test_mark_used()
     if val == null {
-        __paceTestCurrentFailed = true
-        pace_eprintln("      Expected: non-null, Actual: null")
+        __paceRecordFailure("      Expected: non-null, Actual: null")
     }
 }
 
 fn assertOk<T, E>(res: Result<T, E>) -> Unit {
+    pace_test_mark_used()
     if !res.isOk() {
-        __paceTestCurrentFailed = true
-        pace_eprintln("      Expected: Result.Ok, Actual: Result.Err")
+        __paceRecordFailure("      Expected: Result.Ok, Actual: Result.Err")
     }
 }
 
 fn assertErr<T, E>(res: Result<T, E>) -> Unit {
+    pace_test_mark_used()
     if !res.isError() {
-        __paceTestCurrentFailed = true
-        pace_eprintln("      Expected: Result.Err, Actual: Result.Ok")
+        __paceRecordFailure("      Expected: Result.Err, Actual: Result.Ok")
     }
 }
 
 fn assertContains(haystack: string, needle: string) -> Unit {
+    pace_test_mark_used()
     if !haystack.contains(needle) {
-        __paceTestCurrentFailed = true
-        pace_eprintln("      Expected \"$haystack\" to contain \"$needle\"")
+        __paceRecordFailure("      Expected \"$haystack\" to contain \"$needle\"")
     }
 }
 
 fn finishTests() -> Unit {
+    pace_test_mark_finished()
     if __paceTestAnyFailed {
         pace_process_exit(1)
     }

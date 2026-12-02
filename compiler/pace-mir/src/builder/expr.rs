@@ -2027,7 +2027,8 @@ impl<'a> MirBuilder<'a> {
                     Ty::Future(Box::new(Ty::Void))
                 } else if name.as_str().starts_with("pace_") {
                     match name.as_str() {
-                        "pace_eprintln" | "pace_env_set" | "pace_env_remove" | "pace_time_sleep_ms" => Ty::Void,
+                        "pace_eprintln" | "pace_env_set" | "pace_env_remove" | "pace_time_sleep_ms"
+                        | "pace_test_mark_used" | "pace_test_mark_finished" => Ty::Void,
                         "pace_process_exit" => Ty::Never,
                         "pace_file_exists" | "pace_dir_exists" | "pace_env_has" => Ty::Bool,
                         "pace_time_now_ms" | "pace_time_monotonic_ms" | "pace_os_cpus" | "pace_os_pid" => Ty::Int,

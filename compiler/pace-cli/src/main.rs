@@ -485,9 +485,15 @@ fn should_descend_test_scan(entry: &walkdir::DirEntry) -> bool {
     if entry.depth() == 0 || !entry.file_type().is_dir() {
         return true;
     }
+    let Some(name) = entry.file_name().to_str() else {
+        return true;
+    };
+    if name.starts_with('.') {
+        return false;
+    }
     !matches!(
-        entry.file_name().to_str(),
-        Some("target" | "build" | "node_modules" | ".git" | ".pace" | "runtime_target")
+        name,
+        "target" | "build" | "node_modules" | "runtime_target" | "dist" | "out"
     )
 }
 
@@ -567,8 +573,11 @@ async fn execute_test(
     let test_files = discover_test_files(&current_dir, filter.as_deref());
 
     if test_files.is_empty() {
-        println!("No test files (*.pace) found in test/.");
-        return Ok(());
+        if let Some(f) = &filter {
+            println!("No test files matched filter '{}'.", f);
+            return Ok(());
+        }
+        return Err("No test files (*.pace) found in test/.".to_string());
     }
 
     println!("\x1b[1mpace test\x1b[0m v{}", env!("CARGO_PKG_VERSION"));

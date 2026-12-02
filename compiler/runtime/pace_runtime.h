@@ -221,6 +221,8 @@ double pace_math_ceil(double x);
 double pace_math_sin(double x);
 double pace_math_cos(double x);
 double pace_math_tan(double x);
+void pace_test_mark_used(void);
+void pace_test_mark_finished(void);
 
 #ifdef __cplusplus
 }
