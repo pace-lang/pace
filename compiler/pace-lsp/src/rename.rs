@@ -12,75 +12,64 @@ impl Backend {
         let position = params.text_document_position.position;
         let new_name = params.new_name;
 
-        if let Some((ast, source_map, diags, text)) = self.analyze_uri(&uri).await
-            && diags.is_empty()
-        {
-            let mut lowerer = pace_hir::LoweringContext::new();
-            if let Ok(mut hir) = lowerer.lower_program(ast) {
-                let mut tc = pace_ty::TypeChecker::new();
-                hir.resolve_traits(&mut tc.reporter);
-                let _ = tc.check_program(&hir);
+        if let Some(ide) = self.analyze_for_ide(&uri, true).await {
+            let offset = find_node::position_to_offset(&ide.text, position);
+            let tc = &ide.tc;
+            let source_map = &ide.source_map;
+            if let Some(id) = find_node::find_ident_at_offset(&ide.hir, ide.file_id, offset) {
+                let mut changes = HashMap::new();
+                let mut edits = Vec::new();
 
-                let file_path = std::path::PathBuf::from(uri.replace("file://", ""));
-                if let Some(file_id) = source_map.get_file_id(file_path.to_string_lossy().as_ref())
+                // Add the declaration itself
+                if let Some((_, _, span)) =
+                    tc.declared_bindings.iter().find(|(d_id, _, _)| *d_id == id)
                 {
-                    let offset = find_node::position_to_offset(&text, position);
-                    if let Some(id) = find_node::find_ident_at_offset(&hir, file_id, offset) {
-                        let mut changes = HashMap::new();
-                        let mut edits = Vec::new();
+                    let span_text = source_map.get_source(span.file_id).unwrap_or_default();
+                    let pos = offset_to_position(span_text, span.start as usize);
+                    let end_pos = offset_to_position(span_text, span.end as usize);
 
-                        // Add the declaration itself
-                        if let Some((_, _, span)) =
-                            tc.declared_bindings.iter().find(|(d_id, _, _)| *d_id == id)
-                        {
-                            let span_text = source_map.get_source(span.file_id).unwrap_or_default();
-                            let pos = offset_to_position(span_text, span.start as usize);
-                            let end_pos = offset_to_position(span_text, span.end as usize);
+                    edits.push(TextEdit {
+                        range: Range {
+                            start: pos,
+                            end: end_pos,
+                        },
+                        new_text: new_name.clone(),
+                    });
+                }
 
-                            edits.push(TextEdit {
+                // Add references
+                if let Some(refs) = tc.symbol_references.get(&id) {
+                    for span in refs {
+                        let span_text =
+                            source_map.get_source(span.file_id).unwrap_or_default();
+                        let pos = offset_to_position(span_text, span.start as usize);
+                        let end_pos = offset_to_position(span_text, span.end as usize);
+
+                        let file_path =
+                            source_map.get_path(span.file_id).unwrap_or_default();
+                        if let Ok(file_uri) = Url::from_file_path(file_path) {
+                            let edit = TextEdit {
                                 range: Range {
                                     start: pos,
                                     end: end_pos,
                                 },
                                 new_text: new_name.clone(),
-                            });
+                            };
+                            changes.entry(file_uri).or_insert_with(Vec::new).push(edit);
                         }
-
-                        // Add references
-                        if let Some(refs) = tc.symbol_references.get(&id) {
-                            for span in refs {
-                                let span_text =
-                                    source_map.get_source(span.file_id).unwrap_or_default();
-                                let pos = offset_to_position(span_text, span.start as usize);
-                                let end_pos = offset_to_position(span_text, span.end as usize);
-
-                                let file_path =
-                                    source_map.get_path(span.file_id).unwrap_or_default();
-                                if let Ok(file_uri) = Url::from_file_path(file_path) {
-                                    let edit = TextEdit {
-                                        range: Range {
-                                            start: pos,
-                                            end: end_pos,
-                                        },
-                                        new_text: new_name.clone(),
-                                    };
-                                    changes.entry(file_uri).or_insert_with(Vec::new).push(edit);
-                                }
-                            }
-                        }
-
-                        // Also push the edits for current file if any
-                        if let Ok(url) = Url::parse(&uri) {
-                            changes.entry(url).or_insert_with(Vec::new).extend(edits);
-                        }
-
-                        return Ok(Some(WorkspaceEdit {
-                            changes: Some(changes),
-                            document_changes: None,
-                            change_annotations: None,
-                        }));
                     }
                 }
+
+                // Also push the edits for current file if any
+                if let Ok(url) = Url::parse(&uri) {
+                    changes.entry(url).or_insert_with(Vec::new).extend(edits);
+                }
+
+                return Ok(Some(WorkspaceEdit {
+                    changes: Some(changes),
+                    document_changes: None,
+                    change_annotations: None,
+                }));
             }
         }
         Ok(None)

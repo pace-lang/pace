@@ -1,7 +1,7 @@
 use tower_lsp::jsonrpc::Result;
 use tower_lsp::lsp_types::*;
 
-use crate::diagnostics::offset_to_position;
+use crate::diagnostics::{offset_to_position, uri_to_path};
 use crate::Backend;
 
 impl Backend {
@@ -11,12 +11,11 @@ impl Backend {
     ) -> Result<Option<DocumentSymbolResponse>> {
         let uri = params.text_document.uri;
         if let Some((ast, source_map, _diags, text)) = self.analyze_uri(uri.as_str()).await {
-            let file_path = match uri.to_file_path() {
-                Ok(p) => p.to_string_lossy().to_string(),
-                Err(_) => return Ok(None),
+            let Some(file_path) = uri_to_path(uri.as_str()) else {
+                return Ok(None);
             };
             let mut symbols = Vec::new();
-            if let Some(fid) = source_map.get_file_id(&file_path) {
+            if let Some(fid) = pace_driver::find_file_id_in_source_map(&source_map, &file_path) {
                 for module in ast.modules.values() {
                     for decl in &module.declarations {
                         if let Some(sym) = decl_to_document_symbol(decl, &text, fid) {
@@ -39,49 +38,33 @@ impl Backend {
     pub(crate) async fn inlay_hint_impl(&self, params: InlayHintParams) -> Result<Option<Vec<InlayHint>>> {
         let uri = params.text_document.uri.to_string();
 
-        if let Some((ast, source_map, diags, _text)) = self.analyze_uri(&uri).await
-            && diags.is_empty()
-        {
-            let mut lowerer = pace_hir::LoweringContext::new();
-            if let Ok(hir) = lowerer.lower_program(ast) {
-                let mut tc = pace_ty::TypeChecker::new();
-                let _ = tc.check_program(&hir);
+        if let Some(ide) = self.analyze_for_ide(&uri, true).await {
+            let mut hints = Vec::new();
+            for (span, hint_str) in ide.tc.inlay_hints {
+                // Inlay hints apply to the current file
+                if span.file_id == ide.file_id {
+                    let span_text = ide.source_map.get_source(span.file_id).unwrap_or_default();
+                    let stmt_text = &span_text[span.start as usize..span.end as usize];
+                    let offset = if let Some(eq_idx) = stmt_text.find('=') {
+                        span.start as usize + eq_idx
+                    } else {
+                        span.start as usize
+                    };
 
-                let mut hints = Vec::new();
-                for (span, hint_str) in tc.inlay_hints {
-                    // Inlay hints apply to the current file
-                    if let Some(file_path) = source_map.get_path(span.file_id)
-                        && let Ok(file_uri) = Url::from_file_path(file_path)
-                        && file_uri.to_string() == uri
-                    {
-                        let span_text = source_map.get_source(span.file_id).unwrap_or_default();
-                        // The span covers the whole `let x = ...` stmt.
-                        // Let's just place the hint at the end of the `let x` part.
-                        // Actually, placing it at the `span.start + 4 + name.len()` is tricky without the name.
-                        // Let's just place it at `span.start` for simplicity and let the user see it there,
-                        // or we could search for "=" and place it before it.
-                        let stmt_text = &span_text[span.start as usize..span.end as usize];
-                        let offset = if let Some(eq_idx) = stmt_text.find('=') {
-                            span.start as usize + eq_idx
-                        } else {
-                            span.start as usize
-                        };
-
-                        let pos = offset_to_position(span_text, offset);
-                        hints.push(InlayHint {
-                            position: pos,
-                            label: InlayHintLabel::String(hint_str.clone()),
-                            kind: Some(InlayHintKind::TYPE),
-                            text_edits: None,
-                            tooltip: None,
-                            padding_left: Some(true),
-                            padding_right: Some(true),
-                            data: None,
-                        });
-                    }
+                    let pos = offset_to_position(span_text, offset);
+                    hints.push(InlayHint {
+                        position: pos,
+                        label: InlayHintLabel::String(hint_str.clone()),
+                        kind: Some(InlayHintKind::TYPE),
+                        text_edits: None,
+                        tooltip: None,
+                        padding_left: Some(true),
+                        padding_right: Some(true),
+                        data: None,
+                    });
                 }
-                return Ok(Some(hints));
             }
+            return Ok(Some(hints));
         }
         Ok(None)
     }
@@ -174,6 +157,13 @@ fn decl_to_document_symbol(
             })
         }
         Decl::Class {
+            name,
+            span,
+            fields,
+            methods,
+            ..
+        }
+        | Decl::Actor {
             name,
             span,
             fields,

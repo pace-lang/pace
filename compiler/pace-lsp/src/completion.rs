@@ -10,24 +10,20 @@ impl Backend {
         let position = params.text_document_position.position;
         let mut items = Vec::new();
 
-        if let Some((ast, source_map, _diags, text)) = self.analyze_uri(&uri).await {
-            let offset = find_node::position_to_offset(&text, position);
+        if let Some(ide) = self.analyze_for_ide(&uri, false).await {
+            let text = &ide.text;
+            let offset = find_node::position_to_offset(text, position);
             let before = &text[..offset.min(text.len())];
             let trimmed_ident = before.trim_end_matches(|c: char| c.is_ascii_alphanumeric() || c == '_');
             if trimmed_ident.ends_with('@') {
                 return Ok(Some(CompletionResponse::Array(annotation_completions())));
             }
 
-            let mut lowerer = pace_hir::LoweringContext::new();
-            if let Ok(mut hir) = lowerer.lower_program(ast) {
-                let mut tc = pace_ty::TypeChecker::new();
-                hir.resolve_traits(&mut tc.reporter);
-                let _ = tc.check_program(&hir);
-
-                let file_path = std::path::PathBuf::from(uri.replace("file://", ""));
-                if let Some(file_id) = source_map.get_file_id(file_path.to_string_lossy().as_ref())
+            let tc = &ide.tc;
+            let hir = &ide.hir;
+            let file_id = ide.file_id;
+            {
                 {
-                    let offset = find_node::position_to_offset(&text, position);
                     let is_dot_completion =
                         offset > 0 && text.as_bytes().get(offset - 1) == Some(&b'.');
 

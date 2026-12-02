@@ -13,61 +13,45 @@ impl Backend {
             .to_string();
         let position = params.text_document_position_params.position;
 
-        if let Some((ast, source_map, diags, text)) = self.analyze_uri(&uri).await
-            && diags.is_empty()
-        {
-            let offset = find_node::position_to_offset(&text, position);
-            if let Some(ann_hover) = annotation_hover_at(&text, offset) {
+        if let Some(ide) = self.analyze_for_ide(&uri, true).await {
+            let offset = find_node::position_to_offset(&ide.text, position);
+            if let Some(ann_hover) = annotation_hover_at(&ide.text, offset) {
                 return Ok(Some(Hover {
                     contents: HoverContents::Scalar(MarkedString::String(ann_hover.to_string())),
                     range: None,
                 }));
             }
 
-            let mut lowerer = pace_hir::LoweringContext::new();
-            if let Ok(mut hir) = lowerer.lower_program(ast) {
-                let mut tc = pace_ty::TypeChecker::new();
-                hir.resolve_traits(&mut tc.reporter);
-                let _ = tc.check_program(&hir);
-
-                let file_path = std::path::PathBuf::from(uri.replace("file://", ""));
-                if let Some(file_id) = source_map.get_file_id(file_path.to_string_lossy().as_ref())
+            let mut best_hover: Option<&String> = None;
+            let mut best_len = usize::MAX;
+            for (span, hover_text) in &ide.tc.hover_info {
+                if span.file_id == ide.file_id
+                    && offset >= span.start as usize
+                    && offset <= span.end as usize
                 {
-                    let offset = find_node::position_to_offset(&text, position);
-                    
-                    let mut best_hover: Option<&String> = None;
-                    let mut best_len = usize::MAX;
-                    for (span, hover_text) in &tc.hover_info {
-                        if span.file_id == file_id && offset >= span.start as usize && offset <= span.end as usize {
-                            let len = (span.end - span.start) as usize;
-                            if len < best_len {
-                                best_len = len;
-                                best_hover = Some(hover_text);
-                            }
-                        }
-                    }
-                    
-                    if let Some(hover_text) = best_hover {
-                        return Ok(Some(Hover {
-                            contents: HoverContents::Scalar(MarkedString::String(
-                                hover_text.clone(),
-                            )),
-                            range: None,
-                        }));
-                    }
-                    
-                    // Fallback to old behavior for anything not yet in hover_info
-                    if let Some(id) = find_node::find_ident_at_offset(&hir, file_id, offset)
-                        && let Some(ty) = tc.local_types.get(&id).or_else(|| tc.env.get(&id))
-                    {
-                        return Ok(Some(Hover {
-                            contents: HoverContents::Scalar(MarkedString::String(
-                                tc.display_ty(ty),
-                            )),
-                            range: None,
-                        }));
+                    let len = (span.end - span.start) as usize;
+                    if len < best_len {
+                        best_len = len;
+                        best_hover = Some(hover_text);
                     }
                 }
+            }
+
+            if let Some(hover_text) = best_hover {
+                return Ok(Some(Hover {
+                    contents: HoverContents::Scalar(MarkedString::String(hover_text.clone())),
+                    range: None,
+                }));
+            }
+
+            // Fallback to old behavior for anything not yet in hover_info
+            if let Some(id) = find_node::find_ident_at_offset(&ide.hir, ide.file_id, offset)
+                && let Some(ty) = ide.tc.local_types.get(&id).or_else(|| ide.tc.env.get(&id))
+            {
+                return Ok(Some(Hover {
+                    contents: HoverContents::Scalar(MarkedString::String(ide.tc.display_ty(ty))),
+                    range: None,
+                }));
             }
         }
 
@@ -83,24 +67,12 @@ impl Backend {
             .to_string();
         let position = params.text_document_position_params.position;
 
-        if let Some((ast, source_map, diags, text)) = self.analyze_uri(&uri).await
-            && diags.is_empty()
-        {
-            let mut lowerer = pace_hir::LoweringContext::new();
-            if let Ok(mut hir) = lowerer.lower_program(ast) {
-                let mut tc = pace_ty::TypeChecker::new();
-                hir.resolve_traits(&mut tc.reporter);
-                let _ = tc.check_program(&hir);
+        if let Some(ide) = self.analyze_for_ide(&uri, true).await {
+            let offset = find_node::position_to_offset(&ide.text, position);
+            let tc = &ide.tc;
+            let file_id = ide.file_id;
 
-                let file_path = std::path::PathBuf::from(uri.replace("file://", ""));
-                let Some(file_id) =
-                    source_map.get_file_id(file_path.to_string_lossy().as_ref())
-                else {
-                    return Ok(None);
-                };
-                let offset = find_node::position_to_offset(&text, position);
-
-                // Find the innermost function call whose span contains the offset
+            // Find the innermost function call whose span contains the offset
                 let mut best_call = None;
                 let mut best_len = usize::MAX;
                 for (span, ty) in &tc.function_calls {
@@ -124,7 +96,7 @@ impl Backend {
                         });
                     }
 
-                    let span_text = source_map.get_source(span.file_id).unwrap_or_default();
+                    let span_text = ide.source_map.get_source(span.file_id).unwrap_or_default();
                     let start = (span.start as usize).min(span_text.len());
                     let end = offset.clamp(start, span_text.len());
                     let call_text = &span_text[start..end];
@@ -143,7 +115,6 @@ impl Backend {
                         active_parameter: Some(active_param),
                     }));
                 }
-            }
         }
         Ok(None)
     }

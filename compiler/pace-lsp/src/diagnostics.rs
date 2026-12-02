@@ -11,6 +11,21 @@ pub(crate) struct LspAnalysis {
     pub allow_missing_main: bool,
 }
 
+pub(crate) struct IdeAnalysis {
+    pub hir: pace_hir::Program,
+    pub tc: pace_ty::TypeChecker,
+    pub source_map: pace_span::SourceMap,
+    pub text: String,
+    pub file_id: pace_span::FileId,
+}
+
+pub(crate) fn uri_to_path(uri: &str) -> Option<std::path::PathBuf> {
+    Url::parse(uri)
+        .ok()
+        .and_then(|url| url.to_file_path().ok())
+        .or_else(|| uri.strip_prefix("file://").map(std::path::PathBuf::from))
+}
+
 impl Backend {
     pub(crate) async fn publish_diagnostics(&self, uri: String, text: String) {
         let analysis = {
@@ -36,6 +51,37 @@ impl Backend {
         let docs = self.document_map.lock().await.clone();
         analyze_uri_with_docs(&docs, uri)
     }
+
+    pub(crate) async fn analyze_for_ide(
+        &self,
+        uri: &str,
+        require_no_diags: bool,
+    ) -> Option<IdeAnalysis> {
+        let docs = self.document_map.lock().await.clone();
+        let analysis = analyze_uri_context(&docs, uri)?;
+        if require_no_diags && !analysis.diagnostics.is_empty() {
+            return None;
+        }
+        let file_path = uri_to_path(uri)?;
+        let file_id =
+            pace_driver::find_file_id_in_source_map(&analysis.source_map, &file_path)?;
+
+        let mut lowerer = pace_hir::LoweringContext::new();
+        let mut hir = lowerer.lower_program(analysis.program).ok()?;
+        let mut tc = pace_ty::TypeChecker::new();
+        tc.is_lib = analysis.is_lib;
+        tc.allow_missing_main = analysis.allow_missing_main;
+        hir.resolve_traits(&mut tc.reporter);
+        let _ = tc.check_program(&hir);
+
+        Some(IdeAnalysis {
+            hir,
+            tc,
+            source_map: analysis.source_map,
+            text: analysis.text,
+            file_id,
+        })
+    }
 }
 
 #[allow(dead_code)]
@@ -60,12 +106,9 @@ pub(crate) fn collect_diagnostics(
     let mut lsp_diags = Vec::new();
 
     if let Some(analysis) = analysis {
-        let current_file_id = Url::parse(uri)
-            .ok()
-            .and_then(|url| url.to_file_path().ok())
-            .and_then(|file_path| {
-                pace_driver::find_file_id_in_source_map(&analysis.source_map, &file_path)
-            });
+        let current_file_id = uri_to_path(uri).and_then(|file_path| {
+            pace_driver::find_file_id_in_source_map(&analysis.source_map, &file_path)
+        });
 
         for diag in analysis.diagnostics {
             if let Some(span) = diag.span {
@@ -148,7 +191,7 @@ pub(crate) fn analyze_uri_context(
     docs: &std::collections::HashMap<String, String>,
     uri: &str,
 ) -> Option<LspAnalysis> {
-    let file_path = Url::parse(uri).ok()?.to_file_path().ok()?;
+    let file_path = uri_to_path(uri)?;
 
     let text = docs.get(uri).cloned().unwrap_or_default();
     let mut overrides = std::collections::HashMap::new();

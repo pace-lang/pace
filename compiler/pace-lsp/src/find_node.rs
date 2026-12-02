@@ -3,17 +3,20 @@ use pace_hir::{Block, Decl, Expr, HirId, Program, Stmt};
 pub fn position_to_offset(text: &str, position: tower_lsp::lsp_types::Position) -> usize {
     let mut offset = 0;
     let mut line = 0;
-    let mut col = 0;
+    let mut col: u32 = 0;
 
     for (i, c) in text.char_indices() {
-        if line == position.line && col == position.character {
-            return offset;
+        if line == position.line && col >= position.character {
+            return i;
         }
         if c == '\n' {
+            if line == position.line {
+                return i;
+            }
             line += 1;
             col = 0;
         } else {
-            col += 1;
+            col += c.len_utf16() as u32;
         }
         offset = i + c.len_utf8();
     }
@@ -68,7 +71,29 @@ fn find_ident_in_decl(decl: &Decl, offset: usize) -> Option<HirId> {
         Decl::Function { body, .. } => {
             return find_ident_in_block(body, offset);
         }
-        Decl::Struct { methods, .. } | Decl::Class { methods, .. } => {
+        Decl::Struct {
+            fields, methods, ..
+        }
+        | Decl::Class {
+            fields, methods, ..
+        }
+        | Decl::Actor {
+            fields, methods, ..
+        } => {
+            for f in fields {
+                if let Some(dv) = &f.default_value
+                    && let Some(id) = find_ident_in_expr(dv, offset)
+                {
+                    return Some(id);
+                }
+            }
+            for m in methods {
+                if let Some(id) = find_ident_in_decl(m, offset) {
+                    return Some(id);
+                }
+            }
+        }
+        Decl::Trait { methods, .. } => {
             for m in methods {
                 if let Some(id) = find_ident_in_decl(m, offset) {
                     return Some(id);
@@ -203,7 +228,76 @@ fn find_ident_in_expr(expr: &Expr, offset: usize) -> Option<HirId> {
                 return Some(id);
             }
             for arm in arms {
+                match &arm.pattern {
+                    pace_hir::Pattern::Ident(id, _, span)
+                        if offset >= span.start as usize && offset <= span.end as usize =>
+                    {
+                        return Some(*id);
+                    }
+                    pace_hir::Pattern::Variant {
+                        fields: Some(fields),
+                        ..
+                    } => {
+                        for (id, _, span) in fields {
+                            if offset >= span.start as usize && offset <= span.end as usize {
+                                return Some(*id);
+                            }
+                        }
+                    }
+                    _ => {}
+                }
                 if let Some(id) = find_ident_in_expr(&arm.body, offset) {
+                    return Some(id);
+                }
+            }
+        }
+        Expr::Closure { params, body, .. } => {
+            for p in params {
+                if offset >= p.span.start as usize && offset <= p.span.end as usize {
+                    return Some(p.id);
+                }
+            }
+            match body {
+                pace_hir::ClosureBody::Expr(e) => {
+                    if let Some(id) = find_ident_in_expr(e, offset) {
+                        return Some(id);
+                    }
+                }
+                pace_hir::ClosureBody::Block(b) => {
+                    if let Some(id) = find_ident_in_block(b, offset) {
+                        return Some(id);
+                    }
+                }
+            }
+        }
+        Expr::ListLiteral(elems, _) => {
+            for e in elems {
+                if let Some(id) = find_ident_in_expr(e, offset) {
+                    return Some(id);
+                }
+            }
+        }
+        Expr::MapLiteral(entries, _) => {
+            for (k, v) in entries {
+                if let Some(id) = find_ident_in_expr(k, offset) {
+                    return Some(id);
+                }
+                if let Some(id) = find_ident_in_expr(v, offset) {
+                    return Some(id);
+                }
+            }
+        }
+        Expr::Index { target, index, .. } => {
+            if let Some(id) = find_ident_in_expr(target, offset) {
+                return Some(id);
+            }
+            if let Some(id) = find_ident_in_expr(index, offset) {
+                return Some(id);
+            }
+        }
+        Expr::BuiltinCall(_, args, _) => {
+            for arg in args {
+                if let Some(id) = find_ident_in_expr(arg, offset) {
                     return Some(id);
                 }
             }
