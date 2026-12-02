@@ -119,8 +119,8 @@ fn write_project_files(
 ) -> Result<(), String> {
     fs::create_dir_all(project_dir.join("src"))
         .map_err(|e| format!("Failed to create src directory: {}", e))?;
-    fs::create_dir_all(project_dir.join("tests"))
-        .map_err(|e| format!("Failed to create tests directory: {}", e))?;
+    fs::create_dir_all(project_dir.join("test"))
+        .map_err(|e| format!("Failed to create test directory: {}", e))?;
 
     let sdk = resolve::default_sdk_constraint();
     let toml_content = if is_lib {
@@ -175,7 +175,7 @@ fn write_project_files(
             "import {}\n\nfn main() {{\n    greet()\n    assert(add(2, 3) == 5, \"add(2, 3) should equal 5\")\n}}\n",
             pkg_name
         );
-        write_if_missing(&project_dir.join("tests/lib.test.pace"), &test_content, overwrite)?;
+        write_if_missing(&project_dir.join("test/lib.pace"), &test_content, overwrite)?;
     } else {
         write_if_missing(
             &project_dir.join("src/main.pace"),
@@ -183,7 +183,7 @@ fn write_project_files(
             overwrite,
         )?;
         write_if_missing(
-            &project_dir.join("tests/main.test.pace"),
+            &project_dir.join("test/main.pace"),
             "fn main() {\n    assert(1 + 1 == 2, \"Sanity check\")\n}\n",
             overwrite,
         )?;
@@ -266,7 +266,7 @@ mod tests {
         assert!(res.is_ok());
         assert!(temp_dir.join("pace.toml").exists());
         assert!(temp_dir.join("src/main.pace").exists());
-        assert!(temp_dir.join("tests/main.test.pace").exists());
+        assert!(temp_dir.join("test/main.pace").exists());
         assert!(temp_dir.join("README.md").exists());
 
         let parsed = parse_manifest(&temp_dir.join("pace.toml")).unwrap();
@@ -285,7 +285,7 @@ mod tests {
         assert!(res.is_ok());
         assert!(temp_dir.join("pace.toml").exists());
         assert!(temp_dir.join("src/lib.pace").exists());
-        assert!(temp_dir.join("tests/lib.test.pace").exists());
+        assert!(temp_dir.join("test/lib.pace").exists());
         assert!(temp_dir.join("LICENSE").exists());
         assert!(temp_dir.join("CHANGELOG.md").exists());
 
@@ -318,7 +318,7 @@ mod tests {
             fs::read_to_string(temp_dir.join("src/main.pace")).unwrap(),
             "fn main() {}\n"
         );
-        assert!(temp_dir.join("tests/main.test.pace").exists());
+        assert!(temp_dir.join("test/main.pace").exists());
 
         // Re-initializing once pace.toml exists should error
         assert!(init_project(&temp_dir, None, false).is_err());
