@@ -58,6 +58,46 @@ impl TypeChecker {
         None
     }
 
+    pub(crate) fn validate_hashable_collection_key(
+        &self,
+        ty: &Ty,
+        container: &str,
+    ) -> Result<(), String> {
+        if matches!(ty, Ty::Int | Ty::Float | Ty::String) {
+            Ok(())
+        } else {
+            Err(format!(
+                "{} key/element type '{}' is not hashable (expected int, float, or string)",
+                container,
+                self.display_ty(ty)
+            ))
+        }
+    }
+
+    pub(crate) fn validate_list_comparable_elem(&self, ty: &Ty, method: &str) -> Result<(), String> {
+        if matches!(
+            ty,
+            Ty::Int
+                | Ty::Float
+                | Ty::String
+                | Ty::Bool
+                | Ty::Class(_)
+                | Ty::List(_)
+                | Ty::Map(_, _)
+                | Ty::Set(_)
+                | Ty::StringBuilder
+                | Ty::Closure(_, _)
+        ) {
+            Ok(())
+        } else {
+            Err(format!(
+                "List.{}() does not support element type '{}'",
+                method,
+                self.display_ty(ty)
+            ))
+        }
+    }
+
     pub fn get_type(&self, ast_ty: &pace_ast::Type) -> Result<Ty, String> {
         match ast_ty {
             pace_ast::Type::Named(id) => match id.name.as_str() {
@@ -103,10 +143,12 @@ impl TypeChecker {
                     if id.name.as_str() == "Map" && args.len() == 2 {
                         let k = self.get_type(&args[0])?;
                         let v = self.get_type(&args[1])?;
+                        self.validate_hashable_collection_key(&k, "Map")?;
                         return Ok(Ty::Map(Box::new(k), Box::new(v)));
                     }
                     if id.name.as_str() == "Set" && args.len() == 1 {
                         let inner = self.get_type(&args[0])?;
+                        self.validate_hashable_collection_key(&inner, "Set")?;
                         return Ok(Ty::Set(Box::new(inner)));
                     }
                     let mut final_args = Vec::new();
@@ -246,10 +288,12 @@ impl TypeChecker {
                     if id.name.as_str() == "Map" && args.len() == 2 {
                         let k = self.resolve_type(&args[0])?;
                         let v = self.resolve_type(&args[1])?;
+                        self.validate_hashable_collection_key(&k, "Map")?;
                         return Ok(Ty::Map(Box::new(k), Box::new(v)));
                     }
                     if id.name.as_str() == "Set" && args.len() == 1 {
                         let inner = self.resolve_type(&args[0])?;
+                        self.validate_hashable_collection_key(&inner, "Set")?;
                         return Ok(Ty::Set(Box::new(inner)));
                     }
                     let mangled_name = if let Some(curr) = &self.current_module {

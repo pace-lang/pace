@@ -1092,5 +1092,70 @@ mod tests {
             unused_msgs
         );
     }
+
+    #[test]
+    fn test_collection_abi_constructor_and_closure_checks() {
+        let check_src = |source: &str| -> Result<(), String> {
+            let lexer = Lexer::new(source, pace_span::FileId::DUMMY);
+            let mut parser = Parser::new(lexer);
+            let (ast, diags, _) = parser.parse_program();
+            assert!(diags.is_empty(), "Parse errors: {:?}", diags);
+            let mut modules = std::collections::HashMap::new();
+            modules.insert(
+                pace_span::intern("main"),
+                pace_ast::Module {
+                    name: pace_span::intern("main"),
+                    file_id: pace_span::FileId::DUMMY,
+                    declarations: ast,
+                    comments: vec![],
+                },
+            );
+            let program = pace_ast::Program {
+                modules,
+                module_order: vec![pace_span::intern("main")],
+                span: pace_span::Span::DUMMY,
+            };
+            let mut lowerer = LoweringContext::new();
+            let hir = lowerer.lower_program(program).unwrap();
+            let mut tc = TypeChecker::new();
+            tc.check_program(&hir)
+        };
+
+        // Valid collection uses
+        assert!(
+            check_src(
+                "fn main() {\n    let xs: List<string> = [\"a\", \"b\"]\n    let _ = xs.join(\",\")\n    let _ = [1, 2].map((x: int) -> int => x + 1)\n    let _ = [1, 2].reduce(0, (acc: int, x: int) -> int => acc + x)\n}\n"
+            )
+            .is_ok()
+        );
+
+        // Restricted List.join(sep)
+        assert!(check_src("fn main() {\n    let _ = [1, 2].join(\",\")\n}\n").is_err());
+
+        // Unsupported Map/Set/List key & element types
+        assert!(
+            check_src("struct Pt { x: int }\nfn main() {\n    let _: Map<Pt, int> = Map<Pt, int>()\n}\n").is_err()
+        );
+        assert!(check_src("fn main() {\n    let _: Set<bool> = Set<bool>()\n}\n").is_err());
+        assert!(
+            check_src("struct Pt { x: int }\nfn main() {\n    let xs: List<Pt> = [Pt(x: 1)]\n    let _ = xs.contains(Pt(x: 1))\n}\n").is_err()
+        );
+
+        // Constructor argument validation
+        assert!(check_src("fn main() {\n    let _ = List<int>(1)\n}\n").is_err());
+        assert!(check_src("fn main() {\n    let _ = Map<string, int>(1)\n}\n").is_err());
+        assert!(check_src("fn main() {\n    let _ = Set<int>(1)\n}\n").is_err());
+        assert!(check_src("fn main() {\n    let _ = StringBuilder(\"abc\")\n}\n").is_err());
+
+        // Closure parameter / return checks on map & reduce
+        assert!(
+            check_src("fn main() {\n    let _ = [1, 2].map((s: string) -> string => s)\n}\n")
+                .is_err()
+        );
+        assert!(
+            check_src("fn main() {\n    let _ = [1, 2].reduce(0, (acc: string, x: int) -> int => x)\n}\n")
+                .is_err()
+        );
+    }
 }
 

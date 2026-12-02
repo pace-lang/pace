@@ -214,11 +214,13 @@ impl TypeChecker {
                     if let Some(args) = generic_args && args.len() == 2 {
                         let k = self.resolve_type(&args[0])?;
                         let v = self.resolve_type(&args[1])?;
+                        self.validate_hashable_collection_key(&k, "Map")?;
                         let inst_ty = Ty::Map(Box::new(k), Box::new(v));
                         self.local_types.insert(*id, inst_ty.clone());
                         return Ok(inst_ty);
                     }
                     if let Some(Ty::Map(k, v)) = &self.current_expected_ty {
+                        self.validate_hashable_collection_key(k, "Map")?;
                         let inst_ty = Ty::Map(k.clone(), v.clone());
                         self.local_types.insert(*id, inst_ty.clone());
                         return Ok(inst_ty);
@@ -227,11 +229,13 @@ impl TypeChecker {
                 } else if name == "Set" {
                     if let Some(args) = generic_args && args.len() == 1 {
                         let inner = self.resolve_type(&args[0])?;
+                        self.validate_hashable_collection_key(&inner, "Set")?;
                         let inst_ty = Ty::Set(Box::new(inner));
                         self.local_types.insert(*id, inst_ty.clone());
                         return Ok(inst_ty);
                     }
                     if let Some(Ty::Set(inner)) = &self.current_expected_ty {
+                        self.validate_hashable_collection_key(inner, "Set")?;
                         let inst_ty = Ty::Set(inner.clone());
                         self.local_types.insert(*id, inst_ty.clone());
                         return Ok(inst_ty);
@@ -657,11 +661,26 @@ impl TypeChecker {
                             "set" => Ok(Ty::Function(vec![Ty::Int, *elem.clone()], Box::new(Ty::Void))),
                             "insert" => Ok(Ty::Function(vec![Ty::Int, *elem.clone()], Box::new(Ty::Void))),
                             "removeAt" => Ok(Ty::Function(vec![Ty::Int], elem.clone())),
-                            "contains" => Ok(Ty::Function(vec![*elem.clone()], Box::new(Ty::Bool))),
-                            "indexOf" => Ok(Ty::Function(vec![*elem.clone()], Box::new(Ty::Int))),
+                            "contains" => {
+                                self.validate_list_comparable_elem(elem.as_ref(), "contains")?;
+                                Ok(Ty::Function(vec![*elem.clone()], Box::new(Ty::Bool)))
+                            }
+                            "indexOf" => {
+                                self.validate_list_comparable_elem(elem.as_ref(), "indexOf")?;
+                                Ok(Ty::Function(vec![*elem.clone()], Box::new(Ty::Int)))
+                            }
                             "slice" => Ok(Ty::Function(vec![Ty::Int, Ty::Int], Box::new(Ty::List(elem.clone())))),
                             "reversed" => Ok(Ty::Function(vec![], Box::new(Ty::List(elem.clone())))),
-                            "join" => Ok(Ty::Function(vec![Ty::String], Box::new(Ty::String))),
+                            "join" => {
+                                if matches!(elem.as_ref(), Ty::String) {
+                                    Ok(Ty::Function(vec![Ty::String], Box::new(Ty::String)))
+                                } else {
+                                    Err(format!(
+                                        "List.join() requires List<string>, found List<{}>",
+                                        self.display_ty(elem.as_ref())
+                                    ))
+                                }
+                            }
                             "clear" => Ok(Ty::Function(vec![], Box::new(Ty::Void))),
                             "forEach" => Ok(Ty::Function(
                                 vec![Ty::Closure(vec![*elem.clone()], Box::new(Ty::Void))],
@@ -877,19 +896,84 @@ impl TypeChecker {
                     && (member == "map" || member == "reduce")
                 {
                     let obj_ty = self.check_expr(object)?;
-                    if let Ty::List(_) = obj_ty {
-                        if member == "map" && args.len() == 1 {
-                            let fn_ty = self.check_expr(&args[0].expr)?;
-                            if let Ty::Function(_, ret) | Ty::Closure(_, ret) = fn_ty {
-                                return Ok(Ty::List(ret));
+                    if let Ty::List(elem_ty) = obj_ty {
+                        if member == "map" {
+                            if args.len() != 1 {
+                                return Err(format!(
+                                    "List.map() expects 1 argument, found {}",
+                                    args.len()
+                                ));
                             }
-                        } else if member == "reduce" && args.len() == 2 {
+                            let fn_ty = self.check_expr(&args[0].expr)?;
+                            let (params, ret) = match fn_ty {
+                                Ty::Function(params, ret) | Ty::Closure(params, ret) => (params, ret),
+                                other => {
+                                    return Err(format!(
+                                        "List.map() requires a function or closure, found {}",
+                                        self.display_ty(&other)
+                                    ));
+                                }
+                            };
+                            if params.len() != 1 {
+                                return Err(format!(
+                                    "List.map() callback must take 1 parameter, found {}",
+                                    params.len()
+                                ));
+                            }
+                            if !self.is_assignable(&params[0], &elem_ty) {
+                                return Err(format!(
+                                    "List.map() callback parameter type mismatch: expected {}, found {}",
+                                    self.display_ty(&elem_ty),
+                                    self.display_ty(&params[0])
+                                ));
+                            }
+                            return Ok(Ty::List(ret));
+                        } else if member == "reduce" {
+                            if args.len() != 2 {
+                                return Err(format!(
+                                    "List.reduce() expects 2 arguments, found {}",
+                                    args.len()
+                                ));
+                            }
                             let init_ty = self.check_expr(&args[0].expr)?;
                             let fn_ty = self.check_expr(&args[1].expr)?;
-                            if let Ty::Function(_, ret) | Ty::Closure(_, ret) = fn_ty {
-                                return Ok(*ret);
+                            let (params, ret) = match fn_ty {
+                                Ty::Function(params, ret) | Ty::Closure(params, ret) => (params, ret),
+                                other => {
+                                    return Err(format!(
+                                        "List.reduce() requires a function or closure, found {}",
+                                        self.display_ty(&other)
+                                    ));
+                                }
+                            };
+                            if params.len() != 2 {
+                                return Err(format!(
+                                    "List.reduce() callback must take 2 parameters, found {}",
+                                    params.len()
+                                ));
                             }
-                            return Ok(init_ty);
+                            if !self.is_assignable(&params[0], &init_ty) {
+                                return Err(format!(
+                                    "List.reduce() accumulator parameter type mismatch: expected {}, found {}",
+                                    self.display_ty(&init_ty),
+                                    self.display_ty(&params[0])
+                                ));
+                            }
+                            if !self.is_assignable(&params[1], &elem_ty) {
+                                return Err(format!(
+                                    "List.reduce() element parameter type mismatch: expected {}, found {}",
+                                    self.display_ty(&elem_ty),
+                                    self.display_ty(&params[1])
+                                ));
+                            }
+                            if !self.is_assignable(&init_ty, &ret) {
+                                return Err(format!(
+                                    "List.reduce() callback return type mismatch: expected {}, found {}",
+                                    self.display_ty(&init_ty),
+                                    self.display_ty(&ret)
+                                ));
+                            }
+                            return Ok(*ret);
                         }
                     }
                 }
@@ -1299,6 +1383,13 @@ impl TypeChecker {
                     return Ok(*ret_ty);
                 }
                 if let Ty::List(_) | Ty::Map(_, _) | Ty::Set(_) | Ty::StringBuilder = callee_ty {
+                    if !args.is_empty() {
+                        return Err(format!(
+                            "{}() takes 0 arguments, found {}",
+                            self.display_ty(&callee_ty),
+                            args.len()
+                        ));
+                    }
                     return Ok(callee_ty);
                 }
                 Ok(Ty::Int) // Fallback for MVP
@@ -1965,8 +2056,10 @@ impl TypeChecker {
                     && self.is_assignable(&exp_k, &first_k_ty)
                     && self.is_assignable(&exp_v, &first_v_ty)
                 {
+                    self.validate_hashable_collection_key(&exp_k, "Map")?;
                     return Ok(Ty::Map(Box::new(exp_k), Box::new(exp_v)));
                 }
+                self.validate_hashable_collection_key(&first_k_ty, "Map")?;
                 Ok(Ty::Map(Box::new(first_k_ty), Box::new(first_v_ty)))
             }
             Expr::Index { target, index, span } => {
