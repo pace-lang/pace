@@ -1,0 +1,9 @@
+// expect-error: is not hashable
+struct Pt {
+    x: int,
+}
+
+fn main() {
+    let m: Map<Pt, int> = Map<Pt, int>()
+    println(m.len)
+}

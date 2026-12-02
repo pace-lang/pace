@@ -578,4 +578,49 @@ mod tests {
         assert!(code.contains("__obj->y = _1;"));
         assert!(!code.contains("memcpy(pace_alloc(sizeof(struct pace_42)"));
     }
+
+    #[test]
+    fn test_list_pop_and_remove_at_release_boxed_elements() {
+        let main_body = MirBody {
+            locals: vec![
+                Ty::List(Box::new(Ty::Float)),
+                Ty::Optional(Box::new(Ty::Float)),
+                Ty::Float,
+                Ty::Int,
+            ],
+            blocks: vec![BasicBlock {
+                statements: vec![
+                    Statement::Assign(
+                        Lvalue::Local(Local(1)),
+                        Rvalue::BuiltinCall("pace_list_pop".to_string(), vec![Local(0)]),
+                    ),
+                    Statement::Assign(
+                        Lvalue::Local(Local(2)),
+                        Rvalue::BuiltinCall(
+                            "pace_list_remove_at".to_string(),
+                            vec![Local(0), Local(3)],
+                        ),
+                    ),
+                ],
+                terminator: None,
+            }],
+        };
+
+        let program = MirProgram {
+            functions: vec![],
+            main_body,
+            struct_defs: Default::default(),
+            class_defs: Default::default(),
+            class_vtables: Default::default(),
+            enum_defs: Default::default(),
+            actor_defs: Default::default(),
+            global_vars: vec![],
+        };
+
+        let mut generator = CGenerator::new();
+        let code = generator.generate(&program);
+
+        assert!(code.contains("pace_opt_float_from_ptr_take(pace_list_pop(_0))"));
+        assert!(code.contains("pace_release(__box);"));
+    }
 }

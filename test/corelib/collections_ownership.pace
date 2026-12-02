@@ -1,0 +1,67 @@
+struct Vec2 {
+    x: int,
+    y: int,
+}
+
+var freedBoxes = 0
+
+class TrackedBox {
+    val: int
+
+    init(val: int) {
+        self.val = val
+    }
+
+    fn deinit() {
+        freedBoxes = freedBoxes + 1
+    }
+}
+
+fn probeGetOrDefault() -> int {
+    let m: Map<string, TrackedBox> = {"hit": TrackedBox(10)}
+    let fallback = TrackedBox(99)
+    let gotHit = m.getOrDefault("hit", fallback)
+    let gotMiss = m.getOrDefault("miss", fallback)
+    return gotHit.val + gotMiss.val
+}
+
+fn main() {
+    // 1. List<float> pop() & removeAt()
+    let floats: List<float> = [1.5, 2.5, 3.5]
+    let popped = floats.pop() ?? 0.0
+    assertEq<float>(popped, 3.5)
+    let removed = floats.removeAt(0)
+    assertEq<float>(removed, 1.5)
+    assertEq<int>(floats.len, 1)
+    assertEq<float>(floats[0], 2.5)
+
+    // 2. List<Struct> pop() & removeAt()
+    let pts: List<Vec2> = [Vec2(x: 1, y: 2), Vec2(x: 3, y: 4), Vec2(x: 5, y: 6)]
+    let pLast = pts.pop() ?? Vec2(x: 0, y: 0)
+    assertEq<int>(pLast.x + pLast.y, 11)
+    let pFirst = pts.removeAt(0)
+    assertEq<int>(pFirst.x + pFirst.y, 3)
+    assertEq<int>(pts.len, 1)
+
+    // 3. List.set coercion on List<int?>
+    let optNums: List<int?> = [null, 10]
+    optNums.set(0, 42)
+    assertEq<int>(optNums[0] ?? 0, 42)
+
+    // 4. Map.getOrDefault releases hit & fallback without double-retain leak
+    let total = probeGetOrDefault()
+    assertEq<int>(total, 109)
+    assertEq<int>(freedBoxes, 2)
+
+    // 5. String and string? locals in loops
+    var acc = ""
+    var maybe: string? = "seed"
+    var i = 0
+    while i < 5 {
+        acc = "${acc}${maybe ?? ""}"
+        maybe = "x"
+        i = i + 1
+    }
+    assertEq<string>(acc, "seedxxxx")
+    finishTests()
+}

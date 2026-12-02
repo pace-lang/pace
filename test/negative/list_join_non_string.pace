@@ -1,0 +1,5 @@
+// expect-error: List.join() requires List<string>
+fn main() {
+    let xs = [1, 2, 3]
+    println(xs.join(","))
+}
