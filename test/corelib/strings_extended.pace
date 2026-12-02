@@ -56,13 +56,30 @@ fn main() {
 
     // StringBuilder
     let sb = StringBuilder()
-    assert(sb.isEmpty && sb.len() == 0, "new sb empty")
+    assert(sb.isEmpty && sb.isEmpty() && sb.len() == 0, "new sb empty")
     sb.append("Pace")
     sb.append(" ")
     sb.append("v0.5")
-    assert(sb.isNotEmpty && sb.len() == 9, "sb len")
+    assert(sb.isNotEmpty && sb.isNotEmpty() && sb.len() == 9, "sb len")
     assert(sb.toString() == "Pace v0.5", "sb toString")
     sb.clear()
     assert(sb.isEmpty && sb.toString() == "", "sb clear")
+
+    // UTF-8 codepoint indexing & isEmpty()/isNotEmpty() methods
+    let u = "aé😀b"
+    assert(u.len() == 4, "utf8 codepoint len")
+    assert((u.charAt(1) ?? "") == "é" && (u.charAt(2) ?? "") == "😀", "utf8 charAt")
+    assert(u.slice(1, 3) == "é😀", "utf8 slice")
+    assert(u.indexOf("😀") == 2 && u.indexOf("b") == 3, "utf8 indexOf")
+    let uSplit = u.split("")
+    assert(uSplit.len() == 4 && uSplit[1] == "é" && uSplit[2] == "😀", "utf8 split empty")
+    assert(u.isNotEmpty() && "".isEmpty(), "string isEmpty/isNotEmpty methods")
+    let xs = [1, 2]
+    assert(xs.isNotEmpty() && [1].len() == 1, "list isNotEmpty method")
+    let m: Map<string, int> = {"k": 1}
+    assert(m.isNotEmpty(), "map isNotEmpty method")
+    let st = Set<int>()
+    st.add(1)
+    assert(st.isNotEmpty(), "set isNotEmpty method")
 }
 

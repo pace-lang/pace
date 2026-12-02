@@ -30,6 +30,9 @@ fn checkProcess() -> Result<Unit, string> {
     assertEq<int>(out.code, 0)
     assertTrue(out.stdout.contains("hello_out"))
     assertTrue(out.stderr.contains("hello_err"))
+    let argOut = process.runArgs(["printf", "%s", "hello;echo_bad"])?
+    assertEq<int>(argOut.code, 0)
+    assertEq<string>(argOut.stdout, "hello;echo_bad")
     return ok()
 }
 
@@ -44,6 +47,8 @@ fn checkFsOps() -> Result<Unit, string> {
     let f3 = Path.join(base, "c.txt")
 
     let _ = File.writeText(f1, "hello")?
+    assertTrue(Directory.remove(f1).isError())
+    assertTrue(File.exists(f1))
     let _ = File.appendText(f1, " world")?
     let text1 = File.readText(f1)?
     assertEq<string>(text1, "hello world")
@@ -114,16 +119,23 @@ fn main() {
             assertEq<string>(env.get("PACE_STDLIB_TEST") ?? "", "ok")
             let allVars = env.vars()
             assertEq<string>(allVars.get("PACE_STDLIB_TEST") ?? "", "ok")
+            env.set("PACE_EMPTY_TEST", "")
+            assertTrue(env.has("PACE_EMPTY_TEST"))
+            assertEq<string>(env.get("PACE_EMPTY_TEST") ?? "missing", "")
+            env.remove("PACE_EMPTY_TEST")
             env.remove("PACE_STDLIB_TEST")
             assertFalse(env.has("PACE_STDLIB_TEST"))
             assertNull<string>(env.get("PACE_STDLIB_MISSING_KEY_XYZ"))
         })
 
-        test("time now and sleep", () => {
+        test("time now, monotonicMs, and sleep", () => {
             let t0 = time.now()
+            let m0 = time.monotonicMs()
             time.sleep(5)
             let dt = time.elapsed(t0)
+            let m1 = time.monotonicMs()
             assertTrue(dt >= 0)
+            assertTrue(m1 >= m0)
         })
     })
 
