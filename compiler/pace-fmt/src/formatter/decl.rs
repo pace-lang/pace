@@ -128,26 +128,7 @@ impl Formatter {
                 annotations,
                 ..
             } => {
-                for ann in annotations {
-                    self.write("@");
-                    self.write(&ann.name.name);
-                    if let Some(args) = &ann.args {
-                        self.write("(");
-                        for (i, arg) in args.iter().enumerate() {
-                            if i > 0 {
-                                self.write(", ");
-                            }
-                            if let Some(lbl) = &arg.label {
-                                self.write(&lbl.name);
-                                self.write(": ");
-                            }
-                            self.format_expr(&arg.expr);
-                        }
-                        self.write(")");
-                    }
-                    self.newline();
-                    self.write_indent();
-                }
+                self.format_annotations(annotations);
                 if *is_private {
                     self.write("private ");
                 }
@@ -189,8 +170,10 @@ impl Formatter {
                 const_fields,
                 methods,
                 is_private,
+                annotations,
                 ..
             } => {
+                self.format_annotations(annotations);
                 if *is_private {
                     self.write("private ");
                 }
@@ -304,8 +287,10 @@ impl Formatter {
                 const_fields,
                 methods,
                 is_private,
+                annotations,
                 ..
             } => {
+                self.format_annotations(annotations);
                 if *is_private {
                     self.write("private ");
                 }
@@ -421,8 +406,10 @@ impl Formatter {
                 fields,
                 methods,
                 is_private,
+                annotations,
                 ..
             } => {
+                self.format_annotations(annotations);
                 if *is_private {
                     self.write("private ");
                 }
@@ -499,8 +486,10 @@ impl Formatter {
                 generic_params,
                 methods,
                 is_private,
+                annotations,
                 ..
             } => {
+                self.format_annotations(annotations);
                 if *is_private {
                     self.write("private ");
                 }
@@ -523,8 +512,10 @@ impl Formatter {
                 generic_params,
                 variants,
                 is_private,
+                annotations,
                 ..
             } => {
+                self.format_annotations(annotations);
                 if *is_private {
                     self.write("private ");
                 }
@@ -563,6 +554,29 @@ impl Formatter {
         }
     }
 
+    fn format_annotations(&mut self, annotations: &[pace_ast::Annotation]) {
+        for ann in annotations {
+            self.write("@");
+            self.write(&ann.name.name);
+            if let Some(args) = &ann.args {
+                self.write("(");
+                for (i, arg) in args.iter().enumerate() {
+                    if i > 0 {
+                        self.write(", ");
+                    }
+                    if let Some(lbl) = &arg.label {
+                        self.write(&lbl.name);
+                        self.write(": ");
+                    }
+                    self.format_expr(&arg.expr);
+                }
+                self.write(")");
+            }
+            self.newline();
+            self.write_indent();
+        }
+    }
+
     fn format_generic_params(&mut self, params: &[GenericParam]) {
         self.write("<");
         for (i, p) in params.iter().enumerate() {
@@ -570,6 +584,15 @@ impl Formatter {
                 self.write(", ");
             }
             self.write(&p.name.name);
+            if !p.trait_bounds.is_empty() {
+                self.write(": ");
+                for (j, bound) in p.trait_bounds.iter().enumerate() {
+                    if j > 0 {
+                        self.write(" + ");
+                    }
+                    self.format_type(bound);
+                }
+            }
             if let Some(def) = &p.default {
                 self.write(" = ");
                 self.format_type(def);

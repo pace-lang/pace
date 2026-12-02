@@ -1172,7 +1172,7 @@ pub fn format_file(file_path: &Path, write: bool) -> Result<bool, String> {
                 .map_err(|e| format!("Failed to write {}: {}", file_path.display(), e))?;
         }
     } else {
-        println!("{}", formatted);
+        print!("{}", formatted);
     }
 
     Ok(changed)

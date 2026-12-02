@@ -86,6 +86,9 @@ enum Commands {
         /// Print the output to stdout instead of writing to files
         #[arg(long)]
         stdout: bool,
+        /// Check if files are formatted without modifying them (exits non-zero if changes needed)
+        #[arg(long)]
+        check: bool,
     },
     /// Start the Language Server (Internal use by editors)
     #[command(hide = true)]
@@ -295,31 +298,67 @@ async fn execute_build_or_run(
     }
 }
 
-fn format_dir_recursively(dir: &Path, write: bool) -> Result<(), String> {
+fn format_dir_recursively(
+    dir: &Path,
+    write: bool,
+    check: bool,
+    needs_fmt: &mut Vec<PathBuf>,
+    errors: &mut Vec<String>,
+) {
     if dir.is_dir() {
-        for entry in fs::read_dir(dir).map_err(|e| e.to_string())? {
-            let entry = entry.map_err(|e| e.to_string())?;
+        let entries = match fs::read_dir(dir) {
+            Ok(e) => e,
+            Err(e) => {
+                errors.push(format!("Failed to read {}: {}", dir.display(), e));
+                return;
+            }
+        };
+        for entry in entries {
+            let entry = match entry {
+                Ok(e) => e,
+                Err(e) => {
+                    errors.push(e.to_string());
+                    continue;
+                }
+            };
             let path = entry.path();
             if path.is_dir() {
-                format_dir_recursively(&path, write)?;
+                format_dir_recursively(&path, write, check, needs_fmt, errors);
             } else if path.extension().is_some_and(|ext| ext == "pace") {
-                match pace_driver::format_file(&path, write) {
-                    Err(e) => eprintln!("Error formatting {}: {}", path.display(), e),
+                match pace_driver::format_file(&path, write && !check) {
+                    Err(e) => errors.push(format!("Error formatting {}: {}", path.display(), e)),
                     Ok(changed) => {
-                        if changed && write {
-                            println!("Formatted {}", path.display());
+                        if changed {
+                            if check {
+                                needs_fmt.push(path);
+                            } else if write {
+                                println!("Formatted {}", path.display());
+                            }
                         }
                     }
                 }
             }
         }
     }
-    Ok(())
 }
 
-fn execute_fmt(file: Option<String>, write: bool) -> Result<(), String> {
+fn execute_fmt(file: Option<String>, stdout: bool, check: bool) -> Result<(), String> {
+    if stdout && check {
+        return Err("Cannot use --stdout and --check together".to_string());
+    }
     if let Some(f) = file {
         let path = Path::new(&f);
+        if check {
+            let source = fs::read_to_string(path)
+                .map_err(|e| format!("Failed to read {}: {}", path.display(), e))?;
+            let formatted = pace_driver::format_source(&source, path)?;
+            if source != formatted {
+                eprintln!("Would reformat {}", path.display());
+                return Err("Formatting check failed".to_string());
+            }
+            return Ok(());
+        }
+        let write = !stdout;
         match pace_driver::format_file(path, write) {
             Ok(changed) => {
                 if changed && write {
@@ -332,11 +371,34 @@ fn execute_fmt(file: Option<String>, write: bool) -> Result<(), String> {
     } else {
         let (root, _) = get_project_info()?;
         let src_dir = root.join("src");
-        if src_dir.exists() {
-            format_dir_recursively(&src_dir, write)
-        } else {
-            Err("No src/ directory found to format".to_string())
+        let test_dir = root.join("test");
+        if !src_dir.exists() && !test_dir.exists() {
+            return Err("No src/ or test/ directory found to format".to_string());
         }
+        let mut needs_fmt = Vec::new();
+        let mut errors = Vec::new();
+        if src_dir.exists() {
+            format_dir_recursively(&src_dir, !stdout, check, &mut needs_fmt, &mut errors);
+        }
+        if test_dir.exists() {
+            format_dir_recursively(&test_dir, !stdout, check, &mut needs_fmt, &mut errors);
+        }
+        if !errors.is_empty() {
+            for err in &errors {
+                eprintln!("{}", err);
+            }
+            return Err(format!("Formatting failed with {} error(s)", errors.len()));
+        }
+        if check && !needs_fmt.is_empty() {
+            for p in &needs_fmt {
+                eprintln!("Would reformat {}", p.display());
+            }
+            return Err(format!(
+                "Formatting check failed: {} file(s) need formatting",
+                needs_fmt.len()
+            ));
+        }
+        Ok(())
     }
 }
 
@@ -763,8 +825,12 @@ async fn main() {
                 fatal_exit(e);
             }
         }
-        Commands::Fmt { file, stdout } => {
-            if let Err(e) = execute_fmt(file, !stdout) {
+        Commands::Fmt {
+            file,
+            stdout,
+            check,
+        } => {
+            if let Err(e) = execute_fmt(file, stdout, check) {
                 fatal_exit(e);
             }
         }
