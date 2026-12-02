@@ -234,4 +234,51 @@ mod tests {
         assert!(comps.iter().any(|c| c.label == "override"));
         assert!(comps.iter().any(|c| c.label == "deprecated"));
     }
+
+    #[test]
+    fn test_utf16_position_to_offset_and_uri_decoding() {
+        let src = "let a = \"🚀\"; let x = 1";
+        let x_offset = src.find("let x").unwrap() + 4;
+        let pos = diagnostics::offset_to_position(src, x_offset);
+        assert_eq!(find_node::position_to_offset(src, pos), x_offset);
+
+        let path = diagnostics::uri_to_path("file:///tmp/my%20proj/main.pace").unwrap();
+        assert_eq!(path, std::path::PathBuf::from("/tmp/my proj/main.pace"));
+    }
+
+    #[test]
+    fn test_actor_closure_index_traversal_and_symbols() {
+        let src = "actor Counter {\n    var val: int = 0\n    fn get(xs: List<int>, idx: int) -> int {\n        let f = (y: int) -> int => y + xs[idx]\n        return f(val)\n    }\n}\n";
+        let mut sm = pace_span::SourceMap::new();
+        let fid = sm.add_file("counter.pace".to_string(), src.to_string());
+        let lexer = pace_lexer::Lexer::new(src, fid);
+        let mut parser = pace_parser::Parser::new(lexer);
+        let (decls, diags, _) = parser.parse_program();
+        assert!(diags.is_empty());
+
+        let actor_sym = symbols::decl_to_document_symbol(&decls[0], src, fid).unwrap();
+        assert_eq!(actor_sym.name, "Counter");
+        assert!(actor_sym.children.as_ref().unwrap().iter().any(|c| c.name == "get"));
+
+        let mut mod_map = std::collections::HashMap::new();
+        mod_map.insert(
+            pace_span::intern("counter"),
+            pace_ast::Module {
+                name: pace_span::intern("counter"),
+                file_id: fid,
+                declarations: decls,
+                comments: Vec::new(),
+            },
+        );
+        let ast_prog = pace_ast::Program {
+            modules: mod_map,
+            module_order: vec![pace_span::intern("counter")],
+            span: pace_span::Span::new(fid, 0, src.len() as u32),
+        };
+        let mut lowerer = pace_hir::LoweringContext::new();
+        let hir = lowerer.lower_program(ast_prog).unwrap();
+
+        let idx_offset = src.find("xs[idx]").unwrap() + 3;
+        assert!(find_node::find_ident_at_offset(&hir, fid, idx_offset).is_some());
+    }
 }

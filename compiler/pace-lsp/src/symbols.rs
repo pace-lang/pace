@@ -71,7 +71,7 @@ impl Backend {
 
 }
 
-fn decl_to_document_symbol(
+pub(crate) fn decl_to_document_symbol(
     decl: &pace_ast::Decl,
     text: &str,
     file_id: pace_span::FileId,
