@@ -58,7 +58,7 @@ enum Commands {
         #[arg(long)]
         release: bool,
     },
-    /// Run test files (.test.pace) in the package
+    /// Run test files inside `test/`
     Test {
         /// Optional path to a specific test file or filter pattern
         filter: Option<String>,
@@ -411,54 +411,72 @@ async fn resolve_package_deps_for_toml(
     Ok(deps)
 }
 
-async fn execute_test(
-    filter: Option<String>,
-    fail_fast: bool,
-    verbose: bool,
-    release: bool,
-) -> Result<(), String> {
-    let current_dir = env::current_dir().map_err(|_| "Failed to get current directory")?;
+fn should_descend_test_scan(entry: &walkdir::DirEntry) -> bool {
+    if entry.depth() == 0 || !entry.file_type().is_dir() {
+        return true;
+    }
+    !matches!(
+        entry.file_name().to_str(),
+        Some("target" | "build" | "node_modules" | ".git" | ".pace" | "runtime_target")
+    )
+}
 
+fn discover_test_files(current_dir: &Path, filter: Option<&str>) -> Vec<PathBuf> {
     let mut test_files = Vec::new();
 
-    if let Some(ref f) = filter {
-        let p = PathBuf::from(f);
-        if p.is_file() {
-            test_files.push(p);
-        } else if p.is_dir() {
-            for entry in walkdir::WalkDir::new(&p).into_iter().filter_map(|e| e.ok()) {
+    if let Some(f) = filter {
+        let candidate = PathBuf::from(f);
+        let direct = if candidate.is_absolute() {
+            candidate
+        } else {
+            current_dir.join(candidate)
+        };
+        if direct.is_file() {
+            test_files.push(direct);
+            return test_files;
+        }
+        if direct.is_dir() {
+            for entry in walkdir::WalkDir::new(&direct)
+                .into_iter()
+                .filter_entry(should_descend_test_scan)
+                .filter_map(|e| e.ok())
+            {
                 let path = entry.path();
-                if path.is_file()
-                    && path
-                        .file_name()
-                        .unwrap_or_default()
-                        .to_string_lossy()
-                        .ends_with(".test.pace")
-                {
+                if pace_driver::is_test_entry_file(path) {
                     test_files.push(path.to_path_buf());
                 }
             }
+            test_files.sort();
+            test_files.dedup();
+            return test_files;
         }
     }
 
-    if test_files.is_empty() {
-        let search_dirs = [current_dir.join("tests"), current_dir.join("src"), current_dir.clone()];
-        for dir in &search_dirs {
-            if dir.is_dir() {
-                for entry in walkdir::WalkDir::new(dir).into_iter().filter_map(|e| e.ok()) {
-                    let path = entry.path();
-                    if path.is_file() {
-                        let fname = path.file_name().unwrap_or_default().to_string_lossy();
-                        if fname.ends_with(".test.pace") {
-                            if let Some(ref f) = filter {
-                                if path.to_string_lossy().contains(f) {
-                                    test_files.push(path.to_path_buf());
-                                }
-                            } else {
-                                test_files.push(path.to_path_buf());
-                            }
-                        }
+    let search_roots = if let Some(manifest_path) = pace_pkg::find_manifest(current_dir)
+        && let Some(root) = manifest_path.parent()
+    {
+        vec![root.join("test")]
+    } else {
+        vec![current_dir.to_path_buf()]
+    };
+
+    for dir in search_roots {
+        if !dir.is_dir() {
+            continue;
+        }
+        for entry in walkdir::WalkDir::new(&dir)
+            .into_iter()
+            .filter_entry(should_descend_test_scan)
+            .filter_map(|e| e.ok())
+        {
+            let path = entry.path();
+            if pace_driver::is_test_entry_file(path) {
+                if let Some(f) = filter {
+                    if path.to_string_lossy().contains(f) {
+                        test_files.push(path.to_path_buf());
                     }
+                } else {
+                    test_files.push(path.to_path_buf());
                 }
             }
         }
@@ -466,9 +484,20 @@ async fn execute_test(
 
     test_files.sort();
     test_files.dedup();
+    test_files
+}
+
+async fn execute_test(
+    filter: Option<String>,
+    fail_fast: bool,
+    verbose: bool,
+    release: bool,
+) -> Result<(), String> {
+    let current_dir = env::current_dir().map_err(|_| "Failed to get current directory")?;
+    let test_files = discover_test_files(&current_dir, filter.as_deref());
 
     if test_files.is_empty() {
-        println!("No test files (*.test.pace) found.");
+        println!("No test files (*.pace) found in test/.");
         return Ok(());
     }
 
@@ -744,10 +773,10 @@ async fn main() {
                 fatal_exit(format!("Pre-publish build verification failed: {}", e));
             }
             if let Ok((root, _)) = get_project_info() {
-                let tests_dir = root.join("tests");
-                if tests_dir.is_dir()
+                let test_dir = root.join("test");
+                if test_dir.is_dir()
                     && let Err(e) = execute_test(
-                        Some(tests_dir.to_string_lossy().to_string()),
+                        Some(test_dir.to_string_lossy().to_string()),
                         true,
                         false,
                         false,
@@ -836,6 +865,49 @@ mod tests {
         assert!(app_dir.join("pace.lock").exists());
         assert!(build_deps.contains_key("runtime_lib"));
         assert!(!build_deps.contains_key("dev_lib"));
+
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn test_discover_test_files_conventions() {
+        let base = std::env::temp_dir().join(format!("pace_discover_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+
+        fs::create_dir_all(base.join("test/nested")).unwrap();
+        fs::create_dir_all(base.join("test/negative")).unwrap();
+        fs::create_dir_all(base.join("examples/demo/test")).unwrap();
+        fs::create_dir_all(base.join("examples/demo/src")).unwrap();
+        fs::create_dir_all(base.join("benchmarks/loops")).unwrap();
+        fs::create_dir_all(base.join("target/test")).unwrap();
+
+        let root_suite = base.join("test/nested/suite.pace");
+        let example_suite = base.join("examples/demo/test/lib.pace");
+        let helper = base.join("test/nested/helper.pace");
+        let neg = base.join("test/negative/err.pace");
+        let bench = base.join("benchmarks/loops/bench.pace");
+        let example_src = base.join("examples/demo/src/main.pace");
+        let ignored_target = base.join("target/test/ignored.pace");
+
+        fs::write(&root_suite, "fn main() {}\n").unwrap();
+        fs::write(&example_suite, "fn main() {}\n").unwrap();
+        fs::write(&helper, "fn helperFn() {}\n").unwrap();
+        fs::write(&neg, "fn main() {}\n").unwrap();
+        fs::write(&bench, "fn main() {}\n").unwrap();
+        fs::write(&example_src, "fn main() {}\n").unwrap();
+        fs::write(&ignored_target, "fn main() {}\n").unwrap();
+
+        let all = discover_test_files(&base, None);
+        assert_eq!(all, vec![example_suite.clone(), root_suite.clone()]);
+
+        let filtered = discover_test_files(&base, Some("nested"));
+        assert_eq!(filtered, vec![root_suite.clone()]);
+
+        let by_dir = discover_test_files(&base, Some("examples/demo"));
+        assert_eq!(by_dir, vec![example_suite]);
+
+        let direct = discover_test_files(&base, Some("benchmarks/loops/bench.pace"));
+        assert_eq!(direct, vec![bench]);
 
         let _ = fs::remove_dir_all(&base);
     }

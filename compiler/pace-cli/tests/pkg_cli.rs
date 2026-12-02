@@ -24,6 +24,8 @@ fn test_cli_new_lib_init_and_pkg_commands_e2e() {
         String::from_utf8_lossy(&new_out.stderr)
     );
     let app_dir = base.join("app_e2e");
+    assert!(app_dir.join("test/main.pace").is_file());
+    assert!(!app_dir.join("tests").exists());
     let app_toml = fs::read_to_string(app_dir.join("pace.toml")).unwrap();
     let expected_sdk = format!("sdk = \">={}\"", env!("CARGO_PKG_VERSION"));
     assert!(
@@ -41,6 +43,7 @@ fn test_cli_new_lib_init_and_pkg_commands_e2e() {
         String::from_utf8_lossy(&lib_out.stderr)
     );
     let lib_dir = base.join("lib_e2e");
+    assert!(lib_dir.join("test/lib.pace").is_file());
     let lib_toml = fs::read_to_string(lib_dir.join("pace.toml")).unwrap();
     assert!(
         lib_toml.contains(&expected_sdk),
@@ -66,6 +69,7 @@ fn test_cli_new_lib_init_and_pkg_commands_e2e() {
     );
     let init_toml = fs::read_to_string(init_dir.join("pace.toml")).unwrap();
     assert!(init_toml.contains(&expected_sdk));
+    assert!(init_dir.join("test/main.pace").is_file());
 
     // 4. `pace check` does not create/mutate pace.lock; `pace install --locked` fails without pace.lock
     let locked_fail = run_pace(&app_dir, &["install", "--locked"]);
@@ -119,6 +123,37 @@ fn test_cli_new_lib_init_and_pkg_commands_e2e() {
         "pace remove failed: {}",
         String::from_utf8_lossy(&remove_out.stderr)
     );
+
+    // 6. `pace test` discovers *.pace entry points inside `test/`, auto-imports std/test, and skips helpers & negative fixtures
+    fs::write(
+        app_dir.join("test/helper.pace"),
+        "fn addTwo(a: int, b: int) -> int {\n    return a + b\n}\n",
+    )
+    .unwrap();
+    fs::write(
+        app_dir.join("test/math_check.pace"),
+        "import helper\nfn main() {\n    assertEq<int>(addTwo(2, 3), 5)\n    finishTests()\n}\n",
+    )
+    .unwrap();
+    fs::create_dir_all(app_dir.join("test/negative")).unwrap();
+    fs::write(
+        app_dir.join("test/negative/bad.pace"),
+        "// expect-error: [E001]\nfn main() {\n    let x: int = \"bad\"\n}\n",
+    )
+    .unwrap();
+    let test_out = run_pace(&app_dir, &["test"]);
+    let test_stdout = String::from_utf8_lossy(&test_out.stdout);
+    let test_stderr = String::from_utf8_lossy(&test_out.stderr);
+    assert!(
+        test_out.status.success(),
+        "pace test failed:\nstdout:\n{}\nstderr:\n{}",
+        test_stdout,
+        test_stderr
+    );
+    assert!(test_stdout.contains("test/main.pace"));
+    assert!(test_stdout.contains("test/math_check.pace"));
+    assert!(!test_stdout.contains("helper.pace"));
+    assert!(!test_stdout.contains("bad.pace"));
 
     let _ = fs::remove_dir_all(&base);
 }
