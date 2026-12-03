@@ -4,6 +4,7 @@ pub mod copy_prop;
 pub mod dce;
 pub mod escape_analysis;
 pub mod inliner;
+pub mod licm;
 pub mod tree_shake;
 
 pub use branch_simp::BranchSimplifier;
@@ -12,6 +13,7 @@ pub use copy_prop::CopyPropagator;
 pub use dce::{DceOptimizer, Devirtualizer};
 pub use escape_analysis::EscapeAnalyzer;
 pub use inliner::MirInliner;
+pub use licm::LicmOptimizer;
 pub use tree_shake::TreeShaker;
 
 const MAX_OUTER_OPT_ROUNDS: usize = 4;
@@ -24,6 +26,7 @@ pub fn optimize_program(program: &mut crate::mir::MirProgram) {
     let mut folder = ConstantFolder::new();
     let copy_prop = CopyPropagator::new();
     let branch_simp = BranchSimplifier::new();
+    let licm = LicmOptimizer::new();
     let escape = EscapeAnalyzer::new();
     let dce = DceOptimizer::new();
 
@@ -43,6 +46,7 @@ pub fn optimize_program(program: &mut crate::mir::MirProgram) {
             changed = true;
         }
 
+        changed |= licm.optimize_program(program);
         changed |= escape.optimize_program(program);
         changed |= dce.optimize_program(program);
 
