@@ -2,6 +2,7 @@ pub mod branch_simp;
 pub mod constant_fold;
 pub mod copy_prop;
 pub mod dce;
+pub mod dse;
 pub mod escape_analysis;
 pub mod inliner;
 pub mod licm;
@@ -12,6 +13,7 @@ pub use branch_simp::BranchSimplifier;
 pub use constant_fold::ConstantFolder;
 pub use copy_prop::CopyPropagator;
 pub use dce::{DceOptimizer, Devirtualizer};
+pub use dse::DseOptimizer;
 pub use escape_analysis::EscapeAnalyzer;
 pub use inliner::MirInliner;
 pub use licm::LicmOptimizer;
@@ -30,6 +32,7 @@ pub fn optimize_program(program: &mut crate::mir::MirProgram) {
     let branch_simp = BranchSimplifier::new();
     let licm = LicmOptimizer::new();
     let escape = EscapeAnalyzer::new();
+    let dse = DseOptimizer::new();
     let dce = DceOptimizer::new();
 
     for _ in 0..MAX_OUTER_OPT_ROUNDS {
@@ -50,6 +53,7 @@ pub fn optimize_program(program: &mut crate::mir::MirProgram) {
 
         changed |= licm.optimize_program(program);
         changed |= escape.optimize_program(program);
+        changed |= dse.optimize_program(program);
         changed |= dce.optimize_program(program);
 
         if !changed {

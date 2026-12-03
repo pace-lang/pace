@@ -417,7 +417,7 @@ impl DceOptimizer {
         any_removed
     }
 
-    fn is_pure_rvalue(rval: &Rvalue) -> bool {
+    pub(crate) fn is_pure_rvalue(rval: &Rvalue) -> bool {
         matches!(
             rval,
             Rvalue::Use(_)
@@ -485,7 +485,7 @@ impl DceOptimizer {
         used
     }
 
-    fn collect_rvalue_uses(rval: &Rvalue, used: &mut HashSet<Local>) {
+    pub(crate) fn collect_rvalue_uses(rval: &Rvalue, used: &mut HashSet<Local>) {
         match rval {
             Rvalue::Use(l)
             | Rvalue::FieldAccess(l, _)
