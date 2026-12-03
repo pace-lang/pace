@@ -1838,7 +1838,8 @@ impl TypeChecker {
                 }
                 (name.to_string(), self.fn_param_names.get(&name.to_string()).cloned())
             }
-            Expr::MemberAccess { object, member, .. } => {
+            Expr::MemberAccess { object, member, .. }
+            | Expr::OptionalMemberAccess { object, member, .. } => {
                 if let Expr::Ident(id, _, _, _) = &**object {
                     if let Some(mangled) = self.resolved_global_names.get(id) {
                         let key = format!("{}_{}", mangled, member);
@@ -1846,23 +1847,27 @@ impl TypeChecker {
                             return (key, Some(p_names.clone()));
                         }
                     }
-                    if let Some(ty) = self.env.get(id).or_else(|| self.local_types.get(id))
-                        && let Some(nid) = match ty {
+                    if let Some(ty) = self.env.get(id).or_else(|| self.local_types.get(id)) {
+                        let base_ty = match ty {
+                            Ty::Optional(inner) => inner.as_ref(),
+                            other => other,
+                        };
+                        if let Some(nid) = match base_ty {
                             Ty::Struct(i) | Ty::Class(i) | Ty::Actor(i) => Some(*i),
                             _ => None,
-                        }
-                    {
-                        let mut curr = Some(nid);
-                        while let Some(cid) = curr {
-                            for (tname, &(tid, _)) in &self.named_types {
-                                if tid == cid {
-                                    let key = format!("{}_{}", tname, member);
-                                    if let Some(p_names) = self.fn_param_names.get(&key) {
-                                        return (key, Some(p_names.clone()));
+                        } {
+                            let mut curr = Some(nid);
+                            while let Some(cid) = curr {
+                                for (tname, &(tid, _)) in &self.named_types {
+                                    if tid == cid {
+                                        let key = format!("{}_{}", tname, member);
+                                        if let Some(p_names) = self.fn_param_names.get(&key) {
+                                            return (key, Some(p_names.clone()));
+                                        }
                                     }
                                 }
+                                curr = self.class_parents.get(&cid).copied();
                             }
-                            curr = self.class_parents.get(&cid).copied();
                         }
                     }
                 }

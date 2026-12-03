@@ -303,7 +303,7 @@ impl CGenerator {
                         }
                     }
                     if let Rvalue::BuiltinCall(name, _) = rval {
-                        if name == "print" || name == "println" || name == "assert" {
+                        if name == "print" || name == "println" || name == "assert" || name == "panic" {
                             is_void = true;
                         }
                     }
@@ -936,6 +936,9 @@ impl CGenerator {
                     } else {
                         write!(&mut self.output, "pace_assert(_{}, _{})", args[0].0, args[1].0).unwrap();
                     }
+                    return;
+                } else if name == "panic" {
+                    write!(&mut self.output, "pace_panic_str(_{})", args[0].0).unwrap();
                     return;
                 }
 

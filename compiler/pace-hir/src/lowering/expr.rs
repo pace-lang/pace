@@ -78,6 +78,7 @@ impl LoweringContext {
                         || ident.name == "println"
                         || ident.name == "sleep"
                         || ident.name == "assert"
+                        || ident.name == "panic"
                         || ident.name == "ok"
                         || ident.name == "error"
                         || ident.name.as_str().starts_with("pace_"))

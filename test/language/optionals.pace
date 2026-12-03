@@ -18,6 +18,12 @@ fn maybeDouble(x: int?) -> int? {
 struct OptInner { val: int }
 struct OptOuter { inner: OptInner? }
 
+var rhsCalls = 0
+fn bumpRhs() -> string {
+    rhsCalls = rhsCalls + 1
+    return "fallback"
+}
+
 fn main() {
     // String optional + coalescing
     let s1: string? = null
@@ -63,4 +69,28 @@ fn main() {
     assert((oo1?.inner?.val ?? -1) == 42, "deep ?. hit")
     assert((oo2?.inner?.val ?? -1) == -1, "deep ?. inner null")
     assert((oo3?.inner?.val ?? -1) == -1, "deep ?. outer null")
+
+    // Short-circuit ??
+    let keep = s2 ?? bumpRhs()
+    assert(keep == "pace" && rhsCalls == 0, "?? must short-circuit when LHS is present")
+    let used = s1 ?? bumpRhs()
+    assert(used == "fallback" && rhsCalls == 1, "?? evaluates RHS when LHS is null")
+
+    // ?. on methods and built-in properties, and ?[i]
+    assert((p2?.label() ?? "none") == "user:aniket", "?. method call on present")
+    assert(p1?.label() == null, "?. method call on null")
+    let optStr: string? = "  hi  "
+    let noStr: string? = null
+    assert((optStr?.trim() ?? "") == "hi", "?. method on string?")
+    assert((optStr?.len ?? -1) == 6 && noStr?.len == null, "?.len on string?")
+    let optList: List<int>? = [10, 20, 30]
+    let noList: List<int>? = null
+    assert((optList?[1] ?? -1) == 20 && noList?[1] == null, "?[i] on List?")
+    let optMap: Map<string, int>? = {"k": 7}
+    assert((optMap?["k"] ?? -1) == 7 && optMap?["missing"] == null, "?[k] on Map?")
+
+    // Force-unwrap ! and Never coercion with panic
+    assert(p2!.name == "aniket" && s2! == "pace", "! force-unwraps present optional")
+    let neverOk = s2 ?? panic("unreachable")
+    assert(neverOk == "pace", "Never coerces in ??")
 }

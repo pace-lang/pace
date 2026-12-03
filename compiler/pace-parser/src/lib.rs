@@ -222,6 +222,46 @@ mod tests {
     }
 
     #[test]
+    fn test_parse_await_postfix_and_opt_index() {
+        let source = r#"
+async fn run() -> void {
+    let a = await svc.fetch()?
+    let b = await svc.fetch()!
+    let c = await (svc.fetch()?)
+    let d = xs?[0]
+}
+"#;
+        let lexer = Lexer::new(source, pace_span::FileId::DUMMY);
+        let mut parser = Parser::new(lexer);
+        let (declarations, diags, _) = parser.parse_program();
+        assert!(diags.is_empty(), "Parse errors: {:?}", diags);
+        if let Decl::Function { body, .. } = &declarations[0] {
+            if let Stmt::Let { value: Some(e), .. } = &body.statements[0] {
+                assert!(matches!(e, Expr::Try(inner, _) if matches!(&**inner, Expr::Await(..))));
+            } else {
+                panic!("Expected a");
+            }
+            if let Stmt::Let { value: Some(e), .. } = &body.statements[1] {
+                assert!(matches!(e, Expr::ForceUnwrap(inner, _) if matches!(&**inner, Expr::Await(..))));
+            } else {
+                panic!("Expected b");
+            }
+            if let Stmt::Let { value: Some(e), .. } = &body.statements[2] {
+                assert!(matches!(e, Expr::Await(inner, _) if matches!(&**inner, Expr::Try(..))));
+            } else {
+                panic!("Expected c");
+            }
+            if let Stmt::Let { value: Some(e), .. } = &body.statements[3] {
+                assert!(matches!(e, Expr::OptionalIndex { .. }));
+            } else {
+                panic!("Expected d");
+            }
+        } else {
+            panic!("Expected function");
+        }
+    }
+
+    #[test]
     fn test_parser_doc_comment_else_if_fn_opt_generic_cmp_and_escaped_dollar() {
         let source = r#"
 fn run(cb: ((int) -> string)?) -> int {

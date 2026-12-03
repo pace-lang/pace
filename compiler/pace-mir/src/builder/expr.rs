@@ -305,38 +305,82 @@ impl<'a> MirBuilder<'a> {
                             else_block: else_bb,
                         });
 
-                    self.current_block = then_bb;
-                    let then_rval = if matches!(lhs_ty, Ty::Result(_, _)) {
-                        Rvalue::ResultOk(lhs)
-                    } else {
-                        Rvalue::Use(lhs)
-                    };
-                    self.push_stmt(Statement::Assign(Lvalue::Local(res), then_rval));
-                    self.retain_if_rc(res);
-                    self.blocks[self.current_block.0 as usize].terminator =
-                        Some(Terminator::Goto(merge_bb));
+                    if matches!(lhs_ty, Ty::Result(_, _)) {
+                        self.current_block = then_bb;
+                        let ok_val = self.new_local(inner_ty.clone());
+                        self.push_stmt(Statement::Assign(
+                            Lvalue::Local(ok_val),
+                            Rvalue::ResultOk(lhs),
+                        ));
+                        let then_end_bb = self.current_block;
 
-                    self.current_block = else_bb;
-                    let rhs = self.build_expr(right);
-                    let rhs_ty = self.locals[rhs.0 as usize].clone();
-                    if matches!(rhs_ty, Ty::Optional(_)) && !matches!(inner_ty, Ty::Optional(_)) {
-                        let wrapped = Self::wrap_optional(&inner_ty);
-                        self.locals[res.0 as usize] = wrapped.clone();
-                        if Self::is_rc_ty(&wrapped) {
-                            self.register_scope_managed_local(res);
+                        self.current_block = else_bb;
+                        let rhs = self.build_expr(right);
+                        let rhs_ty = self.locals[rhs.0 as usize].clone();
+                        if matches!(rhs_ty, Ty::Optional(_)) && !matches!(inner_ty, Ty::Optional(_)) {
+                            let wrapped = Self::wrap_optional(&inner_ty);
+                            self.locals[res.0 as usize] = wrapped.clone();
+                            if Self::is_rc_ty(&wrapped) {
+                                self.register_scope_managed_local(res);
+                            }
                         }
-                    }
-                    let final_ty = self.locals[res.0 as usize].clone();
-                    if rhs_ty != Ty::Never {
-                        let rhs_val = self.coerce_to_ty(rhs, &final_ty);
+                        let final_ty = self.locals[res.0 as usize].clone();
+                        if rhs_ty != Ty::Never {
+                            let rhs_val = self.coerce_to_ty(rhs, &final_ty);
+                            self.push_stmt(Statement::Assign(
+                                Lvalue::Local(res),
+                                Rvalue::Use(rhs_val),
+                            ));
+                            self.retain_if_rc(res);
+                        }
+                        self.blocks[self.current_block.0 as usize].terminator =
+                            Some(Terminator::Goto(merge_bb));
+
+                        self.current_block = then_end_bb;
+                        let then_val = if final_ty != inner_ty {
+                            self.coerce_to_ty(ok_val, &final_ty)
+                        } else {
+                            ok_val
+                        };
                         self.push_stmt(Statement::Assign(
                             Lvalue::Local(res),
-                            Rvalue::Use(rhs_val),
+                            Rvalue::Use(then_val),
                         ));
                         self.retain_if_rc(res);
+                        self.blocks[self.current_block.0 as usize].terminator =
+                            Some(Terminator::Goto(merge_bb));
+                    } else {
+                        self.current_block = then_bb;
+                        self.push_stmt(Statement::Assign(
+                            Lvalue::Local(res),
+                            Rvalue::Use(lhs),
+                        ));
+                        self.retain_if_rc(res);
+                        self.blocks[self.current_block.0 as usize].terminator =
+                            Some(Terminator::Goto(merge_bb));
+
+                        self.current_block = else_bb;
+                        let rhs = self.build_expr(right);
+                        let rhs_ty = self.locals[rhs.0 as usize].clone();
+                        if matches!(rhs_ty, Ty::Optional(_)) && !matches!(inner_ty, Ty::Optional(_)) {
+                            let wrapped = Self::wrap_optional(&inner_ty);
+                            self.locals[res.0 as usize] = wrapped.clone();
+                            if Self::is_rc_ty(&wrapped) {
+                                self.register_scope_managed_local(res);
+                            }
+                        }
+                        let final_ty = self.locals[res.0 as usize].clone();
+                        if rhs_ty != Ty::Never {
+                            let rhs_val = self.coerce_to_ty(rhs, &final_ty);
+                            self.push_stmt(Statement::Assign(
+                                Lvalue::Local(res),
+                                Rvalue::Use(rhs_val),
+                            ));
+                            self.retain_if_rc(res);
+                        }
+                        self.blocks[self.current_block.0 as usize].terminator =
+                            Some(Terminator::Goto(merge_bb));
                     }
-                    self.blocks[self.current_block.0 as usize].terminator =
-                        Some(Terminator::Goto(merge_bb));
 
                     self.current_block = merge_bb;
                     return res;

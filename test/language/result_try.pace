@@ -15,7 +15,20 @@ fn unwrapIntOpt(x: int?) -> int? {
     return v + 1
 }
 
-fn main() {
+async fn fetchNumber(okFlag: bool) -> Future<Result<int, string>> {
+    if !okFlag {
+        return error("fetch failed")
+    }
+    return ok(77)
+}
+
+async fn checkAwaitPostfix() -> Future<Result<int, string>> {
+    let a = await fetchNumber(true)!
+    let b = await fetchNumber(true)?
+    return ok(a + b)
+}
+
+async fn main() -> Future<Unit> {
     let r1 = compute(20, 4)
     assert(r1.isOk(), "compute(20, 4) should be ok")
 
@@ -27,4 +40,14 @@ fn main() {
 
     let o2 = unwrapIntOpt(null)
     assert(o2 == null, "int? = null with ? should early-return null")
+
+    // Result ?? fallback, ?? null, !, and .toOptional()
+    assert((r1 ?? -1) == 15, "Result ?? returns ok value")
+    assert((r2 ?? -1) == -1, "Result ?? returns fallback on error")
+    assert((r1 ?? null) == 15 && (r2 ?? null) == null, "Result ?? null returns T?")
+    assert(r1! == 15, "Result ! unwraps ok value")
+    assert((r1.toOptional() ?? -1) == 15 && r2.toOptional() == null, "Result.toOptional()")
+
+    let asyncRes = await checkAwaitPostfix()
+    assert(asyncRes! == 154, "await postfix ! and ?")
 }
