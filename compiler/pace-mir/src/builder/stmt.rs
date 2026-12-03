@@ -8,7 +8,25 @@ impl<'a> MirBuilder<'a> {
         self.scope_stack.push(Vec::new());
         let is_inner_scope = self.scope_stack.len() > 1;
         for stmt in &block.statements {
-            match stmt {
+            if self.build_stmt(stmt) {
+                break;
+            }
+        }
+
+        let scope_locals = self.scope_stack.pop().unwrap();
+        if is_inner_scope
+            && self.blocks[self.current_block.0 as usize]
+                .terminator
+                .is_none()
+        {
+            for l in scope_locals.into_iter().rev() {
+                self.push_stmt(Statement::Release(Lvalue::Local(l)));
+            }
+        }
+    }
+
+    pub(super) fn build_stmt(&mut self, stmt: &pace_hir::Stmt) -> bool {
+        match stmt {
                 pace_hir::Stmt::Let { id, value, .. } => {
                     let var_ty = self
                         .local_types
@@ -126,7 +144,7 @@ impl<'a> MirBuilder<'a> {
 
                     let current_bb = self.current_block.0 as usize;
                     self.blocks[current_bb].terminator = Some(Terminator::Return(local));
-                    break;
+                    return true;
                 }
                 pace_hir::Stmt::Break(_) => {
                     if let Some(&(_, merge_bb, loop_scope_depth)) = self.loop_stack.last() {
@@ -134,7 +152,7 @@ impl<'a> MirBuilder<'a> {
                         let current_bb = self.current_block.0 as usize;
                         self.blocks[current_bb].terminator = Some(Terminator::Goto(merge_bb));
                         self.current_block = self.new_block();
-                        break;
+                        return true;
                     }
                 }
                 pace_hir::Stmt::Continue(_) => {
@@ -143,22 +161,11 @@ impl<'a> MirBuilder<'a> {
                         let current_bb = self.current_block.0 as usize;
                         self.blocks[current_bb].terminator = Some(Terminator::Goto(cond_bb));
                         self.current_block = self.new_block();
-                        break;
+                        return true;
                     }
                 }
-            }
         }
-
-        let scope_locals = self.scope_stack.pop().unwrap();
-        if is_inner_scope
-            && self.blocks[self.current_block.0 as usize]
-                .terminator
-                .is_none()
-        {
-            for l in scope_locals.into_iter().rev() {
-                self.push_stmt(Statement::Release(Lvalue::Local(l)));
-            }
-        }
+        false
     }
 
     pub(super) fn release_scopes_from(&mut self, start_depth: usize, skip_local: Option<Local>) {

@@ -206,6 +206,40 @@ impl Formatter {
                 self.format_expr_paren(inner, Self::is_low_prec_expr(inner));
                 self.write("!");
             }
+            Expr::Catch {
+                expr,
+                err_binding,
+                body,
+                ..
+            } => {
+                let needs_paren = match expr.as_ref() {
+                    Expr::Binary { op, .. } => Self::binary_precedence(*op) < 3,
+                    Expr::Assign { .. } | Expr::Closure { .. } => true,
+                    _ => false,
+                };
+                self.format_expr_paren(expr, needs_paren);
+                self.write(" catch ");
+                if let Some(err) = err_binding {
+                    self.write(&err.name);
+                    self.write(" ");
+                }
+                match body {
+                    pace_ast::CatchBody::Expr(e) => {
+                        self.write("=> ");
+                        self.format_expr(e);
+                    }
+                    pace_ast::CatchBody::Block(b) => {
+                        self.write("{\n");
+                        self.indent();
+                        for stmt in &b.statements {
+                            self.format_stmt(stmt);
+                        }
+                        self.dedent();
+                        self.write_indent();
+                        self.write("}");
+                    }
+                }
+            }
             Expr::ListLiteral(elements, _) => {
                 self.write("[");
                 for (i, elem) in elements.iter().enumerate() {

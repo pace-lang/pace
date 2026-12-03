@@ -283,4 +283,32 @@ fn run(cb: ((int) -> string)?) -> int {
         assert!(diags.is_empty(), "Unexpected parse errors: {:?}", diags);
         assert_eq!(decls.len(), 1);
     }
+
+    #[test]
+    fn test_parse_inline_catch_and_reserved_errors() {
+        let source = r#"
+fn run() -> int {
+    let a = fetch() catch err {
+        return -1
+    }
+    let b = fetch() catch { 0 }
+    let c = fetch() catch err => err.len
+    let d = fetch() catch => 42
+    return a + b + c + d
+}
+"#;
+        let lexer = Lexer::new(source, pace_span::FileId::DUMMY);
+        let mut parser = Parser::new(lexer);
+        let (decls, diags, _) = parser.parse_program();
+        assert!(diags.is_empty(), "Unexpected parse errors: {:?}", diags);
+        assert_eq!(decls.len(), 1);
+
+        let bad_catch = "fn main() {\n    catch { }\n}\n";
+        let (_, catch_diags, _) = Parser::new(Lexer::new(bad_catch, pace_span::FileId::DUMMY)).parse_program();
+        assert!(
+            catch_diags.iter().any(|d| d.message.contains("'catch' must follow an expression")),
+            "Expected catch hint, got: {:?}",
+            catch_diags
+        );
+    }
 }

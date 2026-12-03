@@ -239,6 +239,7 @@ impl EscapeAnalyzer {
             | Rvalue::EnumTag(l)
             | Rvalue::ResultIsOk(l)
             | Rvalue::ResultOk(l)
+            | Rvalue::ResultErr(l)
             | Rvalue::ResultPropagateErr(l)
             | Rvalue::OptionIsSome(l)
             | Rvalue::UnaryOp(_, l)

@@ -11,7 +11,18 @@ impl TypeChecker {
     ) -> Result<(), String> {
         let outer_env = self.env.clone();
         for stmt in &block.statements {
-            match stmt {
+            self.check_stmt(stmt, expected_ret_ty)?;
+        }
+        self.env = outer_env;
+        Ok(())
+    }
+
+    pub(super) fn check_stmt(
+        &mut self,
+        stmt: &pace_hir::Stmt,
+        expected_ret_ty: Option<&Ty>,
+    ) -> Result<(), String> {
+        match stmt {
                 pace_hir::Stmt::Let {
                     id,
                     name,
@@ -159,8 +170,16 @@ impl TypeChecker {
                     self.declared_bindings
                         .push((*id, name.to_string(), name_span));
                 }
-                pace_hir::Stmt::ExprStmt(expr, _) => {
-                    self.check_expr(expr)?;
+                pace_hir::Stmt::ExprStmt(expr, span) => {
+                    let ty = self.check_expr(expr)?;
+                    if matches!(ty, Ty::Result(_, _)) {
+                        self.reporter.report(
+                            Diagnostic::warning(
+                                "Unused 'Result' value must be handled with '?', '!', '??', 'catch', 'match', or assigned to '_'",
+                            )
+                            .with_span(*span),
+                        );
+                    }
                 }
                 pace_hir::Stmt::Return(expr, span) => {
                     let expected = expected_ret_ty.cloned().or_else(|| self.current_return_ty.clone());
@@ -176,7 +195,8 @@ impl TypeChecker {
                         Ty::Void
                     };
                     if let Some(ref expected) = expected {
-                        let mut type_matches = ret_ty == *expected;
+                        let mut type_matches =
+                            ret_ty == *expected || self.is_assignable(expected, &ret_ty);
                         if !type_matches {
                             if *expected == Ty::Optional(Box::new(ret_ty.clone())) {
                                 type_matches = true;
@@ -228,10 +248,40 @@ impl TypeChecker {
                         return Err("Cannot 'continue' outside of a loop".to_string());
                     }
                 }
+        }
+        Ok(())
+    }
+
+    pub(super) fn block_always_diverges(&self, block: &pace_hir::Block) -> bool {
+        for stmt in &block.statements {
+            match stmt {
+                pace_hir::Stmt::Return(..)
+                | pace_hir::Stmt::Break(..)
+                | pace_hir::Stmt::Continue(..) => return true,
+                pace_hir::Stmt::ExprStmt(expr, _) if self.expr_always_diverges(expr) => {
+                    return true;
+                }
+                _ => {}
             }
         }
-        self.env = outer_env;
-        Ok(())
+        false
+    }
+
+    pub(super) fn expr_always_diverges(&self, expr: &pace_hir::Expr) -> bool {
+        match expr {
+            pace_hir::Expr::If {
+                then_block,
+                else_block,
+                ..
+            } => {
+                self.block_always_diverges(then_block)
+                    && else_block
+                        .as_ref()
+                        .is_some_and(|b| self.block_always_diverges(b))
+            }
+            pace_hir::Expr::BuiltinCall(name, _, _) => name == "panic" || name == "pace_process_exit",
+            _ => false,
+        }
     }
 
     pub fn check_exhaustive_return(&self, block: &pace_hir::Block) -> bool {

@@ -314,7 +314,10 @@ impl CGenerator {
                     if is_void
                         && matches!(
                             rval,
-                            Rvalue::Use(_) | Rvalue::ResultOk(_) | Rvalue::Constant(_)
+                            Rvalue::Use(_)
+                            | Rvalue::ResultOk(_)
+                            | Rvalue::ResultErr(_)
+                            | Rvalue::Constant(_)
                         )
                     {
                         self.output.push_str("/* void */;\n");
@@ -519,7 +522,7 @@ impl CGenerator {
                                     continue;
                                 }
                             }
-                            if matches!(rval, Rvalue::ResultOk(_)) {
+                            if matches!(rval, Rvalue::ResultOk(_) | Rvalue::ResultErr(_)) {
                                 let c_dest_ty = self.emit_c_type(dest_ty);
                                 if c_dest_ty.contains('*') {
                                     write!(&mut self.output, "({})", c_dest_ty).unwrap();
@@ -1231,6 +1234,9 @@ impl CGenerator {
             }
             Rvalue::ResultOk(res) => {
                 write!(&mut self.output, "_{}.value", res.0).unwrap();
+            }
+            Rvalue::ResultErr(res) => {
+                write!(&mut self.output, "_{}.error", res.0).unwrap();
             }
             Rvalue::ResultPropagateErr(res) => {
                 write!(&mut self.output, "(PaceResult){{0, NULL, _{}.error}}", res.0).unwrap();

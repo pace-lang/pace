@@ -196,7 +196,46 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_binary_rhs(&mut self, mut left: Expr, min_prec: u8) -> Result<Expr, Diagnostic> {
-        while let Some((op, prec)) = self.peek_binary_op() {
+        loop {
+            if self.check(&TokenKind::Catch) && 3 >= min_prec {
+                self.advance();
+                let err_binding = if let Some(tok) = self.current.as_ref() {
+                    if let TokenKind::Ident(n) = &tok.kind {
+                        let ident = pace_ast::Ident {
+                            name: pace_span::intern(n),
+                            span: tok.span,
+                        };
+                        self.advance();
+                        Some(ident)
+                    } else {
+                        None
+                    }
+                } else {
+                    None
+                };
+                let (body, end_span) = if self.check(&TokenKind::FatArrow) {
+                    self.advance();
+                    let right_head = self.parse_unary_expr()?;
+                    let fallback = self.parse_binary_rhs(right_head, 4)?;
+                    let sp = fallback.span();
+                    (pace_ast::CatchBody::Expr(Box::new(fallback)), sp)
+                } else {
+                    let block = self.parse_block()?;
+                    let sp = block.span;
+                    (pace_ast::CatchBody::Block(block), sp)
+                };
+                let span = left.span().merge(end_span);
+                left = Expr::Catch {
+                    expr: Box::new(left),
+                    err_binding,
+                    body,
+                    span,
+                };
+                continue;
+            }
+            let Some((op, prec)) = self.peek_binary_op() else {
+                break;
+            };
             if prec < min_prec {
                 break;
             }

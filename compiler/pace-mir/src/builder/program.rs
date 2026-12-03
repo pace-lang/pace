@@ -542,6 +542,13 @@ fn collect_captured_vars_in_expr(
         | pace_hir::Expr::Unary { expr: inner, .. } => {
             collect_captured_vars_in_expr(inner, out);
         }
+        pace_hir::Expr::Catch { expr, body, .. } => {
+            collect_captured_vars_in_expr(expr, out);
+            match body {
+                pace_hir::CatchBody::Expr(e) => collect_captured_vars_in_expr(e, out),
+                pace_hir::CatchBody::Block(b) => collect_captured_vars_in_block(b, out),
+            }
+        }
         pace_hir::Expr::IntLiteral(_, _)
         | pace_hir::Expr::FloatLiteral(_, _)
         | pace_hir::Expr::BoolLiteral(_, _)

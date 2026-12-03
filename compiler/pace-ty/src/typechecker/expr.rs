@@ -1180,14 +1180,17 @@ impl TypeChecker {
                     if arg_types.len() > 1 {
                         return Err("ok() takes 0 or 1 arguments".to_string());
                     }
-                    let expected = self
+                    let mut expected = self
                         .current_expected_ty
                         .as_ref()
                         .or(self.current_return_ty.as_ref())
                         .cloned();
+                    if let Some(Ty::Future(inner)) = expected {
+                        expected = Some(*inner);
+                    }
                     if let Some(Ty::Result(ok_ty, err_ty)) = expected {
                         let actual_ok = arg_types.first().cloned().unwrap_or(Ty::Void);
-                        if actual_ok != *ok_ty {
+                        if !self.is_assignable(&ok_ty, &actual_ok) {
                             return Err(format!(
                                 "Type mismatch in ok(): expected {}, found {}",
                                 self.display_ty(&ok_ty),
@@ -1197,19 +1200,22 @@ impl TypeChecker {
                         Ok(Ty::Result(ok_ty, err_ty))
                     } else {
                         let val_ty = arg_types.first().cloned().unwrap_or(Ty::Void);
-                        Ok(Ty::Result(Box::new(val_ty), Box::new(Ty::Void)))
+                        Ok(Ty::Result(Box::new(val_ty), Box::new(Ty::Never)))
                     }
                 } else if name == "error" {
                     if arg_types.len() != 1 {
                         return Err("error() takes exactly 1 argument".to_string());
                     }
-                    let expected = self
+                    let mut expected = self
                         .current_expected_ty
                         .as_ref()
                         .or(self.current_return_ty.as_ref())
                         .cloned();
+                    if let Some(Ty::Future(inner)) = expected {
+                        expected = Some(*inner);
+                    }
                     if let Some(Ty::Result(ok_ty, err_ty)) = expected {
-                        if arg_types[0] != *err_ty {
+                        if !self.is_assignable(&err_ty, &arg_types[0]) {
                             return Err(format!(
                                 "Type mismatch in error(): expected {}, found {}",
                                 self.display_ty(&err_ty),
@@ -1218,7 +1224,7 @@ impl TypeChecker {
                         }
                         Ok(Ty::Result(ok_ty, err_ty))
                     } else {
-                        Ok(Ty::Result(Box::new(Ty::Void), Box::new(arg_types[0].clone())))
+                        Ok(Ty::Result(Box::new(Ty::Never), Box::new(arg_types[0].clone())))
                     }
                 } else {
                     Err(format!("Unknown builtin: {}", name))
@@ -1800,6 +1806,12 @@ impl TypeChecker {
                     }
                 }
             }
+            Expr::Catch {
+                expr,
+                err_binding,
+                body,
+                span,
+            } => self.check_catch_expr(expr, err_binding.as_ref(), body, *span),
             Expr::Index { target, index, span } => {
                 let target_ty = self.check_expr(target)?;
                 self.check_index_on_ty(target_ty, index, *span)
@@ -1823,6 +1835,142 @@ impl TypeChecker {
                         self.reporter.report(Diagnostic::error(msg.clone()).with_span(*span));
                         Err(msg)
                     }
+                }
+            }
+        }
+    }
+
+    fn check_catch_expr(
+        &mut self,
+        expr: &Expr,
+        err_binding: Option<&(pace_hir::HirId, pace_span::Symbol, pace_span::Span)>,
+        body: &pace_hir::CatchBody,
+        span: pace_span::Span,
+    ) -> Result<Ty, String> {
+        let prev_expected = self.current_expected_ty.take();
+        let target_ty = self.check_expr(expr)?;
+        self.current_expected_ty = prev_expected;
+
+        let (ok_ty, err_ty, is_optional) = match target_ty {
+            Ty::Result(ok, err) => (*ok, Some(*err), false),
+            Ty::Optional(inner) => (*inner, None, true),
+            other => {
+                let msg = format!(
+                    "'catch' requires a Result<T, E> or optional T? value, found {}",
+                    self.display_ty(&other)
+                );
+                self.reporter.report(Diagnostic::error(msg.clone()).with_span(span));
+                return Err(msg);
+            }
+        };
+
+        if is_optional && let Some((_, err_name, err_span)) = err_binding {
+            let msg = format!(
+                "Cannot bind error variable '{}' in 'catch' on optional '{}'; omit the binding and use 'catch {{ ... }}' or 'catch => ...'",
+                err_name,
+                self.display_ty(&Ty::Optional(Box::new(ok_ty)))
+            );
+            self.reporter.report(Diagnostic::error(msg.clone()).with_span(*err_span));
+            return Err(msg);
+        }
+
+        let outer_env = self.env.clone();
+        if let (Some((err_id, err_name, err_span)), Some(ety)) = (err_binding, err_ty) {
+            self.env.insert(*err_id, ety.clone());
+            self.local_types.insert(*err_id, ety.clone());
+            self.mutability_env.insert(*err_id, false);
+            self.initialized_bindings.insert(*err_id);
+            self.declared_bindings
+                .push((*err_id, err_name.to_string(), *err_span));
+            self.inlay_hints
+                .push((*err_span, format!(": {}", self.display_ty(&ety))));
+        }
+
+        let result = match body {
+            pace_hir::CatchBody::Expr(fallback) => {
+                let prev = self.current_expected_ty.take();
+                self.current_expected_ty = Some(ok_ty.clone());
+                let fb_res = self.check_expr(fallback);
+                self.current_expected_ty = prev;
+                let fb_ty = fb_res?;
+                if fb_ty == Ty::Never {
+                    Ok(ok_ty)
+                } else if let Some(unified) = self.unify_types(&ok_ty, &fb_ty) {
+                    Ok(unified)
+                } else {
+                    let msg = format!(
+                        "Type mismatch in 'catch' fallback: expected {}, found {}",
+                        self.display_ty(&ok_ty),
+                        self.display_ty(&fb_ty)
+                    );
+                    self.reporter
+                        .report(Diagnostic::error(msg.clone()).with_span(fallback.span()));
+                    Err(msg)
+                }
+            }
+            pace_hir::CatchBody::Block(block) => self.check_catch_block(block, &ok_ty, span),
+        };
+
+        self.env = outer_env;
+        result
+    }
+
+    fn check_catch_block(
+        &mut self,
+        block: &pace_hir::Block,
+        ok_ty: &Ty,
+        span: pace_span::Span,
+    ) -> Result<Ty, String> {
+        if block.statements.is_empty() {
+            if *ok_ty == Ty::Void {
+                return Ok(Ty::Void);
+            }
+            let msg = format!(
+                "'catch' block must either diverge ('return', 'break', 'continue', 'panic') or end with an expression of type {}",
+                self.display_ty(ok_ty)
+            );
+            self.reporter.report(Diagnostic::error(msg.clone()).with_span(span));
+            return Err(msg);
+        }
+
+        let last_idx = block.statements.len() - 1;
+        for stmt in &block.statements[..last_idx] {
+            self.check_stmt(stmt, None)?;
+        }
+
+        match &block.statements[last_idx] {
+            pace_hir::Stmt::ExprStmt(tail_expr, tail_span) => {
+                let prev = self.current_expected_ty.take();
+                self.current_expected_ty = Some(ok_ty.clone());
+                let tail_res = self.check_expr(tail_expr);
+                self.current_expected_ty = prev;
+                let tail_ty = tail_res?;
+                if tail_ty == Ty::Never || (*ok_ty == Ty::Void && self.expr_always_diverges(tail_expr)) {
+                    Ok(ok_ty.clone())
+                } else if let Some(unified) = self.unify_types(ok_ty, &tail_ty) {
+                    Ok(unified)
+                } else {
+                    let msg = format!(
+                        "Type mismatch in 'catch' block: expected {}, found {}",
+                        self.display_ty(ok_ty),
+                        self.display_ty(&tail_ty)
+                    );
+                    self.reporter
+                        .report(Diagnostic::error(msg.clone()).with_span(*tail_span));
+                    Err(msg)
+                }
+            }
+            last_stmt => {
+                self.check_stmt(last_stmt, None)?;
+                if self.block_always_diverges(block) || *ok_ty == Ty::Void {
+                    Ok(ok_ty.clone())
+                } else {
+                    let msg = format!(
+                        "'catch' block must either diverge ('return', 'break', 'continue', 'panic') or end with an expression of type {}",
+                        self.display_ty(ok_ty)
+                    );
+                    self.reporter.report(Diagnostic::error(msg.clone()).with_span(span));
+                    Err(msg)
                 }
             }
         }

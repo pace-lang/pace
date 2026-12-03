@@ -1157,5 +1157,96 @@ mod tests {
                 .is_err()
         );
     }
+
+    #[test]
+    fn test_catch_must_use_result_and_ok_error_inference() {
+        let check_with_diags = |src: &str| {
+            let lexer = Lexer::new(src, pace_span::FileId::DUMMY);
+            let mut parser = Parser::new(lexer);
+            let (ast, parse_diags, _) = parser.parse_program();
+            assert!(parse_diags.is_empty(), "Parse errors: {:?}", parse_diags);
+            let mut modules = std::collections::HashMap::new();
+            modules.insert(
+                pace_span::intern("main"),
+                pace_ast::Module {
+                    name: pace_span::intern("main"),
+                    file_id: pace_span::FileId::DUMMY,
+                    declarations: ast,
+                    comments: vec![],
+                },
+            );
+            let program = pace_ast::Program {
+                modules,
+                module_order: vec![pace_span::intern("main")],
+                span: pace_span::Span::DUMMY,
+            };
+            let mut lowerer = LoweringContext::new();
+            let hir = lowerer.lower_program(program).unwrap();
+            let mut tc = TypeChecker::new();
+            let res = tc.check_program(&hir);
+            let diags = tc.reporter.diagnostics.clone();
+            (res, diags)
+        };
+
+        // Must-use Result warning when discarded unhandled
+        let (res, diags) = check_with_diags(
+            "fn work() -> Result<int, string> { return ok(1) }\nfn main() {\n    work()\n}\n",
+        );
+        assert!(res.is_ok());
+        assert!(
+            diags.iter().any(|d| d.message.contains("Unused 'Result' value")),
+            "Expected unused Result warning, got: {:?}",
+            diags
+        );
+
+        // No warning when handled via catch or let _
+        let (res2, diags2) = check_with_diags(
+            "fn work() -> Result<int, string> { return ok(1) }\nfn main() {\n    let _ = work()\n    let x = work() catch => 0\n    let _ = x\n}\n",
+        );
+        assert!(res2.is_ok());
+        assert!(
+            !diags2.iter().any(|d| d.message.contains("Unused 'Result' value")),
+            "Unexpected unused Result warning: {:?}",
+            diags2
+        );
+
+        // Error binding on optional T? is rejected
+        let (res3, _) = check_with_diags(
+            "fn main() {\n    let o: int? = null\n    let _ = o catch err => 0\n}\n",
+        );
+        assert!(res3.is_err());
+
+        // Non-diverging catch block without trailing T value is rejected
+        let (res4, _) = check_with_diags(
+            "fn work() -> Result<int, string> { return ok(1) }\nfn main() {\n    let _ = work() catch err { let y = err }\n}\n",
+        );
+        assert!(res4.is_err());
+
+        // ok(...) and error(...) inference across collections, if/else, closures, and Future<Result<...>>
+        let (res5, _) = check_with_diags(
+            r#"
+async fn asyncWork(flag: bool) -> Future<Result<int, string>> {
+    if flag {
+        return ok(10)
+    }
+    return error("bad")
+}
+fn main() {
+    let xs: List<Result<int, string>> = [ok(1), error("no")]
+    let m: Map<string, Result<int, string>> = {"a": ok(2), "b": error("nope")}
+    let f = (flag: bool) -> Result<int, string> => {
+        if flag {
+            return ok(3)
+        }
+        return error("fail")
+    }
+    let _ = xs
+    let _ = m
+    let _ = f(true)
+}
+"#,
+        );
+        assert!(res5.is_ok(), "Expected ok/error inference to succeed: {:?}", res5);
+    }
 }
 

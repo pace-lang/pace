@@ -66,6 +66,7 @@ pub enum Rvalue {
     SetNew(pace_ty::Ty),
     ResultIsOk(Local),
     ResultOk(Local),
+    ResultErr(Local),
     ResultPropagateErr(Local),
     OptionIsSome(Local),
     BoxNew(Local),

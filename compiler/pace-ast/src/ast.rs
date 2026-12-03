@@ -291,6 +291,12 @@ pub enum Expr {
     Await(Box<Expr>, Span),
     Try(Box<Expr>, Span),
     ForceUnwrap(Box<Expr>, Span),
+    Catch {
+        expr: Box<Expr>,
+        err_binding: Option<Ident>,
+        body: CatchBody,
+        span: Span,
+    },
     ListLiteral(Vec<Expr>, Span),
     MapLiteral(Vec<(Expr, Expr)>, Span),
     Index {
@@ -308,6 +314,12 @@ pub enum Expr {
         expr: Box<Expr>,
         span: Span,
     },
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum CatchBody {
+    Block(Block),
+    Expr(Box<Expr>),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -386,6 +398,7 @@ impl Expr {
             Expr::Await(_, span) => *span,
             Expr::Try(_, span) => *span,
             Expr::ForceUnwrap(_, span) => *span,
+            Expr::Catch { span, .. } => *span,
             Expr::ListLiteral(_, span) => *span,
             Expr::MapLiteral(_, span) => *span,
             Expr::Index { span, .. } => *span,

@@ -2659,6 +2659,159 @@ impl<'a> MirBuilder<'a> {
                 self.current_block = merge_bb;
                 out_local
             }
+            Expr::Catch {
+                expr,
+                err_binding,
+                body,
+                ..
+            } => {
+                let lhs = self.build_expr(expr);
+                let lhs_ty = self.locals[lhs.0 as usize].clone();
+                let (inner_ty, err_ty_opt, is_result, cond_rval) = match lhs_ty {
+                    Ty::Result(ok_ty, err_ty) => (*ok_ty, Some(*err_ty), true, Rvalue::ResultIsOk(lhs)),
+                    Ty::Optional(inner) => (*inner, None, false, Rvalue::OptionIsSome(lhs)),
+                    _ => return lhs,
+                };
+                let cond = self.new_local(Ty::Bool);
+                self.push_stmt(Statement::Assign(Lvalue::Local(cond), cond_rval));
+
+                let ok_bb = self.new_block();
+                let catch_bb = self.new_block();
+                let merge_bb = self.new_block();
+                let res = self.new_local(inner_ty.clone());
+                self.blocks[self.current_block.0 as usize].terminator =
+                    Some(Terminator::Branch {
+                        cond,
+                        then_block: ok_bb,
+                        else_block: catch_bb,
+                    });
+
+                let outer_scope_idx = self.scope_stack.len().saturating_sub(1);
+                self.current_block = catch_bb;
+                self.scope_stack.push(Vec::new());
+                if let (Some((err_id, _, _)), Some(err_ty)) = (err_binding, err_ty_opt) {
+                    let err_local = self.new_local(err_ty.clone());
+                    self.hir_to_local.insert(*err_id, err_local);
+                    self.push_stmt(Statement::Assign(
+                        Lvalue::Local(err_local),
+                        Rvalue::ResultErr(lhs),
+                    ));
+                    self.retain_if_rc(err_local);
+                    if Self::is_rc_ty(&err_ty) {
+                        self.register_scope_managed_local(err_local);
+                    }
+                }
+
+                let assign_catch_val = |this: &mut Self, val_local: Local| {
+                    let val_ty = this.locals[val_local.0 as usize].clone();
+                    if matches!(val_ty, Ty::Optional(_)) && !matches!(inner_ty, Ty::Optional(_)) {
+                        let wrapped = Self::wrap_optional(&inner_ty);
+                        this.locals[res.0 as usize] = wrapped.clone();
+                        if Self::is_rc_ty(&wrapped) && !this.scope_stack.is_empty() {
+                            this.scope_stack[outer_scope_idx].push(res);
+                        }
+                    }
+                    let final_ty = this.locals[res.0 as usize].clone();
+                    if val_ty != Ty::Never
+                        && final_ty != Ty::Void
+                        && this.blocks[this.current_block.0 as usize].terminator.is_none()
+                    {
+                        let coerced = this.coerce_to_ty(val_local, &final_ty);
+                        this.push_stmt(Statement::Assign(
+                            Lvalue::Local(res),
+                            Rvalue::Use(coerced),
+                        ));
+                        this.retain_if_rc(res);
+                    }
+                };
+
+                match body {
+                    pace_hir::CatchBody::Expr(fallback) => {
+                        let fb = self.build_expr(fallback);
+                        assign_catch_val(self, fb);
+                    }
+                    pace_hir::CatchBody::Block(block) => {
+                        if !block.statements.is_empty() {
+                            let last_idx = block.statements.len() - 1;
+                            for stmt in &block.statements[..last_idx] {
+                                if self.build_stmt(stmt) {
+                                    break;
+                                }
+                            }
+                            if self.blocks[self.current_block.0 as usize]
+                                .terminator
+                                .is_none()
+                            {
+                                if let pace_hir::Stmt::ExprStmt(tail_expr, _) =
+                                    &block.statements[last_idx]
+                                {
+                                    let tail = self.build_expr(tail_expr);
+                                    assign_catch_val(self, tail);
+                                } else {
+                                    self.build_stmt(&block.statements[last_idx]);
+                                }
+                            }
+                        }
+                    }
+                }
+
+                let catch_locals = self.scope_stack.pop().unwrap();
+                if self.blocks[self.current_block.0 as usize]
+                    .terminator
+                    .is_none()
+                {
+                    for l in catch_locals.into_iter().rev() {
+                        self.push_stmt(Statement::Release(Lvalue::Local(l)));
+                    }
+                    self.blocks[self.current_block.0 as usize].terminator =
+                        Some(Terminator::Goto(merge_bb));
+                }
+
+                self.current_block = ok_bb;
+                let final_ty = self.locals[res.0 as usize].clone();
+                if final_ty != Ty::Void {
+                    if is_result {
+                        let ok_val = self.new_local(inner_ty.clone());
+                        self.push_stmt(Statement::Assign(
+                            Lvalue::Local(ok_val),
+                            Rvalue::ResultOk(lhs),
+                        ));
+                        let coerced = if final_ty != inner_ty {
+                            self.coerce_to_ty(ok_val, &final_ty)
+                        } else {
+                            ok_val
+                        };
+                        self.push_stmt(Statement::Assign(
+                            Lvalue::Local(res),
+                            Rvalue::Use(coerced),
+                        ));
+                        self.retain_if_rc(res);
+                    } else if final_ty != inner_ty {
+                        let unwrapped = self.new_local(inner_ty.clone());
+                        self.push_stmt(Statement::Assign(
+                            Lvalue::Local(unwrapped),
+                            Rvalue::Use(lhs),
+                        ));
+                        let coerced = self.coerce_to_ty(unwrapped, &final_ty);
+                        self.push_stmt(Statement::Assign(
+                            Lvalue::Local(res),
+                            Rvalue::Use(coerced),
+                        ));
+                        self.retain_if_rc(res);
+                    } else {
+                        self.push_stmt(Statement::Assign(
+                            Lvalue::Local(res),
+                            Rvalue::Use(lhs),
+                        ));
+                        self.retain_if_rc(res);
+                    }
+                }
+                self.blocks[self.current_block.0 as usize].terminator =
+                    Some(Terminator::Goto(merge_bb));
+
+                self.current_block = merge_bb;
+                res
+            }
             Expr::ListLiteral(elements, _) => {
                 let (has_expected, elem_ty) =
                     if let Some(Ty::List(inner)) = &self.current_expected_ty {

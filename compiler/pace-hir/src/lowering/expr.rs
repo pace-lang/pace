@@ -247,6 +247,35 @@ impl LoweringContext {
                 let lowered_inner = self.lower_expr(*inner)?;
                 Ok(Expr::ForceUnwrap(Box::new(lowered_inner), span))
             }
+            ast::Expr::Catch {
+                expr,
+                err_binding,
+                body,
+                span,
+            } => {
+                let lowered_expr = self.lower_expr(*expr)?;
+                let outer_scope = self.scope.clone();
+                let lowered_binding = err_binding.map(|ident| {
+                    let id = self.generate_id();
+                    self.bind_local(ident.name, id);
+                    (id, ident.name, ident.span)
+                });
+                let lowered_body = match body {
+                    ast::CatchBody::Expr(e) => {
+                        crate::hir::CatchBody::Expr(Box::new(self.lower_expr(*e)?))
+                    }
+                    ast::CatchBody::Block(b) => {
+                        crate::hir::CatchBody::Block(self.lower_block(b)?)
+                    }
+                };
+                self.scope = outer_scope;
+                Ok(Expr::Catch {
+                    expr: Box::new(lowered_expr),
+                    err_binding: lowered_binding,
+                    body: lowered_body,
+                    span,
+                })
+            }
             ast::Expr::ListLiteral(elements, span) => {
                 let mut lowered = Vec::new();
                 for e in elements {

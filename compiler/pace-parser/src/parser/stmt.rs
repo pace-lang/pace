@@ -159,17 +159,23 @@ impl<'a> Parser<'a> {
             let body = self.parse_block()?;
             let span = start_tok.span.merge(body.span);
             Ok(Stmt::For { var, iter, body, span })
-        } else if self.check(&TokenKind::Try) || self.check(&TokenKind::Catch) {
+        } else if self.check(&TokenKind::Try) {
             let span = self.current_span();
             self.advance();
             Err(Diagnostic::error(
-                "Traditional 'try/catch' exceptions are not supported in Pace. Pace uses 'Result<T, E>' and '?' for explicit error handling.",
+                "Traditional 'try/catch' exceptions are not supported in Pace. Pace uses 'Result<T, E>', '?', and inline 'catch' expressions (e.g. 'expr catch err { ... }') for explicit error handling.",
+            ).with_span(span))
+        } else if self.check(&TokenKind::Catch) {
+            let span = self.current_span();
+            self.advance();
+            Err(Diagnostic::error(
+                "'catch' must follow an expression (e.g. 'expr catch err { ... }' or 'expr catch => fallback').",
             ).with_span(span))
         } else if self.check(&TokenKind::Throw) {
             let span = self.current_span();
             self.advance();
             Err(Diagnostic::error(
-                "'throw' exceptions are not supported in Pace. Return an error value or use 'Result<T, E>' for explicit error handling.",
+                "'throw' exceptions are not supported in Pace. Use 'return error(...)' with 'Result<T, E>', '?' to propagate, or inline 'catch' to handle errors.",
             ).with_span(span))
         } else {
             let expr = self.parse_expr()?;

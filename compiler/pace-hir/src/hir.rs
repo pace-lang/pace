@@ -291,6 +291,24 @@ impl Program {
             | Expr::ForceUnwrap(expr, _) => {
                 Self::remap_expr_ids(expr, id_map, next_id);
             }
+            Expr::Catch {
+                expr,
+                err_binding,
+                body,
+                ..
+            } => {
+                Self::remap_expr_ids(expr, id_map, next_id);
+                if let Some((err_id, _, _)) = err_binding {
+                    let new_id = HirId(*next_id);
+                    *next_id += 1;
+                    id_map.insert(*err_id, new_id);
+                    *err_id = new_id;
+                }
+                match body {
+                    CatchBody::Expr(e) => Self::remap_expr_ids(e, id_map, next_id),
+                    CatchBody::Block(b) => Self::remap_block_ids(b, id_map, next_id),
+                }
+            }
             Expr::Assign { target, value, .. } => {
                 Self::remap_expr_ids(target, id_map, next_id);
                 Self::remap_expr_ids(value, id_map, next_id);
@@ -605,6 +623,12 @@ pub enum Expr {
     Await(Box<Expr>, Span),
     Try(Box<Expr>, Span),
     ForceUnwrap(Box<Expr>, Span),
+    Catch {
+        expr: Box<Expr>,
+        err_binding: Option<(HirId, Symbol, Span)>,
+        body: CatchBody,
+        span: Span,
+    },
     ListLiteral(Vec<Expr>, Span),
     MapLiteral(Vec<(Expr, Expr)>, Span),
     Index {
@@ -622,6 +646,12 @@ pub enum Expr {
         expr: Box<Expr>,
         span: Span,
     },
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum CatchBody {
+    Expr(Box<Expr>),
+    Block(Block),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -680,6 +710,7 @@ impl Expr {
             Expr::Await(_, span) => *span,
             Expr::Try(_, span) => *span,
             Expr::ForceUnwrap(_, span) => *span,
+            Expr::Catch { span, .. } => *span,
             Expr::ListLiteral(_, span) => *span,
             Expr::MapLiteral(_, span) => *span,
             Expr::Index { span, .. } => *span,

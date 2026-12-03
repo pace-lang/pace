@@ -225,6 +225,23 @@ pub fn reassign_expr_ids(
         Expr::Await(inner, _) | Expr::Try(inner, _) | Expr::ForceUnwrap(inner, _) => {
             reassign_expr_ids(tc, inner, id_map);
         }
+        Expr::Catch {
+            expr,
+            err_binding,
+            body,
+            ..
+        } => {
+            reassign_expr_ids(tc, expr, id_map);
+            if let Some((err_id, _, _)) = err_binding {
+                let new_id = tc.generate_id();
+                id_map.insert(*err_id, new_id);
+                *err_id = new_id;
+            }
+            match body {
+                pace_hir::CatchBody::Expr(e) => reassign_expr_ids(tc, e, id_map),
+                pace_hir::CatchBody::Block(b) => reassign_block_ids(tc, b, id_map),
+            }
+        }
         Expr::ListLiteral(elements, _) => {
             for elem in elements {
                 reassign_expr_ids(tc, elem, id_map);

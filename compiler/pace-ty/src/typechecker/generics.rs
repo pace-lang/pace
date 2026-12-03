@@ -658,6 +658,13 @@ fn substitute_types_in_expr(
         | pace_hir::Expr::Unary { expr: inner, .. } => {
             substitute_types_in_expr(inner, mapping);
         }
+        pace_hir::Expr::Catch { expr, body, .. } => {
+            substitute_types_in_expr(expr, mapping);
+            match body {
+                pace_hir::CatchBody::Expr(e) => substitute_types_in_expr(e, mapping),
+                pace_hir::CatchBody::Block(b) => substitute_types_in_block(b, mapping),
+            }
+        }
         pace_hir::Expr::IntLiteral(_, _)
         | pace_hir::Expr::FloatLiteral(_, _)
         | pace_hir::Expr::BoolLiteral(_, _)

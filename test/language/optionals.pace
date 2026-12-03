@@ -93,4 +93,21 @@ fn main() {
     assert(p2!.name == "aniket" && s2! == "pace", "! force-unwraps present optional")
     let neverOk = s2 ?? panic("unreachable")
     assert(neverOk == "pace", "Never coerces in ??")
+
+    // Inline catch on T? (arrow and block with trailing value, return, break, continue)
+    let c1 = s1 catch => "empty"
+    assert(c1 == "empty", "T? catch => fallback")
+    let c2 = s2 catch {
+        "fallback"
+    }
+    assert(c2 == "pace", "T? catch block on present")
+    let items: List<string?> = ["a", null, "b", null]
+    var collected = ""
+    for item in items {
+        let v = item catch {
+            continue
+        }
+        collected = "${collected}${v}"
+    }
+    assert(collected == "ab", "T? catch continue in loop")
 }

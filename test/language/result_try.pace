@@ -50,4 +50,44 @@ async fn main() -> Future<Unit> {
 
     let asyncRes = await checkAwaitPostfix()
     assert(asyncRes! == 154, "await postfix ! and ?")
+
+    // Inline catch on Result<T, E> (block & arrow, with and without err binding)
+    let c1 = r1 catch err => err.len
+    assert(c1 == 15, "Result catch err => on ok")
+    let c2 = r2 catch err => err.len
+    assert(c2 == 16, "Result catch err => on error")
+    let c3 = r2 catch => -99
+    assert(c3 == -99, "Result catch => omitting err")
+    let c4 = r2 catch err {
+        let msg = "handled:${err}"
+        assert(msg.len > 8, "err binding inside catch block")
+        7
+    }
+    assert(c4 == 7, "Result catch block trailing expression")
+
+    // Diverging catch with return, break, and continue
+    assert(catchReturnHelper(false) == -1 && catchReturnHelper(true) == 15, "catch return")
+    let resList: List<Result<int, string>> = [ok(1), error("skip"), ok(2), error("stop"), ok(99)]
+    var sum = 0
+    for item in resList {
+        let val = item catch err {
+            if err == "skip" {
+                continue
+            }
+            break
+        }
+        sum = sum + val
+    }
+    assert(sum == 3, "catch continue/break in loop + List<Result> inference")
+}
+
+fn catchReturnHelper(flag: bool) -> int {
+    var d = 0
+    if flag {
+        d = 4
+    }
+    let v = compute(20, d) catch {
+        return -1
+    }
+    return v
 }

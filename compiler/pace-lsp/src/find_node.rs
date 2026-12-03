@@ -305,6 +305,21 @@ fn find_ident_in_expr(expr: &Expr, offset: usize) -> Option<HirId> {
         Expr::Try(inner, _) | Expr::ForceUnwrap(inner, _) | Expr::Await(inner, _) => {
             return find_ident_in_expr(inner, offset);
         }
+        Expr::Catch { expr, body, .. } => {
+            if let Some(id) = find_ident_in_expr(expr, offset) {
+                return Some(id);
+            }
+            match body {
+                pace_hir::CatchBody::Expr(e) => return find_ident_in_expr(e, offset),
+                pace_hir::CatchBody::Block(b) => {
+                    for s in &b.statements {
+                        if let Some(id) = find_ident_in_stmt(s, offset) {
+                            return Some(id);
+                        }
+                    }
+                }
+            }
+        }
         _ => {}
     }
     None

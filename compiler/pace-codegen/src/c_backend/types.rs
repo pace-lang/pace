@@ -4,7 +4,7 @@ use super::CGenerator;
 
 impl CGenerator {
     pub(super) fn is_boxed_collection_ty(ty: &Ty) -> bool {
-        matches!(ty, Ty::Struct(_) | Ty::Enum(_) | Ty::Float)
+        matches!(ty, Ty::Struct(_) | Ty::Enum(_) | Ty::Float | Ty::Result(_, _))
     }
 
     pub(super) fn is_freshly_boxed_in_collection(ty: &Ty) -> bool {

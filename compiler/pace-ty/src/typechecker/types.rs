@@ -4,8 +4,11 @@ use super::TypeChecker;
 
 impl TypeChecker {
     pub(super) fn is_assignable(&self, target: &Ty, source: &Ty) -> bool {
-        if target == source {
+        if target == source || *source == Ty::Never {
             return true;
+        }
+        if let (Ty::Result(ok_t, err_t), Ty::Result(ok_s, err_s)) = (target, source) {
+            return self.is_assignable(ok_t, ok_s) && self.is_assignable(err_t, err_s);
         }
         if let Ty::Optional(inner) = target {
             if **inner == *source {
@@ -48,6 +51,12 @@ impl TypeChecker {
                 Ty::Optional(_) => a.clone(),
                 other => Ty::Optional(Box::new(other.clone())),
             });
+        }
+        if let (Ty::Result(ok_a, err_a), Ty::Result(ok_b, err_b)) = (a, b)
+            && let (Some(ok), Some(err)) =
+                (self.unify_types(ok_a, ok_b), self.unify_types(err_a, err_b))
+        {
+            return Some(Ty::Result(Box::new(ok), Box::new(err)));
         }
         if self.is_assignable(a, b) {
             return Some(a.clone());
