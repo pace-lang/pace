@@ -94,6 +94,8 @@ pub struct TypeChecker {
     pub used_bindings_by_name: std::collections::HashSet<String>,
     pub exported_bindings: std::collections::HashSet<HirId>,
     pub initialized_bindings: std::collections::HashSet<HirId>,
+    pub narrowed_ident_spans: std::collections::HashSet<pace_span::Span>,
+    pub captured_vars: std::collections::HashSet<HirId>,
     pub local_types: HashMap<HirId, Ty>, // Persisted types of all variables
     pub instantiated_generics: Vec<Decl>,
     pub symbol_references: HashMap<HirId, Vec<pace_span::Span>>,
@@ -151,6 +153,8 @@ impl TypeChecker {
             used_bindings_by_name: std::collections::HashSet::new(),
             exported_bindings: std::collections::HashSet::new(),
             initialized_bindings: std::collections::HashSet::new(),
+            narrowed_ident_spans: std::collections::HashSet::new(),
+            captured_vars: std::collections::HashSet::new(),
             local_types: HashMap::new(),
             instantiated_generics: Vec::new(),
             symbol_references: HashMap::new(),

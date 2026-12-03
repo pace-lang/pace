@@ -136,6 +136,7 @@ pub struct MirBuilder<'a> {
     pub boxed_var_cells: HashMap<HirId, (Local, Ty)>,
     pub boxed_cell_locals: std::collections::HashSet<Local>,
     pub closure_env_locals: std::collections::HashSet<Local>,
+    pub narrowed_ident_spans: std::collections::HashSet<pace_span::Span>,
 }
 
 impl<'a> MirBuilder<'a> {
@@ -192,6 +193,7 @@ impl<'a> MirBuilder<'a> {
             boxed_var_cells: HashMap::new(),
             boxed_cell_locals: std::collections::HashSet::new(),
             closure_env_locals: std::collections::HashSet::new(),
+            narrowed_ident_spans: std::collections::HashSet::new(),
         }
     }
 

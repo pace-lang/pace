@@ -311,4 +311,35 @@ fn run() -> int {
             catch_diags
         );
     }
+
+    #[test]
+    fn test_parse_match_upgrades() {
+        let source = r#"
+fn classify(x: int?, b: bool, r: Result<int, string>) -> int {
+    let a = match x {
+        null => 0,
+        1 | 2 | -1 => 10,
+        v if v > 5 => {
+            let y = v * 2
+            y
+        },
+        _ => 1
+    }
+    let c = match b {
+        true => 1,
+        false => 0
+    }
+    let d = match r {
+        ok(v) => v,
+        error(e) => e.len
+    }
+    return a + c + d
+}
+"#;
+        let lexer = Lexer::new(source, pace_span::FileId::DUMMY);
+        let mut parser = Parser::new(lexer);
+        let (decls, diags, _) = parser.parse_program();
+        assert!(diags.is_empty(), "Unexpected parse errors: {:?}", diags);
+        assert_eq!(decls.len(), 1);
+    }
 }

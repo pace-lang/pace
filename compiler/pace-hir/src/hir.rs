@@ -362,7 +362,13 @@ impl Program {
                 Self::remap_expr_ids(subject, id_map, next_id);
                 for arm in arms {
                     Self::remap_pattern_ids(&mut arm.pattern, id_map, next_id);
-                    Self::remap_expr_ids(&mut arm.body, id_map, next_id);
+                    if let Some(g) = &mut arm.guard {
+                        Self::remap_expr_ids(g, id_map, next_id);
+                    }
+                    match &mut arm.body {
+                        MatchBody::Expr(e) => Self::remap_expr_ids(e, id_map, next_id),
+                        MatchBody::Block(b) => Self::remap_block_ids(b, id_map, next_id),
+                    }
                 }
             }
             Expr::Closure {
@@ -411,7 +417,17 @@ impl Program {
                     *id = new_id;
                 }
             }
-            Pattern::Variant { fields: None, .. } | Pattern::CatchAll(_) => {}
+            Pattern::Or(pats, _) => {
+                for p in pats {
+                    Self::remap_pattern_ids(p, id_map, next_id);
+                }
+            }
+            Pattern::Variant { fields: None, .. }
+            | Pattern::IntLiteral(_, _)
+            | Pattern::BoolLiteral(_, _)
+            | Pattern::StringLiteral(_, _)
+            | Pattern::Null(_)
+            | Pattern::CatchAll(_) => {}
         }
     }
 }
@@ -669,9 +685,16 @@ pub struct HirClosureParam {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+pub enum MatchBody {
+    Expr(Box<Expr>),
+    Block(Block),
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct MatchArm {
     pub pattern: Pattern,
-    pub body: Expr,
+    pub guard: Option<Expr>,
+    pub body: MatchBody,
     pub span: Span,
 }
 
@@ -683,6 +706,11 @@ pub enum Pattern {
         fields: Option<Vec<(HirId, Symbol, Span)>>,
         span: Span,
     },
+    IntLiteral(String, Span),
+    BoolLiteral(bool, Span),
+    StringLiteral(String, Span),
+    Null(Span),
+    Or(Vec<Pattern>, Span),
     CatchAll(Span),
 }
 

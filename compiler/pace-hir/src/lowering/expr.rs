@@ -154,42 +154,24 @@ impl LoweringContext {
                 let mut lowered_arms = Vec::new();
                 for arm in arms {
                     let outer_scope = self.scope.clone();
-
-                    let pattern = match arm.pattern {
-                        ast::Pattern::Ident(ident) => {
-                            let id = self.generate_id();
-                            self.bind_local(ident.name, id);
-                            crate::hir::Pattern::Ident(id, ident.name, ident.span)
-                        }
-                        ast::Pattern::Variant {
-                            name,
-                            fields,
-                            span: p_span,
-                        } => {
-                            let mut lowered_fields = None;
-                            if let Some(f) = fields {
-                                let mut lf = Vec::new();
-                                for fname in f {
-                                    let id = self.generate_id();
-                                    self.bind_local(fname.name, id);
-                                    lf.push((id, fname.name, fname.span));
-                                }
-                                lowered_fields = Some(lf);
-                            }
-                            crate::hir::Pattern::Variant {
-                                name: name.name,
-                                fields: lowered_fields,
-                                span: p_span,
-                            }
-                        }
-                        ast::Pattern::CatchAll(s) => crate::hir::Pattern::CatchAll(s),
+                    let pattern = self.lower_pattern(arm.pattern);
+                    let guard = match arm.guard {
+                        Some(g) => Some(self.lower_expr(g)?),
+                        None => None,
                     };
-
-                    let body = self.lower_expr(arm.body)?;
+                    let body = match arm.body {
+                        ast::MatchBody::Expr(e) => {
+                            crate::hir::MatchBody::Expr(Box::new(self.lower_expr(*e)?))
+                        }
+                        ast::MatchBody::Block(b) => {
+                            crate::hir::MatchBody::Block(self.lower_block(b)?)
+                        }
+                    };
                     self.scope = outer_scope;
 
                     lowered_arms.push(crate::hir::MatchArm {
                         pattern,
+                        guard,
                         body,
                         span: arm.span,
                     });
@@ -308,6 +290,46 @@ impl LoweringContext {
                     span,
                 })
             }
+        }
+    }
+
+    fn lower_pattern(&mut self, pattern: ast::Pattern) -> crate::hir::Pattern {
+        match pattern {
+            ast::Pattern::Ident(ident) => {
+                let id = self.generate_id();
+                self.bind_local(ident.name, id);
+                crate::hir::Pattern::Ident(id, ident.name, ident.span)
+            }
+            ast::Pattern::Variant {
+                name,
+                fields,
+                span: p_span,
+            } => {
+                let mut lowered_fields = None;
+                if let Some(f) = fields {
+                    let mut lf = Vec::new();
+                    for fname in f {
+                        let id = self.generate_id();
+                        self.bind_local(fname.name, id);
+                        lf.push((id, fname.name, fname.span));
+                    }
+                    lowered_fields = Some(lf);
+                }
+                crate::hir::Pattern::Variant {
+                    name: name.name,
+                    fields: lowered_fields,
+                    span: p_span,
+                }
+            }
+            ast::Pattern::IntLiteral(v, s) => crate::hir::Pattern::IntLiteral(v, s),
+            ast::Pattern::BoolLiteral(b, s) => crate::hir::Pattern::BoolLiteral(b, s),
+            ast::Pattern::StringLiteral(v, s) => crate::hir::Pattern::StringLiteral(v, s),
+            ast::Pattern::Null(s) => crate::hir::Pattern::Null(s),
+            ast::Pattern::Or(pats, s) => {
+                let lpats = pats.into_iter().map(|p| self.lower_pattern(p)).collect();
+                crate::hir::Pattern::Or(lpats, s)
+            }
+            ast::Pattern::CatchAll(s) => crate::hir::Pattern::CatchAll(s),
         }
     }
 }

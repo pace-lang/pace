@@ -280,6 +280,20 @@ impl TypeChecker {
                         .is_some_and(|b| self.block_always_diverges(b))
             }
             pace_hir::Expr::BuiltinCall(name, _, _) => name == "panic" || name == "pace_process_exit",
+            pace_hir::Expr::Match { arms, .. } => {
+                !arms.is_empty()
+                    && arms.iter().all(|arm| match &arm.body {
+                        pace_hir::MatchBody::Expr(e) => self.expr_always_diverges(e),
+                        pace_hir::MatchBody::Block(b) => self.block_always_diverges(b),
+                    })
+            }
+            pace_hir::Expr::Catch { expr, body, .. } => {
+                self.expr_always_diverges(expr)
+                    || match body {
+                        pace_hir::CatchBody::Expr(e) => self.expr_always_diverges(e),
+                        pace_hir::CatchBody::Block(b) => self.block_always_diverges(b),
+                    }
+            }
             _ => false,
         }
     }
@@ -288,26 +302,40 @@ impl TypeChecker {
         for stmt in &block.statements {
             match stmt {
                 pace_hir::Stmt::Return(..) => return true,
-                pace_hir::Stmt::ExprStmt(
-                    pace_hir::Expr::If {
-                        then_block,
-                        else_block,
-                        ..
-                    },
-                    _,
-                ) => {
-                    let then_returns = self.check_exhaustive_return(then_block);
-                    let else_returns = else_block
-                        .as_ref()
-                        .is_some_and(|b| self.check_exhaustive_return(b));
-                    if then_returns && else_returns {
-                        return true;
-                    }
+                pace_hir::Stmt::ExprStmt(expr, _) if self.expr_always_returns(expr) => {
+                    return true;
                 }
                 _ => {}
             }
         }
         false
+    }
+
+    fn expr_always_returns(&self, expr: &pace_hir::Expr) -> bool {
+        match expr {
+            pace_hir::Expr::If {
+                then_block,
+                else_block,
+                ..
+            } => {
+                self.check_exhaustive_return(then_block)
+                    && else_block
+                        .as_ref()
+                        .is_some_and(|b| self.check_exhaustive_return(b))
+            }
+            pace_hir::Expr::Match { arms, .. } => {
+                !arms.is_empty()
+                    && arms.iter().all(|arm| match &arm.body {
+                        pace_hir::MatchBody::Expr(e) => self.expr_always_returns(e),
+                        pace_hir::MatchBody::Block(b) => self.check_exhaustive_return(b),
+                    })
+            }
+            pace_hir::Expr::Catch { expr, body: _, .. } => self.expr_always_returns(expr),
+            pace_hir::Expr::BuiltinCall(name, _, _) => {
+                name == "panic" || name == "pace_process_exit"
+            }
+            _ => false,
+        }
     }
 
 }

@@ -341,9 +341,16 @@ pub struct ClosureParam {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+pub enum MatchBody {
+    Expr(Box<Expr>),
+    Block(Block),
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct MatchArm {
     pub pattern: Pattern,
-    pub body: Expr,
+    pub guard: Option<Expr>,
+    pub body: MatchBody,
     pub span: Span,
 }
 
@@ -355,7 +362,27 @@ pub enum Pattern {
         fields: Option<Vec<Ident>>,
         span: Span,
     },
+    IntLiteral(String, Span),
+    BoolLiteral(bool, Span),
+    StringLiteral(String, Span),
+    Null(Span),
+    Or(Vec<Pattern>, Span),
     CatchAll(Span),
+}
+
+impl Pattern {
+    pub fn span(&self) -> Span {
+        match self {
+            Pattern::Ident(id) => id.span,
+            Pattern::Variant { span, .. }
+            | Pattern::IntLiteral(_, span)
+            | Pattern::BoolLiteral(_, span)
+            | Pattern::StringLiteral(_, span)
+            | Pattern::Null(span)
+            | Pattern::Or(_, span)
+            | Pattern::CatchAll(span) => *span,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

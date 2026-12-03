@@ -218,6 +218,8 @@ pub enum TokenKind<'a> {
     AndAnd,
     #[token("||")]
     OrOr,
+    #[token("|")]
+    Pipe,
     #[token("!")]
     Bang,
 

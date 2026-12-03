@@ -60,6 +60,59 @@ fn main() {
 
     assert(returnMatchOpt(Shape.Empty) == null, "return match null arm")
     assert((returnMatchOpt(Shape.Circle(r: 2.0)) ?? 0.0) > 1.9, "return match value arm")
+
+    // Match on Result<T, E>, T?, bool, int, string, OR patterns, guards, and block arms
+    let rOk: Result<int, string> = ok(21)
+    let rErr: Result<int, string> = error("oops")
+    assert(matchResult(rOk) == 42 && matchResult(rErr) == 4, "match Result<T, E>")
+
+    let optA: int? = 7
+    let optB: int? = null
+    assert(matchOpt(optA) == 70 && matchOpt(optB) == -1, "match T?")
+
+    let bScore = match true {
+        true => 100,
+        false => 0
+    }
+    assert(bScore == 100, "match bool")
+
+    let numTag = match 2 {
+        1 | 2 | 3 => "small",
+        n if n < 0 => "neg",
+        _ => {
+            let fallback = "other"
+            fallback
+        }
+    }
+    assert(numTag == "small", "match int OR pattern")
+
+    let strTag = match "hi" {
+        "hi" | "hello" => 1,
+        _ => 0
+    }
+    assert(strTag == 1, "match string OR pattern")
+}
+
+fn matchResult(r: Result<int, string>) -> int {
+    match r {
+        ok(v) => {
+            return v * 2
+        },
+        error(e) => {
+            return e.len
+        }
+    }
+}
+
+fn matchOpt(x: int?) -> int {
+    return match x {
+        null => -1,
+        v if v > 5 => {
+            let scaled = v * 10
+            scaled
+        },
+        v => v
+    }
 }
 
 fn returnMatchOpt(s: Shape) -> float? {

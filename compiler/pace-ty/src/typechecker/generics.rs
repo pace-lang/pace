@@ -630,7 +630,13 @@ fn substitute_types_in_expr(
         pace_hir::Expr::Match { subject, arms, .. } => {
             substitute_types_in_expr(subject, mapping);
             for arm in arms.iter_mut() {
-                substitute_types_in_expr(&mut arm.body, mapping);
+                if let Some(g) = &mut arm.guard {
+                    substitute_types_in_expr(g, mapping);
+                }
+                match &mut arm.body {
+                    pace_hir::MatchBody::Expr(e) => substitute_types_in_expr(e, mapping),
+                    pace_hir::MatchBody::Block(b) => substitute_types_in_block(b, mapping),
+                }
             }
         }
         pace_hir::Expr::Closure {

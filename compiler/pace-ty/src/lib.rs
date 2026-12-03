@@ -1248,5 +1248,131 @@ fn main() {
         );
         assert!(res5.is_ok(), "Expected ok/error inference to succeed: {:?}", res5);
     }
+
+    #[test]
+    fn test_smart_flow_narrowing_and_match_exhaustiveness() {
+        let check = |src: &str| {
+            let lexer = Lexer::new(src, pace_span::FileId::DUMMY);
+            let mut parser = Parser::new(lexer);
+            let (ast, parse_diags, _) = parser.parse_program();
+            assert!(parse_diags.is_empty(), "Parse errors: {:?}", parse_diags);
+            let mut modules = std::collections::HashMap::new();
+            modules.insert(
+                pace_span::intern("main"),
+                pace_ast::Module {
+                    name: pace_span::intern("main"),
+                    file_id: pace_span::FileId::DUMMY,
+                    declarations: ast,
+                    comments: vec![],
+                },
+            );
+            let program = pace_ast::Program {
+                modules,
+                module_order: vec![pace_span::intern("main")],
+                span: pace_span::Span::DUMMY,
+            };
+            let mut lowerer = LoweringContext::new();
+            let hir = lowerer.lower_program(program).unwrap();
+            let mut tc = TypeChecker::new();
+            tc.check_program(&hir)
+        };
+
+        // Valid smart narrowing patterns
+        assert!(
+            check(
+                r#"
+fn testNarrow(x: int?, s: string?, s2: string?) -> int {
+    if x == null {
+        return 0
+    }
+    let a = x + 1
+    assert(s != null)
+    let b = s.len
+    let okCond = s2 != null && s2.len > 0
+    let orCond = s2 == null || s2.len == 0
+    let _ = okCond
+    let _ = orCond
+    return a + b
+}
+fn main() {}
+"#
+            )
+            .is_ok()
+        );
+
+        // Reject unsafe narrowing of captured var
+        assert!(
+            check(
+                r#"
+fn main() {
+    var x: int? = 1
+    let f = () -> int => {
+        x = null
+        return 0
+    }
+    let _ = f()
+    if x != null {
+        let _ = x + 1
+    }
+}
+"#
+            )
+            .is_err()
+        );
+
+        // Reject unsafe narrowing after var reassigned to null inside if
+        assert!(
+            check(
+                r#"
+fn main() {
+    var x: int? = 1
+    if x != null {
+        x = null
+        let _ = x + 1
+    }
+}
+"#
+            )
+            .is_err()
+        );
+
+        // Non-exhaustive Result / bool / T? / guarded match errors
+        assert!(
+            check("fn f(r: Result<int, string>) -> int { return match r { ok(v) => v } }\nfn main() {}")
+                .is_err()
+        );
+        assert!(
+            check("fn f(b: bool) -> int { return match b { true => 1 } }\nfn main() {}")
+                .is_err()
+        );
+        assert!(
+            check("fn f(x: int?) -> int { return match x { null => 0 } }\nfn main() {}")
+                .is_err()
+        );
+        assert!(
+            check("fn f(b: bool) -> int { return match b { true => 1, false if false => 0 } }\nfn main() {}")
+                .is_err()
+        );
+
+        // Exhaustive match return-path analysis without trailing return
+        assert!(
+            check(
+                r#"
+fn f(b: bool) -> int {
+    match b {
+        true => {
+            return 1
+        },
+        false => {
+            return 0
+        }
+    }
+}
+fn main() {}
+"#
+            )
+            .is_ok()
+        );
+    }
 }
 

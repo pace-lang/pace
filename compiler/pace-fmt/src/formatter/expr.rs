@@ -310,9 +310,8 @@ impl Formatter {
         }
     }
 
-    fn format_match_arm(&mut self, arm: &MatchArm) {
-        self.write_indent();
-        match &arm.pattern {
+    fn format_pattern(&mut self, pat: &Pattern) {
+        match pat {
             Pattern::Ident(ident) => self.write(&ident.name),
             Pattern::Variant { name, fields, .. } => {
                 self.write(&name.name);
@@ -327,10 +326,43 @@ impl Formatter {
                     self.write(")");
                 }
             }
+            Pattern::IntLiteral(v, _) => self.write(v),
+            Pattern::BoolLiteral(b, _) => self.write(if *b { "true" } else { "false" }),
+            Pattern::StringLiteral(s, _) => self.write(s),
+            Pattern::Null(_) => self.write("null"),
+            Pattern::Or(pats, _) => {
+                for (i, p) in pats.iter().enumerate() {
+                    if i > 0 {
+                        self.write(" | ");
+                    }
+                    self.format_pattern(p);
+                }
+            }
             Pattern::CatchAll(_) => self.write("_"),
         }
+    }
+
+    fn format_match_arm(&mut self, arm: &MatchArm) {
+        self.write_indent();
+        self.format_pattern(&arm.pattern);
+        if let Some(guard) = &arm.guard {
+            self.write(" if ");
+            self.format_expr(guard);
+        }
         self.write(" => ");
-        self.format_expr(&arm.body);
+        match &arm.body {
+            pace_ast::MatchBody::Expr(e) => self.format_expr(e),
+            pace_ast::MatchBody::Block(b) => {
+                self.write("{\n");
+                self.indent();
+                for stmt in &b.statements {
+                    self.format_stmt(stmt);
+                }
+                self.dedent();
+                self.write_indent();
+                self.write("}");
+            }
+        }
         self.newline();
     }
 }

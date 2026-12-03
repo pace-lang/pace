@@ -154,6 +154,12 @@ impl TypeChecker {
                     if let Some((_, _, decl_span)) = self.declared_bindings.iter().find(|(d_id, _, _)| d_id == id) {
                         self.definition_info.insert(*span, *decl_span);
                     }
+                    if let Some(orig_ty) = self.local_types.get(id)
+                        && matches!(orig_ty, Ty::Optional(_))
+                        && !matches!(ty, Ty::Optional(_))
+                    {
+                        self.narrowed_ident_spans.insert(*span);
+                    }
                     Ok(ty)
                 } else if let Some(ty) = self.global_functions.get(&mangled_name).cloned() {
                     self.used_bindings_by_name.insert(name.to_string());
@@ -305,6 +311,62 @@ impl TypeChecker {
             Expr::Binary {
                 left, op, right, ..
             } => {
+                if matches!(op, pace_ast::BinaryOp::And | pace_ast::BinaryOp::Or) {
+                    let left_ty = self.check_expr(left)?;
+                    let (true_ids, false_ids) = self.extract_null_facts(left);
+                    let pre_env = self.env.clone();
+                    if *op == pace_ast::BinaryOp::And {
+                        self.narrow_ids(&true_ids);
+                    } else {
+                        self.narrow_ids(&false_ids);
+                    }
+                    let right_res = self.check_expr(right);
+                    self.env = pre_env;
+                    let right_ty = right_res?;
+                    return if left_ty == Ty::Bool && right_ty == Ty::Bool {
+                        Ok(Ty::Bool)
+                    } else {
+                        Err(format!(
+                            "Logical operators require bool operands, found {} and {}",
+                            self.display_ty(&left_ty),
+                            self.display_ty(&right_ty)
+                        ))
+                    };
+                }
+                if matches!(op, pace_ast::BinaryOp::NullCoalesce) {
+                    let left_ty = self.check_expr_un_narrowed(left)?;
+                    let right_ty = self.check_expr(right)?;
+                    let inner = match &left_ty {
+                        Ty::Optional(inner) => inner.as_ref(),
+                        Ty::Result(ok_ty, _) => ok_ty.as_ref(),
+                        _ => {
+                            return Err(format!(
+                                "Left side of '??' must be an optional or Result type, found {}",
+                                self.display_ty(&left_ty)
+                            ));
+                        }
+                    };
+                    if right_ty == Ty::Never {
+                        return Ok(inner.clone());
+                    } else if matches!(&right_ty, Ty::Optional(r_inner) if **r_inner == Ty::Void) {
+                        return Ok(Self::wrap_optional(inner));
+                    } else if self.is_assignable(inner, &right_ty) {
+                        return Ok(inner.clone());
+                    } else if self.is_assignable(&right_ty, inner) {
+                        return Ok(right_ty.clone());
+                    } else if let Ty::Optional(r_inner) = &right_ty {
+                        if self.is_assignable(inner, r_inner) {
+                            return Ok(Self::wrap_optional(inner));
+                        } else if self.is_assignable(r_inner, inner) {
+                            return Ok(right_ty.clone());
+                        }
+                    }
+                    return Err(format!(
+                        "Type mismatch in '??': left is {}, but right is {}",
+                        self.display_ty(&left_ty),
+                        self.display_ty(&right_ty)
+                    ));
+                }
                 let left_ty = self.check_expr(left)?;
                 let right_ty = self.check_expr(right)?;
 
@@ -408,7 +470,7 @@ impl TypeChecker {
                 }
             }
             Expr::OptionalMemberAccess { object, member, span } => {
-                let obj_ty = self.check_expr(object)?;
+                let obj_ty = self.check_expr_un_narrowed(object)?;
                 if let Ty::Optional(inner) = obj_ty {
                     let member_ty = self.check_member_on_ty(*inner, member, *span)?;
                     Ok(Self::wrap_optional_member_ty(member_ty))
@@ -1162,6 +1224,10 @@ impl TypeChecker {
                     if arg_types.len() == 2 && !matches!(arg_types[1], Ty::String) {
                         return Err("assert message must be a string".to_string());
                     }
+                    if let Some(cond_expr) = args.first() {
+                        let (true_ids, _) = self.extract_null_facts(cond_expr);
+                        self.narrow_ids(&true_ids);
+                    }
                     Ok(Ty::Void)
                 } else if name == "panic" {
                     if arg_types.len() != 1 || arg_types[0] != Ty::String {
@@ -1249,9 +1315,34 @@ impl TypeChecker {
                     );
                     return Err(msg);
                 }
+                let (true_ids, false_ids) = self.extract_null_facts(cond);
+                let pre_env = self.env.clone();
+
+                self.narrow_ids(&true_ids);
                 self.check_block(then_block, None)?;
+                let then_diverges = self.block_always_diverges(then_block);
+                let mut mutated = HashSet::new();
+                self.collect_mutated_vars_in_block(then_block, &mut mutated);
+
+                self.env = pre_env.clone();
+                let mut else_diverges = false;
                 if let Some(else_b) = else_block {
+                    self.narrow_ids(&false_ids);
                     self.check_block(else_b, None)?;
+                    else_diverges = self.block_always_diverges(else_b);
+                    self.collect_mutated_vars_in_block(else_b, &mut mutated);
+                }
+
+                self.env = pre_env;
+                if then_diverges && !else_diverges {
+                    self.narrow_ids(&false_ids);
+                } else if else_diverges && !then_diverges {
+                    self.narrow_ids(&true_ids);
+                }
+                for mid in mutated {
+                    if let Some(orig) = self.local_types.get(&mid).cloned() {
+                        self.env.insert(mid, orig);
+                    }
                 }
                 Ok(Ty::Void)
             }
@@ -1269,9 +1360,20 @@ impl TypeChecker {
                     );
                     return Err(msg);
                 }
+                let (true_ids, _) = self.extract_null_facts(cond);
+                let pre_env = self.env.clone();
+                self.narrow_ids(&true_ids);
                 self.loop_depth += 1;
                 let res = self.check_block(body, None);
                 self.loop_depth -= 1;
+                self.env = pre_env;
+                let mut mutated = HashSet::new();
+                self.collect_mutated_vars_in_block(body, &mut mutated);
+                for mid in mutated {
+                    if let Some(orig) = self.local_types.get(&mid).cloned() {
+                        self.env.insert(mid, orig);
+                    }
+                }
                 res?;
                 Ok(Ty::Void)
             }
@@ -1284,8 +1386,9 @@ impl TypeChecker {
                 let target_ty = match &**target {
                     Expr::Ident(id, _, _, _) => {
                         self.used_bindings.insert(*id);
-                        self.env
+                        self.local_types
                             .get(id)
+                            .or_else(|| self.env.get(id))
                             .cloned()
                             .ok_or("Cannot infer type for unbound variable".to_string())?
                     }
@@ -1386,125 +1489,24 @@ impl TypeChecker {
                     );
                     return Ok(target_ty); // Return target type to continue checking gracefully
                 }
+                if let Expr::Ident(id, _, _, _) = &**target {
+                    if matches!(target_ty, Ty::Optional(_)) {
+                        if !matches!(val_ty, Ty::Optional(_))
+                            && !self.captured_vars.contains(id)
+                        {
+                            self.env.insert(*id, val_ty);
+                        } else {
+                            self.env.insert(*id, target_ty.clone());
+                        }
+                    }
+                }
                 Ok(target_ty)
             }
             Expr::Match {
                 subject,
                 arms,
                 span,
-            } => {
-                let subject_ty = self.check_expr(subject)?;
-                let mut ret_ty = None;
-                let mut has_catch_all = false;
-                let mut covered_variants = HashSet::new();
-                let enum_variants = if let Ty::Enum(enum_id) = subject_ty {
-                    self.enum_defs.get(&enum_id).cloned()
-                } else {
-                    None
-                };
-
-                for arm in arms {
-                    match &arm.pattern {
-                        pace_hir::Pattern::CatchAll(_) => {
-                            has_catch_all = true;
-                        }
-                        pace_hir::Pattern::Variant { name, .. } => {
-                            covered_variants.insert(*name);
-                        }
-                        pace_hir::Pattern::Ident(_, name, _) => {
-                            if let Some(variants) = &enum_variants
-                                && variants.iter().any(|v| v.name == *name)
-                            {
-                                covered_variants.insert(*name);
-                            } else {
-                                has_catch_all = true;
-                            }
-                        }
-                    }
-
-                    let mut arm_env = HashMap::new();
-                    if let pace_hir::Pattern::Variant { name, fields, .. } = &arm.pattern
-                        && let Some(variants) = &enum_variants
-                        && let Some(v) = variants.iter().find(|v| v.name == *name)
-                        && let Some(vfields) = &v.fields
-                        && let Some(pfields) = fields
-                        && vfields.len() == pfields.len()
-                    {
-                        for (i, (pf_id, _, _)) in pfields.iter().enumerate() {
-                            let fty = self.resolve_type(&vfields[i].1)?;
-                            arm_env.insert(*pf_id, fty.clone());
-                            self.local_types.insert(*pf_id, fty);
-                        }
-                    }
-
-                    let outer_env = self.env.clone();
-                    for (k, v) in arm_env {
-                        self.env.insert(k, v);
-                    }
-
-                    let arm_ty = self.check_expr(&arm.body)?;
-                    self.env = outer_env;
-
-                    if let Some(expected) = &ret_ty {
-                        if *expected != arm_ty {
-                            if *expected == Ty::Never {
-                                ret_ty = Some(arm_ty);
-                            } else if arm_ty == Ty::Never {
-                                // Keep expected type
-                            } else if matches!(expected, Ty::Optional(inner) if **inner == Ty::Void) {
-                                ret_ty = Some(match arm_ty {
-                                    Ty::Optional(_) => arm_ty,
-                                    other => Ty::Optional(Box::new(other)),
-                                });
-                            } else if matches!(&arm_ty, Ty::Optional(inner) if **inner == Ty::Void) {
-                                if !matches!(expected, Ty::Optional(_)) {
-                                    ret_ty = Some(Ty::Optional(Box::new(expected.clone())));
-                                }
-                            } else if *expected == Ty::Optional(Box::new(arm_ty.clone())) {
-                                // arm_ty is T, expected is T?; keep T?
-                            } else if arm_ty == Ty::Optional(Box::new(expected.clone())) {
-                                ret_ty = Some(arm_ty);
-                            } else {
-                                self.reporter.report(
-                                    Diagnostic::error(format!(
-                                        "Match arms have incompatible types: {} and {}",
-                                        self.display_ty(expected),
-                                        self.display_ty(&arm_ty)
-                                    ))
-                                    .with_span(arm.span)
-                                    .with_code(ErrorCode::TypeMismatch),
-                                );
-                            }
-                        }
-                    } else {
-                        ret_ty = Some(arm_ty);
-                    }
-                }
-
-                if let Some(variants) = &enum_variants
-                    && !has_catch_all
-                {
-                    let missing: Vec<String> = variants
-                        .iter()
-                        .filter(|v| !covered_variants.contains(&v.name))
-                        .map(|v| v.name.to_string())
-                        .collect();
-                    if !missing.is_empty() {
-                        let msg = format!(
-                            "Non-exhaustive match: missing variant '{}'",
-                            missing.join("', '")
-                        );
-                        self.reporter.report(
-                            Diagnostic::error(&msg)
-                                .with_span(*span)
-                                .with_hint("Handle all enum variants or add a '_ =>' catch-all arm"),
-                        );
-                        return Err(msg);
-                    }
-                }
-
-                Ok(ret_ty.unwrap_or(Ty::Void))
-            }
+            } => self.check_match_expr(subject, arms, *span),
             Expr::Closure {
                 params,
                 return_type,
@@ -1792,7 +1794,7 @@ impl TypeChecker {
                 Ok(Ty::Map(Box::new(first_k_ty), Box::new(first_v_ty)))
             }
             Expr::ForceUnwrap(inner, span) => {
-                let inner_ty = self.check_expr(inner)?;
+                let inner_ty = self.check_expr_un_narrowed(inner)?;
                 match inner_ty {
                     Ty::Result(ok_ty, _) => Ok(*ok_ty),
                     Ty::Optional(inner_val) => Ok(*inner_val),
@@ -1821,7 +1823,7 @@ impl TypeChecker {
                 index,
                 span,
             } => {
-                let target_ty = self.check_expr(target)?;
+                let target_ty = self.check_expr_un_narrowed(target)?;
                 match target_ty {
                     Ty::Optional(inner) => {
                         let res_ty = self.check_index_on_ty(*inner, index, *span)?;
@@ -1840,6 +1842,680 @@ impl TypeChecker {
         }
     }
 
+    fn check_expr_un_narrowed(&mut self, expr: &Expr) -> Result<Ty, String> {
+        if let Expr::Ident(id, _, _, span) = expr
+            && let Some(orig_ty) = self.local_types.get(id).cloned()
+            && matches!(orig_ty, Ty::Optional(_))
+        {
+            let prev = self.env.insert(*id, orig_ty);
+            let res = self.check_expr(expr);
+            self.narrowed_ident_spans.remove(span);
+            if let Some(p) = prev {
+                self.env.insert(*id, p);
+            }
+            return res;
+        }
+        self.check_expr(expr)
+    }
+
+    fn extract_null_facts(&self, expr: &Expr) -> (Vec<pace_hir::HirId>, Vec<pace_hir::HirId>) {
+        match expr {
+            Expr::Unary {
+                op: pace_ast::UnaryOp::Not,
+                expr: inner,
+                ..
+            } => {
+                let (t, f) = self.extract_null_facts(inner);
+                (f, t)
+            }
+            Expr::Binary {
+                left,
+                op: pace_ast::BinaryOp::NotEq,
+                right,
+                ..
+            } => {
+                if let Some(id) = self.null_cmp_ident(left, right) {
+                    (vec![id], vec![])
+                } else {
+                    (vec![], vec![])
+                }
+            }
+            Expr::Binary {
+                left,
+                op: pace_ast::BinaryOp::EqEq,
+                right,
+                ..
+            } => {
+                if let Some(id) = self.null_cmp_ident(left, right) {
+                    (vec![], vec![id])
+                } else {
+                    (vec![], vec![])
+                }
+            }
+            Expr::Binary {
+                left,
+                op: pace_ast::BinaryOp::And,
+                right,
+                ..
+            } => {
+                let (mut lt, _) = self.extract_null_facts(left);
+                let (rt, _) = self.extract_null_facts(right);
+                lt.extend(rt);
+                (lt, vec![])
+            }
+            Expr::Binary {
+                left,
+                op: pace_ast::BinaryOp::Or,
+                right,
+                ..
+            } => {
+                let (_, mut lf) = self.extract_null_facts(left);
+                let (_, rf) = self.extract_null_facts(right);
+                lf.extend(rf);
+                (vec![], lf)
+            }
+            _ => (vec![], vec![]),
+        }
+    }
+
+    fn null_cmp_ident(&self, a: &Expr, b: &Expr) -> Option<pace_hir::HirId> {
+        let candidate = match (a, b) {
+            (Expr::Ident(id, _, _, _), Expr::Null(_))
+            | (Expr::Null(_), Expr::Ident(id, _, _, _)) => *id,
+            _ => return None,
+        };
+        if self.captured_vars.contains(&candidate)
+            && self.mutability_env.get(&candidate).copied().unwrap_or(false)
+        {
+            return None;
+        }
+        if matches!(self.local_types.get(&candidate), Some(Ty::Optional(_))) {
+            Some(candidate)
+        } else {
+            None
+        }
+    }
+
+    fn narrow_ids(&mut self, ids: &[pace_hir::HirId]) {
+        for id in ids {
+            if self.captured_vars.contains(id)
+                && self.mutability_env.get(id).copied().unwrap_or(false)
+            {
+                continue;
+            }
+            if let Some(Ty::Optional(inner)) = self.local_types.get(id).cloned() {
+                self.env.insert(*id, *inner);
+            }
+        }
+    }
+
+    fn collect_mutated_vars_in_block(
+        &self,
+        block: &pace_hir::Block,
+        out: &mut HashSet<pace_hir::HirId>,
+    ) {
+        for stmt in &block.statements {
+            match stmt {
+                pace_hir::Stmt::ExprStmt(e, _)
+                | pace_hir::Stmt::Return(Some(e), _)
+                | pace_hir::Stmt::Let { value: Some(e), .. }
+                | pace_hir::Stmt::Var { value: Some(e), .. } => {
+                    self.collect_mutated_vars_in_expr(e, out);
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn collect_mutated_vars_in_expr(&self, expr: &Expr, out: &mut HashSet<pace_hir::HirId>) {
+        match expr {
+            Expr::Assign { target, value, .. } => {
+                if let Expr::Ident(id, _, _, _) = &**target {
+                    out.insert(*id);
+                }
+                self.collect_mutated_vars_in_expr(value, out);
+            }
+            Expr::If {
+                cond,
+                then_block,
+                else_block,
+                ..
+            } => {
+                self.collect_mutated_vars_in_expr(cond, out);
+                self.collect_mutated_vars_in_block(then_block, out);
+                if let Some(eb) = else_block {
+                    self.collect_mutated_vars_in_block(eb, out);
+                }
+            }
+            Expr::While { cond, body, .. } => {
+                self.collect_mutated_vars_in_expr(cond, out);
+                self.collect_mutated_vars_in_block(body, out);
+            }
+            Expr::Binary { left, right, .. } => {
+                self.collect_mutated_vars_in_expr(left, out);
+                self.collect_mutated_vars_in_expr(right, out);
+            }
+            Expr::Unary { expr: inner, .. }
+            | Expr::Await(inner, _)
+            | Expr::Try(inner, _)
+            | Expr::ForceUnwrap(inner, _) => {
+                self.collect_mutated_vars_in_expr(inner, out);
+            }
+            Expr::Catch { expr, body, .. } => {
+                self.collect_mutated_vars_in_expr(expr, out);
+                match body {
+                    pace_hir::CatchBody::Expr(e) => self.collect_mutated_vars_in_expr(e, out),
+                    pace_hir::CatchBody::Block(b) => self.collect_mutated_vars_in_block(b, out),
+                }
+            }
+            Expr::Match { subject, arms, .. } => {
+                self.collect_mutated_vars_in_expr(subject, out);
+                for arm in arms {
+                    if let Some(g) = &arm.guard {
+                        self.collect_mutated_vars_in_expr(g, out);
+                    }
+                    match &arm.body {
+                        pace_hir::MatchBody::Expr(e) => self.collect_mutated_vars_in_expr(e, out),
+                        pace_hir::MatchBody::Block(b) => self.collect_mutated_vars_in_block(b, out),
+                    }
+                }
+            }
+            Expr::Call { callee, args, .. } => {
+                self.collect_mutated_vars_in_expr(callee, out);
+                for a in args {
+                    self.collect_mutated_vars_in_expr(&a.expr, out);
+                }
+            }
+            Expr::BuiltinCall(_, args, _) | Expr::ListLiteral(args, _) => {
+                for a in args {
+                    self.collect_mutated_vars_in_expr(a, out);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    pub(super) fn collect_captured_vars_in_block(&mut self, block: &pace_hir::Block) {
+        let mut declared = HashSet::new();
+        self.scan_block_for_captures(block, &mut declared, false);
+    }
+
+    fn scan_block_for_captures(
+        &mut self,
+        block: &pace_hir::Block,
+        declared_in_closure: &mut HashSet<pace_hir::HirId>,
+        in_closure: bool,
+    ) {
+        for stmt in &block.statements {
+            match stmt {
+                pace_hir::Stmt::Let { id, value, .. }
+                | pace_hir::Stmt::Var { id, value, .. } => {
+                    if in_closure {
+                        declared_in_closure.insert(*id);
+                    }
+                    if let Some(v) = value {
+                        self.scan_expr_for_captures(v, declared_in_closure, in_closure);
+                    }
+                }
+                pace_hir::Stmt::ExprStmt(e, _) | pace_hir::Stmt::Return(Some(e), _) => {
+                    self.scan_expr_for_captures(e, declared_in_closure, in_closure);
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn scan_expr_for_captures(
+        &mut self,
+        expr: &Expr,
+        declared_in_closure: &mut HashSet<pace_hir::HirId>,
+        in_closure: bool,
+    ) {
+        match expr {
+            Expr::Ident(id, _, _, _) if in_closure && !declared_in_closure.contains(id) => {
+                self.captured_vars.insert(*id);
+            }
+            Expr::Closure { params, body, .. } => {
+                let mut inner_declared = if in_closure {
+                    declared_in_closure.clone()
+                } else {
+                    HashSet::new()
+                };
+                for p in params {
+                    inner_declared.insert(p.id);
+                }
+                match body {
+                    pace_hir::ClosureBody::Expr(e) => {
+                        self.scan_expr_for_captures(e, &mut inner_declared, true);
+                    }
+                    pace_hir::ClosureBody::Block(b) => {
+                        self.scan_block_for_captures(b, &mut inner_declared, true);
+                    }
+                }
+            }
+            Expr::Binary { left, right, .. } => {
+                self.scan_expr_for_captures(left, declared_in_closure, in_closure);
+                self.scan_expr_for_captures(right, declared_in_closure, in_closure);
+            }
+            Expr::Unary { expr: inner, .. }
+            | Expr::Await(inner, _)
+            | Expr::Try(inner, _)
+            | Expr::ForceUnwrap(inner, _) => {
+                self.scan_expr_for_captures(inner, declared_in_closure, in_closure);
+            }
+            Expr::Assign { target, value, .. } => {
+                self.scan_expr_for_captures(target, declared_in_closure, in_closure);
+                self.scan_expr_for_captures(value, declared_in_closure, in_closure);
+            }
+            Expr::If {
+                cond,
+                then_block,
+                else_block,
+                ..
+            } => {
+                self.scan_expr_for_captures(cond, declared_in_closure, in_closure);
+                self.scan_block_for_captures(then_block, declared_in_closure, in_closure);
+                if let Some(eb) = else_block {
+                    self.scan_block_for_captures(eb, declared_in_closure, in_closure);
+                }
+            }
+            Expr::While { cond, body, .. } => {
+                self.scan_expr_for_captures(cond, declared_in_closure, in_closure);
+                self.scan_block_for_captures(body, declared_in_closure, in_closure);
+            }
+            Expr::Catch { expr, body, .. } => {
+                self.scan_expr_for_captures(expr, declared_in_closure, in_closure);
+                match body {
+                    pace_hir::CatchBody::Expr(e) => {
+                        self.scan_expr_for_captures(e, declared_in_closure, in_closure)
+                    }
+                    pace_hir::CatchBody::Block(b) => {
+                        self.scan_block_for_captures(b, declared_in_closure, in_closure)
+                    }
+                }
+            }
+            Expr::Match { subject, arms, .. } => {
+                self.scan_expr_for_captures(subject, declared_in_closure, in_closure);
+                for arm in arms {
+                    if let Some(g) = &arm.guard {
+                        self.scan_expr_for_captures(g, declared_in_closure, in_closure);
+                    }
+                    match &arm.body {
+                        pace_hir::MatchBody::Expr(e) => {
+                            self.scan_expr_for_captures(e, declared_in_closure, in_closure)
+                        }
+                        pace_hir::MatchBody::Block(b) => {
+                            self.scan_block_for_captures(b, declared_in_closure, in_closure)
+                        }
+                    }
+                }
+            }
+            Expr::Call { callee, args, .. } => {
+                self.scan_expr_for_captures(callee, declared_in_closure, in_closure);
+                for a in args {
+                    self.scan_expr_for_captures(&a.expr, declared_in_closure, in_closure);
+                }
+            }
+            Expr::BuiltinCall(_, args, _) | Expr::ListLiteral(args, _) => {
+                for a in args {
+                    self.scan_expr_for_captures(a, declared_in_closure, in_closure);
+                }
+            }
+            Expr::MemberAccess { object, .. } | Expr::OptionalMemberAccess { object, .. } => {
+                self.scan_expr_for_captures(object, declared_in_closure, in_closure);
+            }
+            Expr::Index { target, index, .. } | Expr::OptionalIndex { target, index, .. } => {
+                self.scan_expr_for_captures(target, declared_in_closure, in_closure);
+                self.scan_expr_for_captures(index, declared_in_closure, in_closure);
+            }
+            _ => {}
+        }
+    }
+
+    fn check_match_expr(
+        &mut self,
+        subject: &Expr,
+        arms: &[pace_hir::MatchArm],
+        span: pace_span::Span,
+    ) -> Result<Ty, String> {
+        let prev_exp = self.current_expected_ty.take();
+        let subject_ty = self.check_expr(subject)?;
+        self.current_expected_ty = prev_exp;
+
+        let mut ret_ty: Option<Ty> = None;
+        let mut has_catch_all = false;
+        let mut covered_variants = HashSet::new();
+        let mut covered_ok = false;
+        let mut covered_err = false;
+        let mut covered_null = false;
+        let mut covered_some = false;
+        let mut covered_true = false;
+        let mut covered_false = false;
+
+        let enum_variants = if let Ty::Enum(enum_id) = subject_ty {
+            self.enum_defs.get(&enum_id).cloned()
+        } else {
+            None
+        };
+
+        for arm in arms {
+            let mut arm_env = HashMap::new();
+            let has_guard = arm.guard.is_some();
+            self.check_match_pattern(
+                &arm.pattern,
+                &subject_ty,
+                &enum_variants,
+                has_guard,
+                &mut arm_env,
+                &mut has_catch_all,
+                &mut covered_variants,
+                &mut covered_ok,
+                &mut covered_err,
+                &mut covered_null,
+                &mut covered_some,
+                &mut covered_true,
+                &mut covered_false,
+            )?;
+
+            let outer_env = self.env.clone();
+            for (k, v) in arm_env {
+                self.env.insert(k, v);
+            }
+
+            if let Some(guard) = &arm.guard {
+                let guard_ty = self.check_expr(guard)?;
+                if guard_ty != Ty::Bool {
+                    let msg = format!(
+                        "Match guard must be bool, found {}",
+                        self.display_ty(&guard_ty)
+                    );
+                    self.reporter
+                        .report(Diagnostic::error(msg.clone()).with_span(guard.span()));
+                    self.env = outer_env;
+                    return Err(msg);
+                }
+            }
+
+            let arm_ty = self.check_match_body(&arm.body)?;
+            self.env = outer_env;
+
+            if let Some(expected) = &ret_ty {
+                if *expected != arm_ty {
+                    if let Some(unified) = self.unify_types(expected, &arm_ty) {
+                        ret_ty = Some(unified);
+                    } else {
+                        self.reporter.report(
+                            Diagnostic::error(format!(
+                                "Match arms have incompatible types: {} and {}",
+                                self.display_ty(expected),
+                                self.display_ty(&arm_ty)
+                            ))
+                            .with_span(arm.span)
+                            .with_code(ErrorCode::TypeMismatch),
+                        );
+                    }
+                }
+            } else {
+                ret_ty = Some(arm_ty);
+            }
+        }
+
+        if !has_catch_all {
+            match &subject_ty {
+                Ty::Enum(_) => {
+                    if let Some(variants) = &enum_variants {
+                        let missing: Vec<String> = variants
+                            .iter()
+                            .filter(|v| !covered_variants.contains(&v.name))
+                            .map(|v| v.name.to_string())
+                            .collect();
+                        if !missing.is_empty() {
+                            let msg = format!(
+                                "Non-exhaustive match: missing variant '{}'",
+                                missing.join("', '")
+                            );
+                            self.reporter.report(
+                                Diagnostic::error(&msg)
+                                    .with_span(span)
+                                    .with_hint("Handle all enum variants or add a '_ =>' catch-all arm"),
+                            );
+                            return Err(msg);
+                        }
+                    }
+                }
+                Ty::Result(_, _) => {
+                    if !(covered_ok && covered_err) {
+                        let msg = "Non-exhaustive match on Result: handle both 'ok(...)' and 'error(...)' or add '_ =>'".to_string();
+                        self.reporter.report(Diagnostic::error(&msg).with_span(span));
+                        return Err(msg);
+                    }
+                }
+                Ty::Optional(_) => {
+                    if !(covered_null && covered_some) {
+                        let msg = "Non-exhaustive match on optional: handle both 'null' and value or add '_ =>'".to_string();
+                        self.reporter.report(Diagnostic::error(&msg).with_span(span));
+                        return Err(msg);
+                    }
+                }
+                Ty::Bool => {
+                    if !(covered_true && covered_false) {
+                        let msg = "Non-exhaustive match on bool: handle both 'true' and 'false' or add '_ =>'".to_string();
+                        self.reporter.report(Diagnostic::error(&msg).with_span(span));
+                        return Err(msg);
+                    }
+                }
+                Ty::Int | Ty::String => {
+                    let msg = format!(
+                        "Non-exhaustive match on {}: add a '_ =>' catch-all arm",
+                        self.display_ty(&subject_ty)
+                    );
+                    self.reporter.report(Diagnostic::error(&msg).with_span(span));
+                    return Err(msg);
+                }
+                _ => {}
+            }
+        }
+
+        Ok(ret_ty.unwrap_or(Ty::Void))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn check_match_pattern(
+        &mut self,
+        pattern: &pace_hir::Pattern,
+        subject_ty: &Ty,
+        enum_variants: &Option<Vec<pace_hir::EnumVariant>>,
+        has_guard: bool,
+        arm_env: &mut HashMap<pace_hir::HirId, Ty>,
+        has_catch_all: &mut bool,
+        covered_variants: &mut HashSet<pace_span::Symbol>,
+        covered_ok: &mut bool,
+        covered_err: &mut bool,
+        covered_null: &mut bool,
+        covered_some: &mut bool,
+        covered_true: &mut bool,
+        covered_false: &mut bool,
+    ) -> Result<(), String> {
+        match pattern {
+            pace_hir::Pattern::CatchAll(_) => {
+                if !has_guard {
+                    *has_catch_all = true;
+                }
+            }
+            pace_hir::Pattern::Or(pats, _) => {
+                for p in pats {
+                    self.check_match_pattern(
+                        p,
+                        subject_ty,
+                        enum_variants,
+                        has_guard,
+                        arm_env,
+                        has_catch_all,
+                        covered_variants,
+                        covered_ok,
+                        covered_err,
+                        covered_null,
+                        covered_some,
+                        covered_true,
+                        covered_false,
+                    )?;
+                }
+            }
+            pace_hir::Pattern::Null(pspan) => {
+                if !matches!(subject_ty, Ty::Optional(_)) {
+                    let msg = format!(
+                        "'null' pattern requires an optional type, found {}",
+                        self.display_ty(subject_ty)
+                    );
+                    self.reporter.report(Diagnostic::error(msg.clone()).with_span(*pspan));
+                    return Err(msg);
+                }
+                if !has_guard {
+                    *covered_null = true;
+                }
+            }
+            pace_hir::Pattern::BoolLiteral(b, pspan) => {
+                if *subject_ty != Ty::Bool {
+                    let msg = format!(
+                        "Boolean pattern requires bool subject, found {}",
+                        self.display_ty(subject_ty)
+                    );
+                    self.reporter.report(Diagnostic::error(msg.clone()).with_span(*pspan));
+                    return Err(msg);
+                }
+                if !has_guard {
+                    if *b {
+                        *covered_true = true;
+                    } else {
+                        *covered_false = true;
+                    }
+                }
+            }
+            pace_hir::Pattern::IntLiteral(_, pspan) => {
+                if *subject_ty != Ty::Int
+                    && !matches!(subject_ty, Ty::Optional(inner) if matches!(&**inner, Ty::Int))
+                {
+                    let msg = format!(
+                        "Integer pattern requires int subject, found {}",
+                        self.display_ty(subject_ty)
+                    );
+                    self.reporter.report(Diagnostic::error(msg.clone()).with_span(*pspan));
+                    return Err(msg);
+                }
+            }
+            pace_hir::Pattern::StringLiteral(_, pspan) => {
+                if *subject_ty != Ty::String {
+                    let msg = format!(
+                        "String pattern requires string subject, found {}",
+                        self.display_ty(subject_ty)
+                    );
+                    self.reporter.report(Diagnostic::error(msg.clone()).with_span(*pspan));
+                    return Err(msg);
+                }
+            }
+            pace_hir::Pattern::Variant { name, fields, span } => {
+                if let Ty::Result(ok_ty, err_ty) = subject_ty {
+                    if name.as_str() == "ok" {
+                        if let Some(fs) = fields
+                            && fs.len() == 1
+                        {
+                            arm_env.insert(fs[0].0, (**ok_ty).clone());
+                            self.local_types.insert(fs[0].0, (**ok_ty).clone());
+                            self.initialized_bindings.insert(fs[0].0);
+                        }
+                        if !has_guard {
+                            *covered_ok = true;
+                        }
+                    } else if name.as_str() == "error" {
+                        if let Some(fs) = fields
+                            && fs.len() == 1
+                        {
+                            arm_env.insert(fs[0].0, (**err_ty).clone());
+                            self.local_types.insert(fs[0].0, (**err_ty).clone());
+                            self.initialized_bindings.insert(fs[0].0);
+                        }
+                        if !has_guard {
+                            *covered_err = true;
+                        }
+                    } else {
+                        let msg = format!("Unknown Result pattern '{}', expected 'ok' or 'error'", name);
+                        self.reporter.report(Diagnostic::error(msg.clone()).with_span(*span));
+                        return Err(msg);
+                    }
+                } else {
+                    if !has_guard {
+                        covered_variants.insert(*name);
+                    }
+                    if let Some(variants) = enum_variants
+                        && let Some(v) = variants.iter().find(|v| v.name == *name)
+                        && let Some(vfields) = &v.fields
+                        && let Some(pfields) = fields
+                        && vfields.len() == pfields.len()
+                    {
+                        for (i, (pf_id, _, _)) in pfields.iter().enumerate() {
+                            let fty = self.resolve_type(&vfields[i].1)?;
+                            arm_env.insert(*pf_id, fty.clone());
+                            self.local_types.insert(*pf_id, fty);
+                        }
+                    }
+                }
+            }
+            pace_hir::Pattern::Ident(id, name, _) => {
+                if let Some(variants) = enum_variants
+                    && variants.iter().any(|v| v.name == *name)
+                {
+                    if !has_guard {
+                        covered_variants.insert(*name);
+                    }
+                } else if let Ty::Optional(inner) = subject_ty {
+                    arm_env.insert(*id, (**inner).clone());
+                    self.local_types.insert(*id, (**inner).clone());
+                    self.initialized_bindings.insert(*id);
+                    if !has_guard {
+                        *covered_some = true;
+                    }
+                } else {
+                    arm_env.insert(*id, subject_ty.clone());
+                    self.local_types.insert(*id, subject_ty.clone());
+                    self.initialized_bindings.insert(*id);
+                    if !has_guard {
+                        *has_catch_all = true;
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn check_match_body(&mut self, body: &pace_hir::MatchBody) -> Result<Ty, String> {
+        match body {
+            pace_hir::MatchBody::Expr(e) => self.check_expr(e),
+            pace_hir::MatchBody::Block(block) => {
+                if block.statements.is_empty() {
+                    return Ok(Ty::Void);
+                }
+                let outer_env = self.env.clone();
+                let last_idx = block.statements.len() - 1;
+                for stmt in &block.statements[..last_idx] {
+                    self.check_stmt(stmt, None)?;
+                }
+                let res = match &block.statements[last_idx] {
+                    pace_hir::Stmt::ExprStmt(tail_expr, _) => self.check_expr(tail_expr),
+                    last_stmt => {
+                        self.check_stmt(last_stmt, None)?;
+                        if self.block_always_diverges(block) {
+                            Ok(Ty::Never)
+                        } else {
+                            Ok(Ty::Void)
+                        }
+                    }
+                };
+                self.env = outer_env;
+                res
+            }
+        }
+    }
+
     fn check_catch_expr(
         &mut self,
         expr: &Expr,
@@ -1848,7 +2524,7 @@ impl TypeChecker {
         span: pace_span::Span,
     ) -> Result<Ty, String> {
         let prev_expected = self.current_expected_ty.take();
-        let target_ty = self.check_expr(expr)?;
+        let target_ty = self.check_expr_un_narrowed(expr)?;
         self.current_expected_ty = prev_expected;
 
         let (ok_ty, err_ty, is_optional) = match target_ty {

@@ -110,4 +110,31 @@ fn main() {
         collected = "${collected}${v}"
     }
     assert(collected == "ab", "T? catch continue in loop")
+
+    // Smart flow narrowing: if != null, if == null { return }, assert, &&/||, while
+    assert(narrowHelper(10, "pace") == 14, "smart narrowing on int? and string?")
+    assert(narrowHelper(null, "pace") == 0, "early return narrowing")
+    let condStr: string? = "abc"
+    assert(condStr != null && condStr.len == 3, "&& short-circuit narrowing")
+    let nullStr: string? = null
+    assert(nullStr == null || nullStr.len > 0, "|| short-circuit narrowing")
+    var cur: int? = 3
+    var acc = 0
+    while cur != null {
+        acc = acc + cur
+        if cur <= 1 {
+            cur = null
+        } else {
+            cur = cur - 1
+        }
+    }
+    assert(acc == 6, "while cur != null narrowing")
+}
+
+fn narrowHelper(x: int?, s: string?) -> int {
+    if x == null {
+        return 0
+    }
+    assert(s != null)
+    return x + s.len
 }

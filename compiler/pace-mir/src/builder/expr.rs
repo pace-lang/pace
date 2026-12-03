@@ -72,6 +72,7 @@ impl<'a> MirBuilder<'a> {
                     self.resolved_global_names,
                 );
                 fn_builder.fn_param_names = self.fn_param_names.clone();
+                fn_builder.narrowed_ident_spans = self.narrowed_ident_spans.clone();
 
                 let mut mir_params = Vec::new();
                 let mut param_tys = Vec::new();
@@ -169,7 +170,7 @@ impl<'a> MirBuilder<'a> {
                 ));
                 temp
             }
-            Expr::Ident(id, name, _, _) => {
+            Expr::Ident(id, name, _, span) => {
                 if let Some(Ty::Enum(enum_id)) = self.global_env.get(id)
                     && let Some(variants) = self.enum_defs.get(enum_id)
                 {
@@ -185,7 +186,7 @@ impl<'a> MirBuilder<'a> {
                     }
                 }
 
-                if let Some((cell_local, var_ty)) = self.boxed_var_cells.get(id).cloned() {
+                let resolved_local = if let Some((cell_local, var_ty)) = self.boxed_var_cells.get(id).cloned() {
                     let temp = self.new_local(var_ty.clone());
                     self.push_stmt(Statement::Assign(
                         Lvalue::Local(temp),
@@ -205,7 +206,19 @@ impl<'a> MirBuilder<'a> {
                 } else {
                     eprintln!("ICE: Local not found for id {:?} name {}", id, name);
                     Local(0)
+                };
+
+                if self.narrowed_ident_spans.contains(span)
+                    && let Ty::Optional(inner) = self.locals[resolved_local.0 as usize].clone()
+                {
+                    let unwrapped = self.new_local(*inner);
+                    self.push_stmt(Statement::Assign(
+                        Lvalue::Local(unwrapped),
+                        Rvalue::Use(resolved_local),
+                    ));
+                    return unwrapped;
                 }
+                resolved_local
             }
             Expr::Null(_) => {
                 // In C, we can just represent null as 0 or a special Option struct
@@ -2125,13 +2138,18 @@ impl<'a> MirBuilder<'a> {
             }
             Expr::Match { subject, arms, .. } => {
                 let subject_local = self.build_expr(subject);
+                let subject_ty = self.locals[subject_local.0 as usize].clone();
                 let mut temp_ty = self.current_expected_ty.clone().unwrap_or(Ty::Void);
                 let temp = self.new_local(temp_ty.clone());
 
                 let assign_match_arm =
                     |this: &mut Self, temp_ty: &mut Ty, arm_local: Local| {
+                        let arm_ty = this.locals[arm_local.0 as usize].clone();
+                        if arm_ty == Ty::Never {
+                            return;
+                        }
                         if *temp_ty == Ty::Void {
-                            *temp_ty = this.locals[arm_local.0 as usize].clone();
+                            *temp_ty = arm_ty;
                             this.locals[temp.0 as usize] = temp_ty.clone();
                             if Self::is_rc_ty(temp_ty)
                                 && this.scope_stack.len() > 1
@@ -2141,151 +2159,134 @@ impl<'a> MirBuilder<'a> {
                                 this.scope_managed_locals.insert(temp);
                             }
                         }
+                        let coerced = this.coerce_to_ty(arm_local, temp_ty);
                         this.push_stmt(Statement::Assign(
                             Lvalue::Local(temp),
-                            Rvalue::Use(arm_local),
+                            Rvalue::Use(coerced),
                         ));
                         this.retain_if_rc(temp);
                     };
 
-                let tag_local = self.new_local(Ty::Int);
-                self.push_stmt(Statement::Assign(
-                    Lvalue::Local(tag_local),
-                    Rvalue::EnumTag(subject_local),
-                ));
+                let tag_local = if matches!(subject_ty, Ty::Enum(_)) {
+                    let tl = self.new_local(Ty::Int);
+                    self.push_stmt(Statement::Assign(
+                        Lvalue::Local(tl),
+                        Rvalue::EnumTag(subject_local),
+                    ));
+                    Some(tl)
+                } else {
+                    None
+                };
 
                 let merge_bb = self.new_block();
                 let mut current_bb = self.current_block;
 
                 for arm in arms {
                     let next_arm_bb = self.new_block();
+                    let check_guard_bb = self.new_block();
                     let body_bb = self.new_block();
 
-                    let mut arm_tag = 0;
-                    if let pace_hir::Pattern::Variant { name, .. } = &arm.pattern {
-                        let subject_ty = self.locals[subject_local.0 as usize].clone();
-                        if let Ty::Enum(enum_id) = subject_ty
-                            && let Some(variants) = self.enum_defs.get(&enum_id)
-                        {
-                            for (i, v) in variants.iter().enumerate() {
-                                if v.name == *name {
-                                    arm_tag = i as i32;
-                                    break;
-                                }
-                            }
-                        }
-                    } else if let pace_hir::Pattern::Ident(id, name, _) = &arm.pattern {
-                        let subject_ty = self.locals[subject_local.0 as usize].clone();
-                        let matched_variant_tag = if let Ty::Enum(enum_id) = subject_ty
-                            && let Some(variants) = self.enum_defs.get(&enum_id)
-                        {
-                            variants.iter().position(|v| v.name == *name).map(|i| i as i32)
-                        } else {
-                            None
-                        };
+                    self.current_block = current_bb;
+                    if let Some(cond_local) =
+                        self.build_match_pattern_cond(subject_local, &subject_ty, &arm.pattern, tag_local)
+                    {
+                        self.blocks[self.current_block.0 as usize].terminator =
+                            Some(Terminator::Branch {
+                                cond: cond_local,
+                                then_block: check_guard_bb,
+                                else_block: next_arm_bb,
+                            });
+                    } else {
+                        self.blocks[self.current_block.0 as usize].terminator =
+                            Some(Terminator::Goto(check_guard_bb));
+                    }
 
-                        if let Some(tag) = matched_variant_tag {
-                            arm_tag = tag;
-                        } else {
-                            let f_local = self.new_local(subject_ty);
-                            self.hir_to_local.insert(*id, f_local);
-                            self.push_stmt(Statement::Assign(
-                                Lvalue::Local(f_local),
-                                Rvalue::Use(subject_local),
-                            ));
-                            self.retain_if_rc(f_local);
+                    self.current_block = check_guard_bb;
+                    self.bind_match_pattern_vars(subject_local, &subject_ty, &arm.pattern);
 
-                            self.blocks[current_bb.0 as usize].terminator =
-                                Some(Terminator::Goto(body_bb));
-                            self.current_block = body_bb;
-                            let arm_local = self.build_expr(&arm.body);
-                            assign_match_arm(self, &mut temp_ty, arm_local);
+                    if let Some(guard) = &arm.guard {
+                        let g_local = self.build_expr(guard);
+                        self.blocks[self.current_block.0 as usize].terminator =
+                            Some(Terminator::Branch {
+                                cond: g_local,
+                                then_block: body_bb,
+                                else_block: next_arm_bb,
+                            });
+                        self.current_block = body_bb;
+                    }
+
+                    match &arm.body {
+                        pace_hir::MatchBody::Expr(e) => {
+                            let arm_local = self.build_expr(e);
                             if self.blocks[self.current_block.0 as usize]
                                 .terminator
                                 .is_none()
                             {
+                                assign_match_arm(self, &mut temp_ty, arm_local);
                                 self.blocks[self.current_block.0 as usize].terminator =
                                     Some(Terminator::Goto(merge_bb));
                             }
-                            current_bb = next_arm_bb;
-                            self.current_block = next_arm_bb;
-                            continue;
                         }
-                    } else if let pace_hir::Pattern::CatchAll(_) = &arm.pattern {
-                        self.blocks[current_bb.0 as usize].terminator =
-                            Some(Terminator::Goto(body_bb));
-                        self.current_block = body_bb;
-                        let arm_local = self.build_expr(&arm.body);
-                        assign_match_arm(self, &mut temp_ty, arm_local);
-                        if self.blocks[self.current_block.0 as usize]
-                            .terminator
-                            .is_none()
-                        {
-                            self.blocks[self.current_block.0 as usize].terminator =
-                                Some(Terminator::Goto(merge_bb));
-                        }
-                        current_bb = next_arm_bb;
-                        self.current_block = next_arm_bb;
-                        continue;
-                    }
-
-                    let cond_local = self.new_local(Ty::Int);
-                    let tag_const_local = self.new_local(Ty::Int);
-                    self.push_stmt(Statement::Assign(
-                        Lvalue::Local(tag_const_local),
-                        Rvalue::Constant(Constant::Int(arm_tag.to_string())),
-                    ));
-                    self.push_stmt(Statement::Assign(
-                        Lvalue::Local(cond_local),
-                        Rvalue::BinaryOp(pace_ast::BinaryOp::EqEq, tag_local, tag_const_local),
-                    ));
-
-                    self.blocks[current_bb.0 as usize].terminator = Some(Terminator::Branch {
-                        cond: cond_local,
-                        then_block: body_bb,
-                        else_block: next_arm_bb,
-                    });
-
-                    self.current_block = body_bb;
-
-                    if let pace_hir::Pattern::Variant { name, fields, .. } = &arm.pattern
-                        && let Some(pfields) = fields
-                    {
-                        let subject_ty = self.locals[subject_local.0 as usize].clone();
-                        if let Ty::Enum(enum_id) = subject_ty
-                            && let Some(variants) = self.enum_defs.get(&enum_id)
-                            && let Some(v) = variants.iter().find(|v| v.name == *name)
-                            && let Some(vfields) = &v.fields
-                        {
-                            for (i, (pf_id, _, _)) in pfields.iter().enumerate() {
-                                if i < vfields.len() {
-                                    let fty =
-                                        self.local_types.get(pf_id).unwrap_or(&Ty::Int).clone();
-                                    let f_local = self.new_local(fty);
-                                    self.hir_to_local.insert(*pf_id, f_local);
-                                    self.push_stmt(Statement::Assign(
-                                        Lvalue::Local(f_local),
-                                        Rvalue::EnumFieldAccess(
-                                            subject_local,
-                                            name.to_string(),
-                                            vfields[i].0.to_string(),
-                                        ),
-                                    ));
-                                    self.retain_if_rc(f_local);
+                        pace_hir::MatchBody::Block(block) => {
+                            self.scope_stack.push(Vec::new());
+                            if !block.statements.is_empty() {
+                                let last_idx = block.statements.len() - 1;
+                                for stmt in &block.statements[..last_idx] {
+                                    if self.build_stmt(stmt) {
+                                        break;
+                                    }
+                                }
+                                if self.blocks[self.current_block.0 as usize]
+                                    .terminator
+                                    .is_none()
+                                {
+                                    if let pace_hir::Stmt::ExprStmt(tail_expr, _) =
+                                        &block.statements[last_idx]
+                                    {
+                                        let tail_local = self.build_expr(tail_expr);
+                                        if self.blocks[self.current_block.0 as usize]
+                                            .terminator
+                                            .is_none()
+                                        {
+                                            let tail_ty = self.locals[tail_local.0 as usize].clone();
+                                            if tail_ty != Ty::Never && tail_ty != Ty::Void {
+                                                // Pop scope AFTER assigning temp so RC tail stays alive until retained into temp
+                                                let arm_locals = self.scope_stack.pop().unwrap();
+                                                assign_match_arm(self, &mut temp_ty, tail_local);
+                                                for l in arm_locals.into_iter().rev() {
+                                                    self.push_stmt(Statement::Release(Lvalue::Local(l)));
+                                                }
+                                                self.blocks[self.current_block.0 as usize]
+                                                    .terminator = Some(Terminator::Goto(merge_bb));
+                                            } else {
+                                                let arm_locals = self.scope_stack.pop().unwrap();
+                                                for l in arm_locals.into_iter().rev() {
+                                                    self.push_stmt(Statement::Release(Lvalue::Local(l)));
+                                                }
+                                                self.blocks[self.current_block.0 as usize]
+                                                    .terminator = Some(Terminator::Goto(merge_bb));
+                                            }
+                                            current_bb = next_arm_bb;
+                                            self.current_block = next_arm_bb;
+                                            continue;
+                                        }
+                                    } else {
+                                        self.build_stmt(&block.statements[last_idx]);
+                                    }
                                 }
                             }
+                            let arm_locals = self.scope_stack.pop().unwrap();
+                            if self.blocks[self.current_block.0 as usize]
+                                .terminator
+                                .is_none()
+                            {
+                                for l in arm_locals.into_iter().rev() {
+                                    self.push_stmt(Statement::Release(Lvalue::Local(l)));
+                                }
+                                self.blocks[self.current_block.0 as usize].terminator =
+                                    Some(Terminator::Goto(merge_bb));
+                            }
                         }
-                    }
-
-                    let arm_local = self.build_expr(&arm.body);
-                    assign_match_arm(self, &mut temp_ty, arm_local);
-
-                    if self.blocks[self.current_block.0 as usize]
-                        .terminator
-                        .is_none()
-                    {
-                        self.blocks[self.current_block.0 as usize].terminator =
-                            Some(Terminator::Goto(merge_bb));
                     }
 
                     current_bb = next_arm_bb;
@@ -3609,5 +3610,256 @@ impl<'a> MirBuilder<'a> {
         ));
         self.retain_if_rc(temp);
         temp
+    }
+
+    fn build_match_pattern_cond(
+        &mut self,
+        subject_local: Local,
+        subject_ty: &Ty,
+        pattern: &pace_hir::Pattern,
+        tag_local: Option<Local>,
+    ) -> Option<Local> {
+        match pattern {
+            pace_hir::Pattern::CatchAll(_) => None,
+            pace_hir::Pattern::Ident(_, name, _) => {
+                if let Ty::Enum(enum_id) = subject_ty
+                    && let Some(variants) = self.enum_defs.get(enum_id)
+                    && let Some(tag) = variants.iter().position(|v| v.name == *name)
+                    && let Some(tl) = tag_local
+                {
+                    let c = self.new_local(Ty::Int);
+                    let cond = self.new_local(Ty::Bool);
+                    self.push_stmt(Statement::Assign(
+                        Lvalue::Local(c),
+                        Rvalue::Constant(Constant::Int(tag.to_string())),
+                    ));
+                    self.push_stmt(Statement::Assign(
+                        Lvalue::Local(cond),
+                        Rvalue::BinaryOp(pace_ast::BinaryOp::EqEq, tl, c),
+                    ));
+                    Some(cond)
+                } else if matches!(subject_ty, Ty::Optional(_)) {
+                    let cond = self.new_local(Ty::Bool);
+                    self.push_stmt(Statement::Assign(
+                        Lvalue::Local(cond),
+                        Rvalue::OptionIsSome(subject_local),
+                    ));
+                    Some(cond)
+                } else {
+                    None
+                }
+            }
+            pace_hir::Pattern::Null(_) => {
+                let is_some = self.new_local(Ty::Bool);
+                let is_null = self.new_local(Ty::Bool);
+                self.push_stmt(Statement::Assign(
+                    Lvalue::Local(is_some),
+                    Rvalue::OptionIsSome(subject_local),
+                ));
+                self.push_stmt(Statement::Assign(
+                    Lvalue::Local(is_null),
+                    Rvalue::UnaryOp(pace_ast::UnaryOp::Not, is_some),
+                ));
+                Some(is_null)
+            }
+            pace_hir::Pattern::BoolLiteral(b, _) => {
+                let c = self.new_local(Ty::Bool);
+                let cond = self.new_local(Ty::Bool);
+                self.push_stmt(Statement::Assign(
+                    Lvalue::Local(c),
+                    Rvalue::Constant(Constant::Bool(*b)),
+                ));
+                self.push_stmt(Statement::Assign(
+                    Lvalue::Local(cond),
+                    Rvalue::BinaryOp(pace_ast::BinaryOp::EqEq, subject_local, c),
+                ));
+                Some(cond)
+            }
+            pace_hir::Pattern::IntLiteral(v, _) => {
+                if let Ty::Optional(_) = subject_ty {
+                    let is_some = self.new_local(Ty::Bool);
+                    self.push_stmt(Statement::Assign(
+                        Lvalue::Local(is_some),
+                        Rvalue::OptionIsSome(subject_local),
+                    ));
+                    let unwrapped = self.new_local(Ty::Int);
+                    self.push_stmt(Statement::Assign(
+                        Lvalue::Local(unwrapped),
+                        Rvalue::Use(subject_local),
+                    ));
+                    let c = self.new_local(Ty::Int);
+                    self.push_stmt(Statement::Assign(
+                        Lvalue::Local(c),
+                        Rvalue::Constant(Constant::Int(v.clone())),
+                    ));
+                    let eq = self.new_local(Ty::Bool);
+                    self.push_stmt(Statement::Assign(
+                        Lvalue::Local(eq),
+                        Rvalue::BinaryOp(pace_ast::BinaryOp::EqEq, unwrapped, c),
+                    ));
+                    let cond = self.new_local(Ty::Bool);
+                    self.push_stmt(Statement::Assign(
+                        Lvalue::Local(cond),
+                        Rvalue::BinaryOp(pace_ast::BinaryOp::And, is_some, eq),
+                    ));
+                    Some(cond)
+                } else {
+                    let c = self.new_local(Ty::Int);
+                    let cond = self.new_local(Ty::Bool);
+                    self.push_stmt(Statement::Assign(
+                        Lvalue::Local(c),
+                        Rvalue::Constant(Constant::Int(v.clone())),
+                    ));
+                    self.push_stmt(Statement::Assign(
+                        Lvalue::Local(cond),
+                        Rvalue::BinaryOp(pace_ast::BinaryOp::EqEq, subject_local, c),
+                    ));
+                    Some(cond)
+                }
+            }
+            pace_hir::Pattern::StringLiteral(s, _) => {
+                let c = self.new_local(Ty::String);
+                let cond = self.new_local(Ty::Bool);
+                self.push_stmt(Statement::Assign(
+                    Lvalue::Local(c),
+                    Rvalue::Constant(Constant::String(s.clone())),
+                ));
+                self.push_stmt(Statement::Assign(
+                    Lvalue::Local(cond),
+                    Rvalue::BinaryOp(pace_ast::BinaryOp::EqEq, subject_local, c),
+                ));
+                Some(cond)
+            }
+            pace_hir::Pattern::Variant { name, .. } => {
+                if matches!(subject_ty, Ty::Result(_, _)) {
+                    let is_ok = self.new_local(Ty::Bool);
+                    self.push_stmt(Statement::Assign(
+                        Lvalue::Local(is_ok),
+                        Rvalue::ResultIsOk(subject_local),
+                    ));
+                    if name.as_str() == "ok" {
+                        Some(is_ok)
+                    } else {
+                        let is_err = self.new_local(Ty::Bool);
+                        self.push_stmt(Statement::Assign(
+                            Lvalue::Local(is_err),
+                            Rvalue::UnaryOp(pace_ast::UnaryOp::Not, is_ok),
+                        ));
+                        Some(is_err)
+                    }
+                } else if let Ty::Enum(enum_id) = subject_ty
+                    && let Some(variants) = self.enum_defs.get(enum_id)
+                    && let Some(tag) = variants.iter().position(|v| v.name == *name)
+                    && let Some(tl) = tag_local
+                {
+                    let c = self.new_local(Ty::Int);
+                    let cond = self.new_local(Ty::Bool);
+                    self.push_stmt(Statement::Assign(
+                        Lvalue::Local(c),
+                        Rvalue::Constant(Constant::Int(tag.to_string())),
+                    ));
+                    self.push_stmt(Statement::Assign(
+                        Lvalue::Local(cond),
+                        Rvalue::BinaryOp(pace_ast::BinaryOp::EqEq, tl, c),
+                    ));
+                    Some(cond)
+                } else {
+                    None
+                }
+            }
+            pace_hir::Pattern::Or(pats, _) => {
+                let mut acc: Option<Local> = None;
+                for p in pats {
+                    let sub = self.build_match_pattern_cond(subject_local, subject_ty, p, tag_local)?;
+                    acc = Some(match acc {
+                        None => sub,
+                        Some(prev) => {
+                            let combined = self.new_local(Ty::Bool);
+                            self.push_stmt(Statement::Assign(
+                                Lvalue::Local(combined),
+                                Rvalue::BinaryOp(pace_ast::BinaryOp::Or, prev, sub),
+                            ));
+                            combined
+                        }
+                    });
+                }
+                acc
+            }
+        }
+    }
+
+    fn bind_match_pattern_vars(
+        &mut self,
+        subject_local: Local,
+        subject_ty: &Ty,
+        pattern: &pace_hir::Pattern,
+    ) {
+        match pattern {
+            pace_hir::Pattern::Ident(id, name, _) => {
+                let is_enum_variant = if let Ty::Enum(enum_id) = subject_ty
+                    && let Some(variants) = self.enum_defs.get(enum_id)
+                {
+                    variants.iter().any(|v| v.name == *name)
+                } else {
+                    false
+                };
+                if !is_enum_variant {
+                    let bind_ty = if let Ty::Optional(inner) = subject_ty {
+                        (**inner).clone()
+                    } else {
+                        subject_ty.clone()
+                    };
+                    let f_local = self.new_local(bind_ty);
+                    self.hir_to_local.insert(*id, f_local);
+                    self.push_stmt(Statement::Assign(
+                        Lvalue::Local(f_local),
+                        Rvalue::Use(subject_local),
+                    ));
+                    self.retain_if_rc(f_local);
+                }
+            }
+            pace_hir::Pattern::Variant {
+                name,
+                fields: Some(pfields),
+                ..
+            } => {
+                if let Ty::Result(ok_ty, err_ty) = subject_ty {
+                    if !pfields.is_empty() {
+                        let (pf_id, _, _) = pfields[0];
+                        let (fty, rval) = if name.as_str() == "ok" {
+                            ((**ok_ty).clone(), Rvalue::ResultOk(subject_local))
+                        } else {
+                            ((**err_ty).clone(), Rvalue::ResultErr(subject_local))
+                        };
+                        let f_local = self.new_local(fty);
+                        self.hir_to_local.insert(pf_id, f_local);
+                        self.push_stmt(Statement::Assign(Lvalue::Local(f_local), rval));
+                        self.retain_if_rc(f_local);
+                    }
+                } else if let Ty::Enum(enum_id) = subject_ty
+                    && let Some(variants) = self.enum_defs.get(enum_id)
+                    && let Some(v) = variants.iter().find(|v| v.name == *name)
+                    && let Some(vfields) = &v.fields
+                {
+                    for (i, (pf_id, _, _)) in pfields.iter().enumerate() {
+                        if i < vfields.len() {
+                            let fty = self.local_types.get(pf_id).unwrap_or(&Ty::Int).clone();
+                            let f_local = self.new_local(fty);
+                            self.hir_to_local.insert(*pf_id, f_local);
+                            self.push_stmt(Statement::Assign(
+                                Lvalue::Local(f_local),
+                                Rvalue::EnumFieldAccess(
+                                    subject_local,
+                                    name.to_string(),
+                                    vfields[i].0.to_string(),
+                                ),
+                            ));
+                            self.retain_if_rc(f_local);
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
     }
 }

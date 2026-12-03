@@ -623,29 +623,63 @@ impl<'a> Parser<'a> {
         }
     }
 
-    pub(crate) fn parse_match_expr(&mut self) -> Result<Expr, Diagnostic> {
-        let start_tok = self.expect(TokenKind::Match)?;
-        let subject = self.parse_expr()?;
-        self.expect(TokenKind::LBrace)?;
-
-        let mut arms = Vec::new();
-        while !self.check(&TokenKind::RBrace) && self.current.is_some() {
-            let pattern = if let Some(Token {
-                kind: TokenKind::Ident(name),
+    fn parse_pattern_atom(&mut self) -> Result<Pattern, Diagnostic> {
+        if self.check(&TokenKind::Null) {
+            let sp = self.current_span();
+            self.advance();
+            return Ok(Pattern::Null(sp));
+        }
+        if self.check(&TokenKind::Minus) {
+            let minus_sp = self.current_span();
+            self.advance();
+            if let Some(Token {
+                kind: TokenKind::Int(val),
                 span,
             }) = &self.current
             {
-                if *name == "_" {
-                    let s = *span;
+                let v = format!("-{}", val);
+                let sp = minus_sp.merge(*span);
+                self.advance();
+                return Ok(Pattern::IntLiteral(v, sp));
+            }
+            return Err(Diagnostic::error("Expected integer literal after '-' in pattern")
+                .with_span(self.current_span()));
+        }
+        if let Some(Token { kind, span }) = &self.current {
+            match kind {
+                TokenKind::Int(val) => {
+                    let v = val.to_string();
+                    let sp = *span;
                     self.advance();
-                    Pattern::CatchAll(s)
-                } else {
+                    return Ok(Pattern::IntLiteral(v, sp));
+                }
+                TokenKind::String(val) => {
+                    let v = val.to_string();
+                    let sp = *span;
+                    self.advance();
+                    return Ok(Pattern::StringLiteral(v, sp));
+                }
+                TokenKind::Ident(name) => {
+                    if *name == "_" {
+                        let s = *span;
+                        self.advance();
+                        return Ok(Pattern::CatchAll(s));
+                    }
+                    if *name == "true" {
+                        let s = *span;
+                        self.advance();
+                        return Ok(Pattern::BoolLiteral(true, s));
+                    }
+                    if *name == "false" {
+                        let s = *span;
+                        self.advance();
+                        return Ok(Pattern::BoolLiteral(false, s));
+                    }
                     let ident = Ident {
                         name: pace_span::intern(name),
                         span: *span,
                     };
                     self.advance();
-
                     if self.check(&TokenKind::LParen) {
                         self.advance();
                         let mut fields = Vec::new();
@@ -670,37 +704,71 @@ impl<'a> Parser<'a> {
                                 .with_span(self.current_span()));
                             }
                         }
-                        self.expect(TokenKind::RParen)?;
-                        Pattern::Variant {
+                        let end_rparen = self.expect(TokenKind::RParen)?;
+                        return Ok(Pattern::Variant {
                             name: ident.clone(),
                             fields: Some(fields),
-                            span: ident.span,
-                        }
-                    } else {
-                        Pattern::Ident(ident)
+                            span: ident.span.merge(end_rparen.span),
+                        });
                     }
+                    return Ok(Pattern::Ident(ident));
                 }
+                _ => {}
+            }
+        }
+        Err(Diagnostic::error("Expected pattern").with_span(self.current_span()))
+    }
+
+    fn parse_pattern(&mut self) -> Result<Pattern, Diagnostic> {
+        let first = self.parse_pattern_atom()?;
+        if !self.check(&TokenKind::Pipe) {
+            return Ok(first);
+        }
+        let mut pats = vec![first];
+        while self.check(&TokenKind::Pipe) {
+            self.advance();
+            pats.push(self.parse_pattern_atom()?);
+        }
+        let span = pats.first().unwrap().span().merge(pats.last().unwrap().span());
+        Ok(Pattern::Or(pats, span))
+    }
+
+    pub(crate) fn parse_match_expr(&mut self) -> Result<Expr, Diagnostic> {
+        let start_tok = self.expect(TokenKind::Match)?;
+        let subject = self.parse_expr()?;
+        self.expect(TokenKind::LBrace)?;
+
+        let mut arms = Vec::new();
+        while !self.check(&TokenKind::RBrace) && self.current.is_some() {
+            let pattern = self.parse_pattern()?;
+            let guard = if self.check(&TokenKind::If) {
+                self.advance();
+                Some(self.parse_expr()?)
             } else {
-                return Err(Diagnostic::error("Expected pattern").with_span(self.current_span()));
+                None
             };
 
             self.expect(TokenKind::FatArrow)?;
-            let body = self.parse_expr()?;
+            let (body, end_span) = if self.check(&TokenKind::LBrace) {
+                let block = self.parse_block()?;
+                let sp = block.span;
+                (pace_ast::MatchBody::Block(block), sp)
+            } else {
+                let expr = self.parse_expr()?;
+                let sp = expr.span();
+                (pace_ast::MatchBody::Expr(Box::new(expr)), sp)
+            };
 
             if self.check(&TokenKind::Comma) {
                 self.advance();
             }
 
-            let p_span = match &pattern {
-                Pattern::Ident(id) => id.span,
-                Pattern::Variant { span, .. } => *span,
-                Pattern::CatchAll(s) => *s,
-            };
-
+            let p_span = pattern.span();
             arms.push(MatchArm {
                 pattern,
-                span: p_span.merge(body.span()),
+                guard,
                 body,
+                span: p_span.merge(end_span),
             });
         }
 

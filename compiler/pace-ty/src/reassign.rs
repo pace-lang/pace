@@ -202,7 +202,13 @@ pub fn reassign_expr_ids(
             reassign_expr_ids(tc, subject, id_map);
             for arm in arms {
                 reassign_pattern_ids(tc, &mut arm.pattern, id_map);
-                reassign_expr_ids(tc, &mut arm.body, id_map);
+                if let Some(g) = &mut arm.guard {
+                    reassign_expr_ids(tc, g, id_map);
+                }
+                match &mut arm.body {
+                    pace_hir::MatchBody::Expr(e) => reassign_expr_ids(tc, e, id_map),
+                    pace_hir::MatchBody::Block(b) => reassign_block_ids(tc, b, id_map),
+                }
             }
         }
         Expr::IntLiteral(..)
@@ -280,6 +286,15 @@ pub fn reassign_pattern_ids(
                 }
             }
         }
-        Pattern::CatchAll(_) => {}
+        Pattern::Or(pats, _) => {
+            for p in pats {
+                reassign_pattern_ids(tc, p, id_map);
+            }
+        }
+        Pattern::IntLiteral(_, _)
+        | Pattern::BoolLiteral(_, _)
+        | Pattern::StringLiteral(_, _)
+        | Pattern::Null(_)
+        | Pattern::CatchAll(_) => {}
     }
 }

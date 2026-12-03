@@ -486,6 +486,7 @@ impl TypeChecker {
 
                 let prev_ret = self.current_return_ty.take();
                 self.current_return_ty = Some(expected_block_ret.clone());
+                self.collect_captured_vars_in_block(body);
 
                 self.check_block(body, Some(&expected_block_ret))?;
                 

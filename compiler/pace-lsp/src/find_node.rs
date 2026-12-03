@@ -246,8 +246,24 @@ fn find_ident_in_expr(expr: &Expr, offset: usize) -> Option<HirId> {
                     }
                     _ => {}
                 }
-                if let Some(id) = find_ident_in_expr(&arm.body, offset) {
+                if let Some(g) = &arm.guard
+                    && let Some(id) = find_ident_in_expr(g, offset)
+                {
                     return Some(id);
+                }
+                match &arm.body {
+                    pace_hir::MatchBody::Expr(e) => {
+                        if let Some(id) = find_ident_in_expr(e, offset) {
+                            return Some(id);
+                        }
+                    }
+                    pace_hir::MatchBody::Block(b) => {
+                        for s in &b.statements {
+                            if let Some(id) = find_ident_in_stmt(s, offset) {
+                                return Some(id);
+                            }
+                        }
+                    }
                 }
             }
         }

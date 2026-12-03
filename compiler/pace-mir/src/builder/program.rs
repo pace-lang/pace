@@ -58,6 +58,7 @@ impl<'a> MirBuilder<'a> {
             &tc.resolved_global_names,
         );
         main_builder.fn_param_names = tc.fn_param_names.clone();
+        main_builder.narrowed_ident_spans = tc.narrowed_ident_spans.clone();
         let mut _main_last_local = Local(0);
 
         for decl in declarations.iter().chain(tc.instantiated_generics.iter()) {
@@ -197,6 +198,7 @@ impl<'a> MirBuilder<'a> {
                                 &tc.resolved_global_names,
                             );
                             fn_builder.fn_param_names = tc.fn_param_names.clone();
+                            fn_builder.narrowed_ident_spans = tc.narrowed_ident_spans.clone();
                             let mut mir_params = Vec::new();
                             for (param_id, param_name, _pty) in params {
                                 let ty = tc.local_types.get(param_id).cloned().unwrap_or(Ty::Int);
@@ -268,6 +270,7 @@ impl<'a> MirBuilder<'a> {
                         &tc.resolved_global_names,
                     );
                     fn_builder.fn_param_names = tc.fn_param_names.clone();
+                    fn_builder.narrowed_ident_spans = tc.narrowed_ident_spans.clone();
                     let mut mir_params = Vec::new();
                     for (param_id, param_name, _pty) in params {
                         let ty = tc.local_types.get(param_id).cloned().unwrap_or(Ty::Int);
@@ -351,6 +354,7 @@ impl<'a> MirBuilder<'a> {
                                 &tc.resolved_global_names,
                             );
                             builder.fn_param_names = tc.fn_param_names.clone();
+                            builder.narrowed_ident_spans = tc.narrowed_ident_spans.clone();
                             
                             let mut mir_params = Vec::new();
                             for (p_id, param_name, _pty) in params {
@@ -533,7 +537,13 @@ fn collect_captured_vars_in_expr(
         pace_hir::Expr::Match { subject, arms, .. } => {
             collect_captured_vars_in_expr(subject, out);
             for arm in arms {
-                collect_captured_vars_in_expr(&arm.body, out);
+                if let Some(g) = &arm.guard {
+                    collect_captured_vars_in_expr(g, out);
+                }
+                match &arm.body {
+                    pace_hir::MatchBody::Expr(e) => collect_captured_vars_in_expr(e, out),
+                    pace_hir::MatchBody::Block(b) => collect_captured_vars_in_block(b, out),
+                }
             }
         }
         pace_hir::Expr::Await(inner, _)
