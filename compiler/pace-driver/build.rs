@@ -7,11 +7,18 @@ fn main() {
     let out_dir = env::var("OUT_DIR").unwrap();
     let runtime_dir = Path::new("../runtime").canonicalize().unwrap();
 
-    // Rebuild if runtime C files change
-    println!(
-        "cargo:rerun-if-changed={}",
-        runtime_dir.join("src").display()
-    );
+    // Rebuild only if runtime source/header/manifest files change.
+    let rt_src = runtime_dir.join("src");
+    if let Ok(entries) = fs::read_dir(&rt_src) {
+        let mut paths: Vec<_> = entries.filter_map(|e| e.ok().map(|e| e.path())).collect();
+        paths.sort();
+        for p in paths {
+            if p.is_file() {
+                println!("cargo:rerun-if-changed={}", p.display());
+            }
+        }
+    }
+    println!("cargo:rerun-if-changed={}", rt_src.display());
     println!(
         "cargo:rerun-if-changed={}",
         runtime_dir.join("Cargo.toml").display()

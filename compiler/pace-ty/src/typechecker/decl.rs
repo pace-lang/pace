@@ -444,12 +444,12 @@ impl TypeChecker {
                     }
                 }
 
-                let outer_env = self.env.clone();
+                let outer_env = self.push_env_scope();
                 let prev_fn = self.current_fn_name.take();
                 self.current_fn_name = Some(mangled_name.clone());
                 for (param_id, param_name, pty) in params {
                     let ty = self.resolve_type(pty)?;
-                    self.env.insert(*param_id, ty.clone());
+                    self.env_insert(*param_id, ty.clone());
                     self.local_types.insert(*param_id, ty);
                     let param_span = self.name_spans.get(param_id).copied().unwrap_or(*span);
                     self.declared_bindings
@@ -493,7 +493,7 @@ impl TypeChecker {
                 self.current_return_ty = prev_ret;
                 self.in_async_context = prev_async;
                 self.current_fn_name = prev_fn;
-                self.env = outer_env;
+                self.pop_env_scope(outer_env);
                 Ok(())
             }
             Decl::Actor {

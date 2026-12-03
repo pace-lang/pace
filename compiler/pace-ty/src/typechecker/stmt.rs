@@ -9,11 +9,11 @@ impl TypeChecker {
         block: &pace_hir::Block,
         expected_ret_ty: Option<&Ty>,
     ) -> Result<(), String> {
-        let outer_env = self.env.clone();
+        let outer_env = self.push_env_scope();
         for stmt in &block.statements {
             self.check_stmt(stmt, expected_ret_ty)?;
         }
-        self.env = outer_env;
+        self.pop_env_scope(outer_env);
         Ok(())
     }
 
@@ -87,7 +87,7 @@ impl TypeChecker {
                         }
                         ty = expected;
                     }
-                    self.env.insert(*id, ty.clone());
+                    self.env_insert(*id, ty.clone());
                     self.local_types.insert(*id, ty.clone());
                     self.mutability_env.insert(*id, false); // Let is immutable
                     let name_span = self.name_spans.get(id).copied().unwrap_or(*span);
@@ -163,7 +163,7 @@ impl TypeChecker {
                         }
                         ty = expected; // Promote to Optional
                     }
-                    self.env.insert(*id, ty.clone());
+                    self.env_insert(*id, ty.clone());
                     self.local_types.insert(*id, ty.clone());
                     self.mutability_env.insert(*id, true); // Var is mutable
                     let name_span = self.name_spans.get(id).copied().unwrap_or(*span);

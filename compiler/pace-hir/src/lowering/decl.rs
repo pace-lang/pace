@@ -886,7 +886,7 @@ impl LoweringContext {
                 // However, if this is a method, we might need it? No, methods are resolved by TypeChecker too.
                 // Wait! Let's just NOT insert it into the global scope.
 
-                let outer_scope = self.scope.clone();
+                let outer_scope = self.push_scope();
                 let mut lowered_params = Vec::new();
                 for (param_name, param_ty) in params {
                     let param_id = self.generate_id();
@@ -896,7 +896,7 @@ impl LoweringContext {
                 }
 
                 let lowered_body = self.lower_block(body)?;
-                self.scope = outer_scope;
+                self.pop_scope(outer_scope);
 
                 let hir_generic_params = generic_params.map(|params| {
                     params

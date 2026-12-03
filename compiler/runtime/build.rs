@@ -5,6 +5,8 @@ fn main() {
     println!("cargo:rerun-if-changed=src/list.c");
     println!("cargo:rerun-if-changed=src/map.c");
     println!("cargo:rerun-if-changed=src/set.c");
+    println!("cargo:rerun-if-changed=src/strings.c");
+    println!("cargo:rerun-if-changed=src/stdlib.c");
     println!("cargo:rerun-if-changed=pace_runtime.h");
     
     cc::Build::new()

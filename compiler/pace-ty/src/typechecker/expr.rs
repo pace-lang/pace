@@ -142,7 +142,7 @@ impl TypeChecker {
                     };
                     if let Some(args) = generic_args {
                         let (inst_ty, mono_name) = self.instantiate_generic_named(gname, args)?;
-                        self.env.insert(*id, inst_ty.clone());
+                        self.env_insert(*id, inst_ty.clone());
                         self.local_types.insert(*id, inst_ty.clone());
                         self.resolved_global_names.insert(*id, mono_name);
                         return Ok(inst_ty);
@@ -171,7 +171,7 @@ impl TypeChecker {
                     Ok(ty)
                 } else if let Some(ty) = self.global_vars.get(&mangled_name).cloned() {
                     self.used_bindings_by_name.insert(name.to_string());
-                    self.env.insert(*id, ty.clone());
+                    self.env_insert(*id, ty.clone());
                     self.local_types.insert(*id, ty.clone());
                     self.resolved_global_names.insert(*id, mangled_name.clone());
                     if let Some(def_span) = self.global_spans.get(&mangled_name) {
@@ -188,7 +188,7 @@ impl TypeChecker {
                     } else {
                         Ty::Enum(hir_id)
                     };
-                    self.env.insert(*id, ty.clone());
+                    self.env_insert(*id, ty.clone());
                     self.local_types.insert(*id, ty.clone());
                     self.resolved_global_names.insert(*id, mangled_name.clone());
                     if let Some(def_span) = self.global_spans.get(&mangled_name) {
@@ -205,7 +205,7 @@ impl TypeChecker {
                     };
                     if let Some(args) = generic_args {
                         let (inst_ty, mono_name) = self.instantiate_generic_named(gname, args)?;
-                        self.env.insert(*id, inst_ty.clone());
+                        self.env_insert(*id, inst_ty.clone());
                         self.local_types.insert(*id, inst_ty.clone());
                         self.resolved_global_names.insert(*id, mono_name);
                         return Ok(inst_ty);
@@ -273,7 +273,7 @@ impl TypeChecker {
                     return Err("Set requires a type parameter, e.g. Set<int>".to_string());
                 } else if name == "StringBuilder" {
                     let inst_ty = Ty::StringBuilder;
-                    self.env.insert(*id, inst_ty.clone());
+                    self.env_insert(*id, inst_ty.clone());
                     self.local_types.insert(*id, inst_ty.clone());
                     return Ok(inst_ty);
                 } else {
@@ -314,14 +314,14 @@ impl TypeChecker {
                 if matches!(op, pace_ast::BinaryOp::And | pace_ast::BinaryOp::Or) {
                     let left_ty = self.check_expr(left)?;
                     let (true_ids, false_ids) = self.extract_null_facts(left);
-                    let pre_env = self.env.clone();
+                    let pre_env = self.push_env_scope();
                     if *op == pace_ast::BinaryOp::And {
                         self.narrow_ids(&true_ids);
                     } else {
                         self.narrow_ids(&false_ids);
                     }
                     let right_res = self.check_expr(right);
-                    self.env = pre_env;
+                    self.pop_env_scope(pre_env);
                     let right_ty = right_res?;
                     return if left_ty == Ty::Bool && right_ty == Ty::Bool {
                         Ok(Ty::Bool)
@@ -1316,7 +1316,7 @@ impl TypeChecker {
                     return Err(msg);
                 }
                 let (true_ids, false_ids) = self.extract_null_facts(cond);
-                let pre_env = self.env.clone();
+                let pre_env = self.push_env_scope();
 
                 self.narrow_ids(&true_ids);
                 self.check_block(then_block, None)?;
@@ -1324,7 +1324,7 @@ impl TypeChecker {
                 let mut mutated = HashSet::new();
                 self.collect_mutated_vars_in_block(then_block, &mut mutated);
 
-                self.env = pre_env.clone();
+                self.pop_env_scope(pre_env);
                 let mut else_diverges = false;
                 if let Some(else_b) = else_block {
                     self.narrow_ids(&false_ids);
@@ -1333,7 +1333,7 @@ impl TypeChecker {
                     self.collect_mutated_vars_in_block(else_b, &mut mutated);
                 }
 
-                self.env = pre_env;
+                self.pop_env_scope(pre_env);
                 if then_diverges && !else_diverges {
                     self.narrow_ids(&false_ids);
                 } else if else_diverges && !then_diverges {
@@ -1341,7 +1341,7 @@ impl TypeChecker {
                 }
                 for mid in mutated {
                     if let Some(orig) = self.local_types.get(&mid).cloned() {
-                        self.env.insert(mid, orig);
+                        self.env_insert(mid, orig);
                     }
                 }
                 Ok(Ty::Void)
@@ -1361,17 +1361,17 @@ impl TypeChecker {
                     return Err(msg);
                 }
                 let (true_ids, _) = self.extract_null_facts(cond);
-                let pre_env = self.env.clone();
+                let pre_env = self.push_env_scope();
                 self.narrow_ids(&true_ids);
                 self.loop_depth += 1;
                 let res = self.check_block(body, None);
                 self.loop_depth -= 1;
-                self.env = pre_env;
+                self.pop_env_scope(pre_env);
                 let mut mutated = HashSet::new();
                 self.collect_mutated_vars_in_block(body, &mut mutated);
                 for mid in mutated {
                     if let Some(orig) = self.local_types.get(&mid).cloned() {
-                        self.env.insert(mid, orig);
+                        self.env_insert(mid, orig);
                     }
                 }
                 res?;
@@ -1494,9 +1494,9 @@ impl TypeChecker {
                         if !matches!(val_ty, Ty::Optional(_))
                             && !self.captured_vars.contains(id)
                         {
-                            self.env.insert(*id, val_ty);
+                            self.env_insert(*id, val_ty);
                         } else {
-                            self.env.insert(*id, target_ty.clone());
+                            self.env_insert(*id, target_ty.clone());
                         }
                     }
                 }
@@ -1529,7 +1529,7 @@ impl TypeChecker {
                 }
 
                 let mut param_tys = Vec::new();
-                let outer_env = self.env.clone();
+                let outer_env = self.push_env_scope();
                 for (i, param) in params.iter().enumerate() {
                     let ty = if let Some(t) = &param.ty {
                         self.resolve_type(t)?
@@ -1546,7 +1546,7 @@ impl TypeChecker {
                         Ty::Int
                     };
                     param_tys.push(ty.clone());
-                    self.env.insert(param.id, ty.clone());
+                    self.env_insert(param.id, ty.clone());
                     self.local_types.insert(param.id, ty);
                 }
 
@@ -1604,7 +1604,7 @@ impl TypeChecker {
                     );
                 }
 
-                self.env = outer_env;
+                self.pop_env_scope(outer_env);
 
                 Ok(Ty::Closure(param_tys, Box::new(expected_ret)))
             }
@@ -1961,11 +1961,11 @@ impl TypeChecker {
             && let Some(orig_ty) = self.local_types.get(id).cloned()
             && matches!(orig_ty, Ty::Optional(_))
         {
-            let prev = self.env.insert(*id, orig_ty);
+            let prev = self.env_insert(*id, orig_ty);
             let res = self.check_expr(expr);
             self.narrowed_ident_spans.remove(span);
             if let Some(p) = prev {
-                self.env.insert(*id, p);
+                self.env_insert(*id, p);
             }
             return res;
         }
@@ -2058,7 +2058,7 @@ impl TypeChecker {
                 continue;
             }
             if let Some(Ty::Optional(inner)) = self.local_types.get(id).cloned() {
-                self.env.insert(*id, *inner);
+                self.env_insert(*id, *inner);
             }
         }
     }
@@ -2336,9 +2336,9 @@ impl TypeChecker {
                 &mut covered_false,
             )?;
 
-            let outer_env = self.env.clone();
+            let outer_env = self.push_env_scope();
             for (k, v) in arm_env {
-                self.env.insert(k, v);
+                self.env_insert(k, v);
             }
 
             if let Some(guard) = &arm.guard {
@@ -2350,13 +2350,13 @@ impl TypeChecker {
                     );
                     self.reporter
                         .report(Diagnostic::error(msg.clone()).with_span(guard.span()));
-                    self.env = outer_env;
+                    self.pop_env_scope(outer_env);
                     return Err(msg);
                 }
             }
 
             let arm_ty = self.check_match_body(&arm.body)?;
-            self.env = outer_env;
+            self.pop_env_scope(outer_env);
 
             if let Some(expected) = &ret_ty {
                 if *expected != arm_ty {
@@ -2613,7 +2613,7 @@ impl TypeChecker {
                 if block.statements.is_empty() {
                     return Ok(Ty::Void);
                 }
-                let outer_env = self.env.clone();
+                let outer_env = self.push_env_scope();
                 let last_idx = block.statements.len() - 1;
                 for stmt in &block.statements[..last_idx] {
                     self.check_stmt(stmt, None)?;
@@ -2629,7 +2629,7 @@ impl TypeChecker {
                         }
                     }
                 };
-                self.env = outer_env;
+                self.pop_env_scope(outer_env);
                 res
             }
         }
@@ -2669,9 +2669,9 @@ impl TypeChecker {
             return Err(msg);
         }
 
-        let outer_env = self.env.clone();
+        let outer_env = self.push_env_scope();
         if let (Some((err_id, err_name, err_span)), Some(ety)) = (err_binding, err_ty) {
-            self.env.insert(*err_id, ety.clone());
+            self.env_insert(*err_id, ety.clone());
             self.local_types.insert(*err_id, ety.clone());
             self.mutability_env.insert(*err_id, false);
             self.initialized_bindings.insert(*err_id);
@@ -2706,7 +2706,7 @@ impl TypeChecker {
             pace_hir::CatchBody::Block(block) => self.check_catch_block(block, &ok_ty, span),
         };
 
-        self.env = outer_env;
+        self.pop_env_scope(outer_env);
         result
     }
 

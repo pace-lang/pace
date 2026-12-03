@@ -6,7 +6,7 @@ use super::LoweringContext;
 impl LoweringContext {
     pub fn lower_block(&mut self, block: ast::Block) -> Result<Block, String> {
         let mut statements = Vec::new();
-        let outer_scope = self.scope.clone();
+        let outer_scope = self.push_scope();
         for stmt in block.statements {
             match stmt {
                 ast::Stmt::Let {
@@ -119,7 +119,7 @@ impl LoweringContext {
                         span,
                     };
 
-                    let loop_outer_scope = self.scope.clone();
+                    let loop_outer_scope = self.push_scope();
                     let var_id = self.generate_id();
                     self.bind_local(var.name, var_id);
                     let mut loop_stmts = Vec::new();
@@ -146,7 +146,7 @@ impl LoweringContext {
                     ));
                     let lowered_body = self.lower_block(body)?;
                     loop_stmts.extend(lowered_body.statements);
-                    self.scope = loop_outer_scope;
+                    self.pop_scope(loop_outer_scope);
 
                     statements.push(Stmt::ExprStmt(
                         Expr::While {
@@ -220,7 +220,7 @@ impl LoweringContext {
                         span: var.span,
                     };
 
-                    let loop_outer_scope = self.scope.clone();
+                    let loop_outer_scope = self.push_scope();
                     let var_id = self.generate_id();
                     self.bind_local(var.name, var_id);
                     let mut loop_stmts = Vec::new();
@@ -248,7 +248,7 @@ impl LoweringContext {
                     let lowered_body = self.lower_block(body)?;
                     loop_stmts.extend(lowered_body.statements);
 
-                    self.scope = loop_outer_scope;
+                    self.pop_scope(loop_outer_scope);
 
                     let while_stmt = Expr::While {
                         cond: Box::new(cond),
@@ -262,7 +262,7 @@ impl LoweringContext {
                 }
             }
         }
-        self.scope = outer_scope;
+        self.pop_scope(outer_scope);
         Ok(Block {
             statements,
             span: block.span,

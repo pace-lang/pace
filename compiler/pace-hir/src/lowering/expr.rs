@@ -172,7 +172,7 @@ impl LoweringContext {
                 let lowered_subject = self.lower_expr(*subject)?;
                 let mut lowered_arms = Vec::new();
                 for arm in arms {
-                    let outer_scope = self.scope.clone();
+                    let outer_scope = self.push_scope();
                     let pattern = self.lower_pattern(arm.pattern);
                     let guard = match arm.guard {
                         Some(g) => Some(self.lower_expr(g)?),
@@ -186,7 +186,7 @@ impl LoweringContext {
                             crate::hir::MatchBody::Block(self.lower_block(b)?)
                         }
                     };
-                    self.scope = outer_scope;
+                    self.pop_scope(outer_scope);
 
                     lowered_arms.push(crate::hir::MatchArm {
                         pattern,
@@ -204,7 +204,7 @@ impl LoweringContext {
             }
             ast::Expr::Closure { params, return_type, body, span } => {
                 let mut lowered_params = Vec::new();
-                let inner_scope = self.scope.clone();
+                let inner_scope = self.push_scope();
                 
                 self.closure_stack.push(crate::lowering::ClosureContext::default());
 
@@ -227,7 +227,7 @@ impl LoweringContext {
                 let ctx = self.closure_stack.pop().unwrap();
                 let captured_vars: Vec<HirId> = ctx.captures.into_iter().collect();
 
-                self.scope = inner_scope;
+                self.pop_scope(inner_scope);
                 Ok(Expr::Closure {
                     params: lowered_params,
                     return_type,
@@ -255,7 +255,7 @@ impl LoweringContext {
                 span,
             } => {
                 let lowered_expr = self.lower_expr(*expr)?;
-                let outer_scope = self.scope.clone();
+                let outer_scope = self.push_scope();
                 let lowered_binding = err_binding.map(|ident| {
                     let id = self.generate_id();
                     self.bind_local(ident.name, id);
@@ -269,7 +269,7 @@ impl LoweringContext {
                         crate::hir::CatchBody::Block(self.lower_block(b)?)
                     }
                 };
-                self.scope = outer_scope;
+                self.pop_scope(outer_scope);
                 Ok(Expr::Catch {
                     expr: Box::new(lowered_expr),
                     err_binding: lowered_binding,

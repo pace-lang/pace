@@ -698,6 +698,91 @@ fn shared_runtime_dir() -> Result<&'static PathBuf, String> {
     res.as_ref().map_err(Clone::clone)
 }
 
+fn normalize_cache_path(path: &str) -> String {
+    let normalized = path.replace('\\', "/");
+    normalized
+        .strip_prefix("./")
+        .unwrap_or(&normalized)
+        .to_string()
+}
+
+fn compute_entry_cache_id(file_path: &Path, release: bool, is_win32: bool) -> String {
+    let abs = file_path
+        .canonicalize()
+        .unwrap_or_else(|_| file_path.to_path_buf());
+    let mut h = Sha256::new();
+    h.update(normalize_cache_path(&abs.to_string_lossy()).as_bytes());
+    h.update([if release { 1 } else { 0 }, if is_win32 { 1 } else { 0 }]);
+    hex_digest(h)[..24].to_string()
+}
+
+fn compute_disk_files_hash(paths: &[String], release: bool, is_win32: bool) -> Option<String> {
+    let mut h = Sha256::new();
+    h.update(runtime_hash_prefix().as_bytes());
+    h.update([if release { 1 } else { 0 }, if is_win32 { 1 } else { 0 }]);
+    for p in paths {
+        let bytes = fs::read(p).ok()?;
+        h.update(normalize_cache_path(p).as_bytes());
+        h.update(bytes.len().to_le_bytes());
+        h.update(&bytes);
+    }
+    Some(hex_digest(h)[..24].to_string())
+}
+
+fn try_preparse_cache_hit(
+    cache_dir: &Path,
+    entry_id: &str,
+    release: bool,
+    is_win32: bool,
+    exe_suffix: &str,
+) -> Option<PathBuf> {
+    let deps_path = cache_dir.join(format!("{}.deps", entry_id));
+    let content = fs::read_to_string(deps_path).ok()?;
+    let mut lines = content.lines();
+    let compile_key = lines.next()?.strip_prefix("key=")?;
+    let expected_disk_hash = lines.next()?.strip_prefix("disk_hash=")?;
+    let paths: Vec<String> = lines.map(|s| s.to_string()).collect();
+    if paths.is_empty() {
+        return None;
+    }
+    let actual_disk_hash = compute_disk_files_hash(&paths, release, is_win32)?;
+    if actual_disk_hash != expected_disk_hash {
+        return None;
+    }
+    let cached_bin = cache_dir.join(format!("{}{}", compile_key, exe_suffix));
+    let ok_marker = cache_dir.join(format!("{}.ok", compile_key));
+    if cached_bin.is_file() && ok_marker.is_file() {
+        Some(cached_bin)
+    } else {
+        None
+    }
+}
+
+fn write_preparse_cache_deps(
+    cache_dir: &Path,
+    entry_id: &str,
+    compile_key: &str,
+    source_map: &pace_span::SourceMap,
+    release: bool,
+    is_win32: bool,
+) {
+    let mut paths: Vec<String> = source_map
+        .iter_files()
+        .filter_map(|(_, p)| Path::new(p).is_file().then(|| p.to_string()))
+        .collect();
+    paths.sort();
+    paths.dedup();
+    let Some(disk_hash) = compute_disk_files_hash(&paths, release, is_win32) else {
+        return;
+    };
+    let mut out = format!("key={}\ndisk_hash={}\n", compile_key, disk_hash);
+    for p in paths {
+        out.push_str(&p);
+        out.push('\n');
+    }
+    let _ = fs::write(cache_dir.join(format!("{}.deps", entry_id)), out);
+}
+
 fn compute_compile_cache_key(
     source_map: &pace_span::SourceMap,
     release: bool,
@@ -709,7 +794,7 @@ fn compute_compile_cache_key(
     let mut files: Vec<_> = source_map.iter_files().collect();
     files.sort_by_key(|(id, _)| id.0);
     for (id, path) in files {
-        h.update(path.as_bytes());
+        h.update(normalize_cache_path(path).as_bytes());
         if let Some(src) = source_map.get_source(id) {
             h.update(src.len().to_le_bytes());
             h.update(src.as_bytes());
@@ -946,6 +1031,21 @@ pub fn compile_file(opts: CompileOptions) -> Result<(), String> {
 }
 
 pub fn compile_and_capture(opts: CompileOptions) -> Result<String, String> {
+    let exe_suffix = std::env::consts::EXE_SUFFIX;
+    let entry_cache_id = opts
+        .cache_dir
+        .filter(|_| !opts.check_only && !opts.is_lib)
+        .map(|_| compute_entry_cache_id(opts.file_path, opts.release, cfg!(windows)));
+    if let (Some(cache_dir), Some(entry_id)) = (opts.cache_dir, entry_cache_id.as_ref())
+        && let Some(cached_bin) =
+            try_preparse_cache_hit(cache_dir, entry_id, opts.release, cfg!(windows), exe_suffix)
+    {
+        if opts.run {
+            return run_compiled_binary(&cached_bin, opts.run_args, opts.capture_output);
+        }
+        return Ok(String::new());
+    }
+
     let empty_overrides = std::collections::HashMap::new();
     let (ast, source_map, diags, effective_is_lib) =
         if opts.check_only && opts.check_target_file.is_some() {
@@ -976,7 +1076,6 @@ pub fn compile_and_capture(opts: CompileOptions) -> Result<String, String> {
         return Err("Compilation failed due to syntax errors".to_string());
     }
 
-    let exe_suffix = std::env::consts::EXE_SUFFIX;
     let cache_key = opts
         .cache_dir
         .filter(|_| !opts.check_only && !effective_is_lib)
@@ -985,6 +1084,16 @@ pub fn compile_and_capture(opts: CompileOptions) -> Result<String, String> {
         let cached_bin = cache_dir.join(format!("{}{}", key, exe_suffix));
         let ok_marker = cache_dir.join(format!("{}.ok", key));
         if cached_bin.is_file() && ok_marker.is_file() {
+            if let Some(entry_id) = entry_cache_id.as_ref() {
+                write_preparse_cache_deps(
+                    cache_dir,
+                    entry_id,
+                    key,
+                    &source_map,
+                    opts.release,
+                    cfg!(windows),
+                );
+            }
             if opts.run {
                 return run_compiled_binary(&cached_bin, opts.run_args, opts.capture_output);
             }
@@ -1051,6 +1160,7 @@ pub fn compile_and_capture(opts: CompileOptions) -> Result<String, String> {
     let c_file = opts.output_dir.join(format!("{}.c", opts.output_name));
     fs::write(&c_file, c_code).map_err(|e| format!("Failed to write C file: {}", e))?;
 
+    let cache_key_for_deps = cache_key.clone();
     let (bin_file, cache_target) = if let (Some(cache_dir), Some(key)) = (opts.cache_dir, cache_key) {
         fs::create_dir_all(cache_dir)
             .map_err(|e| format!("Failed to create test cache dir: {}", e))?;
@@ -1089,10 +1199,20 @@ pub fn compile_and_capture(opts: CompileOptions) -> Result<String, String> {
         ));
     }
 
-    let final_bin = if let Some((target_bin, ok_marker, has_warn)) = cache_target {
+    let final_bin = if let Some((target_bin, ok_marker, _has_warn)) = cache_target {
         if fs::rename(&bin_file, &target_bin).is_ok() {
-            if !has_warn {
-                let _ = fs::write(&ok_marker, b"");
+            let _ = fs::write(&ok_marker, b"");
+            if let (Some(cache_dir), Some(entry_id), Some(key)) =
+                (opts.cache_dir, entry_cache_id.as_ref(), cache_key_for_deps.as_ref())
+            {
+                write_preparse_cache_deps(
+                    cache_dir,
+                    entry_id,
+                    key,
+                    &source_map,
+                    opts.release,
+                    cfg!(windows),
+                );
             }
             target_bin
         } else {

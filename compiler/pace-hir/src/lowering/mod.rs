@@ -13,6 +13,7 @@ pub struct ClosureContext {
 pub struct LoweringContext {
     next_id: u32,
     scope: HashMap<Symbol, HirId>,
+    scope_undo: Vec<(Symbol, Option<HirId>)>,
     closure_stack: Vec<ClosureContext>,
     globals: std::collections::HashSet<HirId>,
     name_spans: HashMap<HirId, pace_span::Span>,
@@ -33,21 +34,43 @@ impl LoweringContext {
         Self {
             next_id: 0,
             scope: HashMap::new(),
+            scope_undo: Vec::new(),
             closure_stack: Vec::new(),
             globals: std::collections::HashSet::new(),
             name_spans: HashMap::new(),
         }
     }
 
+    pub(super) fn push_scope(&self) -> usize {
+        self.scope_undo.len()
+    }
+
+    pub(super) fn pop_scope(&mut self, mark: usize) {
+        while self.scope_undo.len() > mark {
+            if let Some((sym, prev)) = self.scope_undo.pop() {
+                match prev {
+                    Some(id) => {
+                        self.scope.insert(sym, id);
+                    }
+                    None => {
+                        self.scope.remove(&sym);
+                    }
+                }
+            }
+        }
+    }
+
     pub fn bind_local(&mut self, symbol: Symbol, id: HirId) {
-        self.scope.insert(symbol, id);
+        let prev = self.scope.insert(symbol, id);
+        self.scope_undo.push((symbol, prev));
         if let Some(closure_ctx) = self.closure_stack.last_mut() {
             closure_ctx.locals.insert(id);
         }
     }
 
     pub fn bind_global(&mut self, symbol: Symbol, id: HirId) {
-        self.scope.insert(symbol, id);
+        let prev = self.scope.insert(symbol, id);
+        self.scope_undo.push((symbol, prev));
         self.globals.insert(id);
     }
 
@@ -77,6 +100,7 @@ impl LoweringContext {
 
         for (name, ast_module) in ast.modules {
             self.scope.clear(); // VERY IMPORTANT: Do not leak scope across modules!
+            self.scope_undo.clear();
             let mut declarations = Vec::new();
             for decl in ast_module.declarations {
                 if let Some(d) = self.lower_decl(decl)? {

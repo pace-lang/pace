@@ -109,6 +109,7 @@ pub struct TypeChecker {
     pub is_lib: bool,
     pub allow_missing_main: bool,
     pub in_async_context: bool,
+    env_undo: Vec<(HirId, Option<Ty>)>,
 }
 
 impl Default for TypeChecker {
@@ -170,7 +171,33 @@ impl TypeChecker {
             is_lib: false,
             allow_missing_main: false,
             in_async_context: false,
+            env_undo: Vec::new(),
         }
+    }
+
+    pub(super) fn push_env_scope(&self) -> usize {
+        self.env_undo.len()
+    }
+
+    pub(super) fn pop_env_scope(&mut self, mark: usize) {
+        while self.env_undo.len() > mark {
+            if let Some((id, prev)) = self.env_undo.pop() {
+                match prev {
+                    Some(ty) => {
+                        self.env.insert(id, ty);
+                    }
+                    None => {
+                        self.env.remove(&id);
+                    }
+                }
+            }
+        }
+    }
+
+    pub(super) fn env_insert(&mut self, id: HirId, ty: Ty) -> Option<Ty> {
+        let prev = self.env.insert(id, ty);
+        self.env_undo.push((id, prev.clone()));
+        prev
     }
 
     pub fn generate_id(&mut self) -> pace_hir::HirId {
