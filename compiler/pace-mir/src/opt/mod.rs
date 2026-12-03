@@ -5,6 +5,7 @@ pub mod dce;
 pub mod escape_analysis;
 pub mod inliner;
 pub mod licm;
+pub mod tco;
 pub mod tree_shake;
 
 pub use branch_simp::BranchSimplifier;
@@ -14,6 +15,7 @@ pub use dce::{DceOptimizer, Devirtualizer};
 pub use escape_analysis::EscapeAnalyzer;
 pub use inliner::MirInliner;
 pub use licm::LicmOptimizer;
+pub use tco::TcoOptimizer;
 pub use tree_shake::TreeShaker;
 
 const MAX_OUTER_OPT_ROUNDS: usize = 4;
@@ -55,6 +57,7 @@ pub fn optimize_program(program: &mut crate::mir::MirProgram) {
         }
     }
 
+    TcoOptimizer::new().optimize_program(program);
     TreeShaker::new().optimize_program(program);
 }
 
