@@ -670,6 +670,22 @@ fn runtime_hash_prefix() -> &'static str {
     })
 }
 
+fn toolchain_cache_prefix() -> &'static str {
+    static TC_HASH: OnceLock<String> = OnceLock::new();
+    TC_HASH.get_or_init(|| {
+        let mut h = Sha256::new();
+        h.update(runtime_hash_prefix().as_bytes());
+        for name in ["io", "math", "os", "env", "process", "time", "test"] {
+            if let Some(src) = get_virtual_stdlib_module(name) {
+                h.update(name.as_bytes());
+                h.update(src.len().to_le_bytes());
+                h.update(src.as_bytes());
+            }
+        }
+        hex_digest(h)
+    })
+}
+
 fn shared_runtime_dir() -> Result<&'static PathBuf, String> {
     static RT_DIR: OnceLock<Result<PathBuf, String>> = OnceLock::new();
     let res = RT_DIR.get_or_init(|| {
@@ -718,7 +734,7 @@ fn compute_entry_cache_id(file_path: &Path, release: bool, is_win32: bool) -> St
 
 fn compute_disk_files_hash(paths: &[String], release: bool, is_win32: bool) -> Option<String> {
     let mut h = Sha256::new();
-    h.update(runtime_hash_prefix().as_bytes());
+    h.update(toolchain_cache_prefix().as_bytes());
     h.update([if release { 1 } else { 0 }, if is_win32 { 1 } else { 0 }]);
     for p in paths {
         let bytes = fs::read(p).ok()?;
@@ -789,7 +805,7 @@ fn compute_compile_cache_key(
     is_win32: bool,
 ) -> String {
     let mut h = Sha256::new();
-    h.update(runtime_hash_prefix().as_bytes());
+    h.update(toolchain_cache_prefix().as_bytes());
     h.update([if release { 1 } else { 0 }, if is_win32 { 1 } else { 0 }]);
     let mut files: Vec<_> = source_map.iter_files().collect();
     files.sort_by_key(|(id, _)| id.0);
