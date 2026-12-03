@@ -286,7 +286,7 @@ fn find_ident_in_expr(expr: &Expr, offset: usize) -> Option<HirId> {
                 }
             }
         }
-        Expr::ListLiteral(elems, _) => {
+        Expr::ListLiteral(elems, _) | Expr::SetLiteral(elems, _) => {
             for e in elems {
                 if let Some(id) = find_ident_in_expr(e, offset) {
                     return Some(id);

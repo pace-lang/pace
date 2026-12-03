@@ -2505,6 +2505,12 @@ impl<'a> MirBuilder<'a> {
                 self.push_stmt(Statement::Assign(lvalue.clone(), Rvalue::Use(rval)));
                 rval
             }
+            Expr::CompoundAssign {
+                target,
+                op,
+                value,
+                ..
+            } => self.build_compound_assign(target, *op, value),
             Expr::Await(inner, _) => {
                 let prev_expected = self.current_expected_ty.take();
                 self.current_expected_ty = prev_expected.clone().map(|t| Ty::Future(Box::new(t)));
@@ -2874,6 +2880,17 @@ impl<'a> MirBuilder<'a> {
                 list_local
             }
             Expr::MapLiteral(entries, _) => {
+                if entries.is_empty()
+                    && let Some(Ty::Set(elem_ty)) = &self.current_expected_ty
+                {
+                    let ety = (**elem_ty).clone();
+                    let set_local = self.new_local(Ty::Set(Box::new(ety.clone())));
+                    self.push_stmt(Statement::Assign(
+                        Lvalue::Local(set_local),
+                        Rvalue::SetNew(ety),
+                    ));
+                    return set_local;
+                }
                 let (has_expected, mut k_ty, mut v_ty) =
                     if let Some(Ty::Map(k, v)) = &self.current_expected_ty {
                         (true, *k.clone(), *v.clone())
@@ -2925,6 +2942,46 @@ impl<'a> MirBuilder<'a> {
                     ));
                 }
                 map_local
+            }
+            Expr::SetLiteral(elements, _) => {
+                let (has_expected, mut elem_ty) =
+                    if let Some(Ty::Set(inner)) = &self.current_expected_ty {
+                        (true, (**inner).clone())
+                    } else {
+                        (false, Ty::Int)
+                    };
+                let mut eval_elems = Vec::new();
+                for e in elements {
+                    let prev = self.current_expected_ty.take();
+                    if has_expected {
+                        self.current_expected_ty = Some(elem_ty.clone());
+                    }
+                    let l = self.build_expr(e);
+                    self.current_expected_ty = prev;
+                    eval_elems.push(l);
+                }
+                if !has_expected && !eval_elems.is_empty() {
+                    elem_ty = self.locals[eval_elems[0].0 as usize].clone();
+                }
+                let set_local = self.new_local(Ty::Set(Box::new(elem_ty.clone())));
+                self.push_stmt(Statement::Assign(
+                    Lvalue::Local(set_local),
+                    Rvalue::SetNew(elem_ty.clone()),
+                ));
+                let add_fn = match elem_ty {
+                    Ty::String => "pace_set_add_str",
+                    Ty::Float => "pace_set_add_float",
+                    _ => "pace_set_add_int",
+                };
+                for el in eval_elems {
+                    let el_coerced = self.coerce_to_ty(el, &elem_ty);
+                    let dummy = self.new_local(Ty::Bool);
+                    self.push_stmt(Statement::Assign(
+                        Lvalue::Local(dummy),
+                        Rvalue::BuiltinCall(add_fn.to_string(), vec![set_local, el_coerced]),
+                    ));
+                }
+                set_local
             }
             Expr::Index { target, index, span: _ } => {
                 let obj_local = self.build_expr(target);
@@ -3860,6 +3917,174 @@ impl<'a> MirBuilder<'a> {
                 }
             }
             _ => {}
+        }
+    }
+
+    fn build_compound_assign(
+        &mut self,
+        target: &Expr,
+        op: pace_ast::BinaryOp,
+        value: &Expr,
+    ) -> Local {
+        match target {
+            Expr::Index { target: arr, index, .. } => {
+                let arr_local = self.build_expr(arr);
+                let arr_ty = self.locals[arr_local.0 as usize].clone();
+                let idx_local = self.build_expr(index);
+                match arr_ty {
+                    Ty::List(elem_ty) => {
+                        let cur = self.new_local((*elem_ty).clone());
+                        self.push_stmt(Statement::Assign(
+                            Lvalue::Local(cur),
+                            Rvalue::ListGet(arr_local, idx_local),
+                        ));
+                        let rhs = self.build_expr(value);
+                        let new_val = self.new_local((*elem_ty).clone());
+                        self.push_stmt(Statement::Assign(
+                            Lvalue::Local(new_val),
+                            Rvalue::BinaryOp(op, cur, rhs),
+                        ));
+                        let dummy = self.new_local(Ty::Void);
+                        self.push_stmt(Statement::Assign(
+                            Lvalue::Local(dummy),
+                            Rvalue::ListSet(arr_local, idx_local, new_val),
+                        ));
+                        new_val
+                    }
+                    Ty::Map(_, v_ty) => {
+                        let cur = self.new_local((*v_ty).clone());
+                        self.push_stmt(Statement::Assign(
+                            Lvalue::Local(cur),
+                            Rvalue::MapGet(arr_local, idx_local),
+                        ));
+                        let rhs = self.build_expr(value);
+                        let new_val = self.new_local((*v_ty).clone());
+                        self.push_stmt(Statement::Assign(
+                            Lvalue::Local(new_val),
+                            Rvalue::BinaryOp(op, cur, rhs),
+                        ));
+                        let dummy = self.new_local(Ty::Void);
+                        self.push_stmt(Statement::Assign(
+                            Lvalue::Local(dummy),
+                            Rvalue::MapSet(arr_local, idx_local, new_val),
+                        ));
+                        new_val
+                    }
+                    _ => self.build_expr(value),
+                }
+            }
+            Expr::MemberAccess { object, member, .. } => {
+                if let Expr::Ident(id, _, _, _) = &**object
+                    && let Some(mangled) = self.resolved_global_names.get(id)
+                    && self.named_types.values().any(|(tid, _)| tid == id)
+                {
+                    let static_name = format!("{}_{}", mangled, member);
+                    let static_ty = self
+                        .static_fields_env
+                        .get(&static_name)
+                        .cloned()
+                        .unwrap_or(Ty::Int);
+                    let cur = self.build_global_read(static_name.clone(), static_ty.clone());
+                    let rhs = self.build_expr(value);
+                    let new_val = self.new_local(static_ty.clone());
+                    self.push_stmt(Statement::Assign(
+                        Lvalue::Local(new_val),
+                        Rvalue::BinaryOp(op, cur, rhs),
+                    ));
+                    return self.emit_global_write(static_name, &static_ty, new_val);
+                }
+                let obj_local = self.build_expr(object);
+                let obj_ty = self.locals[obj_local.0 as usize].clone();
+                let mut field_ty = Ty::Int;
+                if let Ty::Struct(id) | Ty::Class(id) | Ty::Actor(id) = obj_ty {
+                    let defs = if matches!(obj_ty, Ty::Struct(_)) {
+                        self.struct_defs.get(&id)
+                    } else {
+                        self.class_defs.get(&id)
+                    };
+                    if let Some(fields) = defs
+                        && let Some(f) = fields.iter().find(|f| f.name == member.as_str())
+                    {
+                        field_ty = f.ty.clone();
+                    }
+                }
+                let lval = Lvalue::FieldAccess(obj_local, member.to_string());
+                let cur = self.new_local(field_ty.clone());
+                self.push_stmt(Statement::Assign(
+                    Lvalue::Local(cur),
+                    Rvalue::FieldAccess(obj_local, member.to_string()),
+                ));
+                let rhs = self.build_expr(value);
+                let new_val = self.new_local(field_ty.clone());
+                self.push_stmt(Statement::Assign(
+                    Lvalue::Local(new_val),
+                    Rvalue::BinaryOp(op, cur, rhs),
+                ));
+                if Self::is_rc_ty(&field_ty) {
+                    self.push_stmt(Statement::Retain(Lvalue::Local(new_val)));
+                    self.push_stmt(Statement::Release(lval.clone()));
+                }
+                self.push_stmt(Statement::Assign(lval, Rvalue::Use(new_val)));
+                new_val
+            }
+            Expr::Ident(id, name, _, _) => {
+                if let Some((cell_local, var_ty)) = self.boxed_var_cells.get(id).cloned() {
+                    let cur = self.new_local(var_ty.clone());
+                    self.push_stmt(Statement::Assign(
+                        Lvalue::Local(cur),
+                        Rvalue::BoxGet(cell_local, var_ty.clone()),
+                    ));
+                    let rhs = self.build_expr(value);
+                    let new_val = self.new_local(var_ty.clone());
+                    self.push_stmt(Statement::Assign(
+                        Lvalue::Local(new_val),
+                        Rvalue::BinaryOp(op, cur, rhs),
+                    ));
+                    if Self::is_rc_ty(&var_ty) {
+                        self.push_stmt(Statement::Retain(Lvalue::Local(new_val)));
+                    }
+                    self.push_stmt(Statement::BoxSet(cell_local, new_val));
+                    return new_val;
+                }
+                if let Some(&local) = self.hir_to_local.get(id) {
+                    let ty = self.locals[local.0 as usize].clone();
+                    let rhs = self.build_expr(value);
+                    let new_val = self.new_local(ty.clone());
+                    self.push_stmt(Statement::Assign(
+                        Lvalue::Local(new_val),
+                        Rvalue::BinaryOp(op, local, rhs),
+                    ));
+                    if Self::is_rc_ty(&ty) {
+                        self.push_stmt(Statement::Retain(Lvalue::Local(new_val)));
+                        self.push_stmt(Statement::Release(Lvalue::Local(local)));
+                    }
+                    self.push_stmt(Statement::Assign(
+                        Lvalue::Local(local),
+                        Rvalue::Use(new_val),
+                    ));
+                    return new_val;
+                }
+                let ty = self
+                    .global_env
+                    .get(id)
+                    .or_else(|| self.local_types.get(id))
+                    .cloned()
+                    .unwrap_or(Ty::Int);
+                let g_name = self
+                    .resolved_global_names
+                    .get(id)
+                    .cloned()
+                    .unwrap_or_else(|| name.to_string());
+                let cur = self.build_global_read(g_name.clone(), ty.clone());
+                let rhs = self.build_expr(value);
+                let new_val = self.new_local(ty.clone());
+                self.push_stmt(Statement::Assign(
+                    Lvalue::Local(new_val),
+                    Rvalue::BinaryOp(op, cur, rhs),
+                ));
+                self.emit_global_write(g_name, &ty, new_val)
+            }
+            _ => self.build_expr(value),
         }
     }
 }

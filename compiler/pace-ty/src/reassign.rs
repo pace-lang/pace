@@ -194,7 +194,7 @@ pub fn reassign_expr_ids(
             reassign_expr_ids(tc, cond, id_map);
             reassign_block_ids(tc, body, id_map);
         }
-        Expr::Assign { target, value, .. } => {
+        Expr::Assign { target, value, .. } | Expr::CompoundAssign { target, value, .. } => {
             reassign_expr_ids(tc, target, id_map);
             reassign_expr_ids(tc, value, id_map);
         }
@@ -248,7 +248,7 @@ pub fn reassign_expr_ids(
                 pace_hir::CatchBody::Block(b) => reassign_block_ids(tc, b, id_map),
             }
         }
-        Expr::ListLiteral(elements, _) => {
+        Expr::ListLiteral(elements, _) | Expr::SetLiteral(elements, _) => {
             for elem in elements {
                 reassign_expr_ids(tc, elem, id_map);
             }

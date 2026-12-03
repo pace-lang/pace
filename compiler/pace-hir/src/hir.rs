@@ -309,7 +309,8 @@ impl Program {
                     CatchBody::Block(b) => Self::remap_block_ids(b, id_map, next_id),
                 }
             }
-            Expr::Assign { target, value, .. } => {
+            Expr::Assign { target, value, .. }
+            | Expr::CompoundAssign { target, value, .. } => {
                 Self::remap_expr_ids(target, id_map, next_id);
                 Self::remap_expr_ids(value, id_map, next_id);
             }
@@ -624,6 +625,12 @@ pub enum Expr {
         value: Box<Expr>,
         span: Span,
     },
+    CompoundAssign {
+        target: Box<Expr>,
+        op: pace_ast::BinaryOp,
+        value: Box<Expr>,
+        span: Span,
+    },
     Match {
         subject: Box<Expr>,
         arms: Vec<MatchArm>,
@@ -647,6 +654,7 @@ pub enum Expr {
     },
     ListLiteral(Vec<Expr>, Span),
     MapLiteral(Vec<(Expr, Expr)>, Span),
+    SetLiteral(Vec<Expr>, Span),
     Index {
         target: Box<Expr>,
         index: Box<Expr>,
@@ -733,6 +741,7 @@ impl Expr {
             Expr::If { span, .. } => *span,
             Expr::While { span, .. } => *span,
             Expr::Assign { span, .. } => *span,
+            Expr::CompoundAssign { span, .. } => *span,
             Expr::Match { span, .. } => *span,
             Expr::Closure { span, .. } => *span,
             Expr::Await(_, span) => *span,
@@ -741,6 +750,7 @@ impl Expr {
             Expr::Catch { span, .. } => *span,
             Expr::ListLiteral(_, span) => *span,
             Expr::MapLiteral(_, span) => *span,
+            Expr::SetLiteral(_, span) => *span,
             Expr::Index { span, .. } => *span,
             Expr::OptionalIndex { span, .. } => *span,
             Expr::Unary { span, .. } => *span,

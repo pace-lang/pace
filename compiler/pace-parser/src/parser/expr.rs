@@ -192,7 +192,46 @@ impl<'a> Parser<'a> {
             });
         }
 
-        self.parse_binary_rhs(left, 1)
+        let compound_op = if self.check(&TokenKind::PlusEq) {
+            Some(pace_ast::BinaryOp::Add)
+        } else if self.check(&TokenKind::MinusEq) {
+            Some(pace_ast::BinaryOp::Sub)
+        } else if self.check(&TokenKind::StarEq) {
+            Some(pace_ast::BinaryOp::Mul)
+        } else if self.check(&TokenKind::SlashEq) {
+            Some(pace_ast::BinaryOp::Div)
+        } else if self.check(&TokenKind::PercentEq) {
+            Some(pace_ast::BinaryOp::Mod)
+        } else {
+            None
+        };
+        if let Some(op) = compound_op {
+            self.advance();
+            let right = self.parse_expr()?;
+            let span = left.span().merge(right.span());
+            return Ok(Expr::CompoundAssign {
+                target: Box::new(left),
+                op,
+                value: Box::new(right),
+                span,
+            });
+        }
+
+        let expr = self.parse_binary_rhs(left, 1)?;
+        if self.check(&TokenKind::DotDot) || self.check(&TokenKind::DotDotEq) {
+            let inclusive = self.check(&TokenKind::DotDotEq);
+            self.advance();
+            let end_head = self.parse_unary_expr()?;
+            let end = self.parse_binary_rhs(end_head, 1)?;
+            let span = expr.span().merge(end.span());
+            return Ok(Expr::Range {
+                start: Box::new(expr),
+                end: Box::new(end),
+                inclusive,
+                span,
+            });
+        }
+        Ok(expr)
     }
 
     fn parse_binary_rhs(&mut self, mut left: Expr, min_prec: u8) -> Result<Expr, Diagnostic> {
@@ -434,6 +473,8 @@ impl<'a> Parser<'a> {
 
             let mut entries = Vec::new();
             let mut is_map = false;
+            let mut set_elems = Vec::new();
+            let mut is_set = false;
             if let Ok(key) = self.parse_expr() {
                 if self.check(&TokenKind::Colon) {
                     self.advance();
@@ -458,11 +499,29 @@ impl<'a> Parser<'a> {
                             break;
                         }
                     }
+                } else if self.check(&TokenKind::Comma) || self.check(&TokenKind::RBrace) {
+                    set_elems.push(key);
+                    is_set = true;
+                    while self.check(&TokenKind::Comma) {
+                        self.advance();
+                        if self.check(&TokenKind::RBrace) {
+                            break;
+                        }
+                        if let Ok(elem) = self.parse_expr() {
+                            set_elems.push(elem);
+                        } else {
+                            is_set = false;
+                            break;
+                        }
+                    }
                 }
             }
             if is_map && self.check(&TokenKind::RBrace) {
                 let rbrace = self.expect(TokenKind::RBrace)?;
                 return Ok(Expr::MapLiteral(entries, start_tok.span.merge(rbrace.span)));
+            } else if is_set && self.check(&TokenKind::RBrace) {
+                let rbrace = self.expect(TokenKind::RBrace)?;
+                return Ok(Expr::SetLiteral(set_elems, start_tok.span.merge(rbrace.span)));
             } else {
                 self.lexer = saved_lexer;
                 self.current = saved_current;

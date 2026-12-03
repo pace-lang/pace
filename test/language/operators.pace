@@ -57,4 +57,46 @@ fn main() {
     assert(!g1 && globalHits == 0, "global && short-circuit")
     let g2 = true && bumpGlobal(true)
     assert(g2 && globalHits == 1, "global && evaluated")
+
+    // Compound assignment operators
+    var n = 10
+    n += 5
+    assert(n == 15, "+= int")
+    n -= 3
+    assert(n == 12, "-= int")
+    n *= 2
+    assert(n == 24, "*= int")
+    n /= 4
+    assert(n == 6, "/= int")
+    n %= 4
+    assert(n == 2, "%= int")
+
+    var f = 1.5
+    f += 2.5
+    f *= 2.0
+    assert(f > 7.9 && f < 8.1, "+= and *= float")
+
+    var t2 = Tracker()
+    t2.count += 10
+    assert(t2.count == 10, "+= class field")
+
+    var nums = [1, 2, 3]
+    nums[1] += 8
+    assert(nums[1] == 10, "+= list index")
+
+    // Zero-alloc range loops (.. and ..=)
+    var sum = 0
+    for i in 0..5 {
+        if i == 2 {
+            continue
+        }
+        sum += i
+    }
+    assert(sum == 8, "for i in 0..5 with continue")
+
+    var prod = 1
+    for i in 1..=4 {
+        prod *= i
+    }
+    assert(prod == 24, "for i in 1..=4 inclusive")
 }

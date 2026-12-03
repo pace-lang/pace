@@ -183,6 +183,10 @@ pub enum TokenKind<'a> {
     Comma,
     #[token(".")]
     Dot,
+    #[token("..")]
+    DotDot,
+    #[token("..=")]
+    DotDotEq,
     #[token(":")]
     Colon,
     #[token(";")]
@@ -205,14 +209,24 @@ pub enum TokenKind<'a> {
 
     #[token("+")]
     Plus,
+    #[token("+=")]
+    PlusEq,
     #[token("-")]
     Minus,
+    #[token("-=")]
+    MinusEq,
     #[token("*")]
     Star,
+    #[token("*=")]
+    StarEq,
     #[token("/")]
     Slash,
+    #[token("/=")]
+    SlashEq,
     #[token("%")]
     Percent,
+    #[token("%=")]
+    PercentEq,
 
     #[token("&&")]
     AndAnd,

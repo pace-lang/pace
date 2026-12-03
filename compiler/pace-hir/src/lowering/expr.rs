@@ -145,6 +145,25 @@ impl LoweringContext {
                     span,
                 })
             }
+            ast::Expr::CompoundAssign {
+                target,
+                op,
+                value,
+                span,
+            } => {
+                let lowered_target = self.lower_expr(*target)?;
+                let lowered_val = self.lower_expr(*value)?;
+                Ok(Expr::CompoundAssign {
+                    target: Box::new(lowered_target),
+                    op,
+                    value: Box::new(lowered_val),
+                    span,
+                })
+            }
+            ast::Expr::Range { .. } => Err(
+                "Range expressions ('..' and '..=') are only supported in 'for ... in start..end' loops"
+                    .to_string(),
+            ),
             ast::Expr::Match {
                 subject,
                 arms,
@@ -271,6 +290,13 @@ impl LoweringContext {
                     lowered.push((self.lower_expr(k)?, self.lower_expr(v)?));
                 }
                 Ok(Expr::MapLiteral(lowered, span))
+            }
+            ast::Expr::SetLiteral(elements, span) => {
+                let mut lowered = Vec::new();
+                for e in elements {
+                    lowered.push(self.lower_expr(e)?);
+                }
+                Ok(Expr::SetLiteral(lowered, span))
             }
             ast::Expr::Index { target, index, span } => {
                 let lowered_target = self.lower_expr(*target)?;

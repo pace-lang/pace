@@ -1502,6 +1502,12 @@ impl TypeChecker {
                 }
                 Ok(target_ty)
             }
+            Expr::CompoundAssign {
+                target,
+                op,
+                value,
+                span,
+            } => self.check_compound_assign_expr(target, *op, value, *span),
             Expr::Match {
                 subject,
                 arms,
@@ -1740,6 +1746,10 @@ impl TypeChecker {
                     None
                 };
                 if entries.is_empty() {
+                    if let Some(Ty::Set(elem)) = &self.current_expected_ty {
+                        self.validate_hashable_collection_key(elem, "Set")?;
+                        return Ok(Ty::Set(elem.clone()));
+                    }
                     if let Some((k, v)) = expected_kv {
                         return Ok(Ty::Map(Box::new(k), Box::new(v)));
                     }
@@ -1793,6 +1803,51 @@ impl TypeChecker {
                 self.validate_hashable_collection_key(&first_k_ty, "Map")?;
                 Ok(Ty::Map(Box::new(first_k_ty), Box::new(first_v_ty)))
             }
+            Expr::SetLiteral(elements, _span) => {
+                let expected_elem = if let Some(Ty::Set(inner)) = &self.current_expected_ty {
+                    Some((**inner).clone())
+                } else {
+                    None
+                };
+                if elements.is_empty() {
+                    if let Some(elem) = expected_elem {
+                        self.validate_hashable_collection_key(&elem, "Set")?;
+                        return Ok(Ty::Set(Box::new(elem)));
+                    }
+                    return Ok(Ty::Set(Box::new(Ty::Int)));
+                }
+                let prev_exp = self.current_expected_ty.take();
+                self.current_expected_ty = expected_elem.clone();
+                let mut first_ty = self.check_expr(&elements[0])?;
+                self.current_expected_ty = prev_exp;
+                for elem in &elements[1..] {
+                    let prev_exp = self.current_expected_ty.take();
+                    self.current_expected_ty = expected_elem.clone().or_else(|| Some(first_ty.clone()));
+                    let elem_ty = self.check_expr(elem)?;
+                    self.current_expected_ty = prev_exp;
+                    if let Some(unified) = self.unify_types(&first_ty, &elem_ty) {
+                        first_ty = unified;
+                    } else {
+                        self.reporter.report(
+                            Diagnostic::error(format!(
+                                "Set elements must have consistent types: expected {}, found {}",
+                                self.display_ty(&first_ty),
+                                self.display_ty(&elem_ty)
+                            ))
+                            .with_span(elem.span()),
+                        );
+                    }
+                }
+                let final_elem = if let Some(exp) = expected_elem
+                    && self.is_assignable(&exp, &first_ty)
+                {
+                    exp
+                } else {
+                    first_ty
+                };
+                self.validate_hashable_collection_key(&final_elem, "Set")?;
+                Ok(Ty::Set(Box::new(final_elem)))
+            }
             Expr::ForceUnwrap(inner, span) => {
                 let inner_ty = self.check_expr_un_narrowed(inner)?;
                 match inner_ty {
@@ -1840,6 +1895,65 @@ impl TypeChecker {
                 }
             }
         }
+    }
+
+    fn check_compound_assign_expr(
+        &mut self,
+        target: &Expr,
+        op: pace_ast::BinaryOp,
+        value: &Expr,
+        span: pace_span::Span,
+    ) -> Result<Ty, String> {
+        let target_ty = self.check_expr(target)?;
+        if let Expr::Ident(id, _, _, _) = target
+            && let Some(&is_mut) = self.mutability_env.get(id)
+            && !is_mut
+        {
+            self.reporter.report(
+                Diagnostic::error("Cannot reassign immutable variable")
+                    .with_span(span)
+                    .with_code(ErrorCode::ImmutableAssignment)
+                    .with_hint("Declare this variable with 'var' instead of 'let' to make it mutable"),
+            );
+        } else if let Expr::MemberAccess { object, member, .. } = target
+            && let Expr::Ident(id, _, _, _) = &**object
+            && let Some(&is_mut) = self.mutability_env.get(id)
+            && !is_mut
+        {
+            self.reporter.report(
+                Diagnostic::error(format!("Cannot mutate field '{}' of immutable variable", member))
+                    .with_span(span)
+                    .with_code(ErrorCode::ImmutableAssignment),
+            );
+        }
+
+        let prev_exp = self.current_expected_ty.take();
+        self.current_expected_ty = Some(target_ty.clone());
+        let val_res = self.check_expr(value);
+        self.current_expected_ty = prev_exp;
+        let val_ty = val_res?;
+
+        let valid = match op {
+            pace_ast::BinaryOp::Add
+            | pace_ast::BinaryOp::Sub
+            | pace_ast::BinaryOp::Mul
+            | pace_ast::BinaryOp::Div
+            | pace_ast::BinaryOp::Mod => {
+                (target_ty == Ty::Int && val_ty == Ty::Int)
+                    || (target_ty == Ty::Float && val_ty == Ty::Float)
+            }
+            _ => false,
+        };
+        if !valid {
+            let msg = format!(
+                "Invalid compound assignment for types {} and {}",
+                self.display_ty(&target_ty),
+                self.display_ty(&val_ty)
+            );
+            self.reporter.report(Diagnostic::error(msg.clone()).with_span(span));
+            return Err(msg);
+        }
+        Ok(target_ty)
     }
 
     fn check_expr_un_narrowed(&mut self, expr: &Expr) -> Result<Ty, String> {
@@ -1969,7 +2083,8 @@ impl TypeChecker {
 
     fn collect_mutated_vars_in_expr(&self, expr: &Expr, out: &mut HashSet<pace_hir::HirId>) {
         match expr {
-            Expr::Assign { target, value, .. } => {
+            Expr::Assign { target, value, .. }
+            | Expr::CompoundAssign { target, value, .. } => {
                 if let Expr::Ident(id, _, _, _) = &**target {
                     out.insert(*id);
                 }
@@ -2026,7 +2141,9 @@ impl TypeChecker {
                     self.collect_mutated_vars_in_expr(&a.expr, out);
                 }
             }
-            Expr::BuiltinCall(_, args, _) | Expr::ListLiteral(args, _) => {
+            Expr::BuiltinCall(_, args, _)
+            | Expr::ListLiteral(args, _)
+            | Expr::SetLiteral(args, _) => {
                 for a in args {
                     self.collect_mutated_vars_in_expr(a, out);
                 }
@@ -2156,7 +2273,9 @@ impl TypeChecker {
                     self.scan_expr_for_captures(&a.expr, declared_in_closure, in_closure);
                 }
             }
-            Expr::BuiltinCall(_, args, _) | Expr::ListLiteral(args, _) => {
+            Expr::BuiltinCall(_, args, _)
+            | Expr::ListLiteral(args, _)
+            | Expr::SetLiteral(args, _) => {
                 for a in args {
                     self.scan_expr_for_captures(a, declared_in_closure, in_closure);
                 }

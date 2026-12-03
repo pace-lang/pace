@@ -493,7 +493,9 @@ fn collect_captured_vars_in_expr(
                 collect_captured_vars_in_expr(&a.expr, out);
             }
         }
-        pace_hir::Expr::BuiltinCall(_, args, _) | pace_hir::Expr::ListLiteral(args, _) => {
+        pace_hir::Expr::BuiltinCall(_, args, _)
+        | pace_hir::Expr::ListLiteral(args, _)
+        | pace_hir::Expr::SetLiteral(args, _) => {
             for a in args {
                 collect_captured_vars_in_expr(a, out);
             }
@@ -521,6 +523,7 @@ fn collect_captured_vars_in_expr(
             collect_captured_vars_in_block(body, out);
         }
         pace_hir::Expr::Assign { target, value, .. }
+        | pace_hir::Expr::CompoundAssign { target, value, .. }
         | pace_hir::Expr::Index {
             target,
             index: value,

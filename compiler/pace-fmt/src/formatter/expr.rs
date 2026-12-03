@@ -150,6 +150,31 @@ impl Formatter {
                 self.write(" = ");
                 self.format_expr(value);
             }
+            Expr::CompoundAssign {
+                target, op, value, ..
+            } => {
+                self.format_expr(target);
+                let op_str = match op {
+                    BinaryOp::Add => " += ",
+                    BinaryOp::Sub => " -= ",
+                    BinaryOp::Mul => " *= ",
+                    BinaryOp::Div => " /= ",
+                    BinaryOp::Mod => " %= ",
+                    _ => " = ",
+                };
+                self.write(op_str);
+                self.format_expr(value);
+            }
+            Expr::Range {
+                start,
+                end,
+                inclusive,
+                ..
+            } => {
+                self.format_expr(start);
+                self.write(if *inclusive { "..=" } else { ".." });
+                self.format_expr(end);
+            }
             Expr::Match { subject, arms, .. } => {
                 self.write("match ");
                 self.format_expr(subject);
@@ -259,6 +284,16 @@ impl Formatter {
                     self.format_expr(k);
                     self.write(": ");
                     self.format_expr(v);
+                }
+                self.write("}");
+            }
+            Expr::SetLiteral(elements, _) => {
+                self.write("{");
+                for (i, elem) in elements.iter().enumerate() {
+                    if i > 0 {
+                        self.write(", ");
+                    }
+                    self.format_expr(elem);
                 }
                 self.write("}");
             }

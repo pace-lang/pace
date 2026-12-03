@@ -594,7 +594,9 @@ fn substitute_types_in_expr(
                 substitute_types_in_expr(&mut a.expr, mapping);
             }
         }
-        pace_hir::Expr::BuiltinCall(_, args, _) | pace_hir::Expr::ListLiteral(args, _) => {
+        pace_hir::Expr::BuiltinCall(_, args, _)
+        | pace_hir::Expr::ListLiteral(args, _)
+        | pace_hir::Expr::SetLiteral(args, _) => {
             for a in args.iter_mut() {
                 substitute_types_in_expr(a, mapping);
             }
@@ -622,6 +624,7 @@ fn substitute_types_in_expr(
             substitute_types_in_block(body, mapping);
         }
         pace_hir::Expr::Assign { target, value, .. }
+        | pace_hir::Expr::CompoundAssign { target, value, .. }
         | pace_hir::Expr::Index { target, index: value, .. }
         | pace_hir::Expr::OptionalIndex { target, index: value, .. } => {
             substitute_types_in_expr(target, mapping);

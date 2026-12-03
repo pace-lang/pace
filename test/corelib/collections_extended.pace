@@ -157,4 +157,12 @@ fn main() {
     assert(optList.len == 3 && (optList[0] ?? -1) == 1 && optList[1] == null && (optList[2] ?? -1) == 3, "List<int?> literal")
     let optMap: Map<string, int?> = {"a": 10, "b": null}
     assert(optMap.has("a") && optMap.has("b"), "Map<string, int?> literal")
+
+    // 9. Set literals
+    let intSet = {1, 2, 3, 2}
+    assert(intSet.len == 3 && intSet.has(1) && intSet.has(3), "Set<int> literal deduplicates")
+    let strSet = {"alpha", "beta"}
+    assert(strSet.len == 2 && strSet.has("alpha"), "Set<string> literal")
+    let emptySet: Set<int> = {}
+    assert(emptySet.len == 0, "empty Set<int> from {}")
 }

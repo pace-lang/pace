@@ -69,6 +69,99 @@ impl LoweringContext {
                 }
                 ast::Stmt::For {
                     var,
+                    iter: ast::Expr::Range {
+                        start,
+                        end,
+                        inclusive,
+                        span: range_span,
+                    },
+                    body,
+                    span,
+                } => {
+                    let int_ty = Some(pace_ast::Type::Named(pace_ast::Ident {
+                        name: pace_span::intern("int"),
+                        span: range_span,
+                    }));
+                    let lowered_start = self.lower_expr(*start)?;
+                    let lowered_end = self.lower_expr(*end)?;
+
+                    let cur_id = self.generate_id();
+                    let cur_sym = pace_span::intern(&format!("__range_cur_{}", cur_id.0));
+                    self.bind_local(cur_sym, cur_id);
+                    statements.push(Stmt::Var {
+                        id: cur_id,
+                        name: cur_sym,
+                        ty: int_ty.clone(),
+                        value: Some(lowered_start),
+                        span,
+                    });
+
+                    let end_id = self.generate_id();
+                    let end_sym = pace_span::intern(&format!("__range_end_{}", end_id.0));
+                    self.bind_local(end_sym, end_id);
+                    statements.push(Stmt::Let {
+                        id: end_id,
+                        name: end_sym,
+                        ty: int_ty,
+                        value: Some(lowered_end),
+                        span,
+                    });
+
+                    let cond_op = if inclusive {
+                        pace_ast::BinaryOp::LtEq
+                    } else {
+                        pace_ast::BinaryOp::Lt
+                    };
+                    let cond = Expr::Binary {
+                        left: Box::new(Expr::Ident(cur_id, cur_sym, None, span)),
+                        op: cond_op,
+                        right: Box::new(Expr::Ident(end_id, end_sym, None, span)),
+                        span,
+                    };
+
+                    let loop_outer_scope = self.scope.clone();
+                    let var_id = self.generate_id();
+                    self.bind_local(var.name, var_id);
+                    let mut loop_stmts = Vec::new();
+                    loop_stmts.push(Stmt::Let {
+                        id: var_id,
+                        name: var.name,
+                        ty: None,
+                        value: Some(Expr::Ident(cur_id, cur_sym, None, var.span)),
+                        span: var.span,
+                    });
+                    // Increment before user body so `continue` cannot skip advancing the cursor.
+                    loop_stmts.push(Stmt::ExprStmt(
+                        Expr::Assign {
+                            target: Box::new(Expr::Ident(cur_id, cur_sym, None, span)),
+                            value: Box::new(Expr::Binary {
+                                left: Box::new(Expr::Ident(cur_id, cur_sym, None, span)),
+                                op: pace_ast::BinaryOp::Add,
+                                right: Box::new(Expr::IntLiteral("1".to_string(), span)),
+                                span,
+                            }),
+                            span,
+                        },
+                        span,
+                    ));
+                    let lowered_body = self.lower_block(body)?;
+                    loop_stmts.extend(lowered_body.statements);
+                    self.scope = loop_outer_scope;
+
+                    statements.push(Stmt::ExprStmt(
+                        Expr::While {
+                            cond: Box::new(cond),
+                            body: Block {
+                                statements: loop_stmts,
+                                span,
+                            },
+                            span,
+                        },
+                        span,
+                    ));
+                }
+                ast::Stmt::For {
+                    var,
                     iter,
                     body,
                     span,

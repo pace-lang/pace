@@ -342,4 +342,31 @@ fn classify(x: int?, b: bool, r: Result<int, string>) -> int {
         assert!(diags.is_empty(), "Unexpected parse errors: {:?}", diags);
         assert_eq!(decls.len(), 1);
     }
+
+    #[test]
+    fn test_parse_compound_assign_range_and_set_literal() {
+        let source = r#"
+fn main() {
+    var x = 10
+    x += 5
+    x -= 2
+    x *= 3
+    x /= 3
+    x %= 4
+    let s = {1, 2, 3}
+    let m = {"a": 1}
+    for i in 0..5 {
+        x += i
+    }
+    for j in 1..=3 {
+        x += j
+    }
+}
+"#;
+        let lexer = Lexer::new(source, pace_span::FileId::DUMMY);
+        let mut parser = Parser::new(lexer);
+        let (decls, diags, _) = parser.parse_program();
+        assert!(diags.is_empty(), "Unexpected parse errors: {:?}", diags);
+        assert_eq!(decls.len(), 1);
+    }
 }
