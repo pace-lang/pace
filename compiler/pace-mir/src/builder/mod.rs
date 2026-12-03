@@ -221,6 +221,33 @@ impl<'a> MirBuilder<'a> {
         }
     }
 
+    /// Transfers ownership of a freshly constructed RC temporary in the current scope
+    /// to a `let`/`var` binding without emitting a redundant `Retain` + `Release` pair.
+    pub(super) fn try_elide_move_retain(&mut self, rval_local: Local, target_ty: &Ty) -> bool {
+        if !Self::is_rc_ty(target_ty) {
+            return false;
+        }
+        if self.locals.get(rval_local.0 as usize) != Some(target_ty) {
+            return false;
+        }
+        if self.closure_env_locals.contains(&rval_local)
+            || self.hir_to_local.values().any(|&l| l == rval_local)
+        {
+            return false;
+        }
+        let Some(top_scope) = self.scope_stack.last_mut() else {
+            return false;
+        };
+        if let Some(pos) = top_scope.iter().rposition(|&l| l == rval_local) {
+            top_scope.remove(pos);
+            // Keep `rval_local` in `scope_managed_locals` so `finish()` does not treat
+            // the moved temporary as an unmanaged local and emit a duplicate Release.
+            true
+        } else {
+            false
+        }
+    }
+
     pub(super) fn release_and_zero_if_rc(&mut self, local: Local) {
         if Self::is_rc_ty(&self.locals[local.0 as usize]) {
             self.push_stmt(Statement::Release(Lvalue::Local(local)));

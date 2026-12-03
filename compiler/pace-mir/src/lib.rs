@@ -500,4 +500,70 @@ mod tests {
         assert!(releases_before_goto(1), "continue must release inner_local before Goto(cond_bb)");
         assert!(releases_before_goto(3), "break must release inner_local before Goto(merge_bb)");
     }
+
+    #[test]
+    fn test_move_elision_for_fresh_rc_let_binding() {
+        let mut local_types = HashMap::new();
+        local_types.insert(HirId(1), pace_ty::Ty::String);
+        let struct_defs = HashMap::new();
+        let class_defs = HashMap::new();
+        let class_vtables = HashMap::new();
+        let enum_defs = HashMap::new();
+        let global_env = HashMap::new();
+        let named_types = HashMap::new();
+        let static_fields_env = HashMap::new();
+        let methods_env = HashMap::new();
+        let class_parents = HashMap::new();
+        let global_functions_env = HashMap::new();
+        let global_vars_env = HashMap::new();
+        let resolved_global_names = HashMap::new();
+
+        let block = pace_hir::Block {
+            statements: vec![pace_hir::Stmt::Let {
+                id: HirId(1),
+                name: pace_span::intern("s"),
+                ty: None,
+                value: Some(pace_hir::Expr::StringLiteral(
+                    "\"hello\"".to_string(),
+                    Span::DUMMY,
+                )),
+                span: Span::DUMMY,
+            }],
+            span: Span::DUMMY,
+        };
+
+        let mut builder = MirBuilder::new(
+            HashMap::new(),
+            &struct_defs,
+            &class_defs,
+            &class_vtables,
+            &enum_defs,
+            &global_env,
+            &local_types,
+            &named_types,
+            &static_fields_env,
+            &methods_env,
+            &class_parents,
+            &global_functions_env,
+            &global_vars_env,
+            &resolved_global_names,
+        );
+        builder.scope_stack.push(Vec::new());
+        builder.build_block(&block);
+        let body = builder.finish(&[], &pace_ty::Ty::Void);
+        let retain_count = body
+            .blocks
+            .iter()
+            .flat_map(|b| &b.statements)
+            .filter(|s| matches!(s, Statement::Retain(_)))
+            .count();
+        let temp_release_count = body
+            .blocks
+            .iter()
+            .flat_map(|b| &b.statements)
+            .filter(|s| matches!(s, Statement::Release(Lvalue::Local(l)) if *l == Local(0)))
+            .count();
+        assert_eq!(retain_count, 0, "fresh string let-binding should move without Retain");
+        assert_eq!(temp_release_count, 0, "moved temporary Local(0) must not be released");
+    }
 }

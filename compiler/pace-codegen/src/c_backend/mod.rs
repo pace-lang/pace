@@ -39,7 +39,7 @@ impl CGenerator {
         self.output.push_str("#ifndef _WIN32\n");
         self.output.push_str("#include <pthread.h>\n");
         self.output.push_str("#endif\n");
-        self.output.push_str("#include <math.h>\n#include <stdio.h>\n#include \"pace_runtime.h\"\n\nstatic inline void* pace_retain_ptr(void* p) { if (p) pace_retain(p); return p; }\n\n");
+        self.output.push_str("#include <math.h>\n#include <stdio.h>\n#include \"pace_runtime.h\"\n\n#if defined(__GNUC__) || defined(__clang__)\n#define pace_retain(obj) pace_retain_fast(obj)\n#define pace_release(obj) pace_release_fast(obj)\n#endif\n\nstatic inline void* pace_retain_ptr(void* p) { if (p) pace_retain(p); return p; }\n\n");
 
         self.output.push_str("typedef struct PaceClosure {\n");
         self.output.push_str("    void* func;\n");

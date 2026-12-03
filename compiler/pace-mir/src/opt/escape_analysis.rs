@@ -13,20 +13,37 @@ impl EscapeAnalyzer {
     }
 
     pub fn optimize_program(&self, program: &mut MirProgram) -> bool {
+        let mut changed = false;
         let trivial_classes = Self::find_trivial_classes(program);
-        if trivial_classes.is_empty() {
-            return false;
-        }
-
         let summaries = Self::compute_param_summaries(program);
 
-        let mut changed = false;
-        for func in &mut program.functions {
-            if Self::optimize_body(&mut func.body, &trivial_classes, &summaries, program.class_vtables.values()) {
+        if !trivial_classes.is_empty() {
+            for func in &mut program.functions {
+                if Self::optimize_body(
+                    &mut func.body,
+                    &trivial_classes,
+                    &summaries,
+                    program.class_vtables.values(),
+                ) {
+                    changed = true;
+                }
+            }
+            if Self::optimize_body(
+                &mut program.main_body,
+                &trivial_classes,
+                &summaries,
+                program.class_vtables.values(),
+            ) {
                 changed = true;
             }
         }
-        if Self::optimize_body(&mut program.main_body, &trivial_classes, &summaries, program.class_vtables.values()) {
+
+        for func in &mut program.functions {
+            if Self::elide_borrowed_list_reads(&mut func.body, &summaries) {
+                changed = true;
+            }
+        }
+        if Self::elide_borrowed_list_reads(&mut program.main_body, &summaries) {
             changed = true;
         }
         changed
@@ -151,7 +168,12 @@ impl EscapeAnalyzer {
                             }
                         }
                         match rval {
-                            Rvalue::Use(_) | Rvalue::FieldAccess(_, _) | Rvalue::OptionalFieldAccess(_, _) => {}
+                            Rvalue::Use(_)
+                            | Rvalue::FieldAccess(_, _)
+                            | Rvalue::OptionalFieldAccess(_, _)
+                            | Rvalue::OptionIsSome(_)
+                            | Rvalue::ResultIsOk(_)
+                            | Rvalue::BinaryOp(pace_ast::BinaryOp::EqEq | pace_ast::BinaryOp::NotEq, _, _) => {}
                             Rvalue::GlobalCall(name, args) => {
                                 if fn_map.get(name).is_none_or(|f| f.is_async) {
                                     if args.iter().any(|a| aliases.contains(a)) {
@@ -345,138 +367,158 @@ impl EscapeAnalyzer {
                 continue;
             }
 
-            // Ensure no alias is used outside block `bi`
-            let mut used_outside = false;
-            for (obi, block) in body.blocks.iter().enumerate() {
-                if obi == bi {
-                    continue;
-                }
-                for stmt in &block.statements {
-                    let hits = match stmt {
-                        Statement::Assign(lval, rval) => {
-                            let lhits = match lval {
-                                Lvalue::Local(l) | Lvalue::FieldAccess(l, _) | Lvalue::EnumFieldAccess(l, _, _) => {
-                                    aliases.contains(l)
-                                }
-                            };
-                            lhits || Self::rvalue_uses_any(rval, &aliases)
-                        }
-                        Statement::GlobalWrite(_, l) => aliases.contains(l),
-                        Statement::BoxSet(cell, val) => {
-                            aliases.contains(cell) || aliases.contains(val)
-                        }
-                        Statement::Retain(_) | Statement::Release(_) => false,
-                    };
-                    if hits {
-                        used_outside = true;
-                        break;
+            // Allow multi-block StackInstantiate as long as block `bi` is not in a CFG cycle
+            // (so the C99 compound literal is only entered once and outlives all subsequent blocks).
+            if Self::block_in_cycle(body, bi) {
+                let mut used_outside = false;
+                for (obi, block) in body.blocks.iter().enumerate() {
+                    if obi == bi {
+                        continue;
                     }
-                }
-                if let Some(term) = &block.terminator {
-                    let thits = match term {
-                        Terminator::Return(l) => aliases.contains(l),
-                        Terminator::Branch { cond, .. } => aliases.contains(cond),
-                        Terminator::Goto(_) => false,
-                    };
-                    if thits {
-                        used_outside = true;
+                    for stmt in &block.statements {
+                        let hits = match stmt {
+                            Statement::Assign(lval, rval) => {
+                                let lhits = match lval {
+                                    Lvalue::Local(l)
+                                    | Lvalue::FieldAccess(l, _)
+                                    | Lvalue::EnumFieldAccess(l, _, _) => aliases.contains(l),
+                                };
+                                lhits || Self::rvalue_uses_any(rval, &aliases)
+                            }
+                            Statement::GlobalWrite(_, l) => aliases.contains(l),
+                            Statement::BoxSet(cell, val) => {
+                                aliases.contains(cell) || aliases.contains(val)
+                            }
+                            Statement::Retain(_) | Statement::Release(_) => false,
+                        };
+                        if hits {
+                            used_outside = true;
+                            break;
+                        }
+                    }
+                    if let Some(term) = &block.terminator {
+                        let thits = match term {
+                            Terminator::Return(l) => aliases.contains(l),
+                            Terminator::Branch { cond, .. } => aliases.contains(cond),
+                            Terminator::Goto(_) => false,
+                        };
+                        if thits {
+                            used_outside = true;
+                        }
+                    }
+                    if used_outside {
+                        break;
                     }
                 }
                 if used_outside {
-                    break;
+                    continue;
                 }
-            }
-            if used_outside {
-                continue;
             }
 
-            // Check escape in body using summaries (note: for GlobalCall, check summaries directly)
+            // Check escape across all blocks in the body using summaries.
             let mut escapes = false;
-            for stmt in &body.blocks[bi].statements {
-                match stmt {
-                    Statement::GlobalWrite(_, l) if aliases.contains(l) => {
-                        escapes = true;
-                        break;
-                    }
-                    Statement::BoxSet(cell, val)
-                        if aliases.contains(cell) || aliases.contains(val) =>
-                    {
-                        escapes = true;
-                        break;
-                    }
-                    Statement::Assign(lval, rval) => {
-                        if matches!(lval, Lvalue::FieldAccess(_, _) | Lvalue::EnumFieldAccess(_, _, _))
-                            && Self::rvalue_uses_any(rval, &aliases)
+            'escape_scan: for block in &body.blocks {
+                for stmt in &block.statements {
+                    match stmt {
+                        Statement::GlobalWrite(_, l) if aliases.contains(l) => {
+                            escapes = true;
+                            break 'escape_scan;
+                        }
+                        Statement::BoxSet(cell, val)
+                            if aliases.contains(cell) || aliases.contains(val) =>
                         {
                             escapes = true;
-                            break;
+                            break 'escape_scan;
                         }
-                        match rval {
-                            Rvalue::Use(_) | Rvalue::FieldAccess(_, _) | Rvalue::OptionalFieldAccess(_, _) => {}
-                            Rvalue::GlobalCall(name, args) => {
-                                if let Some(ps) = summaries.get(name) {
-                                    for (idx, a) in args.iter().enumerate() {
-                                        if aliases.contains(a) && !ps.get(idx).copied().unwrap_or(false) {
-                                            escapes = true;
-                                            break;
-                                        }
-                                    }
-                                } else if args.iter().any(|a| aliases.contains(a)) {
-                                    escapes = true;
-                                }
+                        Statement::Assign(lval, rval) => {
+                            if matches!(
+                                lval,
+                                Lvalue::FieldAccess(_, _) | Lvalue::EnumFieldAccess(_, _, _)
+                            ) && Self::rvalue_uses_any(rval, &aliases)
+                            {
+                                escapes = true;
+                                break 'escape_scan;
                             }
-                            Rvalue::VirtualCall(vidx, obj, args) => {
-                                let mut obj_safe = true;
-                                let mut arg_safe = vec![true; args.len()];
-                                let mut found_any = false;
-                                for vt in vtables.clone() {
-                                    if let Some(entry) = vt.get(*vidx) {
-                                        found_any = true;
-                                        if let Some(ps) = summaries.get(&entry.mangled_name) {
-                                            if !ps.first().copied().unwrap_or(false) {
-                                                obj_safe = false;
+                            match rval {
+                                Rvalue::Use(_)
+                                | Rvalue::FieldAccess(_, _)
+                                | Rvalue::OptionalFieldAccess(_, _)
+                                | Rvalue::OptionIsSome(_)
+                                | Rvalue::ResultIsOk(_)
+                                | Rvalue::BinaryOp(
+                                    pace_ast::BinaryOp::EqEq | pace_ast::BinaryOp::NotEq,
+                                    _,
+                                    _,
+                                ) => {}
+                                Rvalue::GlobalCall(name, args) => {
+                                    if let Some(ps) = summaries.get(name) {
+                                        for (idx, a) in args.iter().enumerate() {
+                                            if aliases.contains(a)
+                                                && !ps.get(idx).copied().unwrap_or(false)
+                                            {
+                                                escapes = true;
+                                                break 'escape_scan;
                                             }
-                                            for (i, s) in arg_safe.iter_mut().enumerate() {
-                                                if !ps.get(i + 1).copied().unwrap_or(false) {
-                                                    *s = false;
-                                                }
-                                            }
-                                        } else {
-                                            obj_safe = false;
-                                            arg_safe.fill(false);
                                         }
-                                    }
-                                }
-                                if !found_any {
-                                    obj_safe = false;
-                                    arg_safe.fill(false);
-                                }
-                                if aliases.contains(obj) && !obj_safe {
-                                    escapes = true;
-                                }
-                                for (i, a) in args.iter().enumerate() {
-                                    if aliases.contains(a) && !arg_safe[i] {
+                                    } else if args.iter().any(|a| aliases.contains(a)) {
                                         escapes = true;
+                                        break 'escape_scan;
+                                    }
+                                }
+                                Rvalue::VirtualCall(vidx, obj, args) => {
+                                    let mut obj_safe = true;
+                                    let mut arg_safe = vec![true; args.len()];
+                                    let mut found_any = false;
+                                    for vt in vtables.clone() {
+                                        if let Some(entry) = vt.get(*vidx) {
+                                            found_any = true;
+                                            if let Some(ps) = summaries.get(&entry.mangled_name) {
+                                                if !ps.first().copied().unwrap_or(false) {
+                                                    obj_safe = false;
+                                                }
+                                                for (i, s) in arg_safe.iter_mut().enumerate() {
+                                                    if !ps.get(i + 1).copied().unwrap_or(false) {
+                                                        *s = false;
+                                                    }
+                                                }
+                                            } else {
+                                                obj_safe = false;
+                                                arg_safe.fill(false);
+                                            }
+                                        }
+                                    }
+                                    if !found_any {
+                                        obj_safe = false;
+                                        arg_safe.fill(false);
+                                    }
+                                    if aliases.contains(obj) && !obj_safe {
+                                        escapes = true;
+                                        break 'escape_scan;
+                                    }
+                                    for (i, a) in args.iter().enumerate() {
+                                        if aliases.contains(a) && !arg_safe[i] {
+                                            escapes = true;
+                                            break 'escape_scan;
+                                        }
+                                    }
+                                }
+                                other => {
+                                    if Self::rvalue_uses_any(other, &aliases) {
+                                        escapes = true;
+                                        break 'escape_scan;
                                     }
                                 }
                             }
-                            other => {
-                                if Self::rvalue_uses_any(other, &aliases) {
-                                    escapes = true;
-                                }
-                            }
                         }
-                        if escapes {
-                            break;
-                        }
+                        _ => {}
                     }
-                    _ => {}
                 }
-            }
-            if let Some(Terminator::Return(l)) = &body.blocks[bi].terminator
-                && aliases.contains(l)
-            {
-                escapes = true;
+                if let Some(Terminator::Return(l)) = &block.terminator
+                    && aliases.contains(l)
+                {
+                    escapes = true;
+                    break 'escape_scan;
+                }
             }
             let _ = &fn_map;
 
@@ -507,6 +549,198 @@ impl EscapeAnalyzer {
                     }
                     _ => true,
                 });
+            }
+        }
+        changed
+    }
+
+    fn block_in_cycle(body: &MirBody, start: usize) -> bool {
+        let mut visited = HashSet::new();
+        let mut stack = Vec::new();
+        if let Some(term) = &body.blocks[start].terminator {
+            match term {
+                Terminator::Goto(t) => stack.push(t.0 as usize),
+                Terminator::Branch {
+                    then_block,
+                    else_block,
+                    ..
+                } => {
+                    stack.push(then_block.0 as usize);
+                    stack.push(else_block.0 as usize);
+                }
+                Terminator::Return(_) => {}
+            }
+        }
+        while let Some(bb) = stack.pop() {
+            if bb == start {
+                return true;
+            }
+            if bb >= body.blocks.len() || !visited.insert(bb) {
+                continue;
+            }
+            if let Some(term) = &body.blocks[bb].terminator {
+                match term {
+                    Terminator::Goto(t) => stack.push(t.0 as usize),
+                    Terminator::Branch {
+                        then_block,
+                        else_block,
+                        ..
+                    } => {
+                        stack.push(then_block.0 as usize);
+                        stack.push(else_block.0 as usize);
+                    }
+                    Terminator::Return(_) => {}
+                }
+            }
+        }
+        false
+    }
+
+    /// Elides `Retain` + `Release` pairs on borrowed `ListGet` elements within a basic block
+    /// when the element does not escape and the list is not mutated between `Retain` and `Release`.
+    fn elide_borrowed_list_reads(
+        body: &mut MirBody,
+        summaries: &HashMap<String, Vec<bool>>,
+    ) -> bool {
+        let mut def_counts: HashMap<Local, usize> = HashMap::new();
+        for block in &body.blocks {
+            for stmt in &block.statements {
+                if let Statement::Assign(Lvalue::Local(dst), _) = stmt {
+                    *def_counts.entry(*dst).or_insert(0) += 1;
+                }
+            }
+        }
+
+        let mut changed = false;
+        for block in &mut body.blocks {
+            let mut to_remove: HashSet<usize> = HashSet::new();
+            let stmts = &block.statements;
+            for i in 0..stmts.len() {
+                let Statement::Assign(Lvalue::Local(elem), Rvalue::ListGet(list_local, _)) =
+                    stmts[i]
+                else {
+                    continue;
+                };
+                if def_counts.get(&elem).copied().unwrap_or(0) != 1 || elem == list_local {
+                    continue;
+                }
+                let Some(Statement::Retain(Lvalue::Local(r_local))) = stmts.get(i + 1) else {
+                    continue;
+                };
+                if *r_local != elem {
+                    continue;
+                }
+
+                // Find matching Release(elem) in the same block.
+                let mut rel_idx = None;
+                let mut safe = true;
+                for (j, s) in stmts.iter().enumerate().skip(i + 2) {
+                    if matches!(s, Statement::Release(Lvalue::Local(l)) if *l == elem) {
+                        rel_idx = Some(j);
+                        break;
+                    }
+                    // Ensure list_local is not mutated and elem does not escape before Release.
+                    match s {
+                        Statement::Assign(lval, rval) => {
+                            if matches!(
+                                lval,
+                                Lvalue::FieldAccess(_, _) | Lvalue::EnumFieldAccess(_, _, _)
+                            ) && Self::rvalue_uses_any(rval, &HashSet::from([elem]))
+                            {
+                                safe = false;
+                                break;
+                            }
+                            if matches!(rval, Rvalue::ListSet(l, _, _) if *l == list_local) {
+                                safe = false;
+                                break;
+                            }
+                            let uses_elem = Self::rvalue_uses_any(rval, &HashSet::from([elem]));
+                            let uses_list =
+                                Self::rvalue_uses_any(rval, &HashSet::from([list_local]));
+                            match rval {
+                                Rvalue::FieldAccess(_, _)
+                                | Rvalue::OptionalFieldAccess(_, _)
+                                | Rvalue::OptionIsSome(_)
+                                | Rvalue::ResultIsOk(_)
+                                | Rvalue::UnaryOp(_, _)
+                                | Rvalue::BinaryOp(_, _, _)
+                                | Rvalue::BuiltinCall(_, _) => {}
+                                Rvalue::GlobalCall(name, args) if !uses_list => {
+                                    if let Some(ps) = summaries.get(name) {
+                                        for (idx, a) in args.iter().enumerate() {
+                                            if *a == elem && !ps.get(idx).copied().unwrap_or(false)
+                                            {
+                                                safe = false;
+                                                break;
+                                            }
+                                        }
+                                    } else if uses_elem {
+                                        safe = false;
+                                    }
+                                }
+                                _ if uses_elem || uses_list => {
+                                    safe = false;
+                                }
+                                _ => {}
+                            }
+                            if !safe {
+                                break;
+                            }
+                        }
+                        Statement::GlobalWrite(_, l) if *l == elem || *l == list_local => {
+                            safe = false;
+                            break;
+                        }
+                        Statement::BoxSet(c, v) if *c == elem || *v == elem => {
+                            safe = false;
+                            break;
+                        }
+                        _ => {}
+                    }
+                }
+
+                let Some(rel_i) = rel_idx else { continue };
+                if !safe {
+                    continue;
+                }
+
+                // Ensure elem is not used after rel_i in this block or its terminator.
+                let elem_set = HashSet::from([elem]);
+                let used_after = stmts.iter().skip(rel_i + 1).any(|s| match s {
+                    Statement::Assign(lval, rval) => {
+                        let lh = match lval {
+                            Lvalue::Local(l)
+                            | Lvalue::FieldAccess(l, _)
+                            | Lvalue::EnumFieldAccess(l, _, _) => *l == elem,
+                        };
+                        lh || Self::rvalue_uses_any(rval, &elem_set)
+                    }
+                    Statement::GlobalWrite(_, l) => *l == elem,
+                    Statement::BoxSet(c, v) => *c == elem || *v == elem,
+                    Statement::Retain(lval) | Statement::Release(lval) => match lval {
+                        Lvalue::Local(l)
+                        | Lvalue::FieldAccess(l, _)
+                        | Lvalue::EnumFieldAccess(l, _, _) => *l == elem,
+                    },
+                }) || match &block.terminator {
+                    Some(Terminator::Return(l)) => *l == elem,
+                    Some(Terminator::Branch { cond, .. }) => *cond == elem,
+                    _ => false,
+                };
+
+                if !used_after {
+                    to_remove.insert(i + 1);
+                    to_remove.insert(rel_i);
+                }
+            }
+            if !to_remove.is_empty() {
+                let mut idx = 0usize;
+                block.statements.retain(|_| {
+                    let keep = !to_remove.contains(&idx);
+                    idx += 1;
+                    keep
+                });
+                changed = true;
             }
         }
         changed
@@ -723,5 +957,95 @@ mod tests {
             prog.main_body.blocks[0].statements[1],
             Statement::Assign(_, Rvalue::StackInstantiate(_, _))
         ));
+    }
+
+    #[test]
+    fn test_escape_multi_block_and_pure_check() {
+        let cid = HirId(1);
+        let main_body = MirBody {
+            locals: vec![Ty::Class(cid), Ty::Bool, Ty::Int],
+            blocks: vec![
+                BasicBlock {
+                    statements: vec![
+                        Statement::Assign(
+                            Lvalue::Local(Local(2)),
+                            Rvalue::Constant(Constant::Int("7".to_string())),
+                        ),
+                        Statement::Assign(
+                            Lvalue::Local(Local(0)),
+                            Rvalue::Instantiate(Ty::Class(cid), vec![Local(2)]),
+                        ),
+                        Statement::Assign(
+                            Lvalue::Local(Local(1)),
+                            Rvalue::OptionIsSome(Local(0)),
+                        ),
+                    ],
+                    terminator: Some(Terminator::Branch {
+                        cond: Local(1),
+                        then_block: BasicBlockId(1),
+                        else_block: BasicBlockId(2),
+                    }),
+                },
+                BasicBlock {
+                    statements: vec![Statement::Assign(
+                        Lvalue::Local(Local(2)),
+                        Rvalue::FieldAccess(Local(0), "x".to_string()),
+                    )],
+                    terminator: Some(Terminator::Goto(BasicBlockId(2))),
+                },
+                BasicBlock {
+                    statements: vec![Statement::Release(Lvalue::Local(Local(0)))],
+                    terminator: Some(Terminator::Return(Local(2))),
+                },
+            ],
+        };
+
+        let mut prog = make_trivial_program(vec![], main_body);
+        assert!(EscapeAnalyzer::new().optimize_program(&mut prog));
+        assert!(matches!(
+            prog.main_body.blocks[0].statements[1],
+            Statement::Assign(_, Rvalue::StackInstantiate(_, _))
+        ));
+    }
+
+    #[test]
+    fn test_elides_borrowed_list_get_retain_release() {
+        let mut prog = MirProgram {
+            functions: vec![],
+            main_body: MirBody {
+                locals: vec![
+                    Ty::List(Box::new(Ty::String)),
+                    Ty::Int,
+                    Ty::String,
+                    Ty::Int,
+                ],
+                blocks: vec![BasicBlock {
+                    statements: vec![
+                        Statement::Assign(
+                            Lvalue::Local(Local(2)),
+                            Rvalue::ListGet(Local(0), Local(1)),
+                        ),
+                        Statement::Retain(Lvalue::Local(Local(2))),
+                        Statement::Assign(
+                            Lvalue::Local(Local(3)),
+                            Rvalue::FieldAccess(Local(2), "len".to_string()),
+                        ),
+                        Statement::Release(Lvalue::Local(Local(2))),
+                    ],
+                    terminator: Some(Terminator::Return(Local(3))),
+                }],
+            },
+            struct_defs: HashMap::new(),
+            class_defs: HashMap::new(),
+            actor_defs: Default::default(),
+            class_vtables: HashMap::new(),
+            enum_defs: HashMap::new(),
+            global_vars: vec![],
+        };
+
+        assert!(EscapeAnalyzer::new().optimize_program(&mut prog));
+        let stmts = &prog.main_body.blocks[0].statements;
+        assert!(!stmts.iter().any(|s| matches!(s, Statement::Retain(_))));
+        assert!(!stmts.iter().any(|s| matches!(s, Statement::Release(_))));
     }
 }

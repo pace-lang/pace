@@ -23,6 +23,31 @@ void pace_panic_str(struct PaceString* msg);
 void* pace_alloc(size_t size, void (*deinit)(void*));
 void pace_retain(void* obj);
 void pace_release(void* obj);
+void pace_release_slow(void* obj);
+
+typedef struct PaceArcHeader {
+    size_t ref_count;
+    size_t size;
+    void (*deinit)(void*);
+} PaceArcHeader;
+
+#if defined(__GNUC__) || defined(__clang__)
+static inline void pace_retain_fast(void* obj) {
+    if (!obj) return;
+    PaceArcHeader* h = (PaceArcHeader*)((char*)obj - sizeof(PaceArcHeader));
+    __atomic_fetch_add(&h->ref_count, 1, __ATOMIC_RELAXED);
+}
+static inline void pace_release_fast(void* obj) {
+    if (!obj) return;
+    PaceArcHeader* h = (PaceArcHeader*)((char*)obj - sizeof(PaceArcHeader));
+    if (__atomic_fetch_sub(&h->ref_count, 1, __ATOMIC_RELEASE) == 1) {
+        pace_release_slow(obj);
+    }
+}
+#else
+static inline void pace_retain_fast(void* obj) { pace_retain(obj); }
+static inline void pace_release_fast(void* obj) { pace_release(obj); }
+#endif
 
 struct PaceString {
     char* data;

@@ -442,15 +442,32 @@ fn collect_captured_vars_in_block(
     block: &pace_hir::Block,
     out: &mut std::collections::HashSet<HirId>,
 ) {
+    let mut captured = std::collections::HashSet::new();
+    let mut mutated = std::collections::HashSet::new();
+    collect_captures_and_mutations_in_block(block, &mut captured, &mut mutated);
+    // Only heap-box captured variables that are actually reassigned; read-only
+    // captured `var`s can be captured by value without BoxNew/BoxGet overhead.
+    out.extend(captured.intersection(&mutated).copied());
+}
+
+fn collect_captures_and_mutations_in_block(
+    block: &pace_hir::Block,
+    captured: &mut std::collections::HashSet<HirId>,
+    mutated: &mut std::collections::HashSet<HirId>,
+) {
     for stmt in &block.statements {
         match stmt {
             pace_hir::Stmt::Let { value, .. } | pace_hir::Stmt::Var { value, .. } => {
                 if let Some(v) = value {
-                    collect_captured_vars_in_expr(v, out);
+                    collect_captures_and_mutations_in_expr(v, captured, mutated);
                 }
             }
-            pace_hir::Stmt::ExprStmt(e, _) => collect_captured_vars_in_expr(e, out),
-            pace_hir::Stmt::Return(Some(e), _) => collect_captured_vars_in_expr(e, out),
+            pace_hir::Stmt::ExprStmt(e, _) => {
+                collect_captures_and_mutations_in_expr(e, captured, mutated)
+            }
+            pace_hir::Stmt::Return(Some(e), _) => {
+                collect_captures_and_mutations_in_expr(e, captured, mutated)
+            }
             pace_hir::Stmt::Return(None, _)
             | pace_hir::Stmt::Break(_)
             | pace_hir::Stmt::Continue(_) => {}
@@ -458,9 +475,10 @@ fn collect_captured_vars_in_block(
     }
 }
 
-fn collect_captured_vars_in_expr(
+fn collect_captures_and_mutations_in_expr(
     expr: &pace_hir::Expr,
     out: &mut std::collections::HashSet<HirId>,
+    mutated: &mut std::collections::HashSet<HirId>,
 ) {
     match expr {
         pace_hir::Expr::Closure {
@@ -470,40 +488,44 @@ fn collect_captured_vars_in_expr(
         } => {
             out.extend(captured_vars.iter().copied());
             match body {
-                pace_hir::ClosureBody::Expr(e) => collect_captured_vars_in_expr(e, out),
-                pace_hir::ClosureBody::Block(b) => collect_captured_vars_in_block(b, out),
+                pace_hir::ClosureBody::Expr(e) => {
+                    collect_captures_and_mutations_in_expr(e, out, mutated)
+                }
+                pace_hir::ClosureBody::Block(b) => {
+                    collect_captures_and_mutations_in_block(b, out, mutated)
+                }
             }
         }
         pace_hir::Expr::InterpolatedString(parts, _) => {
             for p in parts {
-                collect_captured_vars_in_expr(p, out);
+                collect_captures_and_mutations_in_expr(p, out, mutated);
             }
         }
         pace_hir::Expr::Binary { left, right, .. } => {
-            collect_captured_vars_in_expr(left, out);
-            collect_captured_vars_in_expr(right, out);
+            collect_captures_and_mutations_in_expr(left, out, mutated);
+            collect_captures_and_mutations_in_expr(right, out, mutated);
         }
         pace_hir::Expr::MemberAccess { object, .. }
         | pace_hir::Expr::OptionalMemberAccess { object, .. } => {
-            collect_captured_vars_in_expr(object, out);
+            collect_captures_and_mutations_in_expr(object, out, mutated);
         }
         pace_hir::Expr::Call { callee, args, .. } => {
-            collect_captured_vars_in_expr(callee, out);
+            collect_captures_and_mutations_in_expr(callee, out, mutated);
             for a in args {
-                collect_captured_vars_in_expr(&a.expr, out);
+                collect_captures_and_mutations_in_expr(&a.expr, out, mutated);
             }
         }
         pace_hir::Expr::BuiltinCall(_, args, _)
         | pace_hir::Expr::ListLiteral(args, _)
         | pace_hir::Expr::SetLiteral(args, _) => {
             for a in args {
-                collect_captured_vars_in_expr(a, out);
+                collect_captures_and_mutations_in_expr(a, out, mutated);
             }
         }
         pace_hir::Expr::MapLiteral(entries, _) => {
             for (k, v) in entries {
-                collect_captured_vars_in_expr(k, out);
-                collect_captured_vars_in_expr(v, out);
+                collect_captures_and_mutations_in_expr(k, out, mutated);
+                collect_captures_and_mutations_in_expr(v, out, mutated);
             }
         }
         pace_hir::Expr::If {
@@ -512,19 +534,25 @@ fn collect_captured_vars_in_expr(
             else_block,
             ..
         } => {
-            collect_captured_vars_in_expr(cond, out);
-            collect_captured_vars_in_block(then_block, out);
+            collect_captures_and_mutations_in_expr(cond, out, mutated);
+            collect_captures_and_mutations_in_block(then_block, out, mutated);
             if let Some(eb) = else_block {
-                collect_captured_vars_in_block(eb, out);
+                collect_captures_and_mutations_in_block(eb, out, mutated);
             }
         }
         pace_hir::Expr::While { cond, body, .. } => {
-            collect_captured_vars_in_expr(cond, out);
-            collect_captured_vars_in_block(body, out);
+            collect_captures_and_mutations_in_expr(cond, out, mutated);
+            collect_captures_and_mutations_in_block(body, out, mutated);
         }
         pace_hir::Expr::Assign { target, value, .. }
-        | pace_hir::Expr::CompoundAssign { target, value, .. }
-        | pace_hir::Expr::Index {
+        | pace_hir::Expr::CompoundAssign { target, value, .. } => {
+            if let pace_hir::Expr::Ident(id, _, _, _) = &**target {
+                mutated.insert(*id);
+            }
+            collect_captures_and_mutations_in_expr(target, out, mutated);
+            collect_captures_and_mutations_in_expr(value, out, mutated);
+        }
+        pace_hir::Expr::Index {
             target,
             index: value,
             ..
@@ -534,18 +562,22 @@ fn collect_captured_vars_in_expr(
             index: value,
             ..
         } => {
-            collect_captured_vars_in_expr(target, out);
-            collect_captured_vars_in_expr(value, out);
+            collect_captures_and_mutations_in_expr(target, out, mutated);
+            collect_captures_and_mutations_in_expr(value, out, mutated);
         }
         pace_hir::Expr::Match { subject, arms, .. } => {
-            collect_captured_vars_in_expr(subject, out);
+            collect_captures_and_mutations_in_expr(subject, out, mutated);
             for arm in arms {
                 if let Some(g) = &arm.guard {
-                    collect_captured_vars_in_expr(g, out);
+                    collect_captures_and_mutations_in_expr(g, out, mutated);
                 }
                 match &arm.body {
-                    pace_hir::MatchBody::Expr(e) => collect_captured_vars_in_expr(e, out),
-                    pace_hir::MatchBody::Block(b) => collect_captured_vars_in_block(b, out),
+                    pace_hir::MatchBody::Expr(e) => {
+                        collect_captures_and_mutations_in_expr(e, out, mutated)
+                    }
+                    pace_hir::MatchBody::Block(b) => {
+                        collect_captures_and_mutations_in_block(b, out, mutated)
+                    }
                 }
             }
         }
@@ -553,13 +585,17 @@ fn collect_captured_vars_in_expr(
         | pace_hir::Expr::Try(inner, _)
         | pace_hir::Expr::ForceUnwrap(inner, _)
         | pace_hir::Expr::Unary { expr: inner, .. } => {
-            collect_captured_vars_in_expr(inner, out);
+            collect_captures_and_mutations_in_expr(inner, out, mutated);
         }
         pace_hir::Expr::Catch { expr, body, .. } => {
-            collect_captured_vars_in_expr(expr, out);
+            collect_captures_and_mutations_in_expr(expr, out, mutated);
             match body {
-                pace_hir::CatchBody::Expr(e) => collect_captured_vars_in_expr(e, out),
-                pace_hir::CatchBody::Block(b) => collect_captured_vars_in_block(b, out),
+                pace_hir::CatchBody::Expr(e) => {
+                    collect_captures_and_mutations_in_expr(e, out, mutated)
+                }
+                pace_hir::CatchBody::Block(b) => {
+                    collect_captures_and_mutations_in_block(b, out, mutated)
+                }
             }
         }
         pace_hir::Expr::IntLiteral(_, _)

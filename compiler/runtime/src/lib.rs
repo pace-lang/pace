@@ -141,7 +141,17 @@ pub extern "C" fn pace_release(obj: *mut c_void) {
         if (*header_ptr).ref_count.fetch_sub(1, Ordering::Release) != 1 {
             return;
         }
+    }
+    pace_release_slow(obj);
+}
 
+#[unsafe(no_mangle)]
+pub extern "C" fn pace_release_slow(obj: *mut c_void) {
+    if obj.is_null() {
+        return;
+    }
+    unsafe {
+        let header_ptr = (obj as *mut u8).sub(core::mem::size_of::<ArcHeader>()) as *mut ArcHeader;
         core::sync::atomic::fence(Ordering::Acquire);
 
         if let Some(deinit) = (*header_ptr).deinit {

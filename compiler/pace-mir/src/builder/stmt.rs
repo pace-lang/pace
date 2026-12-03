@@ -38,13 +38,14 @@ impl<'a> MirBuilder<'a> {
                         self.current_expected_ty = Some(var_ty.clone());
                         let rval_local = self.build_expr(val);
                         self.current_expected_ty = prev;
+                        let moved = self.try_elide_move_retain(rval_local, &var_ty);
                         let var_local = self.new_local(var_ty.clone());
                         self.hir_to_local.insert(*id, var_local);
                         self.push_stmt(Statement::Assign(
                             Lvalue::Local(var_local),
                             Rvalue::Use(rval_local),
                         ));
-                        if Self::is_rc_ty(&var_ty) {
+                        if Self::is_rc_ty(&var_ty) && !moved {
                             self.push_stmt(Statement::Retain(Lvalue::Local(var_local)));
                         }
                     } else {
@@ -76,7 +77,8 @@ impl<'a> MirBuilder<'a> {
                             } else {
                                 rval_local
                             };
-                            if Self::is_owned_field_rc_ty(&var_ty) {
+                            let moved = self.try_elide_move_retain(store_local, &var_ty);
+                            if Self::is_owned_field_rc_ty(&var_ty) && !moved {
                                 self.push_stmt(Statement::Retain(Lvalue::Local(store_local)));
                             }
                             let cell_local = self.new_box_cell_local();
@@ -86,13 +88,14 @@ impl<'a> MirBuilder<'a> {
                             ));
                             self.boxed_var_cells.insert(*id, (cell_local, var_ty));
                         } else {
+                            let moved = self.try_elide_move_retain(rval_local, &var_ty);
                             let var_local = self.new_local(var_ty.clone());
                             self.hir_to_local.insert(*id, var_local);
                             self.push_stmt(Statement::Assign(
                                 Lvalue::Local(var_local),
                                 Rvalue::Use(rval_local),
                             ));
-                            if Self::is_rc_ty(&var_ty) {
+                            if Self::is_rc_ty(&var_ty) && !moved {
                                 self.push_stmt(Statement::Retain(Lvalue::Local(var_local)));
                             }
                         }
