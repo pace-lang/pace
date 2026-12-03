@@ -202,6 +202,10 @@ impl Formatter {
                 self.format_expr_paren(inner, Self::is_low_prec_expr(inner));
                 self.write("?");
             }
+            Expr::ForceUnwrap(inner, _) => {
+                self.format_expr_paren(inner, Self::is_low_prec_expr(inner));
+                self.write("!");
+            }
             Expr::ListLiteral(elements, _) => {
                 self.write("[");
                 for (i, elem) in elements.iter().enumerate() {
@@ -227,6 +231,12 @@ impl Formatter {
             Expr::Index { target, index, .. } => {
                 self.format_expr_paren(target, Self::is_low_prec_expr(target));
                 self.write("[");
+                self.format_expr(index);
+                self.write("]");
+            }
+            Expr::OptionalIndex { target, index, .. } => {
+                self.format_expr_paren(target, Self::is_low_prec_expr(target));
+                self.write("?[");
                 self.format_expr(index);
                 self.write("]");
             }

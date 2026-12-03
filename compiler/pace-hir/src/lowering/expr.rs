@@ -242,6 +242,10 @@ impl LoweringContext {
                 let lowered_inner = self.lower_expr(*inner)?;
                 Ok(Expr::Try(Box::new(lowered_inner), span))
             }
+            ast::Expr::ForceUnwrap(inner, span) => {
+                let lowered_inner = self.lower_expr(*inner)?;
+                Ok(Expr::ForceUnwrap(Box::new(lowered_inner), span))
+            }
             ast::Expr::ListLiteral(elements, span) => {
                 let mut lowered = Vec::new();
                 for e in elements {
@@ -260,6 +264,15 @@ impl LoweringContext {
                 let lowered_target = self.lower_expr(*target)?;
                 let lowered_index = self.lower_expr(*index)?;
                 Ok(Expr::Index {
+                    target: Box::new(lowered_target),
+                    index: Box::new(lowered_index),
+                    span,
+                })
+            }
+            ast::Expr::OptionalIndex { target, index, span } => {
+                let lowered_target = self.lower_expr(*target)?;
+                let lowered_index = self.lower_expr(*index)?;
+                Ok(Expr::OptionalIndex {
                     target: Box::new(lowered_target),
                     index: Box::new(lowered_index),
                     span,

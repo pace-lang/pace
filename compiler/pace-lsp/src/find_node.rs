@@ -287,7 +287,7 @@ fn find_ident_in_expr(expr: &Expr, offset: usize) -> Option<HirId> {
                 }
             }
         }
-        Expr::Index { target, index, .. } => {
+        Expr::Index { target, index, .. } | Expr::OptionalIndex { target, index, .. } => {
             if let Some(id) = find_ident_in_expr(target, offset) {
                 return Some(id);
             }
@@ -302,7 +302,7 @@ fn find_ident_in_expr(expr: &Expr, offset: usize) -> Option<HirId> {
                 }
             }
         }
-        Expr::Try(inner, _) | Expr::Await(inner, _) => {
+        Expr::Try(inner, _) | Expr::ForceUnwrap(inner, _) | Expr::Await(inner, _) => {
             return find_ident_in_expr(inner, offset);
         }
         _ => {}

@@ -6,14 +6,18 @@ use super::Parser;
 
 impl<'a> Parser<'a> {
     pub(crate) fn parse_postfix_expr(&mut self) -> Result<Expr, Diagnostic> {
-        if self.check(&TokenKind::Await) {
-            let start_tok = self.expect(TokenKind::Await)?;
-            let inner = self.parse_postfix_expr()?;
-            let span = start_tok.span.merge(inner.span());
-            return Ok(Expr::Await(Box::new(inner), span));
-        }
+        self.parse_postfix_expr_inner(true)
+    }
 
-        let mut left = self.parse_primary()?;
+    fn parse_postfix_expr_inner(&mut self, allow_try_bang: bool) -> Result<Expr, Diagnostic> {
+        let mut left = if self.check(&TokenKind::Await) {
+            let start_tok = self.expect(TokenKind::Await)?;
+            let inner = self.parse_postfix_expr_inner(false)?;
+            let span = start_tok.span.merge(inner.span());
+            Expr::Await(Box::new(inner), span)
+        } else {
+            self.parse_primary()?
+        };
 
         loop {
             if self.check(&TokenKind::Dot) || self.check(&TokenKind::OptChain) {
@@ -85,20 +89,33 @@ impl<'a> Parser<'a> {
                     callee: Box::new(left),
                     args,
                 };
-            } else if self.check(&TokenKind::Question) {
+            } else if allow_try_bang && self.check(&TokenKind::Question) {
                 let q_tok = self.expect(TokenKind::Question)?;
                 let span = left.span().merge(q_tok.span);
                 left = Expr::Try(Box::new(left), span);
-            } else if self.check(&TokenKind::LBracket) {
+            } else if allow_try_bang && self.check(&TokenKind::Bang) {
+                let b_tok = self.expect(TokenKind::Bang)?;
+                let span = left.span().merge(b_tok.span);
+                left = Expr::ForceUnwrap(Box::new(left), span);
+            } else if self.check(&TokenKind::LBracket) || self.check(&TokenKind::OptIndex) {
+                let is_opt = self.check(&TokenKind::OptIndex);
                 self.advance();
                 let index_expr = self.parse_expr()?;
                 let rbracket = self.expect(TokenKind::RBracket)?;
                 let span = left.span().merge(rbracket.span);
-                left = Expr::Index {
-                    target: Box::new(left),
-                    index: Box::new(index_expr),
-                    span,
-                };
+                if is_opt {
+                    left = Expr::OptionalIndex {
+                        target: Box::new(left),
+                        index: Box::new(index_expr),
+                        span,
+                    };
+                } else {
+                    left = Expr::Index {
+                        target: Box::new(left),
+                        index: Box::new(index_expr),
+                        span,
+                    };
+                }
             } else {
                 break;
             }

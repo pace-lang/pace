@@ -285,7 +285,10 @@ impl Program {
                 Self::remap_expr_ids(left, id_map, next_id);
                 Self::remap_expr_ids(right, id_map, next_id);
             }
-            Expr::Unary { expr, .. } | Expr::Await(expr, _) | Expr::Try(expr, _) => {
+            Expr::Unary { expr, .. }
+            | Expr::Await(expr, _)
+            | Expr::Try(expr, _)
+            | Expr::ForceUnwrap(expr, _) => {
                 Self::remap_expr_ids(expr, id_map, next_id);
             }
             Expr::Assign { target, value, .. } => {
@@ -306,7 +309,7 @@ impl Program {
             Expr::MemberAccess { object, .. } | Expr::OptionalMemberAccess { object, .. } => {
                 Self::remap_expr_ids(object, id_map, next_id);
             }
-            Expr::Index { target, index, .. } => {
+            Expr::Index { target, index, .. } | Expr::OptionalIndex { target, index, .. } => {
                 Self::remap_expr_ids(target, id_map, next_id);
                 Self::remap_expr_ids(index, id_map, next_id);
             }
@@ -601,9 +604,15 @@ pub enum Expr {
     },
     Await(Box<Expr>, Span),
     Try(Box<Expr>, Span),
+    ForceUnwrap(Box<Expr>, Span),
     ListLiteral(Vec<Expr>, Span),
     MapLiteral(Vec<(Expr, Expr)>, Span),
     Index {
+        target: Box<Expr>,
+        index: Box<Expr>,
+        span: Span,
+    },
+    OptionalIndex {
         target: Box<Expr>,
         index: Box<Expr>,
         span: Span,
@@ -670,9 +679,11 @@ impl Expr {
             Expr::Closure { span, .. } => *span,
             Expr::Await(_, span) => *span,
             Expr::Try(_, span) => *span,
+            Expr::ForceUnwrap(_, span) => *span,
             Expr::ListLiteral(_, span) => *span,
             Expr::MapLiteral(_, span) => *span,
             Expr::Index { span, .. } => *span,
+            Expr::OptionalIndex { span, .. } => *span,
             Expr::Unary { span, .. } => *span,
         }
     }

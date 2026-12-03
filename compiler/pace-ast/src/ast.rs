@@ -290,9 +290,15 @@ pub enum Expr {
     },
     Await(Box<Expr>, Span),
     Try(Box<Expr>, Span),
+    ForceUnwrap(Box<Expr>, Span),
     ListLiteral(Vec<Expr>, Span),
     MapLiteral(Vec<(Expr, Expr)>, Span),
     Index {
+        target: Box<Expr>,
+        index: Box<Expr>,
+        span: Span,
+    },
+    OptionalIndex {
         target: Box<Expr>,
         index: Box<Expr>,
         span: Span,
@@ -379,9 +385,11 @@ impl Expr {
             Expr::Closure { span, .. } => *span,
             Expr::Await(_, span) => *span,
             Expr::Try(_, span) => *span,
+            Expr::ForceUnwrap(_, span) => *span,
             Expr::ListLiteral(_, span) => *span,
             Expr::MapLiteral(_, span) => *span,
             Expr::Index { span, .. } => *span,
+            Expr::OptionalIndex { span, .. } => *span,
             Expr::Unary { span, .. } => *span,
         }
     }

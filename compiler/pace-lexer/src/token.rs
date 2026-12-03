@@ -225,6 +225,8 @@ pub enum TokenKind<'a> {
     NullCoalesce,
     #[token("?.")]
     OptChain,
+    #[token("?[")]
+    OptIndex,
     #[token("?")]
     Question,
 
