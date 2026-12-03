@@ -153,7 +153,10 @@ int64_t pace_list_index_of_int(PaceList* list, int64_t val) {
 int64_t pace_list_index_of_float(PaceList* list, double val) {
     if (!list) return -1;
     for (size_t i = 0; i < list->length; i++) {
-        if (list->data[i] && *(double*)list->data[i] == val) return (int64_t)i;
+        double elem = 0.0;
+        uintptr_t u = (uintptr_t)list->data[i];
+        memcpy(&elem, &u, sizeof(double));
+        if (elem == val) return (int64_t)i;
     }
     return -1;
 }
@@ -222,8 +225,8 @@ struct PaceString* pace_list_join(PaceList* list, struct PaceString* sep) {
         if (s) total += s->length;
         if (i + 1 < list->length) total += sep_len;
     }
-    char* buf = (char*)malloc(total + 1);
-    if (!buf) pace_panic("Fatal error: out of memory in pace_list_join");
+    struct PaceString* res = pace_string_alloc(total);
+    char* buf = res->data;
     size_t pos = 0;
     for (size_t i = 0; i < list->length; i++) {
         struct PaceString* s = (struct PaceString*)list->data[i];
@@ -237,8 +240,6 @@ struct PaceString* pace_list_join(PaceList* list, struct PaceString* sep) {
         }
     }
     buf[pos] = '\0';
-    struct PaceString* res = pace_string_new(buf);
-    free(buf);
     return res;
 }
 

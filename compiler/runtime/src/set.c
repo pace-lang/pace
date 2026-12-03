@@ -18,11 +18,24 @@ typedef struct PaceSet {
     int key_is_string;
 } PaceSet;
 
+static inline void* pace_set_float_to_ptr(double d) {
+    uintptr_t u = 0;
+    memcpy(&u, &d, sizeof(double));
+    return (void*)u;
+}
+
+static inline double pace_set_ptr_to_float(void* p) {
+    double d = 0.0;
+    uintptr_t u = (uintptr_t)p;
+    memcpy(&d, &u, sizeof(double));
+    return d;
+}
+
 static void pace_set_deinit(void* obj) {
     if (!obj) return;
     PaceSet* set = (PaceSet*)obj;
     if (set->entries) {
-        if (set->key_is_string) {
+        if (set->key_is_string == 1) {
             for (size_t i = 0; i < set->capacity; i++) {
                 if (set->entries[i].state == MAP_STATE_OCCUPIED && set->entries[i].key) {
                     pace_release(set->entries[i].key);
@@ -70,7 +83,8 @@ PaceSet* pace_set_new(size_t capacity, int key_is_string) {
 int pace_set_add_int(PaceSet* set, int64_t key) {
     if (!set) return 0;
     if ((set->count + set->tombstones + 1) * 10 >= set->capacity * 7) {
-        pace_set_resize(set, set->capacity * 2);
+        size_t new_cap = (set->count * 2 < set->capacity) ? set->capacity : set->capacity * 2;
+        pace_set_resize(set, new_cap);
     }
     uint64_t h = hash_int(key);
     uint64_t mask = (uint64_t)(set->capacity - 1);
@@ -131,7 +145,8 @@ int pace_set_remove_int(PaceSet* set, int64_t key) {
 int pace_set_add_str(PaceSet* set, struct PaceString* key) {
     if (!set || !key) return 0;
     if ((set->count + set->tombstones + 1) * 10 >= set->capacity * 7) {
-        pace_set_resize(set, set->capacity * 2);
+        size_t new_cap = (set->count * 2 < set->capacity) ? set->capacity : set->capacity * 2;
+        pace_set_resize(set, new_cap);
     }
     uint64_t h = hash_str(key);
     uint64_t mask = (uint64_t)(set->capacity - 1);
@@ -194,7 +209,8 @@ int pace_set_remove_str(PaceSet* set, struct PaceString* key) {
 int pace_set_add_float(PaceSet* set, double key) {
     if (!set) return 0;
     if ((set->count + set->tombstones + 1) * 10 >= set->capacity * 7) {
-        pace_set_resize(set, set->capacity * 2);
+        size_t new_cap = (set->count * 2 < set->capacity) ? set->capacity : set->capacity * 2;
+        pace_set_resize(set, new_cap);
     }
     if (key == 0.0) key = 0.0;
     uint64_t h = hash_float(key);
@@ -206,17 +222,15 @@ int pace_set_add_float(PaceSet* set, double key) {
         if (e->state == MAP_STATE_EMPTY) {
             size_t target = (first_tomb != (size_t)-1) ? first_tomb : idx;
             if (first_tomb != (size_t)-1) set->tombstones--;
-            double* boxed = (double*)pace_alloc(sizeof(double), NULL);
-            *boxed = key;
             set->entries[target].hash = h;
-            set->entries[target].key = boxed;
+            set->entries[target].key = pace_set_float_to_ptr(key);
             set->entries[target].state = MAP_STATE_OCCUPIED;
             set->count++;
             return 1;
         }
         if (e->state == MAP_STATE_TOMBSTONE) {
             if (first_tomb == (size_t)-1) first_tomb = idx;
-        } else if (e->hash == h && *(double*)e->key == key) {
+        } else if (e->hash == h && pace_set_ptr_to_float(e->key) == key) {
             return 0;
         }
         idx = (idx + 1) & mask;
@@ -232,7 +246,7 @@ int pace_set_has_float(PaceSet* set, double key) {
     while (1) {
         PaceSetEntry* e = &set->entries[idx];
         if (e->state == MAP_STATE_EMPTY) return 0;
-        if (e->state == MAP_STATE_OCCUPIED && e->hash == h && *(double*)e->key == key) return 1;
+        if (e->state == MAP_STATE_OCCUPIED && e->hash == h && pace_set_ptr_to_float(e->key) == key) return 1;
         idx = (idx + 1) & mask;
     }
 }
@@ -246,9 +260,8 @@ int pace_set_remove_float(PaceSet* set, double key) {
     while (1) {
         PaceSetEntry* e = &set->entries[idx];
         if (e->state == MAP_STATE_EMPTY) return 0;
-        if (e->state == MAP_STATE_OCCUPIED && e->hash == h && *(double*)e->key == key) {
+        if (e->state == MAP_STATE_OCCUPIED && e->hash == h && pace_set_ptr_to_float(e->key) == key) {
             e->state = MAP_STATE_TOMBSTONE;
-            pace_release(e->key);
             e->key = NULL;
             set->count--;
             set->tombstones++;
@@ -265,7 +278,7 @@ int64_t pace_set_len(PaceSet* set) {
 
 void pace_set_clear(PaceSet* set) {
     if (!set) return;
-    if (set->key_is_string) {
+    if (set->key_is_string == 1) {
         for (size_t i = 0; i < set->capacity; i++) {
             if (set->entries[i].state == MAP_STATE_OCCUPIED && set->entries[i].key) {
                 pace_release(set->entries[i].key);
@@ -279,7 +292,7 @@ void pace_set_clear(PaceSet* set) {
 
 PaceList* pace_set_to_list(PaceSet* set) {
     if (!set) return pace_list_new(4, NULL);
-    void (*deinit)(void*) = set->key_is_string ? pace_release : NULL;
+    void (*deinit)(void*) = (set->key_is_string == 1) ? pace_release : NULL;
     PaceList* out = pace_list_new(set->count < 4 ? 4 : set->count, deinit);
     for (size_t i = 0; i < set->capacity; i++) {
         if (set->entries[i].state == MAP_STATE_OCCUPIED) {
@@ -289,6 +302,20 @@ PaceList* pace_set_to_list(PaceSet* set) {
     return out;
 }
 
+int64_t pace_set_capacity(PaceSet* set) {
+    return set ? (int64_t)set->capacity : 0;
+}
+
+int pace_set_bucket_occupied(PaceSet* set, int64_t idx) {
+    if (!set || idx < 0 || (size_t)idx >= set->capacity) return 0;
+    return set->entries[(size_t)idx].state == MAP_STATE_OCCUPIED;
+}
+
+void* pace_set_bucket_key(PaceSet* set, int64_t idx) {
+    if (!set || idx < 0 || (size_t)idx >= set->capacity) return NULL;
+    return set->entries[(size_t)idx].key;
+}
+
 PaceSet* pace_set_union(PaceSet* a, PaceSet* b) {
     int is_str = a ? a->key_is_string : (b ? b->key_is_string : 0);
     PaceSet* out = pace_set_new(16, is_str);
@@ -296,7 +323,7 @@ PaceSet* pace_set_union(PaceSet* a, PaceSet* b) {
         for (size_t i = 0; i < a->capacity; i++) {
             if (a->entries[i].state == MAP_STATE_OCCUPIED) {
                 if (is_str == 1) pace_set_add_str(out, (struct PaceString*)a->entries[i].key);
-                else if (is_str == 2) pace_set_add_float(out, *(double*)a->entries[i].key);
+                else if (is_str == 2) pace_set_add_float(out, pace_set_ptr_to_float(a->entries[i].key));
                 else pace_set_add_int(out, (int64_t)(intptr_t)a->entries[i].key);
             }
         }
@@ -305,7 +332,7 @@ PaceSet* pace_set_union(PaceSet* a, PaceSet* b) {
         for (size_t i = 0; i < b->capacity; i++) {
             if (b->entries[i].state == MAP_STATE_OCCUPIED) {
                 if (is_str == 1) pace_set_add_str(out, (struct PaceString*)b->entries[i].key);
-                else if (is_str == 2) pace_set_add_float(out, *(double*)b->entries[i].key);
+                else if (is_str == 2) pace_set_add_float(out, pace_set_ptr_to_float(b->entries[i].key));
                 else pace_set_add_int(out, (int64_t)(intptr_t)b->entries[i].key);
             }
         }
@@ -323,7 +350,7 @@ PaceSet* pace_set_intersection(PaceSet* a, PaceSet* b) {
                 struct PaceString* k = (struct PaceString*)a->entries[i].key;
                 if (pace_set_has_str(b, k)) pace_set_add_str(out, k);
             } else if (is_str == 2) {
-                double k = *(double*)a->entries[i].key;
+                double k = pace_set_ptr_to_float(a->entries[i].key);
                 if (pace_set_has_float(b, k)) pace_set_add_float(out, k);
             } else {
                 int64_t k = (int64_t)(intptr_t)a->entries[i].key;
@@ -344,7 +371,7 @@ PaceSet* pace_set_difference(PaceSet* a, PaceSet* b) {
                 struct PaceString* k = (struct PaceString*)a->entries[i].key;
                 if (!b || !pace_set_has_str(b, k)) pace_set_add_str(out, k);
             } else if (is_str == 2) {
-                double k = *(double*)a->entries[i].key;
+                double k = pace_set_ptr_to_float(a->entries[i].key);
                 if (!b || !pace_set_has_float(b, k)) pace_set_add_float(out, k);
             } else {
                 int64_t k = (int64_t)(intptr_t)a->entries[i].key;

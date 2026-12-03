@@ -35,11 +35,13 @@ typedef struct PaceArcHeader {
 static inline void pace_retain_fast(void* obj) {
     if (!obj) return;
     PaceArcHeader* h = (PaceArcHeader*)((char*)obj - sizeof(PaceArcHeader));
+    if (h->ref_count == SIZE_MAX) return;
     __atomic_fetch_add(&h->ref_count, 1, __ATOMIC_RELAXED);
 }
 static inline void pace_release_fast(void* obj) {
     if (!obj) return;
     PaceArcHeader* h = (PaceArcHeader*)((char*)obj - sizeof(PaceArcHeader));
+    if (h->ref_count == SIZE_MAX) return;
     if (__atomic_fetch_sub(&h->ref_count, 1, __ATOMIC_RELEASE) == 1) {
         pace_release_slow(obj);
     }
@@ -60,6 +62,7 @@ typedef struct PaceResult {
     void* error;
 } PaceResult;
 
+struct PaceString* pace_string_alloc(size_t len);
 struct PaceString* pace_string_new(const char* c_str);
 struct PaceString* pace_string_from_len(const char* ptr, size_t len);
 struct PaceString* pace_format_string(const char* fmt, ...);
@@ -156,6 +159,10 @@ int64_t pace_map_len(PaceMap* map);
 void pace_map_clear(PaceMap* map);
 PaceList* pace_map_keys(PaceMap* map);
 PaceList* pace_map_values(PaceMap* map);
+int64_t pace_map_capacity(PaceMap* map);
+int pace_map_bucket_occupied(PaceMap* map, int64_t idx);
+void* pace_map_bucket_key(PaceMap* map, int64_t idx);
+void* pace_map_bucket_val(PaceMap* map, int64_t idx);
 
 PaceSet* pace_set_new(size_t capacity, int key_is_string);
 int pace_set_add_int(PaceSet* set, int64_t key);

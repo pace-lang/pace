@@ -438,10 +438,14 @@ impl CGenerator {
                                     );
                                     let helper = match opt_name {
                                         "PaceOptFloat" => {
-                                            if is_take {
-                                                "pace_opt_float_from_ptr_take"
+                                            if is_boxed_elem {
+                                                if is_take {
+                                                    "pace_opt_float_from_ptr_take"
+                                                } else {
+                                                    "pace_opt_float_from_ptr"
+                                                }
                                             } else {
-                                                "pace_opt_float_from_ptr"
+                                                "pace_opt_float_from_unboxed_ptr"
                                             }
                                         }
                                         "PaceOptBool" => {
@@ -498,21 +502,27 @@ impl CGenerator {
                                         continue;
                                     }
                                 }
-                            } else if matches!(dest_ty, Ty::Int | Ty::Float | Ty::Bool) {
+                            } else if matches!(dest_ty, Ty::Int | Ty::Float | Ty::Bool)
+                                && matches!(rval, Rvalue::Use(_))
+                            {
                                 if let Rvalue::Use(src) = rval {
                                     if Self::is_primitive_opt(&locals[src.0 as usize]).is_some() {
                                         writeln!(&mut self.output, "_{}.value;", src.0).unwrap();
                                         continue;
                                     }
                                 }
-                            } else if Self::is_boxed_collection_ty(dest_ty) {
+                            } else if Self::is_boxed_collection_ty(dest_ty)
+                                && matches!(rval, Rvalue::Use(_))
+                            {
                                 if let Rvalue::Use(src) = rval {
                                     if matches!(&locals[src.0 as usize], Ty::Optional(inner) if Self::is_boxed_collection_ty(inner)) {
                                         writeln!(&mut self.output, "*_{};", src.0).unwrap();
                                         continue;
                                     }
                                 }
-                            } else if let Ty::Class(dest_id) = dest_ty {
+                            } else if let Ty::Class(dest_id) = dest_ty
+                                && matches!(rval, Rvalue::Use(_))
+                            {
                                 if let Rvalue::Use(src) = rval
                                     && let Ty::Class(src_id) = &locals[src.0 as usize]
                                     && src_id != dest_id
@@ -535,10 +545,15 @@ impl CGenerator {
                                     write!(&mut self.output, "({})(intptr_t)", c_dest_ty).unwrap();
                                 }
                             } else if matches!(rval, Rvalue::ListGet(_, _) | Rvalue::MapGet(_, _))
-                                || matches!(rval, Rvalue::BuiltinCall(name, _) if name == "pace_list_pop" || name == "pace_list_remove_at" || name.starts_with("pace_map_remove_"))
+                                || matches!(rval, Rvalue::BuiltinCall(name, _) if name == "pace_list_pop" || name == "pace_list_remove_at" || name.starts_with("pace_map_remove_") || name == "pace_map_bucket_key" || name == "pace_map_bucket_val")
                             {
                                 let c_dest_ty = self.emit_c_type(dest_ty);
-                                if Self::is_boxed_collection_ty(dest_ty) {
+                                if matches!(dest_ty, Ty::Float) {
+                                    self.output.push_str("pace_ptr_to_float(");
+                                    self.generate_rvalue(rval, locals, Some(dest_ty));
+                                    self.output.push_str(");\n");
+                                    continue;
+                                } else if Self::is_boxed_collection_ty(dest_ty) {
                                     write!(&mut self.output, "*({}*)", c_dest_ty).unwrap();
                                 } else if !c_dest_ty.contains('*') {
                                     write!(&mut self.output, "({})(intptr_t)", c_dest_ty).unwrap();
@@ -628,7 +643,11 @@ impl CGenerator {
                     .strip_prefix('"')
                     .and_then(|s| s.strip_suffix('"'))
                     .unwrap_or(val);
-                write!(&mut self.output, "pace_string_new(\"{}\")", unquoted).unwrap();
+                if let Some(&idx) = self.string_pool.get(unquoted) {
+                    write!(&mut self.output, "(&__pace_str_lit_{}.str)", idx).unwrap();
+                } else {
+                    write!(&mut self.output, "pace_string_new(\"{}\")", unquoted).unwrap();
+                }
             }
             Rvalue::BinaryOp(op, lhs, rhs) => {
                 if matches!(op, BinaryOp::NullCoalesce) {
@@ -955,7 +974,7 @@ impl CGenerator {
                         };
                         write!(
                             &mut self.output,
-                            "if (_{}.has_value) {{ {}{}(_{}.value); }} else {{ struct PaceString* __tmp_null = pace_string_new(\"null\"); pace_print_string{}(__tmp_null); pace_release(__tmp_null); }}",
+                            "if (_{}.has_value) {{ {}{}(_{}.value); }} else {{ pace_print_string{}(NULL); }}",
                             args[0].0, base_fn, suffix, args[0].0, suffix
                         )
                         .unwrap();

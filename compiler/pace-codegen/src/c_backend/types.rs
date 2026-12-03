@@ -4,7 +4,7 @@ use super::CGenerator;
 
 impl CGenerator {
     pub(super) fn is_boxed_collection_ty(ty: &Ty) -> bool {
-        matches!(ty, Ty::Struct(_) | Ty::Enum(_) | Ty::Float | Ty::Result(_, _))
+        matches!(ty, Ty::Struct(_) | Ty::Enum(_) | Ty::Result(_, _))
     }
 
     pub(super) fn is_freshly_boxed_in_collection(ty: &Ty) -> bool {
@@ -27,6 +27,8 @@ impl CGenerator {
         let c_ty = self.emit_c_type(ty);
         if c_ty.contains('*') {
             format!("(void*)_{}", local.0)
+        } else if matches!(ty, Ty::Float) {
+            format!("pace_float_to_ptr(_{})", local.0)
         } else if Self::is_boxed_collection_ty(ty) {
             format!(
                 "memcpy(pace_alloc(sizeof({}), NULL), &_{}, sizeof({}))",

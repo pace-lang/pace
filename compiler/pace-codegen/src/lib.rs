@@ -48,7 +48,9 @@ mod tests {
         assert!(code.contains("long long _0 = 0;"));
         assert!(code.contains("struct PaceString* _1 = NULL;"));
         assert!(code.contains("_0 = 42;"));
-        assert!(code.contains("_1 = pace_string_new(\"hello\");"));
+        assert!(code.contains("static PaceStaticString __pace_str_lit_0"));
+        assert!(code.contains("\"hello\""));
+        assert!(code.contains("_1 = (&__pace_str_lit_0.str);"));
         assert!(code.contains("pace_retain(_1);"));
     }
 
@@ -354,8 +356,8 @@ mod tests {
         assert!(code.contains("pace_list_push_take(_0,"));
         assert!(code.contains("pace_alloc(sizeof(long long), NULL)"));
         assert!(code.contains("pace_opt_int_from_boxed_ptr(pace_list_get(_0, _1))"));
-        assert!(code.contains("pace_map_new(16, 1, (void (*)(void*))pace_release)"));
-        assert!(code.contains("pace_map_set_str_take(_5, _6,"));
+        assert!(code.contains("pace_map_new(16, 1, NULL)"));
+        assert!(code.contains("pace_map_set_str(_5, _6, pace_float_to_ptr(_4))"));
     }
 
     #[test]
@@ -403,9 +405,9 @@ mod tests {
         let mut generator = CGenerator::new();
         let code = generator.generate(&program);
 
-        assert!(code.contains("pace_map_new(16, 2, (void (*)(void*))pace_release)"));
-        assert!(code.contains("pace_map_set_float_take(_0, _1,"));
-        assert!(code.contains("pace_opt_float_from_ptr(pace_map_get_float(_0, _1, NULL))"));
+        assert!(code.contains("pace_map_new(16, 2, NULL)"));
+        assert!(code.contains("pace_map_set_float(_0, _1, pace_float_to_ptr(_2))"));
+        assert!(code.contains("pace_opt_float_from_unboxed_ptr(pace_map_get_float(_0, _1, NULL))"));
     }
 
     #[test]
@@ -620,8 +622,8 @@ mod tests {
         let mut generator = CGenerator::new();
         let code = generator.generate(&program);
 
-        assert!(code.contains("pace_opt_float_from_ptr_take(pace_list_pop(_0))"));
-        assert!(code.contains("pace_release(__box);"));
+        assert!(code.contains("pace_opt_float_from_unboxed_ptr(pace_list_pop(_0))"));
+        assert!(code.contains("pace_ptr_to_float(pace_list_remove_at((void*)_0, _3))"));
     }
 
     #[test]

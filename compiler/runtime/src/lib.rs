@@ -125,6 +125,9 @@ pub extern "C" fn pace_retain(obj: *mut c_void) {
 
     unsafe {
         let header_ptr = (obj as *mut u8).sub(core::mem::size_of::<ArcHeader>()) as *mut ArcHeader;
+        if (*header_ptr).ref_count.load(Ordering::Relaxed) == usize::MAX {
+            return;
+        }
         (*header_ptr).ref_count.fetch_add(1, Ordering::Relaxed);
     }
 }
@@ -137,7 +140,9 @@ pub extern "C" fn pace_release(obj: *mut c_void) {
 
     unsafe {
         let header_ptr = (obj as *mut u8).sub(core::mem::size_of::<ArcHeader>()) as *mut ArcHeader;
-
+        if (*header_ptr).ref_count.load(Ordering::Relaxed) == usize::MAX {
+            return;
+        }
         if (*header_ptr).ref_count.fetch_sub(1, Ordering::Release) != 1 {
             return;
         }
@@ -232,34 +237,27 @@ pub struct PaceString {
     pub length: usize,
 }
 
-extern "C" fn string_deinit(obj: *mut c_void) {
+#[unsafe(no_mangle)]
+pub extern "C" fn pace_string_alloc(len: usize) -> *mut PaceString {
     unsafe {
-        let string_obj = obj as *mut PaceString;
-        let layout = Layout::from_size_align((*string_obj).length + 1, 1).unwrap();
-        dealloc((*string_obj).data as *mut u8, layout);
+        let total = core::mem::size_of::<PaceString>() + len + 1;
+        let obj_ptr = pace_alloc(total, None) as *mut PaceString;
+        let data_ptr =
+            (obj_ptr as *mut u8).add(core::mem::size_of::<PaceString>()) as *mut c_char;
+        *data_ptr.add(len) = 0;
+        (*obj_ptr).data = data_ptr;
+        (*obj_ptr).length = len;
+        obj_ptr
     }
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn pace_string_from_len(ptr: *const c_char, len: usize) -> *mut PaceString {
     unsafe {
-        let obj_ptr =
-            pace_alloc(core::mem::size_of::<PaceString>(), Some(string_deinit)) as *mut PaceString;
-
-        let layout = Layout::from_size_align(len + 1, 1).unwrap();
-        let data_ptr = alloc(layout) as *mut c_char;
-        if data_ptr.is_null() {
-            handle_alloc_error(layout);
-        }
-
+        let obj_ptr = pace_string_alloc(len);
         if len > 0 && !ptr.is_null() {
-            memcpy(data_ptr as *mut c_void, ptr as *const c_void, len);
+            memcpy((*obj_ptr).data as *mut c_void, ptr as *const c_void, len);
         }
-        *data_ptr.add(len) = 0;
-
-        (*obj_ptr).data = data_ptr;
-        (*obj_ptr).length = len;
-
         obj_ptr
     }
 }

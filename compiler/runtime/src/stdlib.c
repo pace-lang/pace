@@ -145,16 +145,11 @@ PaceResult pace_file_read_text(struct PaceString* path) {
         return (PaceResult){0, NULL, pace_string_new(strerror(err ? err : EINVAL))};
     }
     fseek(f, 0, SEEK_SET);
-    char* buf = (char*)malloc((size_t)sz + 1);
-    if (!buf) {
-        fclose(f);
-        return (PaceResult){0, NULL, pace_string_new(strerror(ENOMEM))};
-    }
-    size_t read_n = fread(buf, 1, (size_t)sz, f);
-    buf[read_n] = '\0';
+    struct PaceString* res = pace_string_alloc((size_t)sz);
+    size_t read_n = fread(res->data, 1, (size_t)sz, f);
+    res->data[read_n] = '\0';
+    res->length = read_n;
     fclose(f);
-    struct PaceString* res = pace_string_from_len(buf, read_n);
-    free(buf);
     return (PaceResult){1, res, NULL};
 }
 

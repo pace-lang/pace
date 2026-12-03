@@ -13,6 +13,7 @@ pub struct CGenerator {
     >,
     class_defs: std::collections::HashMap<pace_hir::HirId, Vec<pace_ty::ResolvedField>>,
     closure_env_deinits: std::collections::HashSet<String>,
+    string_pool: std::collections::HashMap<String, usize>,
 }
 
 impl Default for CGenerator {
@@ -28,23 +29,69 @@ impl CGenerator {
             enum_defs: std::collections::HashMap::new(),
             class_defs: std::collections::HashMap::new(),
             closure_env_deinits: std::collections::HashSet::new(),
+            string_pool: std::collections::HashMap::new(),
+        }
+    }
+
+    fn collect_string_literals(&mut self, program: &MirProgram) {
+        let mut ordered = Vec::new();
+        let mut scan_body = |body: &pace_mir::MirBody| {
+            for block in &body.blocks {
+                for stmt in &block.statements {
+                    if let pace_mir::Statement::Assign(
+                        _,
+                        pace_mir::Rvalue::Constant(pace_mir::Constant::String(val)),
+                    ) = stmt
+                    {
+                        let unquoted = val
+                            .strip_prefix('"')
+                            .and_then(|s| s.strip_suffix('"'))
+                            .unwrap_or(val)
+                            .to_string();
+                        if !self.string_pool.contains_key(&unquoted) {
+                            let idx = ordered.len();
+                            self.string_pool.insert(unquoted.clone(), idx);
+                            ordered.push(unquoted);
+                        }
+                    }
+                }
+            }
+        };
+        for func in &program.functions {
+            scan_body(&func.body);
+        }
+        scan_body(&program.main_body);
+
+        if !ordered.is_empty() {
+            self.output.push_str(
+                "typedef struct PaceStaticString { PaceArcHeader hdr; struct PaceString str; } PaceStaticString;\n",
+            );
+            for (idx, lit) in ordered.iter().enumerate() {
+                self.output.push_str(&format!(
+                    "static PaceStaticString __pace_str_lit_{} = {{ {{ SIZE_MAX, sizeof(struct PaceString), NULL }}, {{ (char*)\"{}\", sizeof(\"{}\") - 1 }} }};\n",
+                    idx, lit, lit
+                ));
+            }
+            self.output.push('\n');
         }
     }
 
     pub fn generate(&mut self, program: &MirProgram) -> String {
         self.closure_env_deinits.clear();
+        self.string_pool.clear();
         self.output.push_str("#include <stdio.h>\n");
         self.output.push_str("#include <stdlib.h>\n");
         self.output.push_str("#include <string.h>\n");
         self.output.push_str("#ifndef _WIN32\n");
         self.output.push_str("#include <pthread.h>\n");
         self.output.push_str("#endif\n");
-        self.output.push_str("#include <math.h>\n#include <stdio.h>\n#include \"pace_runtime.h\"\n\n#if defined(__GNUC__) || defined(__clang__)\n#define pace_retain(obj) pace_retain_fast(obj)\n#define pace_release(obj) pace_release_fast(obj)\n#endif\n\nstatic inline void* pace_retain_ptr(void* p) { if (p) pace_retain(p); return p; }\n\n");
+        self.output.push_str("#include <math.h>\n#include <stdio.h>\n#include \"pace_runtime.h\"\n\n#if defined(__GNUC__) || defined(__clang__)\n#define pace_retain(obj) pace_retain_fast(obj)\n#define pace_release(obj) pace_release_fast(obj)\n#endif\n\nstatic inline void* pace_retain_ptr(void* p) { if (p) pace_retain(p); return p; }\nstatic inline void* pace_float_to_ptr(double d) { uintptr_t u = 0; memcpy(&u, &d, sizeof(double)); return (void*)u; }\nstatic inline double pace_ptr_to_float(void* p) { double d = 0.0; uintptr_t u = (uintptr_t)p; memcpy(&d, &u, sizeof(double)); return d; }\n\n");
 
         self.output.push_str("typedef struct PaceClosure {\n");
         self.output.push_str("    void* func;\n");
         self.output.push_str("    void* env;\n");
         self.output.push_str("} PaceClosure;\n");
+        self.collect_string_literals(program);
         self.output.push_str("static inline void pace_closure_deinit(void* ptr) { PaceClosure* c = (PaceClosure*)ptr; pace_release(c->env); }\n");
         self.output.push_str("static inline void pace_box_rc_deinit(void* ptr) { pace_release(*(void**)ptr); }\n\n");
 
@@ -55,6 +102,7 @@ impl CGenerator {
         self.output.push_str("static inline PaceOptInt pace_opt_int_from_boxed_ptr(void* p) { return p ? (PaceOptInt){1, *(long long*)p} : (PaceOptInt){0, 0}; }\n");
         self.output.push_str("static inline PaceOptInt pace_opt_int_from_boxed_ptr_take(void* p) { PaceOptInt r = p ? (PaceOptInt){1, *(long long*)p} : (PaceOptInt){0, 0}; if (p) pace_release(p); return r; }\n");
         self.output.push_str("static inline PaceOptFloat pace_opt_float_from_ptr(void* p) { return p ? (PaceOptFloat){1, *(double*)p} : (PaceOptFloat){0, 0}; }\n");
+        self.output.push_str("static inline PaceOptFloat pace_opt_float_from_unboxed_ptr(void* p) { return p ? (PaceOptFloat){1, pace_ptr_to_float(p)} : (PaceOptFloat){0, 0}; }\n");
         self.output.push_str("static inline PaceOptFloat pace_opt_float_from_ptr_take(void* p) { PaceOptFloat r = p ? (PaceOptFloat){1, *(double*)p} : (PaceOptFloat){0, 0}; if (p) pace_release(p); return r; }\n");
         self.output.push_str("static inline PaceOptBool pace_opt_bool_from_ptr(void* p) { return p ? (PaceOptBool){1, (long long)(intptr_t)p} : (PaceOptBool){0, 0}; }\n");
         self.output.push_str("static inline PaceOptBool pace_opt_bool_from_boxed_ptr(void* p) { return p ? (PaceOptBool){1, *(long long*)p} : (PaceOptBool){0, 0}; }\n");

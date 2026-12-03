@@ -20,13 +20,26 @@ typedef struct PaceMap {
     void (*val_deinit)(void*);
 } PaceMap;
 
+static inline void* pace_map_float_to_ptr(double d) {
+    uintptr_t u = 0;
+    memcpy(&u, &d, sizeof(double));
+    return (void*)u;
+}
+
+static inline double pace_map_ptr_to_float(void* p) {
+    double d = 0.0;
+    uintptr_t u = (uintptr_t)p;
+    memcpy(&d, &u, sizeof(double));
+    return d;
+}
+
 static void pace_map_deinit(void* obj) {
     if (!obj) return;
     PaceMap* map = (PaceMap*)obj;
     if (map->entries) {
         for (size_t i = 0; i < map->capacity; i++) {
             if (map->entries[i].state == MAP_STATE_OCCUPIED) {
-                if (map->key_is_string != 0 && map->entries[i].key) {
+                if (map->key_is_string == 1 && map->entries[i].key) {
                     pace_release(map->entries[i].key);
                 }
                 if (map->val_deinit && map->entries[i].val) {
@@ -88,7 +101,8 @@ PaceMap* pace_map_new(size_t capacity, int key_is_string, void (*val_deinit)(voi
 void pace_map_set_int(PaceMap* map, int64_t key, void* val) {
     if (!map) return;
     if ((map->count + map->tombstones + 1) * 10 >= map->capacity * 7) {
-        pace_map_resize(map, map->capacity * 2);
+        size_t new_cap = (map->count * 2 < map->capacity) ? map->capacity : map->capacity * 2;
+        pace_map_resize(map, new_cap);
     }
 
     uint64_t h = hash_int(key);
@@ -178,7 +192,8 @@ void* pace_map_remove_int(PaceMap* map, int64_t key) {
 void pace_map_set_float(PaceMap* map, double key, void* val) {
     if (!map) return;
     if ((map->count + map->tombstones + 1) * 10 >= map->capacity * 7) {
-        pace_map_resize(map, map->capacity * 2);
+        size_t new_cap = (map->count * 2 < map->capacity) ? map->capacity : map->capacity * 2;
+        pace_map_resize(map, new_cap);
     }
 
     if (key == 0.0) key = 0.0;
@@ -194,11 +209,9 @@ void pace_map_set_float(PaceMap* map, double key, void* val) {
             if (first_tombstone != -1) {
                 map->tombstones--;
             }
-            double* boxed_key = (double*)pace_alloc(sizeof(double), NULL);
-            *boxed_key = key;
             if (map->val_deinit && val) pace_retain(val);
             map->entries[target_idx].hash = h;
-            map->entries[target_idx].key = boxed_key;
+            map->entries[target_idx].key = pace_map_float_to_ptr(key);
             map->entries[target_idx].val = val;
             map->entries[target_idx].state = MAP_STATE_OCCUPIED;
             map->count++;
@@ -207,7 +220,7 @@ void pace_map_set_float(PaceMap* map, double key, void* val) {
             if (first_tombstone == -1) {
                 first_tombstone = (int64_t)idx;
             }
-        } else if (e->state == MAP_STATE_OCCUPIED && e->hash == h && e->key && *(double*)e->key == key) {
+        } else if (e->state == MAP_STATE_OCCUPIED && e->hash == h && pace_map_ptr_to_float(e->key) == key) {
             void* old = e->val;
             if (map->val_deinit && val) pace_retain(val);
             e->val = val;
@@ -234,7 +247,7 @@ void* pace_map_get_float(PaceMap* map, double key, int* found) {
             if (found) *found = 0;
             return NULL;
         }
-        if (e->state == MAP_STATE_OCCUPIED && e->hash == h && e->key && *(double*)e->key == key) {
+        if (e->state == MAP_STATE_OCCUPIED && e->hash == h && pace_map_ptr_to_float(e->key) == key) {
             if (found) *found = 1;
             return e->val;
         }
@@ -258,12 +271,9 @@ void* pace_map_remove_float(PaceMap* map, double key) {
     while (1) {
         PaceMapEntry* e = &map->entries[idx];
         if (e->state == MAP_STATE_EMPTY) return NULL;
-        if (e->state == MAP_STATE_OCCUPIED && e->hash == h && e->key && *(double*)e->key == key) {
+        if (e->state == MAP_STATE_OCCUPIED && e->hash == h && pace_map_ptr_to_float(e->key) == key) {
             e->state = MAP_STATE_TOMBSTONE;
-            if (e->key) {
-                pace_release(e->key);
-                e->key = NULL;
-            }
+            e->key = NULL;
             void* removed = e->val;
             e->val = NULL;
             map->count--;
@@ -277,7 +287,8 @@ void* pace_map_remove_float(PaceMap* map, double key) {
 void pace_map_set_str(PaceMap* map, struct PaceString* key, void* val) {
     if (!map || !key) return;
     if ((map->count + map->tombstones + 1) * 10 >= map->capacity * 7) {
-        pace_map_resize(map, map->capacity * 2);
+        size_t new_cap = (map->count * 2 < map->capacity) ? map->capacity : map->capacity * 2;
+        pace_map_resize(map, new_cap);
     }
 
     uint64_t h = hash_str(key);
@@ -376,7 +387,7 @@ void pace_map_clear(PaceMap* map) {
     if (!map) return;
     for (size_t i = 0; i < map->capacity; i++) {
         if (map->entries[i].state == MAP_STATE_OCCUPIED) {
-            if (map->key_is_string != 0 && map->entries[i].key) {
+            if (map->key_is_string == 1 && map->entries[i].key) {
                 pace_release(map->entries[i].key);
             }
             if (map->val_deinit && map->entries[i].val) {
@@ -392,7 +403,7 @@ void pace_map_clear(PaceMap* map) {
 
 PaceList* pace_map_keys(PaceMap* map) {
     if (!map) return pace_list_new(4, NULL);
-    void (*deinit)(void*) = (map->key_is_string != 0) ? pace_release : NULL;
+    void (*deinit)(void*) = (map->key_is_string == 1) ? pace_release : NULL;
     PaceList* out = pace_list_new(map->count < 4 ? 4 : map->count, deinit);
     for (size_t i = 0; i < map->capacity; i++) {
         if (map->entries[i].state == MAP_STATE_OCCUPIED) {
@@ -411,5 +422,24 @@ PaceList* pace_map_values(PaceMap* map) {
         }
     }
     return out;
+}
+
+int64_t pace_map_capacity(PaceMap* map) {
+    return map ? (int64_t)map->capacity : 0;
+}
+
+int pace_map_bucket_occupied(PaceMap* map, int64_t idx) {
+    if (!map || idx < 0 || (size_t)idx >= map->capacity) return 0;
+    return map->entries[(size_t)idx].state == MAP_STATE_OCCUPIED;
+}
+
+void* pace_map_bucket_key(PaceMap* map, int64_t idx) {
+    if (!map || idx < 0 || (size_t)idx >= map->capacity) return NULL;
+    return map->entries[(size_t)idx].key;
+}
+
+void* pace_map_bucket_val(PaceMap* map, int64_t idx) {
+    if (!map || idx < 0 || (size_t)idx >= map->capacity) return NULL;
+    return map->entries[(size_t)idx].val;
 }
 

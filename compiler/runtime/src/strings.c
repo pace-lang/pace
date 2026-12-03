@@ -102,27 +102,19 @@ struct PaceString* pace_string_slice(struct PaceString* s, int64_t start, int64_
 
 struct PaceString* pace_string_to_lower(struct PaceString* s) {
     if (!s) return pace_string_new("");
-    char* buf = (char*)malloc(s->length + 1);
-    if (!buf) pace_panic("Fatal error: out of memory in pace_string_to_lower");
+    struct PaceString* res = pace_string_alloc(s->length);
     for (size_t i = 0; i < s->length; i++) {
-        buf[i] = (char)tolower((unsigned char)s->data[i]);
+        res->data[i] = (char)tolower((unsigned char)s->data[i]);
     }
-    buf[s->length] = '\0';
-    struct PaceString* res = pace_string_new(buf);
-    free(buf);
     return res;
 }
 
 struct PaceString* pace_string_to_upper(struct PaceString* s) {
     if (!s) return pace_string_new("");
-    char* buf = (char*)malloc(s->length + 1);
-    if (!buf) pace_panic("Fatal error: out of memory in pace_string_to_upper");
+    struct PaceString* res = pace_string_alloc(s->length);
     for (size_t i = 0; i < s->length; i++) {
-        buf[i] = (char)toupper((unsigned char)s->data[i]);
+        res->data[i] = (char)toupper((unsigned char)s->data[i]);
     }
-    buf[s->length] = '\0';
-    struct PaceString* res = pace_string_new(buf);
-    free(buf);
     return res;
 }
 
@@ -139,10 +131,9 @@ struct PaceString* pace_string_replace(struct PaceString* s, struct PaceString* 
     if (count == 0) return pace_string_from_slice(s->data, s->length);
 
     size_t new_len = s->length + count * (to->length - from->length);
-    char* buf = (char*)malloc(new_len + 1);
-    if (!buf) pace_panic("Fatal error: out of memory in pace_string_replace");
+    struct PaceString* res = pace_string_alloc(new_len);
 
-    char* dst = buf;
+    char* dst = res->data;
     p = s->data;
     const char* hit;
     while ((hit = strstr(p, from->data)) != NULL) {
@@ -159,8 +150,6 @@ struct PaceString* pace_string_replace(struct PaceString* s, struct PaceString* 
     memcpy(dst, p, tail);
     dst[tail] = '\0';
 
-    struct PaceString* res = pace_string_new(buf);
-    free(buf);
     return res;
 }
 

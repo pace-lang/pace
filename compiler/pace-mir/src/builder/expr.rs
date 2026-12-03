@@ -1395,15 +1395,13 @@ impl<'a> MirBuilder<'a> {
                                 }
                                 "forEach" => {
                                     let fn_local = self.build_expr(&args[0].expr);
-                                    let keys_list = self.new_local(Ty::List(k_ty.clone()));
+                                    let cap_local = self.new_local(Ty::Int);
                                     self.push_stmt(Statement::Assign(
-                                        Lvalue::Local(keys_list),
-                                        Rvalue::BuiltinCall("pace_map_keys".to_string(), vec![obj_local]),
-                                    ));
-                                    let len_local = self.new_local(Ty::Int);
-                                    self.push_stmt(Statement::Assign(
-                                        Lvalue::Local(len_local),
-                                        Rvalue::BuiltinCall("pace_list_len".to_string(), vec![keys_list]),
+                                        Lvalue::Local(cap_local),
+                                        Rvalue::BuiltinCall(
+                                            "pace_map_capacity".to_string(),
+                                            vec![obj_local],
+                                        ),
                                     ));
                                     let idx_local = self.new_local(Ty::Int);
                                     self.push_stmt(Statement::Assign(
@@ -1416,7 +1414,9 @@ impl<'a> MirBuilder<'a> {
                                         Rvalue::Constant(Constant::Int("1".to_string())),
                                     ));
                                     let cond_bb = self.new_block();
+                                    let check_bb = self.new_block();
                                     let body_bb = self.new_block();
+                                    let step_bb = self.new_block();
                                     let done_bb = self.new_block();
                                     self.blocks[self.current_block.0 as usize].terminator =
                                         Some(Terminator::Goto(cond_bb));
@@ -1424,25 +1424,46 @@ impl<'a> MirBuilder<'a> {
                                     let cond = self.new_local(Ty::Bool);
                                     self.push_stmt(Statement::Assign(
                                         Lvalue::Local(cond),
-                                        Rvalue::BinaryOp(pace_ast::BinaryOp::Lt, idx_local, len_local),
+                                        Rvalue::BinaryOp(pace_ast::BinaryOp::Lt, idx_local, cap_local),
                                     ));
                                     self.blocks[self.current_block.0 as usize].terminator =
                                         Some(Terminator::Branch {
                                             cond,
-                                            then_block: body_bb,
+                                            then_block: check_bb,
                                             else_block: done_bb,
+                                        });
+                                    self.current_block = check_bb;
+                                    let occ = self.new_local(Ty::Bool);
+                                    self.push_stmt(Statement::Assign(
+                                        Lvalue::Local(occ),
+                                        Rvalue::BuiltinCall(
+                                            "pace_map_bucket_occupied".to_string(),
+                                            vec![obj_local, idx_local],
+                                        ),
+                                    ));
+                                    self.blocks[self.current_block.0 as usize].terminator =
+                                        Some(Terminator::Branch {
+                                            cond: occ,
+                                            then_block: body_bb,
+                                            else_block: step_bb,
                                         });
                                     self.current_block = body_bb;
                                     let k_local = self.new_local(*k_ty.clone());
                                     self.push_stmt(Statement::Assign(
                                         Lvalue::Local(k_local),
-                                        Rvalue::ListGet(keys_list, idx_local),
+                                        Rvalue::BuiltinCall(
+                                            "pace_map_bucket_key".to_string(),
+                                            vec![obj_local, idx_local],
+                                        ),
                                     ));
                                     self.retain_if_rc(k_local);
                                     let v_local = self.new_local(*v_ty.clone());
                                     self.push_stmt(Statement::Assign(
                                         Lvalue::Local(v_local),
-                                        Rvalue::MapGet(obj_local, k_local),
+                                        Rvalue::BuiltinCall(
+                                            "pace_map_bucket_val".to_string(),
+                                            vec![obj_local, idx_local],
+                                        ),
                                     ));
                                     self.retain_if_rc(v_local);
                                     let dummy = self.new_local(Ty::Void);
@@ -1452,6 +1473,9 @@ impl<'a> MirBuilder<'a> {
                                     ));
                                     self.release_and_zero_if_rc(v_local);
                                     self.release_and_zero_if_rc(k_local);
+                                    self.blocks[self.current_block.0 as usize].terminator =
+                                        Some(Terminator::Goto(step_bb));
+                                    self.current_block = step_bb;
                                     self.push_stmt(Statement::Assign(
                                         Lvalue::Local(idx_local),
                                         Rvalue::BinaryOp(pace_ast::BinaryOp::Add, idx_local, one_local),
