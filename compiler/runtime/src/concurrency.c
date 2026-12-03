@@ -1,18 +1,101 @@
 #define _XOPEN_SOURCE 600
-#ifndef _WIN32
-#include <stdlib.h>
 #include <stdio.h>
-#include <pthread.h>
-#include <ucontext.h>
-#include <time.h>
-#include <unistd.h>
+#include <stdlib.h>
 #include "../pace_runtime.h"
 
 #define FIBER_STACK_SIZE (64 * 1024)
 
+#ifndef _WIN32
+#include <pthread.h>
+#include <ucontext.h>
+#include <time.h>
+#include <unistd.h>
+
+#define PACE_THREAD_LOCAL __thread
+
+static pthread_mutex_t all_fibers_mutex = PTHREAD_MUTEX_INITIALIZER;
+
+static inline void lock_all_fibers(void) {
+    pthread_mutex_lock(&all_fibers_mutex);
+}
+
+static inline void unlock_all_fibers(void) {
+    pthread_mutex_unlock(&all_fibers_mutex);
+}
+
+static long long current_time_ms(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+}
+
+static inline void platform_sleep_ms(long long ms) {
+    if (ms > 0) {
+        usleep((useconds_t)(ms * 1000));
+    }
+}
+
+static inline void platform_idle_pause(void) {
+    usleep(500);
+}
+
+#else // _WIN32
+
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+
+#ifdef _MSC_VER
+#define PACE_THREAD_LOCAL __declspec(thread)
+#else
+#define PACE_THREAD_LOCAL __thread
+#endif
+
+static CRITICAL_SECTION all_fibers_cs;
+static int all_fibers_cs_init = 0;
+
+static void ensure_fibers_cs(void) {
+    if (!all_fibers_cs_init) {
+        InitializeCriticalSection(&all_fibers_cs);
+        all_fibers_cs_init = 1;
+    }
+}
+
+static inline void lock_all_fibers(void) {
+    ensure_fibers_cs();
+    EnterCriticalSection(&all_fibers_cs);
+}
+
+static inline void unlock_all_fibers(void) {
+    LeaveCriticalSection(&all_fibers_cs);
+}
+
+static long long current_time_ms(void) {
+    return (long long)GetTickCount64();
+}
+
+static inline void platform_sleep_ms(long long ms) {
+    if (ms > 0) {
+        Sleep((DWORD)ms);
+    }
+}
+
+static inline void platform_idle_pause(void) {
+    Sleep(1);
+}
+
+#endif // _WIN32
+
 typedef struct PaceFiber {
+#ifndef _WIN32
     ucontext_t* ctx;
     void* stack;
+#else
+    LPVOID win_fiber;
+    void (*func)(void*);
+    void* arg;
+    long long sleep_ms;
+    int is_sleep;
+#endif
     volatile int is_done;
     void* result;
     struct PaceFiber* waiting_on;
@@ -21,57 +104,96 @@ typedef struct PaceFiber {
     struct PaceFiber* all_next;
 } PaceFiber;
 
-static PaceFiber* all_fibers_head = NULL;
-static pthread_mutex_t all_fibers_mutex = PTHREAD_MUTEX_INITIALIZER;
-
-static void register_fiber(PaceFiber* fiber) {
-    fiber->awaited = 0;
-    fiber->all_next = NULL;
-    pthread_mutex_lock(&all_fibers_mutex);
-    fiber->all_next = all_fibers_head;
-    all_fibers_head = fiber;
-    pthread_mutex_unlock(&all_fibers_mutex);
-}
-
-static void cleanup_all_fibers(void) {
-    pthread_mutex_lock(&all_fibers_mutex);
-    PaceFiber* curr = all_fibers_head;
-    while (curr) {
-        PaceFiber* next = curr->all_next;
-        if (curr->stack) {
-            mi_free(curr->stack);
-            curr->stack = NULL;
-        }
-        if (curr->ctx) {
-            mi_free(curr->ctx);
-            curr->ctx = NULL;
-        }
-        mi_free(curr);
-        curr = next;
-    }
-    all_fibers_head = NULL;
-    pthread_mutex_unlock(&all_fibers_mutex);
-}
-
 typedef struct SleepEntry {
     PaceFiber* fiber;
     long long wakeup_time_ms;
     struct SleepEntry* next;
 } SleepEntry;
 
-static __thread PaceFiber* current_fiber = NULL;
+static PaceFiber* all_fibers_head = NULL;
+static PACE_THREAD_LOCAL PaceFiber* current_fiber = NULL;
 static PaceFiber* ready_queue_head = NULL;
 static PaceFiber* ready_queue_tail = NULL;
 static SleepEntry* sleep_queue = NULL;
-static ucontext_t main_loop_ctx;
 
-static long long current_time_ms(void) {
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    return (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+#ifndef _WIN32
+static ucontext_t main_loop_ctx;
+#else
+static LPVOID main_loop_fiber = NULL;
+
+static void ensure_main_fiber(void) {
+    if (!main_loop_fiber) {
+        main_loop_fiber = ConvertThreadToFiber(NULL);
+        if (!main_loop_fiber) {
+            main_loop_fiber = GetCurrentFiber();
+        }
+    }
+}
+#endif
+
+static void* pace_xmalloc(size_t size) {
+    void* ptr = mi_malloc(size);
+    if (!ptr) {
+        fprintf(stderr, "Fatal error: out of memory in concurrency runtime\n");
+        abort();
+    }
+    return ptr;
 }
 
-// Queue management
+static PaceFiber* alloc_fiber_base(void) {
+    PaceFiber* fiber = (PaceFiber*)pace_xmalloc(sizeof(PaceFiber));
+    fiber->is_done = 0;
+    fiber->result = NULL;
+    fiber->waiting_on = NULL;
+    fiber->next = NULL;
+    fiber->awaited = 0;
+    fiber->all_next = NULL;
+    return fiber;
+}
+
+static void register_fiber(PaceFiber* fiber) {
+    fiber->awaited = 0;
+    fiber->all_next = NULL;
+    lock_all_fibers();
+    fiber->all_next = all_fibers_head;
+    all_fibers_head = fiber;
+    unlock_all_fibers();
+}
+
+static void platform_free_fiber_ctx(PaceFiber* fiber) {
+#ifndef _WIN32
+    if (fiber->stack) {
+        mi_free(fiber->stack);
+        fiber->stack = NULL;
+    }
+    if (fiber->ctx) {
+        mi_free(fiber->ctx);
+        fiber->ctx = NULL;
+    }
+#else
+    if (fiber->win_fiber) {
+        DeleteFiber(fiber->win_fiber);
+        fiber->win_fiber = NULL;
+    }
+#endif
+}
+
+static void cleanup_all_fibers(void) {
+#ifdef _WIN32
+    if (!all_fibers_cs_init) return;
+#endif
+    lock_all_fibers();
+    PaceFiber* curr = all_fibers_head;
+    while (curr) {
+        PaceFiber* next = curr->all_next;
+        platform_free_fiber_ctx(curr);
+        mi_free(curr);
+        curr = next;
+    }
+    all_fibers_head = NULL;
+    unlock_all_fibers();
+}
+
 static void enqueue_fiber(PaceFiber* fiber) {
     fiber->next = NULL;
     if (ready_queue_tail) {
@@ -90,49 +212,22 @@ static PaceFiber* dequeue_fiber(void) {
     return f;
 }
 
-void pace_event_loop_init(void) {
-    ready_queue_head = NULL;
-    ready_queue_tail = NULL;
-    sleep_queue = NULL;
-    current_fiber = NULL;
-}
+static void insert_sleep_entry(PaceFiber* fiber, long long ms) {
+    SleepEntry* entry = (SleepEntry*)pace_xmalloc(sizeof(SleepEntry));
+    entry->fiber = fiber;
+    entry->wakeup_time_ms = current_time_ms() + ms;
 
-// Trampoline to run fiber func
-static void fiber_trampoline(void (*func)(void*), void* arg, PaceFiber* fiber) {
-    func(arg);
-    fiber->is_done = 1;
-    // Switch back to the main loop context when done
-    setcontext(&main_loop_ctx);
-}
-
-static void* pace_xmalloc(size_t size) {
-    void* ptr = mi_malloc(size);
-    if (!ptr) {
-        fprintf(stderr, "Fatal error: out of memory in concurrency runtime\n");
-        abort();
+    if (!sleep_queue || sleep_queue->wakeup_time_ms >= entry->wakeup_time_ms) {
+        entry->next = sleep_queue;
+        sleep_queue = entry;
+    } else {
+        SleepEntry* curr = sleep_queue;
+        while (curr->next && curr->next->wakeup_time_ms < entry->wakeup_time_ms) {
+            curr = curr->next;
+        }
+        entry->next = curr->next;
+        curr->next = entry;
     }
-    return ptr;
-}
-
-void* pace_spawn_fiber(void (*func)(void*), void* arg) {
-    PaceFiber* fiber = (PaceFiber*)pace_xmalloc(sizeof(PaceFiber));
-    fiber->ctx = (ucontext_t*)pace_xmalloc(sizeof(ucontext_t));
-    fiber->stack = pace_xmalloc(FIBER_STACK_SIZE);
-    fiber->is_done = 0;
-    fiber->result = NULL;
-    fiber->waiting_on = NULL;
-    fiber->next = NULL;
-    register_fiber(fiber);
-
-    getcontext(fiber->ctx);
-    fiber->ctx->uc_stack.ss_sp = fiber->stack;
-    fiber->ctx->uc_stack.ss_size = FIBER_STACK_SIZE;
-    fiber->ctx->uc_link = &main_loop_ctx;
-    
-    makecontext(fiber->ctx, (void (*)())fiber_trampoline, 3, func, arg, fiber);
-
-    enqueue_fiber(fiber);
-    return fiber;
 }
 
 static void pace_check_sleep_queue(void) {
@@ -158,36 +253,80 @@ static void pace_check_sleep_queue(void) {
     }
 }
 
+static inline int platform_can_run_fiber(PaceFiber* f) {
+#ifndef _WIN32
+    return f && f->ctx;
+#else
+    return f && f->win_fiber;
+#endif
+}
+
+static inline void platform_switch_to_fiber(PaceFiber* f) {
+#ifndef _WIN32
+    swapcontext(&main_loop_ctx, f->ctx);
+#else
+    SwitchToFiber(f->win_fiber);
+#endif
+}
+
+static inline int platform_can_yield_current(void) {
+#ifndef _WIN32
+    return current_fiber && current_fiber->ctx;
+#else
+    return current_fiber != NULL;
+#endif
+}
+
+static inline void platform_yield_to_main(void) {
+#ifndef _WIN32
+    swapcontext(current_fiber->ctx, &main_loop_ctx);
+#else
+    SwitchToFiber(main_loop_fiber);
+#endif
+}
+
+void pace_event_loop_init(void) {
+    ready_queue_head = NULL;
+    ready_queue_tail = NULL;
+    sleep_queue = NULL;
+    current_fiber = NULL;
+#ifdef _WIN32
+    ensure_fibers_cs();
+    ensure_main_fiber();
+#endif
+}
+
 void* pace_await_fiber(void* fiber_ptr) {
     if (!fiber_ptr) return NULL;
+#ifdef _WIN32
+    ensure_main_fiber();
+#endif
     PaceFiber* target = (PaceFiber*)fiber_ptr;
-    
+
     if (target->awaited) {
         return target->result;
     }
 
     if (!target->is_done) {
-        if (current_fiber && current_fiber->ctx) {
+        if (platform_can_yield_current()) {
             current_fiber->waiting_on = target;
-            // Save current fiber state and switch back to main loop
-            swapcontext(current_fiber->ctx, &main_loop_ctx);
+            platform_yield_to_main();
         } else {
-            // If called from main thread
             while (!target->is_done) {
                 pace_check_sleep_queue();
                 PaceFiber* next_f = dequeue_fiber();
-                if (next_f && next_f->ctx) {
+                if (platform_can_run_fiber(next_f)) {
                     if (next_f->waiting_on && next_f->waiting_on != (void*)1 && !next_f->waiting_on->is_done) {
                         enqueue_fiber(next_f);
                         if (ready_queue_head == next_f) {
-                            usleep(500);
+                            platform_idle_pause();
                         }
                         continue;
                     } else {
                         next_f->waiting_on = NULL;
                     }
                     current_fiber = next_f;
-                    swapcontext(&main_loop_ctx, next_f->ctx);
+                    platform_switch_to_fiber(next_f);
                     current_fiber = NULL;
                     if (!next_f->is_done && next_f->waiting_on != (void*)1) {
                         enqueue_fiber(next_f);
@@ -196,38 +335,34 @@ void* pace_await_fiber(void* fiber_ptr) {
                     long long now = current_time_ms();
                     long long sleep_time = sleep_queue->wakeup_time_ms - now;
                     if (sleep_time > 0) {
-                        usleep(sleep_time > 10 ? 10 * 1000 : sleep_time * 1000);
+                        platform_sleep_ms(sleep_time > 10 ? 10 : sleep_time);
                     }
                 } else {
-                    usleep(500);
+                    platform_idle_pause();
                 }
             }
         }
     }
-    
+
     void* result = target->result;
     target->awaited = 1;
-    if (target->stack) {
-        mi_free(target->stack);
-        target->stack = NULL;
-    }
-    if (target->ctx) {
-        mi_free(target->ctx);
-        target->ctx = NULL;
-    }
+    platform_free_fiber_ctx(target);
     return result;
 }
 
 void pace_event_loop_run(void) {
+#ifdef _WIN32
+    ensure_main_fiber();
+#endif
     while (ready_queue_head || sleep_queue) {
         pace_check_sleep_queue();
-        
+
         PaceFiber* f = dequeue_fiber();
         if (f) {
             if (f->waiting_on && f->waiting_on != (void*)1 && !f->waiting_on->is_done) {
                 enqueue_fiber(f);
                 if (ready_queue_head == f) {
-                    usleep(500);
+                    platform_idle_pause();
                 }
                 continue;
             } else {
@@ -235,7 +370,7 @@ void pace_event_loop_run(void) {
             }
 
             current_fiber = f;
-            swapcontext(&main_loop_ctx, f->ctx);
+            platform_switch_to_fiber(f);
             current_fiber = NULL;
 
             if (!f->is_done && f->waiting_on != (void*)1) {
@@ -245,7 +380,7 @@ void pace_event_loop_run(void) {
             long long now = current_time_ms();
             long long sleep_time = sleep_queue->wakeup_time_ms - now;
             if (sleep_time > 0) {
-                usleep(sleep_time * 1000);
+                platform_sleep_ms(sleep_time);
             }
         }
     }
@@ -264,52 +399,57 @@ void pace_fiber_set_current_result(void* result) {
     }
 }
 
+#ifndef _WIN32
+
+// Trampoline to run fiber func
+static void fiber_trampoline(void (*func)(void*), void* arg, PaceFiber* fiber) {
+    func(arg);
+    fiber->is_done = 1;
+    setcontext(&main_loop_ctx);
+}
+
 static void fiber_sleep_trampoline(void* arg) {
     long long ms = (long long)arg;
-    
-    SleepEntry* entry = (SleepEntry*)mi_malloc(sizeof(SleepEntry));
-    entry->fiber = current_fiber;
-    entry->wakeup_time_ms = current_time_ms() + ms;
-    
-    // insert sorted by wakeup time
-    if (!sleep_queue || sleep_queue->wakeup_time_ms >= entry->wakeup_time_ms) {
-        entry->next = sleep_queue;
-        sleep_queue = entry;
-    } else {
-        SleepEntry* curr = sleep_queue;
-        while (curr->next && curr->next->wakeup_time_ms < entry->wakeup_time_ms) {
-            curr = curr->next;
-        }
-        entry->next = curr->next;
-        curr->next = entry;
-    }
-    
+    insert_sleep_entry(current_fiber, ms);
+
     // Prevent event loop from immediately re-enqueueing this fiber
-    current_fiber->waiting_on = (void*)1; 
-    
+    current_fiber->waiting_on = (void*)1;
     swapcontext(current_fiber->ctx, &main_loop_ctx);
-    
+
     // Woken up
     current_fiber->waiting_on = NULL;
     current_fiber->is_done = 1;
     setcontext(&main_loop_ctx);
 }
 
-void* pace_sleep(long long ms) {
-    PaceFiber* fiber = (PaceFiber*)pace_xmalloc(sizeof(PaceFiber));
+void* pace_spawn_fiber(void (*func)(void*), void* arg) {
+    PaceFiber* fiber = alloc_fiber_base();
     fiber->ctx = (ucontext_t*)pace_xmalloc(sizeof(ucontext_t));
     fiber->stack = pace_xmalloc(FIBER_STACK_SIZE);
-    fiber->is_done = 0;
-    fiber->result = NULL;
-    fiber->waiting_on = NULL;
-    fiber->next = NULL;
     register_fiber(fiber);
 
     getcontext(fiber->ctx);
     fiber->ctx->uc_stack.ss_sp = fiber->stack;
     fiber->ctx->uc_stack.ss_size = FIBER_STACK_SIZE;
     fiber->ctx->uc_link = &main_loop_ctx;
-    
+
+    makecontext(fiber->ctx, (void (*)())fiber_trampoline, 3, func, arg, fiber);
+
+    enqueue_fiber(fiber);
+    return fiber;
+}
+
+void* pace_sleep(long long ms) {
+    PaceFiber* fiber = alloc_fiber_base();
+    fiber->ctx = (ucontext_t*)pace_xmalloc(sizeof(ucontext_t));
+    fiber->stack = pace_xmalloc(FIBER_STACK_SIZE);
+    register_fiber(fiber);
+
+    getcontext(fiber->ctx);
+    fiber->ctx->uc_stack.ss_sp = fiber->stack;
+    fiber->ctx->uc_stack.ss_size = FIBER_STACK_SIZE;
+    fiber->ctx->uc_link = &main_loop_ctx;
+
     makecontext(fiber->ctx, (void (*)())fiber_sleep_trampoline, 1, (void*)ms);
 
     enqueue_fiber(fiber);
@@ -337,21 +477,21 @@ static void* worker_thread_main(void* arg) {
         while (!task_queue_head && !pool_shutdown) {
             pthread_cond_wait(&queue_cond, &queue_mutex);
         }
-        
+
         if (pool_shutdown && !task_queue_head) {
             pthread_mutex_unlock(&queue_mutex);
             break;
         }
-        
+
         ThreadTask* task = task_queue_head;
         task_queue_head = task->next;
         if (!task_queue_head) task_queue_tail = NULL;
         pthread_mutex_unlock(&queue_mutex);
-        
+
         if (task) {
             struct PaceActorBase* actor = task->actor;
             mi_free(task);
-            
+
             while (1) {
                 pthread_mutex_lock(&actor->mailbox_mutex);
                 struct PaceActorMessage* batch = actor->mailbox_head;
@@ -445,13 +585,9 @@ static void pace_enqueue_actor_msg(
 void* pace_send_actor_message(void* actor_ptr, void (*func)(void*), void* arg) {
     struct PaceActorBase* actor = (struct PaceActorBase*)actor_ptr;
 
-    PaceFiber* future = (PaceFiber*)pace_xmalloc(sizeof(PaceFiber));
+    PaceFiber* future = alloc_fiber_base();
     future->ctx = NULL;
     future->stack = NULL;
-    future->is_done = 0;
-    future->result = NULL;
-    future->waiting_on = NULL;
-    future->next = NULL;
     register_fiber(future);
 
     pace_enqueue_actor_msg(actor, func, arg, future);
@@ -468,179 +604,25 @@ void pace_thread_pool_shutdown(void) {
         pool_shutdown = 1;
         pthread_cond_broadcast(&queue_cond);
         pthread_mutex_unlock(&queue_mutex);
-        
+
         for (size_t i = 0; i < worker_count; i++) {
             pthread_join(worker_threads[i], NULL);
         }
-        
+
         mi_free(worker_threads);
         worker_threads = NULL;
         worker_count = 0;
     }
-    
+
     cleanup_all_fibers();
 }
 
-
 #else // _WIN32
-
-#define WIN32_LEAN_AND_MEAN
-#include <windows.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include "../pace_runtime.h"
-
-#define FIBER_STACK_SIZE (64 * 1024)
-
-typedef struct PaceFiber {
-    LPVOID win_fiber;
-    void (*func)(void*);
-    void* arg;
-    long long sleep_ms;
-    int is_sleep;
-    volatile int is_done;
-    void* result;
-    struct PaceFiber* waiting_on;
-    struct PaceFiber* next;
-    int awaited;
-    struct PaceFiber* all_next;
-} PaceFiber;
-
-typedef struct SleepEntry {
-    PaceFiber* fiber;
-    long long wakeup_time_ms;
-    struct SleepEntry* next;
-} SleepEntry;
-
-static PaceFiber* all_fibers_head = NULL;
-static CRITICAL_SECTION all_fibers_cs;
-static int all_fibers_cs_init = 0;
-
-#ifdef _MSC_VER
-static __declspec(thread) PaceFiber* current_fiber = NULL;
-#else
-static __thread PaceFiber* current_fiber = NULL;
-#endif
-
-static PaceFiber* ready_queue_head = NULL;
-static PaceFiber* ready_queue_tail = NULL;
-static SleepEntry* sleep_queue = NULL;
-static LPVOID main_loop_fiber = NULL;
-
-static void ensure_fibers_cs(void) {
-    if (!all_fibers_cs_init) {
-        InitializeCriticalSection(&all_fibers_cs);
-        all_fibers_cs_init = 1;
-    }
-}
-
-static void ensure_main_fiber(void) {
-    if (!main_loop_fiber) {
-        main_loop_fiber = ConvertThreadToFiber(NULL);
-        if (!main_loop_fiber) {
-            main_loop_fiber = GetCurrentFiber();
-        }
-    }
-}
-
-static void* pace_xmalloc(size_t size) {
-    void* ptr = mi_malloc(size);
-    if (!ptr) {
-        fprintf(stderr, "Fatal error: out of memory in concurrency runtime\n");
-        abort();
-    }
-    return ptr;
-}
-
-static void register_fiber(PaceFiber* fiber) {
-    ensure_fibers_cs();
-    fiber->awaited = 0;
-    fiber->all_next = NULL;
-    EnterCriticalSection(&all_fibers_cs);
-    fiber->all_next = all_fibers_head;
-    all_fibers_head = fiber;
-    LeaveCriticalSection(&all_fibers_cs);
-}
-
-static void cleanup_all_fibers(void) {
-    if (!all_fibers_cs_init) return;
-    EnterCriticalSection(&all_fibers_cs);
-    PaceFiber* curr = all_fibers_head;
-    while (curr) {
-        PaceFiber* next = curr->all_next;
-        if (curr->win_fiber) {
-            DeleteFiber(curr->win_fiber);
-            curr->win_fiber = NULL;
-        }
-        mi_free(curr);
-        curr = next;
-    }
-    all_fibers_head = NULL;
-    LeaveCriticalSection(&all_fibers_cs);
-}
-
-static long long current_time_ms(void) {
-    return (long long)GetTickCount64();
-}
-
-static void enqueue_fiber(PaceFiber* fiber) {
-    fiber->next = NULL;
-    if (ready_queue_tail) {
-        ready_queue_tail->next = fiber;
-        ready_queue_tail = fiber;
-    } else {
-        ready_queue_head = ready_queue_tail = fiber;
-    }
-}
-
-static PaceFiber* dequeue_fiber(void) {
-    if (!ready_queue_head) return NULL;
-    PaceFiber* f = ready_queue_head;
-    ready_queue_head = f->next;
-    if (!ready_queue_head) ready_queue_tail = NULL;
-    return f;
-}
-
-static void pace_check_sleep_queue(void) {
-    long long now = current_time_ms();
-    SleepEntry* prev = NULL;
-    SleepEntry* curr = sleep_queue;
-    while (curr) {
-        if (now >= curr->wakeup_time_ms) {
-            enqueue_fiber(curr->fiber);
-            SleepEntry* to_free = curr;
-            if (prev) {
-                prev->next = curr->next;
-                curr = curr->next;
-            } else {
-                sleep_queue = curr->next;
-                curr = curr->next;
-            }
-            mi_free(to_free);
-        } else {
-            prev = curr;
-            curr = curr->next;
-        }
-    }
-}
 
 static VOID CALLBACK win_fiber_trampoline(PVOID lpParameter) {
     PaceFiber* fiber = (PaceFiber*)lpParameter;
     if (fiber->is_sleep) {
-        SleepEntry* entry = (SleepEntry*)pace_xmalloc(sizeof(SleepEntry));
-        entry->fiber = fiber;
-        entry->wakeup_time_ms = current_time_ms() + fiber->sleep_ms;
-        if (!sleep_queue || sleep_queue->wakeup_time_ms >= entry->wakeup_time_ms) {
-            entry->next = sleep_queue;
-            sleep_queue = entry;
-        } else {
-            SleepEntry* curr = sleep_queue;
-            while (curr->next && curr->next->wakeup_time_ms < entry->wakeup_time_ms) {
-                curr = curr->next;
-            }
-            entry->next = curr->next;
-            curr->next = entry;
-        }
+        insert_sleep_entry(fiber, fiber->sleep_ms);
         fiber->waiting_on = (void*)1;
         SwitchToFiber(main_loop_fiber);
         fiber->waiting_on = NULL;
@@ -651,26 +633,13 @@ static VOID CALLBACK win_fiber_trampoline(PVOID lpParameter) {
     SwitchToFiber(main_loop_fiber);
 }
 
-void pace_event_loop_init(void) {
-    ready_queue_head = NULL;
-    ready_queue_tail = NULL;
-    sleep_queue = NULL;
-    current_fiber = NULL;
-    ensure_fibers_cs();
-    ensure_main_fiber();
-}
-
 void* pace_spawn_fiber(void (*func)(void*), void* arg) {
     ensure_main_fiber();
-    PaceFiber* fiber = (PaceFiber*)pace_xmalloc(sizeof(PaceFiber));
+    PaceFiber* fiber = alloc_fiber_base();
     fiber->func = func;
     fiber->arg = arg;
     fiber->sleep_ms = 0;
     fiber->is_sleep = 0;
-    fiber->is_done = 0;
-    fiber->result = NULL;
-    fiber->waiting_on = NULL;
-    fiber->next = NULL;
     fiber->win_fiber = CreateFiber(FIBER_STACK_SIZE, win_fiber_trampoline, fiber);
     if (!fiber->win_fiber) {
         fprintf(stderr, "Fatal error: CreateFiber failed in pace_spawn_fiber\n");
@@ -681,118 +650,13 @@ void* pace_spawn_fiber(void (*func)(void*), void* arg) {
     return fiber;
 }
 
-void* pace_await_fiber(void* fiber_ptr) {
-    if (!fiber_ptr) return NULL;
-    ensure_main_fiber();
-    PaceFiber* target = (PaceFiber*)fiber_ptr;
-
-    if (target->awaited) {
-        return target->result;
-    }
-
-    if (!target->is_done) {
-        if (current_fiber) {
-            current_fiber->waiting_on = target;
-            SwitchToFiber(main_loop_fiber);
-        } else {
-            while (!target->is_done) {
-                pace_check_sleep_queue();
-                PaceFiber* next_f = dequeue_fiber();
-                if (next_f) {
-                    if (next_f->waiting_on && next_f->waiting_on != (void*)1 && !next_f->waiting_on->is_done) {
-                        enqueue_fiber(next_f);
-                        if (ready_queue_head == next_f) {
-                            Sleep(1);
-                        }
-                        continue;
-                    } else {
-                        next_f->waiting_on = NULL;
-                    }
-                    current_fiber = next_f;
-                    SwitchToFiber(next_f->win_fiber);
-                    current_fiber = NULL;
-                    if (!next_f->is_done && next_f->waiting_on != (void*)1) {
-                        enqueue_fiber(next_f);
-                    }
-                } else if (sleep_queue) {
-                    long long now = current_time_ms();
-                    long long sleep_time = sleep_queue->wakeup_time_ms - now;
-                    if (sleep_time > 0) {
-                        Sleep((DWORD)(sleep_time > 10 ? 10 : sleep_time));
-                    }
-                } else {
-                    Sleep(1);
-                }
-            }
-        }
-    }
-
-    void* result = target->result;
-    target->awaited = 1;
-    if (target->win_fiber) {
-        DeleteFiber(target->win_fiber);
-        target->win_fiber = NULL;
-    }
-    return result;
-}
-
-void pace_event_loop_run(void) {
-    ensure_main_fiber();
-    while (ready_queue_head || sleep_queue) {
-        pace_check_sleep_queue();
-        PaceFiber* f = dequeue_fiber();
-        if (f) {
-            if (f->waiting_on && f->waiting_on != (void*)1 && !f->waiting_on->is_done) {
-                enqueue_fiber(f);
-                if (ready_queue_head == f) {
-                    Sleep(1);
-                }
-                continue;
-            } else {
-                f->waiting_on = NULL;
-            }
-
-            current_fiber = f;
-            SwitchToFiber(f->win_fiber);
-            current_fiber = NULL;
-
-            if (!f->is_done && f->waiting_on != (void*)1) {
-                enqueue_fiber(f);
-            }
-        } else if (sleep_queue) {
-            long long now = current_time_ms();
-            long long sleep_time = sleep_queue->wakeup_time_ms - now;
-            if (sleep_time > 0) {
-                Sleep((DWORD)sleep_time);
-            }
-        }
-    }
-}
-
-void pace_fiber_set_result(void* fiber_ptr, void* result) {
-    PaceFiber* target = (PaceFiber*)fiber_ptr;
-    if (target) {
-        target->result = result;
-    }
-}
-
-void pace_fiber_set_current_result(void* result) {
-    if (current_fiber) {
-        current_fiber->result = result;
-    }
-}
-
 void* pace_sleep(long long ms) {
     ensure_main_fiber();
-    PaceFiber* fiber = (PaceFiber*)pace_xmalloc(sizeof(PaceFiber));
+    PaceFiber* fiber = alloc_fiber_base();
     fiber->func = NULL;
     fiber->arg = NULL;
     fiber->sleep_ms = ms;
     fiber->is_sleep = 1;
-    fiber->is_done = 0;
-    fiber->result = NULL;
-    fiber->waiting_on = NULL;
-    fiber->next = NULL;
     fiber->win_fiber = CreateFiber(FIBER_STACK_SIZE, win_fiber_trampoline, fiber);
     if (!fiber->win_fiber) {
         fprintf(stderr, "Fatal error: CreateFiber failed in pace_sleep\n");
