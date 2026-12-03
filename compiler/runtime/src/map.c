@@ -47,7 +47,7 @@ static void pace_map_deinit(void* obj) {
                 }
             }
         }
-        free(map->entries);
+        mi_free(map->entries);
         map->entries = NULL;
     }
 }
@@ -56,7 +56,7 @@ static void pace_map_resize(PaceMap* map, size_t new_cap) {
     PaceMapEntry* old_entries = map->entries;
     size_t old_cap = map->capacity;
 
-    PaceMapEntry* new_entries = (PaceMapEntry*)calloc(new_cap, sizeof(PaceMapEntry));
+    PaceMapEntry* new_entries = (PaceMapEntry*)mi_calloc(new_cap, sizeof(PaceMapEntry));
     if (!new_entries) {
         pace_panic("Fatal error: out of memory in pace_map_resize");
     }
@@ -79,14 +79,14 @@ static void pace_map_resize(PaceMap* map, size_t new_cap) {
         }
     }
 
-    free(old_entries);
+    mi_free(old_entries);
 }
 
 PaceMap* pace_map_new(size_t capacity, int key_is_string, void (*val_deinit)(void*)) {
     PaceMap* map = (PaceMap*)pace_alloc(sizeof(PaceMap), pace_map_deinit);
     size_t cap = 16;
     while (cap < capacity) cap *= 2;
-    map->entries = (PaceMapEntry*)calloc(cap, sizeof(PaceMapEntry));
+    map->entries = (PaceMapEntry*)mi_calloc(cap, sizeof(PaceMapEntry));
     if (!map->entries) {
         pace_panic("Fatal error: out of memory in pace_map_new");
     }

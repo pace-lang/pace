@@ -196,7 +196,7 @@ static void pace_sb_deinit(void* obj) {
     if (!obj) return;
     PaceStringBuilder* sb = (PaceStringBuilder*)obj;
     if (sb->buf) {
-        free(sb->buf);
+        mi_free(sb->buf);
         sb->buf = NULL;
     }
 }
@@ -205,7 +205,7 @@ PaceStringBuilder* pace_sb_new(void) {
     PaceStringBuilder* sb = (PaceStringBuilder*)pace_alloc(sizeof(PaceStringBuilder), pace_sb_deinit);
     sb->capacity = 64;
     sb->length = 0;
-    sb->buf = (char*)malloc(sb->capacity);
+    sb->buf = (char*)mi_malloc(sb->capacity);
     if (!sb->buf) pace_panic("Fatal error: out of memory in pace_sb_new");
     sb->buf[0] = '\0';
     return sb;
@@ -217,7 +217,7 @@ void pace_sb_append(PaceStringBuilder* sb, struct PaceString* s) {
     if (needed > sb->capacity) {
         size_t new_cap = sb->capacity * 2;
         while (new_cap < needed) new_cap *= 2;
-        char* new_buf = (char*)realloc(sb->buf, new_cap);
+        char* new_buf = (char*)mi_realloc(sb->buf, new_cap);
         if (!new_buf) pace_panic("Fatal error: out of memory in pace_sb_append");
         sb->buf = new_buf;
         sb->capacity = new_cap;

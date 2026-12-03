@@ -42,14 +42,14 @@ static void pace_set_deinit(void* obj) {
                 }
             }
         }
-        free(set->entries);
+        mi_free(set->entries);
         set->entries = NULL;
     }
 }
 
 static void pace_set_resize(PaceSet* set, size_t new_cap) {
     if (new_cap < 16) new_cap = 16;
-    PaceSetEntry* new_entries = (PaceSetEntry*)calloc(new_cap, sizeof(PaceSetEntry));
+    PaceSetEntry* new_entries = (PaceSetEntry*)mi_calloc(new_cap, sizeof(PaceSetEntry));
     if (!new_entries) pace_panic("Fatal error: out of memory in pace_set_resize");
     uint64_t mask = (uint64_t)(new_cap - 1);
     for (size_t i = 0; i < set->capacity; i++) {
@@ -61,7 +61,7 @@ static void pace_set_resize(PaceSet* set, size_t new_cap) {
             new_entries[idx] = set->entries[i];
         }
     }
-    free(set->entries);
+    mi_free(set->entries);
     set->entries = new_entries;
     set->capacity = new_cap;
     set->tombstones = 0;
@@ -71,7 +71,7 @@ PaceSet* pace_set_new(size_t capacity, int key_is_string) {
     PaceSet* set = (PaceSet*)pace_alloc(sizeof(PaceSet), pace_set_deinit);
     size_t cap = 16;
     while (cap < capacity) cap *= 2;
-    set->entries = (PaceSetEntry*)calloc(cap, sizeof(PaceSetEntry));
+    set->entries = (PaceSetEntry*)mi_calloc(cap, sizeof(PaceSetEntry));
     if (!set->entries) pace_panic("Fatal error: out of memory in pace_set_new");
     set->capacity = cap;
     set->count = 0;

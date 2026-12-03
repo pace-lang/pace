@@ -24,6 +24,10 @@ void* pace_alloc(size_t size, void (*deinit)(void*));
 void pace_retain(void* obj);
 void pace_release(void* obj);
 void pace_release_slow(void* obj);
+void* mi_malloc(size_t size);
+void* mi_calloc(size_t count, size_t size);
+void* mi_realloc(void* p, size_t newsize);
+void mi_free(void* p);
 
 typedef struct PaceArcHeader {
     size_t ref_count;

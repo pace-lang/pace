@@ -82,7 +82,7 @@ void pace_eprintln(struct PaceString* val) {
 PaceResult pace_read_line(void) {
     size_t cap = 128;
     size_t len = 0;
-    char* line = (char*)malloc(cap);
+    char* line = (char*)mi_malloc(cap);
     if (!line) {
         pace_panic("Fatal error: out of memory in pace_read_line");
     }
@@ -91,9 +91,9 @@ PaceResult pace_read_line(void) {
         if (c == '\n') break;
         if (len + 1 >= cap) {
             cap *= 2;
-            char* next = (char*)realloc(line, cap);
+            char* next = (char*)mi_realloc(line, cap);
             if (!next) {
-                free(line);
+                mi_free(line);
                 pace_panic("Fatal error: out of memory in pace_read_line");
             }
             line = next;
@@ -101,7 +101,7 @@ PaceResult pace_read_line(void) {
         line[len++] = (char)c;
     }
     if (c == EOF && len == 0) {
-        free(line);
+        mi_free(line);
         struct PaceString* err = pace_string_new("EOF");
         return (PaceResult){0, NULL, err};
     }
@@ -110,7 +110,7 @@ PaceResult pace_read_line(void) {
     }
     line[len] = '\0';
     struct PaceString* res = pace_string_new(line);
-    free(line);
+    mi_free(line);
     return (PaceResult){1, res, NULL};
 }
 
@@ -288,7 +288,7 @@ PaceResult pace_dir_list(struct PaceString* path) {
     PaceList* list = pace_list_new(16, pace_release);
 #ifdef _WIN32
     size_t len = path->length;
-    char* pattern = (char*)malloc(len + 4);
+    char* pattern = (char*)mi_malloc(len + 4);
     if (!pattern) {
         pace_release(list);
         return (PaceResult){0, NULL, pace_string_new("Out of memory")};
@@ -301,7 +301,7 @@ PaceResult pace_dir_list(struct PaceString* path) {
     pattern[len] = '\0';
     WIN32_FIND_DATAA fd;
     HANDLE h = FindFirstFileA(pattern, &fd);
-    free(pattern);
+    mi_free(pattern);
     if (h == INVALID_HANDLE_VALUE) {
         pace_release(list);
         return (PaceResult){0, NULL, pace_string_new("Failed to open directory")};
@@ -341,7 +341,7 @@ static int pace_dir_remove_cstr(const char* path) {
     }
 #ifdef _WIN32
     size_t len = strlen(path);
-    char* pattern = (char*)malloc(len + 4);
+    char* pattern = (char*)mi_malloc(len + 4);
     if (!pattern) return -1;
     memcpy(pattern, path, len);
     if (len > 0 && path[len - 1] != '/' && path[len - 1] != '\\') pattern[len++] = '\\';
@@ -349,16 +349,16 @@ static int pace_dir_remove_cstr(const char* path) {
     pattern[len] = '\0';
     WIN32_FIND_DATAA fd;
     HANDLE h = FindFirstFileA(pattern, &fd);
-    free(pattern);
+    mi_free(pattern);
     if (h != INVALID_HANDLE_VALUE) {
         do {
             if (strcmp(fd.cFileName, ".") == 0 || strcmp(fd.cFileName, "..") == 0) continue;
             size_t clen = len + 1 + strlen(fd.cFileName) + 2;
-            char* child = (char*)malloc(clen);
+            char* child = (char*)mi_malloc(clen);
             if (child) {
                 snprintf(child, clen, "%s\\%s", path, fd.cFileName);
                 pace_dir_remove_cstr(child);
-                free(child);
+                mi_free(child);
             }
         } while (FindNextFileA(h, &fd));
         FindClose(h);
@@ -372,11 +372,11 @@ static int pace_dir_remove_cstr(const char* path) {
     while ((ent = readdir(d)) != NULL) {
         if (strcmp(ent->d_name, ".") == 0 || strcmp(ent->d_name, "..") == 0) continue;
         size_t clen = strlen(path) + 1 + strlen(ent->d_name) + 1;
-        char* child = (char*)malloc(clen);
+        char* child = (char*)mi_malloc(clen);
         if (!child) { rc = -1; break; }
         snprintf(child, clen, "%s/%s", path, ent->d_name);
         if (pace_dir_remove_cstr(child) != 0) rc = -1;
-        free(child);
+        mi_free(child);
         if (rc != 0) break;
     }
     closedir(d);
@@ -416,7 +416,7 @@ struct PaceString* pace_path_join(struct PaceString* a, struct PaceString* b) {
     if (pace_is_sep(sb[0])) return pace_stdlib_str_slice(sb, lb);
     while (la > 1 && pace_is_sep(sa[la - 1])) la--;
     int need_sep = !pace_is_sep(sa[la - 1]);
-    char* buf = (char*)malloc(la + (size_t)need_sep + lb + 1);
+    char* buf = (char*)mi_malloc(la + (size_t)need_sep + lb + 1);
     if (!buf) return pace_string_new("");
     memcpy(buf, sa, la);
     size_t pos = la;
@@ -428,7 +428,7 @@ struct PaceString* pace_path_join(struct PaceString* a, struct PaceString* b) {
     memcpy(buf + pos, sb, lb);
     buf[pos + lb] = '\0';
     struct PaceString* res = pace_string_new(buf);
-    free(buf);
+    mi_free(buf);
     return res;
 }
 
@@ -498,7 +498,7 @@ static char* pace_append_chunk(char* buf, size_t* len, size_t* cap, const char* 
     if (!buf || *len + n + 1 > *cap) {
         size_t new_cap = (*cap == 0) ? 1024 : *cap * 2;
         while (new_cap < *len + n + 1) new_cap *= 2;
-        char* next = (char*)realloc(buf, new_cap);
+        char* next = (char*)mi_realloc(buf, new_cap);
         if (!next) {
             pace_panic("Fatal error: out of memory in pace_append_chunk");
         }
@@ -583,8 +583,8 @@ static PaceResult pace_win_run_cmdline(char* cmdline) {
         return (PaceResult){0, NULL, pace_string_new("Failed to start process")};
     }
 
-    PacePipeReader out_r = {out_read, (char*)malloc(1024), 0, 1024};
-    PacePipeReader err_r = {err_read, (char*)malloc(1024), 0, 1024};
+    PacePipeReader out_r = {out_read, (char*)mi_malloc(1024), 0, 1024};
+    PacePipeReader err_r = {err_read, (char*)mi_malloc(1024), 0, 1024};
     if (out_r.buf) out_r.buf[0] = '\0'; else out_r.cap = 0;
     if (err_r.buf) err_r.buf[0] = '\0'; else err_r.cap = 0;
 
@@ -603,8 +603,8 @@ static PaceResult pace_win_run_cmdline(char* cmdline) {
     CloseHandle(pi.hThread);
 
     PaceResult res = pace_make_process_output((int)exit_code, out_r.buf, out_r.len, err_r.buf, err_r.len);
-    free(out_r.buf);
-    free(err_r.buf);
+    mi_free(out_r.buf);
+    mi_free(err_r.buf);
     return res;
 }
 
@@ -639,8 +639,8 @@ static void pace_win_append_quoted_arg(char** buf, size_t* len, size_t* cap, con
 }
 #else
 static PaceResult pace_posix_collect_process(pid_t pid, int out_fd, int err_fd) {
-    char* out_buf = (char*)malloc(1024);
-    char* err_buf = (char*)malloc(1024);
+    char* out_buf = (char*)mi_malloc(1024);
+    char* err_buf = (char*)mi_malloc(1024);
     size_t out_len = 0, out_cap = out_buf ? 1024 : 0;
     size_t err_len = 0, err_cap = err_buf ? 1024 : 0;
     if (out_buf) out_buf[0] = '\0';
@@ -683,8 +683,8 @@ static PaceResult pace_posix_collect_process(pid_t pid, int out_fd, int err_fd) 
     int code = WIFEXITED(status) ? WEXITSTATUS(status) : (WIFSIGNALED(status) ? (128 + WTERMSIG(status)) : status);
 
     PaceResult res = pace_make_process_output(code, out_buf, out_len, err_buf, err_len);
-    free(out_buf);
-    free(err_buf);
+    mi_free(out_buf);
+    mi_free(err_buf);
     return res;
 }
 #endif
@@ -695,13 +695,13 @@ PaceResult pace_process_run_raw(struct PaceString* cmd) {
     }
 #ifdef _WIN32
     size_t clen = cmd->length + 16;
-    char* cmdline = (char*)malloc(clen);
+    char* cmdline = (char*)mi_malloc(clen);
     if (!cmdline) {
         return (PaceResult){0, NULL, pace_string_new("Out of memory")};
     }
     snprintf(cmdline, clen, "cmd.exe /c %s", cmd->data);
     PaceResult res = pace_win_run_cmdline(cmdline);
-    free(cmdline);
+    mi_free(cmdline);
     return res;
 #else
     int out_pipe[2];
@@ -747,7 +747,7 @@ PaceResult pace_process_run_args(PaceList* args) {
     }
 #ifdef _WIN32
     size_t cap = 256, len = 0;
-    char* cmdline = (char*)malloc(cap);
+    char* cmdline = (char*)mi_malloc(cap);
     if (!cmdline) {
         return (PaceResult){0, NULL, pace_string_new("Out of memory")};
     }
@@ -758,10 +758,10 @@ PaceResult pace_process_run_args(PaceList* args) {
         pace_win_append_quoted_arg(&cmdline, &len, &cap, (s && s->data) ? s->data : "");
     }
     PaceResult res = pace_win_run_cmdline(cmdline);
-    free(cmdline);
+    mi_free(cmdline);
     return res;
 #else
-    char** argv = (char**)calloc((size_t)argc + 1, sizeof(char*));
+    char** argv = (char**)mi_calloc((size_t)argc + 1, sizeof(char*));
     if (!argv) {
         return (PaceResult){0, NULL, pace_string_new("Out of memory")};
     }
@@ -774,14 +774,14 @@ PaceResult pace_process_run_args(PaceList* args) {
     int out_pipe[2];
     int err_pipe[2];
     if (pipe(out_pipe) != 0) {
-        free(argv);
+        mi_free(argv);
         return (PaceResult){0, NULL, pace_string_new(strerror(errno))};
     }
     if (pipe(err_pipe) != 0) {
         int err = errno;
         close(out_pipe[0]);
         close(out_pipe[1]);
-        free(argv);
+        mi_free(argv);
         return (PaceResult){0, NULL, pace_string_new(strerror(err))};
     }
     pid_t pid = fork();
@@ -791,7 +791,7 @@ PaceResult pace_process_run_args(PaceList* args) {
         close(out_pipe[1]);
         close(err_pipe[0]);
         close(err_pipe[1]);
-        free(argv);
+        mi_free(argv);
         return (PaceResult){0, NULL, pace_string_new(strerror(err))};
     }
     if (pid == 0) {
@@ -806,7 +806,7 @@ PaceResult pace_process_run_args(PaceList* args) {
     }
     close(out_pipe[1]);
     close(err_pipe[1]);
-    free(argv);
+    mi_free(argv);
     return pace_posix_collect_process(pid, out_pipe[0], err_pipe[0]);
 #endif
 }
@@ -819,11 +819,11 @@ struct PaceString* pace_env_get(struct PaceString* key) {
         if (GetLastError() == ERROR_ENVVAR_NOT_FOUND) return NULL;
         return pace_string_new("");
     }
-    char* buf = (char*)malloc(needed);
+    char* buf = (char*)mi_malloc(needed);
     if (!buf) return NULL;
     DWORD written = GetEnvironmentVariableA(key->data, buf, needed);
     struct PaceString* res = pace_stdlib_str_slice(buf, (size_t)written);
-    free(buf);
+    mi_free(buf);
     return res;
 #else
     const char* v = getenv(key->data);

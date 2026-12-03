@@ -25,7 +25,7 @@ static void pace_list_deinit(void* obj) {
                 }
             }
         }
-        free(list->data);
+        mi_free(list->data);
         list->data = NULL;
     }
 }
@@ -33,7 +33,7 @@ static void pace_list_deinit(void* obj) {
 PaceList* pace_list_new(size_t capacity, void (*elem_deinit)(void*)) {
     PaceList* list = (PaceList*)pace_alloc(sizeof(PaceList), pace_list_deinit);
     if (capacity < 4) capacity = 4;
-    list->data = (void**)malloc(capacity * sizeof(void*));
+    list->data = (void**)mi_malloc(capacity * sizeof(void*));
     if (!list->data) {
         pace_panic("Fatal error: out of memory in pace_list_new");
     }
@@ -47,7 +47,7 @@ void pace_list_push(PaceList* list, void* val) {
     if (!list) return;
     if (list->length >= list->capacity) {
         size_t new_cap = list->capacity < 4 ? 4 : list->capacity * 2;
-        void** new_data = (void**)realloc(list->data, new_cap * sizeof(void*));
+        void** new_data = (void**)mi_realloc(list->data, new_cap * sizeof(void*));
         if (!new_data) {
             pace_panic("Fatal error: out of memory in pace_list_push");
         }
@@ -112,7 +112,7 @@ void pace_list_insert(PaceList* list, int64_t index, void* val) {
     }
     if (list->length >= list->capacity) {
         size_t new_cap = list->capacity < 4 ? 4 : list->capacity * 2;
-        void** new_data = (void**)realloc(list->data, new_cap * sizeof(void*));
+        void** new_data = (void**)mi_realloc(list->data, new_cap * sizeof(void*));
         if (!new_data) {
             pace_panic("Fatal error: out of memory in pace_list_insert");
         }

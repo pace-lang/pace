@@ -39,14 +39,14 @@ static void cleanup_all_fibers(void) {
     while (curr) {
         PaceFiber* next = curr->all_next;
         if (curr->stack) {
-            free(curr->stack);
+            mi_free(curr->stack);
             curr->stack = NULL;
         }
         if (curr->ctx) {
-            free(curr->ctx);
+            mi_free(curr->ctx);
             curr->ctx = NULL;
         }
-        free(curr);
+        mi_free(curr);
         curr = next;
     }
     all_fibers_head = NULL;
@@ -106,7 +106,7 @@ static void fiber_trampoline(void (*func)(void*), void* arg, PaceFiber* fiber) {
 }
 
 static void* pace_xmalloc(size_t size) {
-    void* ptr = malloc(size);
+    void* ptr = mi_malloc(size);
     if (!ptr) {
         fprintf(stderr, "Fatal error: out of memory in concurrency runtime\n");
         abort();
@@ -150,7 +150,7 @@ static void pace_check_sleep_queue(void) {
                 sleep_queue = curr->next;
                 curr = curr->next;
             }
-            free(to_free);
+            mi_free(to_free);
         } else {
             prev = curr;
             curr = curr->next;
@@ -208,11 +208,11 @@ void* pace_await_fiber(void* fiber_ptr) {
     void* result = target->result;
     target->awaited = 1;
     if (target->stack) {
-        free(target->stack);
+        mi_free(target->stack);
         target->stack = NULL;
     }
     if (target->ctx) {
-        free(target->ctx);
+        mi_free(target->ctx);
         target->ctx = NULL;
     }
     return result;
@@ -267,7 +267,7 @@ void pace_fiber_set_current_result(void* result) {
 static void fiber_sleep_trampoline(void* arg) {
     long long ms = (long long)arg;
     
-    SleepEntry* entry = (SleepEntry*)malloc(sizeof(SleepEntry));
+    SleepEntry* entry = (SleepEntry*)mi_malloc(sizeof(SleepEntry));
     entry->fiber = current_fiber;
     entry->wakeup_time_ms = current_time_ms() + ms;
     
@@ -350,7 +350,7 @@ static void* worker_thread_main(void* arg) {
         
         if (task) {
             struct PaceActorBase* actor = task->actor;
-            free(task);
+            mi_free(task);
             
             while (1) {
                 pthread_mutex_lock(&actor->mailbox_mutex);
@@ -373,7 +373,7 @@ static void* worker_thread_main(void* arg) {
                         ((PaceFiber*)msg->future)->is_done = 1;
                     }
                     current_fiber = NULL;
-                    free(msg);
+                    mi_free(msg);
                 }
             }
         }
@@ -473,7 +473,7 @@ void pace_thread_pool_shutdown(void) {
             pthread_join(worker_threads[i], NULL);
         }
         
-        free(worker_threads);
+        mi_free(worker_threads);
         worker_threads = NULL;
         worker_count = 0;
     }
@@ -544,7 +544,7 @@ static void ensure_main_fiber(void) {
 }
 
 static void* pace_xmalloc(size_t size) {
-    void* ptr = malloc(size);
+    void* ptr = mi_malloc(size);
     if (!ptr) {
         fprintf(stderr, "Fatal error: out of memory in concurrency runtime\n");
         abort();
@@ -572,7 +572,7 @@ static void cleanup_all_fibers(void) {
             DeleteFiber(curr->win_fiber);
             curr->win_fiber = NULL;
         }
-        free(curr);
+        mi_free(curr);
         curr = next;
     }
     all_fibers_head = NULL;
@@ -616,7 +616,7 @@ static void pace_check_sleep_queue(void) {
                 sleep_queue = curr->next;
                 curr = curr->next;
             }
-            free(to_free);
+            mi_free(to_free);
         } else {
             prev = curr;
             curr = curr->next;
