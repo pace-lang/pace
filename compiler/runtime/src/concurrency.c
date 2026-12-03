@@ -14,6 +14,8 @@
 #define PACE_THREAD_LOCAL __thread
 
 static pthread_mutex_t all_fibers_mutex = PTHREAD_MUTEX_INITIALIZER;
+static pthread_mutex_t sched_mutex = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t sched_cond = PTHREAD_COND_INITIALIZER;
 
 static inline void lock_all_fibers(void) {
     pthread_mutex_lock(&all_fibers_mutex);
@@ -29,14 +31,37 @@ static long long current_time_ms(void) {
     return (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
 }
 
-static inline void platform_sleep_ms(long long ms) {
-    if (ms > 0) {
-        usleep((useconds_t)(ms * 1000));
+static void platform_wait_cond(volatile int* done_flag, long long timeout_ms) {
+    pthread_mutex_lock(&sched_mutex);
+    if (!done_flag || !*done_flag) {
+        if (timeout_ms < 0) {
+            if (done_flag) {
+                while (!*done_flag) {
+                    pthread_cond_wait(&sched_cond, &sched_mutex);
+                }
+            } else {
+                pthread_cond_wait(&sched_cond, &sched_mutex);
+            }
+        } else if (timeout_ms > 0) {
+            struct timespec ts;
+            clock_gettime(CLOCK_REALTIME, &ts);
+            ts.tv_sec += timeout_ms / 1000;
+            ts.tv_nsec += (timeout_ms % 1000) * 1000000L;
+            if (ts.tv_nsec >= 1000000000L) {
+                ts.tv_sec += 1;
+                ts.tv_nsec -= 1000000000L;
+            }
+            pthread_cond_timedwait(&sched_cond, &sched_mutex, &ts);
+        }
     }
+    pthread_mutex_unlock(&sched_mutex);
 }
 
-static inline void platform_idle_pause(void) {
-    usleep(500);
+static inline void platform_notify_done(volatile int* done_flag) {
+    pthread_mutex_lock(&sched_mutex);
+    *done_flag = 1;
+    pthread_cond_broadcast(&sched_cond);
+    pthread_mutex_unlock(&sched_mutex);
 }
 
 #else // _WIN32
@@ -51,11 +76,15 @@ static inline void platform_idle_pause(void) {
 #endif
 
 static CRITICAL_SECTION all_fibers_cs;
+static CRITICAL_SECTION sched_cs;
+static CONDITION_VARIABLE sched_cond;
 static int all_fibers_cs_init = 0;
 
 static void ensure_fibers_cs(void) {
     if (!all_fibers_cs_init) {
         InitializeCriticalSection(&all_fibers_cs);
+        InitializeCriticalSection(&sched_cs);
+        InitializeConditionVariable(&sched_cond);
         all_fibers_cs_init = 1;
     }
 }
@@ -73,14 +102,31 @@ static long long current_time_ms(void) {
     return (long long)GetTickCount64();
 }
 
-static inline void platform_sleep_ms(long long ms) {
-    if (ms > 0) {
-        Sleep((DWORD)ms);
+static void platform_wait_cond(volatile int* done_flag, long long timeout_ms) {
+    ensure_fibers_cs();
+    EnterCriticalSection(&sched_cs);
+    if (!done_flag || !*done_flag) {
+        if (timeout_ms < 0) {
+            if (done_flag) {
+                while (!*done_flag) {
+                    SleepConditionVariableCS(&sched_cond, &sched_cs, INFINITE);
+                }
+            } else {
+                SleepConditionVariableCS(&sched_cond, &sched_cs, INFINITE);
+            }
+        } else if (timeout_ms > 0) {
+            SleepConditionVariableCS(&sched_cond, &sched_cs, (DWORD)timeout_ms);
+        }
     }
+    LeaveCriticalSection(&sched_cs);
 }
 
-static inline void platform_idle_pause(void) {
-    Sleep(1);
+static inline void platform_notify_done(volatile int* done_flag) {
+    ensure_fibers_cs();
+    EnterCriticalSection(&sched_cs);
+    *done_flag = 1;
+    WakeAllConditionVariable(&sched_cond);
+    LeaveCriticalSection(&sched_cs);
 }
 
 #endif // _WIN32
@@ -160,6 +206,66 @@ static void register_fiber(PaceFiber* fiber) {
     unlock_all_fibers();
 }
 
+#ifndef _WIN32
+#define FIBER_POOL_MAX 64
+typedef struct PooledFiberCtx {
+    ucontext_t* ctx;
+    void* stack;
+} PooledFiberCtx;
+
+static PooledFiberCtx fiber_ctx_pool[FIBER_POOL_MAX];
+static size_t fiber_ctx_pool_len = 0;
+
+static void acquire_fiber_ctx(PaceFiber* fiber) {
+    if (fiber_ctx_pool_len > 0) {
+        PooledFiberCtx pooled = fiber_ctx_pool[--fiber_ctx_pool_len];
+        fiber->ctx = pooled.ctx;
+        fiber->stack = pooled.stack;
+    } else {
+        fiber->ctx = (ucontext_t*)pace_xmalloc(sizeof(ucontext_t));
+        fiber->stack = pace_xmalloc(FIBER_STACK_SIZE);
+    }
+}
+
+static void reclaim_fiber_ctx(PaceFiber* fiber) {
+    if (!fiber->ctx && !fiber->stack) return;
+    if (fiber->ctx && fiber->stack && fiber_ctx_pool_len < FIBER_POOL_MAX) {
+        fiber_ctx_pool[fiber_ctx_pool_len++] = (PooledFiberCtx){
+            .ctx = fiber->ctx,
+            .stack = fiber->stack,
+        };
+        fiber->ctx = NULL;
+        fiber->stack = NULL;
+        return;
+    }
+    if (fiber->stack) {
+        mi_free(fiber->stack);
+        fiber->stack = NULL;
+    }
+    if (fiber->ctx) {
+        mi_free(fiber->ctx);
+        fiber->ctx = NULL;
+    }
+}
+
+static void drain_fiber_ctx_pool(void) {
+    while (fiber_ctx_pool_len > 0) {
+        PooledFiberCtx pooled = fiber_ctx_pool[--fiber_ctx_pool_len];
+        mi_free(pooled.stack);
+        mi_free(pooled.ctx);
+    }
+}
+#else
+static void reclaim_fiber_ctx(PaceFiber* fiber) {
+    if (fiber->win_fiber) {
+        DeleteFiber(fiber->win_fiber);
+        fiber->win_fiber = NULL;
+    }
+}
+
+static void drain_fiber_ctx_pool(void) {}
+#endif
+
 static void platform_free_fiber_ctx(PaceFiber* fiber) {
 #ifndef _WIN32
     if (fiber->stack) {
@@ -191,6 +297,7 @@ static void cleanup_all_fibers(void) {
         curr = next;
     }
     all_fibers_head = NULL;
+    drain_fiber_ctx_pool();
     unlock_all_fibers();
 }
 
@@ -319,7 +426,12 @@ void* pace_await_fiber(void* fiber_ptr) {
                     if (next_f->waiting_on && next_f->waiting_on != (void*)1 && !next_f->waiting_on->is_done) {
                         enqueue_fiber(next_f);
                         if (ready_queue_head == next_f) {
-                            platform_idle_pause();
+                            long long wait_ms = -1;
+                            if (sleep_queue) {
+                                wait_ms = sleep_queue->wakeup_time_ms - current_time_ms();
+                                if (wait_ms < 0) wait_ms = 0;
+                            }
+                            platform_wait_cond(&next_f->waiting_on->is_done, wait_ms);
                         }
                         continue;
                     } else {
@@ -328,17 +440,19 @@ void* pace_await_fiber(void* fiber_ptr) {
                     current_fiber = next_f;
                     platform_switch_to_fiber(next_f);
                     current_fiber = NULL;
-                    if (!next_f->is_done && next_f->waiting_on != (void*)1) {
+                    if (next_f->is_done) {
+                        reclaim_fiber_ctx(next_f);
+                    } else if (next_f->waiting_on != (void*)1) {
                         enqueue_fiber(next_f);
                     }
                 } else if (sleep_queue) {
                     long long now = current_time_ms();
                     long long sleep_time = sleep_queue->wakeup_time_ms - now;
                     if (sleep_time > 0) {
-                        platform_sleep_ms(sleep_time > 10 ? 10 : sleep_time);
+                        platform_wait_cond(&target->is_done, sleep_time > 10 ? 10 : sleep_time);
                     }
                 } else {
-                    platform_idle_pause();
+                    platform_wait_cond(&target->is_done, -1);
                 }
             }
         }
@@ -346,7 +460,7 @@ void* pace_await_fiber(void* fiber_ptr) {
 
     void* result = target->result;
     target->awaited = 1;
-    platform_free_fiber_ctx(target);
+    reclaim_fiber_ctx(target);
     return result;
 }
 
@@ -362,7 +476,12 @@ void pace_event_loop_run(void) {
             if (f->waiting_on && f->waiting_on != (void*)1 && !f->waiting_on->is_done) {
                 enqueue_fiber(f);
                 if (ready_queue_head == f) {
-                    platform_idle_pause();
+                    long long wait_ms = -1;
+                    if (sleep_queue) {
+                        wait_ms = sleep_queue->wakeup_time_ms - current_time_ms();
+                        if (wait_ms < 0) wait_ms = 0;
+                    }
+                    platform_wait_cond(&f->waiting_on->is_done, wait_ms);
                 }
                 continue;
             } else {
@@ -373,14 +492,16 @@ void pace_event_loop_run(void) {
             platform_switch_to_fiber(f);
             current_fiber = NULL;
 
-            if (!f->is_done && f->waiting_on != (void*)1) {
+            if (f->is_done) {
+                reclaim_fiber_ctx(f);
+            } else if (f->waiting_on != (void*)1) {
                 enqueue_fiber(f);
             }
         } else if (sleep_queue) {
             long long now = current_time_ms();
             long long sleep_time = sleep_queue->wakeup_time_ms - now;
             if (sleep_time > 0) {
-                platform_sleep_ms(sleep_time);
+                platform_wait_cond(NULL, sleep_time);
             }
         }
     }
@@ -424,8 +545,7 @@ static void fiber_sleep_trampoline(void* arg) {
 
 void* pace_spawn_fiber(void (*func)(void*), void* arg) {
     PaceFiber* fiber = alloc_fiber_base();
-    fiber->ctx = (ucontext_t*)pace_xmalloc(sizeof(ucontext_t));
-    fiber->stack = pace_xmalloc(FIBER_STACK_SIZE);
+    acquire_fiber_ctx(fiber);
     register_fiber(fiber);
 
     getcontext(fiber->ctx);
@@ -441,8 +561,7 @@ void* pace_spawn_fiber(void (*func)(void*), void* arg) {
 
 void* pace_sleep(long long ms) {
     PaceFiber* fiber = alloc_fiber_base();
-    fiber->ctx = (ucontext_t*)pace_xmalloc(sizeof(ucontext_t));
-    fiber->stack = pace_xmalloc(FIBER_STACK_SIZE);
+    acquire_fiber_ctx(fiber);
     register_fiber(fiber);
 
     getcontext(fiber->ctx);
@@ -510,7 +629,7 @@ static void* worker_thread_main(void* arg) {
                     current_fiber = (PaceFiber*)msg->future;
                     msg->func(msg->arg);
                     if (msg->future) {
-                        ((PaceFiber*)msg->future)->is_done = 1;
+                        platform_notify_done(&((PaceFiber*)msg->future)->is_done);
                     }
                     current_fiber = NULL;
                     mi_free(msg);
