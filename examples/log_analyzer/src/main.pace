@@ -1,0 +1,90 @@
+import io
+
+enum LogLevel {
+    Info
+    Warn
+    Error
+}
+
+struct LogSummary {
+    var total: int
+    var infoCount: int
+    var warnCount: int
+    var errorCount: int
+    var uniqueRoutes: int
+}
+
+fn parseLevel(tag: string) -> Result<LogLevel, string> {
+    if tag == "INFO" {
+        return ok(LogLevel.Info)
+    }
+    if tag == "WARN" {
+        return ok(LogLevel.Warn)
+    }
+    if tag == "ERROR" {
+        return ok(LogLevel.Error)
+    }
+    return error("unknown log level: ${tag}")
+}
+
+fn analyzeLogText(raw: string) -> Result<LogSummary, string> {
+    let lines = raw.split("\n")
+    var total = 0
+    var infoCount = 0
+    var warnCount = 0
+    var errorCount = 0
+    let routes = Set<string>()
+    for line in lines {
+        let trimmed = line.trim()
+        if trimmed.isEmpty() {
+            continue
+        }
+        let parts = trimmed.split(" ")
+        if parts.len < 2 {
+            return error("malformed log line: ${trimmed}")
+        }
+        let level = parseLevel(parts[0])?
+        match level {
+            Info => {
+                infoCount = infoCount + 1
+            }
+            Warn => {
+                warnCount = warnCount + 1
+            }
+            Error => {
+                errorCount = errorCount + 1
+            }
+        }
+        routes.add(parts[1])
+        total = total + 1
+    }
+    return ok(LogSummary(total: total, infoCount: infoCount, warnCount: warnCount, errorCount: errorCount, uniqueRoutes: routes.len))
+}
+
+fn formatReport(summary: LogSummary) -> string {
+    let sb = StringBuilder()
+    sb.append("=== Log Summary ===\n")
+    sb.append("Total lines   : ${summary.total}\n")
+    sb.append("INFO          : ${summary.infoCount}\n")
+    sb.append("WARN          : ${summary.warnCount}\n")
+    sb.append("ERROR         : ${summary.errorCount}\n")
+    sb.append("Unique routes : ${summary.uniqueRoutes}")
+    return sb.toString()
+}
+
+fn runAnalysis(path: string) -> Result<string, string> {
+    let sample = "INFO /api/health 200\nWARN /api/login 429\nERROR /api/orders 500\nINFO /api/orders 200\n"
+    let _ = File.writeText(path, sample)?
+    let content = File.readText(path)?
+    let summary = analyzeLogText(content)?
+    let _ = File.remove(path)?
+    return ok(formatReport(summary))
+}
+
+fn main() {
+    let report = runAnalysis("/tmp/pace_example_app.log") catch err {
+        println("Log analysis failed: ${err}")
+        return
+    }
+    println(report)
+}

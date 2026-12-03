@@ -1,0 +1,46 @@
+actor MetricsAggregator {
+    var processed: int = 0
+    var totalScore: int = 0
+
+    fn record(score: int) {
+        self.processed = self.processed + 1
+        self.totalScore = self.totalScore + score
+    }
+
+    fn count() -> int {
+        return self.processed
+    }
+
+    fn sum() -> int {
+        return self.totalScore
+    }
+}
+
+async fn runWorker(workerId: int, jobs: int) -> Future<int> {
+    var i = 1
+    var localSum = 0
+    while i <= jobs {
+        localSum = localSum + workerId * 10 + i
+        i = i + 1
+    }
+    await sleep(2)
+    return localSum
+}
+
+async fn main() -> Future<Unit> {
+    let f1 = runWorker(1, 5)
+    let f2 = runWorker(2, 5)
+    let f3 = runWorker(3, 5)
+    let s1 = await f1
+    let s2 = await f2
+    let s3 = await f3
+    let metrics = MetricsAggregator()
+    metrics.record(s1)
+    metrics.record(s2)
+    metrics.record(s3)
+    let batches = await metrics.count()
+    let totalScore = await metrics.sum()
+    println("Worker sums  : ${s1}, ${s2}, ${s3}")
+    println("Batches      : ${batches}")
+    println("Total score  : ${totalScore}")
+}

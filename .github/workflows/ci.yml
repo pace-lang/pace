@@ -41,5 +41,5 @@ jobs:
 
       - name: Verify Code Formatting
         run: |
-          ./compiler/target/debug/pace fmt examples/demo_app/src/main.pace --stdout > /dev/null
+          ./compiler/target/debug/pace fmt examples/hello_world/src/main.pace --stdout > /dev/null
           ./compiler/target/debug/pace fmt test/language/edge_cases.pace --stdout > /dev/null

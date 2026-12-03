@@ -1,0 +1,10 @@
+[package]
+name = "task_cli"
+version = "0.1.0"
+description = "Task board application using enums, structs, classes, Option, and Result"
+license = "MIT"
+authors = ["Pace Contributors"]
+repository = "https://github.com/Pace-Lang/pace"
+
+[environment]
+sdk = ">=0.6.0"

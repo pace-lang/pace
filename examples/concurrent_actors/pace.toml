@@ -1,0 +1,10 @@
+[package]
+name = "concurrent_actors"
+version = "0.1.0"
+description = "Concurrent actor & async/await pipeline example"
+license = "MIT"
+authors = ["Pace Contributors"]
+repository = "https://github.com/Pace-Lang/pace"
+
+[environment]
+sdk = ">=0.6.0"

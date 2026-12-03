@@ -1,3 +1,0 @@
-fn hello() {
-    println("⚡ Hello from your Hello World library!")
-}

@@ -1,0 +1,89 @@
+import math as math
+
+trait Printable {
+    fn label() -> string {
+        return "[shape]"
+    }
+}
+
+class Shape with Printable {
+
+    fn name() -> string {
+        return "Shape"
+    }
+
+    fn area() -> float {
+        return 0.0
+    }
+
+    fn summary() -> string {
+        return "${self.label()} ${self.name()} (area=${self.area()})"
+    }
+}
+
+class Circle extends Shape {
+    var radius: float
+
+    fn init(radius: float) {
+        self.radius = radius
+    }
+
+    @override
+    fn name() -> string {
+        return "Circle"
+    }
+
+    @override
+    fn area() -> float {
+        return math.pi() * self.radius * self.radius
+    }
+}
+
+class Rectangle extends Shape {
+    var width: float
+    var height: float
+
+    fn init(width: float, height: float) {
+        self.width = width
+        self.height = height
+    }
+
+    @override
+    fn name() -> string {
+        return "Rectangle"
+    }
+
+    @override
+    fn area() -> float {
+        return self.width * self.height
+    }
+}
+
+class Repository<T> {
+    var items: List<T>
+
+    fn init() {
+        self.items = []
+    }
+
+    fn add(item: T) {
+        self.items.push(item)
+    }
+
+    fn all() -> List<T> {
+        return self.items
+    }
+}
+
+fn main() {
+    let repo = Repository<Shape>()
+    repo.add(Circle(3.0))
+    repo.add(Rectangle(4.0, 5.0))
+    repo.add(Circle(1.5))
+    println("All shapes:")
+    for shape in repo.all() {
+        println(" - ${shape.summary()}")
+    }
+    let large = repo.all().filter((s: Shape) -> bool => s.area() > 15.0)
+    println("Large shapes count: ${large.len}")
+}

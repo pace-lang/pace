@@ -1,0 +1,10 @@
+[package]
+name = "log_analyzer"
+version = "0.1.0"
+description = "CLI log analyzer using File I/O, Result, Map, Set, and StringBuilder"
+license = "MIT"
+authors = ["Pace Contributors"]
+repository = "https://github.com/Pace-Lang/pace"
+
+[environment]
+sdk = ">=0.6.0"

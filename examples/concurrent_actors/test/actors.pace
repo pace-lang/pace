@@ -1,0 +1,30 @@
+actor Counter {
+    var value: int = 0
+
+    fn add(n: int) {
+        self.value = self.value + n
+    }
+
+    fn get() -> int {
+        return self.value
+    }
+}
+
+async fn workerSum(steps: int) -> Future<int> {
+    let c = Counter()
+    var i = 1
+    while i <= steps {
+        c.add(i)
+        i = i + 1
+    }
+    await sleep(2)
+    return await c.get()
+}
+
+async fn main() -> Future<Unit> {
+    let a = workerSum(5)
+    let b = workerSum(5)
+    let r1 = await a
+    let r2 = await b
+    assert(r1 + r2 == 30, "two concurrent workers summing 1..5 each should equal 30")
+}

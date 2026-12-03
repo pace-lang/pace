@@ -1,0 +1,27 @@
+enum Status {
+    Todo
+    Done
+}
+
+class Task {
+    let id: int
+    var status: Status
+
+    fn init(id: int) {
+        self.id = id
+        self.status = Status.Todo
+    }
+}
+
+fn main() {
+    let tasks: List<Task> = [Task(1), Task(2)]
+    tasks[0].status = Status.Done
+    var doneCount = 0
+    for t in tasks {
+        doneCount = doneCount + match t.status {
+            Done => 1
+            Todo => 0
+        }
+    }
+    assert(doneCount == 1, "one task should be Done")
+}

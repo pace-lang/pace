@@ -1,0 +1,43 @@
+trait Scorable {
+    fn score() -> int {
+    }
+}
+
+class BaseItem with Scorable {
+    var points: int
+
+    fn init(points: int) {
+        self.points = points
+    }
+
+    fn score() -> int {
+        return self.points
+    }
+}
+
+class BonusItem extends BaseItem {
+    var bonus: int
+
+    fn init(points: int, bonus: int) {
+        super.init(points)
+        self.bonus = bonus
+    }
+
+    @override
+    fn score() -> int {
+        return self.points + self.bonus
+    }
+}
+
+fn totalScore(items: List<BaseItem>) -> int {
+    var total = 0
+    for item in items {
+        total = total + item.score()
+    }
+    return total
+}
+
+fn main() {
+    let items: List<BaseItem> = [BaseItem(10), BonusItem(20, 5)]
+    assert(totalScore(items) == 35, "polymorphic dispatch should sum scores")
+}

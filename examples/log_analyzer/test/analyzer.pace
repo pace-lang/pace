@@ -1,0 +1,29 @@
+fn parseAndCount(raw: string) -> Result<int, string> {
+    let lines = raw.split("\n")
+    var errors = 0
+    for line in lines {
+        let trimmed = line.trim()
+        if trimmed.isEmpty() {
+            continue
+        }
+        let parts = trimmed.split(" ")
+        if parts.len < 2 {
+            return error("malformed")
+        }
+        if parts[0] == "ERROR" {
+            errors = errors + 1
+        }
+    }
+    return ok(errors)
+}
+
+fn main() {
+    let okRes = parseAndCount("INFO /a\nERROR /b\nERROR /c\n")
+    assert(okRes.isOk(), "valid log lines should succeed")
+    let count = okRes catch _err {
+        -1
+    }
+    assert(count == 2, "should count 2 ERROR lines")
+    let badRes = parseAndCount("CORRUPT")
+    assert(badRes.isError(), "malformed line should return Err")
+}
