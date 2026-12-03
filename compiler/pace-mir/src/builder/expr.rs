@@ -279,12 +279,73 @@ impl<'a> MirBuilder<'a> {
                     return res_local;
                 }
 
+                if *op == pace_ast::BinaryOp::NullCoalesce {
+                    let lhs = self.build_expr(left);
+                    let lhs_ty = self.locals[lhs.0 as usize].clone();
+                    let inner_ty = match &lhs_ty {
+                        Ty::Optional(inner) | Ty::Result(inner, _) => (**inner).clone(),
+                        _ => lhs_ty.clone(),
+                    };
+                    let cond = self.new_local(Ty::Bool);
+                    let cond_rval = if matches!(lhs_ty, Ty::Result(_, _)) {
+                        Rvalue::ResultIsOk(lhs)
+                    } else {
+                        Rvalue::OptionIsSome(lhs)
+                    };
+                    self.push_stmt(Statement::Assign(Lvalue::Local(cond), cond_rval));
+
+                    let res = self.new_local(inner_ty.clone());
+                    let then_bb = self.new_block();
+                    let else_bb = self.new_block();
+                    let merge_bb = self.new_block();
+                    self.blocks[self.current_block.0 as usize].terminator =
+                        Some(Terminator::Branch {
+                            cond,
+                            then_block: then_bb,
+                            else_block: else_bb,
+                        });
+
+                    self.current_block = then_bb;
+                    let then_rval = if matches!(lhs_ty, Ty::Result(_, _)) {
+                        Rvalue::ResultOk(lhs)
+                    } else {
+                        Rvalue::Use(lhs)
+                    };
+                    self.push_stmt(Statement::Assign(Lvalue::Local(res), then_rval));
+                    self.retain_if_rc(res);
+                    self.blocks[self.current_block.0 as usize].terminator =
+                        Some(Terminator::Goto(merge_bb));
+
+                    self.current_block = else_bb;
+                    let rhs = self.build_expr(right);
+                    let rhs_ty = self.locals[rhs.0 as usize].clone();
+                    if matches!(rhs_ty, Ty::Optional(_)) && !matches!(inner_ty, Ty::Optional(_)) {
+                        let wrapped = Self::wrap_optional(&inner_ty);
+                        self.locals[res.0 as usize] = wrapped.clone();
+                        if Self::is_rc_ty(&wrapped) {
+                            self.register_scope_managed_local(res);
+                        }
+                    }
+                    let final_ty = self.locals[res.0 as usize].clone();
+                    if rhs_ty != Ty::Never {
+                        let rhs_val = self.coerce_to_ty(rhs, &final_ty);
+                        self.push_stmt(Statement::Assign(
+                            Lvalue::Local(res),
+                            Rvalue::Use(rhs_val),
+                        ));
+                        self.retain_if_rc(res);
+                    }
+                    self.blocks[self.current_block.0 as usize].terminator =
+                        Some(Terminator::Goto(merge_bb));
+
+                    self.current_block = merge_bb;
+                    return res;
+                }
+
                 let lhs = self.build_expr(left);
                 let rhs = self.build_expr(right);
 
-                let ret_ty = if *op == pace_ast::BinaryOp::NullCoalesce {
-                    self.locals[rhs.0 as usize].clone()
-                } else if matches!(
+                let ret_ty = if matches!(
                     op,
                     pace_ast::BinaryOp::Add
                         | pace_ast::BinaryOp::Sub
@@ -302,9 +363,6 @@ impl<'a> MirBuilder<'a> {
                     Lvalue::Local(temp),
                     Rvalue::BinaryOp(*op, lhs, rhs),
                 ));
-                if *op == pace_ast::BinaryOp::NullCoalesce {
-                    self.retain_if_rc(temp);
-                }
                 temp
             }
             Expr::IntLiteral(val, _) => {
@@ -354,80 +412,11 @@ impl<'a> MirBuilder<'a> {
             Expr::OptionalMemberAccess { object, member, .. } => {
                 let obj = self.build_expr(object);
                 let obj_ty = self.locals[obj.0 as usize].clone();
-
-                let inner_ty = if let Ty::Optional(inner) = obj_ty {
-                    *inner
+                if let Ty::Optional(inner_ty) = obj_ty {
+                    self.build_optional_member(obj, *inner_ty, member)
                 } else {
-                    obj_ty
-                };
-
-                let mut field_ty = Ty::Optional(Box::new(Ty::Void));
-                let mut already_optional = false;
-                let fields_opt = match inner_ty {
-                    Ty::Struct(id) => self.struct_defs.get(&id),
-                    Ty::Class(id) | Ty::Actor(id) => self.class_defs.get(&id),
-                    _ => None,
-                };
-                if let Some(fields) = fields_opt {
-                    for pace_ty::ResolvedField { name: n, ty: t, .. } in fields {
-                        if n == member {
-                            if matches!(t, Ty::Optional(_)) {
-                                field_ty = t.clone();
-                                already_optional = true;
-                            } else {
-                                field_ty = Ty::Optional(Box::new(t.clone()));
-                            }
-                            break;
-                        }
-                    }
+                    obj
                 }
-
-                let temp = self.new_local(field_ty.clone());
-                if already_optional {
-                    let null_cmp = self.new_local(Ty::Bool);
-                    let null_val = self.new_local(Ty::Optional(Box::new(Ty::Void)));
-                    self.push_stmt(Statement::Assign(
-                        Lvalue::Local(null_val),
-                        Rvalue::Constant(Constant::Int("0".to_string())),
-                    ));
-                    self.push_stmt(Statement::Assign(
-                        Lvalue::Local(null_cmp),
-                        Rvalue::BinaryOp(pace_ast::BinaryOp::NotEq, obj, null_val),
-                    ));
-                    let then_bb = self.new_block();
-                    let else_bb = self.new_block();
-                    let merge_bb = self.new_block();
-                    self.blocks[self.current_block.0 as usize].terminator =
-                        Some(Terminator::Branch {
-                            cond: null_cmp,
-                            then_block: then_bb,
-                            else_block: else_bb,
-                        });
-
-                    self.current_block = then_bb;
-                    self.push_stmt(Statement::Assign(
-                        Lvalue::Local(temp),
-                        Rvalue::FieldAccess(obj, member.to_string()),
-                    ));
-                    self.blocks[self.current_block.0 as usize].terminator =
-                        Some(Terminator::Goto(merge_bb));
-
-                    self.current_block = else_bb;
-                    self.push_stmt(Statement::Assign(
-                        Lvalue::Local(temp),
-                        Rvalue::Use(null_val),
-                    ));
-                    self.blocks[self.current_block.0 as usize].terminator =
-                        Some(Terminator::Goto(merge_bb));
-
-                    self.current_block = merge_bb;
-                } else {
-                    self.push_stmt(Statement::Assign(
-                        Lvalue::Local(temp),
-                        Rvalue::OptionalFieldAccess(obj, member.to_string()),
-                    ));
-                }
-                temp
             }
             Expr::MemberAccess { object, member, .. } => {
                 // If the object is a type (class/struct), it's a static access
@@ -489,140 +478,10 @@ impl<'a> MirBuilder<'a> {
 
                 let obj_local = self.build_expr(object);
                 let obj_ty = self.locals[obj_local.0 as usize].clone();
-                let len_fn = match &obj_ty {
-                    Ty::List(_) => Some("pace_list_len"),
-                    Ty::String => Some("pace_string_len"),
-                    Ty::StringBuilder => Some("pace_sb_len"),
-                    Ty::Map(_, _) => Some("pace_map_len"),
-                    Ty::Set(_) => Some("pace_set_len"),
-                    _ => None,
-                };
-                if let Some(fn_name) = len_fn {
-                    if member == "len" {
-                        let len_local = self.new_local(Ty::Int);
-                        self.push_stmt(Statement::Assign(
-                            Lvalue::Local(len_local),
-                            Rvalue::BuiltinCall(fn_name.to_string(), vec![obj_local]),
-                        ));
-                        return len_local;
-                    }
-                    if member == "isEmpty" || member == "isNotEmpty" {
-                        return self.build_is_empty(fn_name, obj_local, member == "isEmpty");
-                    }
+                if let Ty::Optional(inner_ty) = obj_ty {
+                    return self.build_optional_member(obj_local, *inner_ty, member);
                 }
-                if let Ty::List(elem_ty) = &obj_ty {
-                    if member == "first" || member == "last" {
-                            let len_local = self.new_local(Ty::Int);
-                            self.push_stmt(Statement::Assign(
-                                Lvalue::Local(len_local),
-                                Rvalue::BuiltinCall("pace_list_len".to_string(), vec![obj_local]),
-                            ));
-                            let zero = self.new_local(Ty::Int);
-                            self.push_stmt(Statement::Assign(
-                                Lvalue::Local(zero),
-                                Rvalue::Constant(Constant::Int("0".to_string())),
-                            ));
-                            let cond = self.new_local(Ty::Bool);
-                            self.push_stmt(Statement::Assign(
-                                Lvalue::Local(cond),
-                                Rvalue::BinaryOp(pace_ast::BinaryOp::Gt, len_local, zero),
-                            ));
-                            let res = self.new_local(Self::wrap_optional(elem_ty));
-                            let then_bb = self.new_block();
-                            let else_bb = self.new_block();
-                            let merge_bb = self.new_block();
-                            self.blocks[self.current_block.0 as usize].terminator =
-                                Some(Terminator::Branch {
-                                    cond,
-                                    then_block: then_bb,
-                                    else_block: else_bb,
-                                });
-                            self.current_block = then_bb;
-                            let idx = if member == "first" {
-                                zero
-                            } else {
-                                let one = self.new_local(Ty::Int);
-                                self.push_stmt(Statement::Assign(
-                                    Lvalue::Local(one),
-                                    Rvalue::Constant(Constant::Int("1".to_string())),
-                                ));
-                                let last_idx = self.new_local(Ty::Int);
-                                self.push_stmt(Statement::Assign(
-                                    Lvalue::Local(last_idx),
-                                    Rvalue::BinaryOp(pace_ast::BinaryOp::Sub, len_local, one),
-                                ));
-                                last_idx
-                            };
-                            self.push_stmt(Statement::Assign(
-                                Lvalue::Local(res),
-                                Rvalue::ListGet(obj_local, idx),
-                            ));
-                            self.retain_if_rc(res);
-                            self.blocks[self.current_block.0 as usize].terminator =
-                                Some(Terminator::Goto(merge_bb));
-                            self.current_block = else_bb;
-                            let null_local = self.new_local(Ty::Optional(Box::new(Ty::Void)));
-                            self.push_stmt(Statement::Assign(
-                                Lvalue::Local(null_local),
-                                Rvalue::Constant(Constant::Int("0".to_string())),
-                            ));
-                            self.push_stmt(Statement::Assign(
-                                Lvalue::Local(res),
-                                Rvalue::Use(null_local),
-                            ));
-                            self.blocks[self.current_block.0 as usize].terminator =
-                                Some(Terminator::Goto(merge_bb));
-                            self.current_block = merge_bb;
-                            return res;
-                    }
-                }
-                let field_ty = match obj_ty {
-                    Ty::Struct(id) => {
-                        let mut ft = Ty::Int;
-                        if let Some(fields) = self.struct_defs.get(&id) {
-                            for pace_ty::ResolvedField { name: n, ty: t, .. } in fields {
-                                if n == member {
-                                    ft = t.clone();
-                                    break;
-                                }
-                            }
-                        }
-                        ft
-                    }
-                    Ty::Class(id) | Ty::Actor(id) => {
-                        let mut ft = Ty::Int;
-                        if let Some(fields) = self.class_defs.get(&id) {
-                            for pace_ty::ResolvedField { name: n, ty: t, .. } in fields {
-                                if n == member {
-                                    ft = t.clone();
-                                    break;
-                                }
-                            }
-                        }
-                        ft
-                    }
-                    Ty::Enum(id) => {
-                        let mut ft = Ty::Int;
-                        if let Some(variants) = self.enum_defs.get(&id) {
-                            for v in variants {
-                                if v.name == *member {
-                                    ft = Ty::Enum(id);
-                                    break;
-                                }
-                            }
-                        }
-                        ft
-                    }
-                    _ => Ty::Int,
-                };
-
-                let temp = self.new_local(field_ty.clone());
-                self.push_stmt(Statement::Assign(
-                    Lvalue::Local(temp),
-                    Rvalue::FieldAccess(obj_local, member.to_string()),
-                ));
-                self.retain_if_rc(temp);
-                temp
+                self.build_member_on_local(obj_local, obj_ty, member)
             }
             Expr::Call { callee, args, .. } => {
                 let mut is_instantiation = false;
@@ -802,6 +661,12 @@ impl<'a> MirBuilder<'a> {
                             }
                         }
                     }
+                } else if let Expr::OptionalMemberAccess { object, member, .. } = &**callee {
+                    let obj_local = self.build_expr(object);
+                    let obj_ty = self.locals[obj_local.0 as usize].clone();
+                    if let Ty::Optional(inner_ty) = obj_ty {
+                        return self.build_optional_method_call(obj_local, *inner_ty, member, args);
+                    }
                 } else if let Expr::MemberAccess { object, member, .. } = &**callee {
                     let mut is_static_method = false;
                     if let Expr::Ident(id, name, generic_args, _) = &**object {
@@ -920,6 +785,9 @@ impl<'a> MirBuilder<'a> {
                         let is_super = matches!(&**object, Expr::Super(_));
                         let obj_local = self.build_expr(object);
                         let obj_ty = self.locals[obj_local.0 as usize].clone();
+                        if let Ty::Optional(inner_ty) = obj_ty {
+                            return self.build_optional_method_call(obj_local, *inner_ty, member, args);
+                        }
                         if args.is_empty() && (member == "isEmpty" || member == "isNotEmpty") {
                             let len_fn = match &obj_ty {
                                 Ty::List(_) => Some("pace_list_len"),
@@ -1708,7 +1576,7 @@ impl<'a> MirBuilder<'a> {
                                 ));
                                 return temp;
                             }
-                        } else if let Ty::Result(_, _) = &obj_ty {
+                        } else if let Ty::Result(ok_ty, _) = &obj_ty {
                             match member.as_str() {
                                 "isOk" => {
                                     let temp = self.new_local(Ty::Bool);
@@ -1730,6 +1598,55 @@ impl<'a> MirBuilder<'a> {
                                         Rvalue::UnaryOp(pace_ast::UnaryOp::Not, ok_local),
                                     ));
                                     return temp;
+                                }
+                                "toOptional" => {
+                                    let cond = self.new_local(Ty::Bool);
+                                    self.push_stmt(Statement::Assign(
+                                        Lvalue::Local(cond),
+                                        Rvalue::ResultIsOk(obj_local),
+                                    ));
+                                    let res_ty = Self::wrap_optional(ok_ty.as_ref());
+                                    let res = self.new_local(res_ty.clone());
+                                    let ok_bb = self.new_block();
+                                    let err_bb = self.new_block();
+                                    let merge_bb = self.new_block();
+                                    self.blocks[self.current_block.0 as usize].terminator =
+                                        Some(Terminator::Branch {
+                                            cond,
+                                            then_block: ok_bb,
+                                            else_block: err_bb,
+                                        });
+
+                                    self.current_block = ok_bb;
+                                    let val_local = self.new_local((**ok_ty).clone());
+                                    self.push_stmt(Statement::Assign(
+                                        Lvalue::Local(val_local),
+                                        Rvalue::ResultOk(obj_local),
+                                    ));
+                                    let wrapped = self.coerce_to_ty(val_local, &res_ty);
+                                    self.push_stmt(Statement::Assign(
+                                        Lvalue::Local(res),
+                                        Rvalue::Use(wrapped),
+                                    ));
+                                    self.retain_if_rc(res);
+                                    self.blocks[self.current_block.0 as usize].terminator =
+                                        Some(Terminator::Goto(merge_bb));
+
+                                    self.current_block = err_bb;
+                                    let null_local = self.new_local(Ty::Optional(Box::new(Ty::Void)));
+                                    self.push_stmt(Statement::Assign(
+                                        Lvalue::Local(null_local),
+                                        Rvalue::Constant(Constant::Int("0".to_string())),
+                                    ));
+                                    self.push_stmt(Statement::Assign(
+                                        Lvalue::Local(res),
+                                        Rvalue::Use(null_local),
+                                    ));
+                                    self.blocks[self.current_block.0 as usize].terminator =
+                                        Some(Terminator::Goto(merge_bb));
+
+                                    self.current_block = merge_bb;
+                                    return res;
                                 }
                                 _ => {}
                             }
@@ -2025,6 +1942,8 @@ impl<'a> MirBuilder<'a> {
                 }
                 let ret_ty = if name == "sleep" {
                     Ty::Future(Box::new(Ty::Void))
+                } else if name == "panic" {
+                    Ty::Never
                 } else if name.as_str().starts_with("pace_") {
                     match name.as_str() {
                         "pace_eprintln" | "pace_env_set" | "pace_env_remove" | "pace_time_sleep_ms"
@@ -2585,7 +2504,8 @@ impl<'a> MirBuilder<'a> {
                             Lvalue::Local(err_ret),
                             Rvalue::ResultPropagateErr(inner_local),
                         ));
-                        self.blocks[err_bb.0 as usize].terminator =
+                        self.release_scopes_from(1, Some(err_ret));
+                        self.blocks[self.current_block.0 as usize].terminator =
                             Some(Terminator::Return(err_ret));
 
                         self.current_block = ok_bb;
@@ -2594,6 +2514,7 @@ impl<'a> MirBuilder<'a> {
                             Lvalue::Local(out_local),
                             Rvalue::ResultOk(inner_local),
                         ));
+                        self.retain_if_rc(out_local);
                         self.blocks[ok_bb.0 as usize].terminator = Some(Terminator::Goto(merge_bb));
 
                         self.current_block = merge_bb;
@@ -2621,7 +2542,8 @@ impl<'a> MirBuilder<'a> {
                             Lvalue::Local(null_local),
                             Rvalue::Constant(Constant::Int("0".to_string())),
                         ));
-                        self.blocks[none_bb.0 as usize].terminator =
+                        self.release_scopes_from(1, Some(null_local));
+                        self.blocks[self.current_block.0 as usize].terminator =
                             Some(Terminator::Return(null_local));
 
                         self.current_block = some_bb;
@@ -2630,6 +2552,7 @@ impl<'a> MirBuilder<'a> {
                             Lvalue::Local(out_local),
                             Rvalue::Use(inner_local),
                         ));
+                        self.retain_if_rc(out_local);
                         self.blocks[some_bb.0 as usize].terminator =
                             Some(Terminator::Goto(merge_bb));
 
@@ -2638,6 +2561,59 @@ impl<'a> MirBuilder<'a> {
                     }
                     _ => inner_local,
                 }
+            }
+            Expr::ForceUnwrap(inner, _) => {
+                let inner_local = self.build_expr(inner);
+                let inner_ty = self.locals[inner_local.0 as usize].clone();
+                let (val_ty, is_result, cond_rval) = match inner_ty {
+                    Ty::Result(ok_ty, _) => (*ok_ty, true, Rvalue::ResultIsOk(inner_local)),
+                    Ty::Optional(v_ty) => (*v_ty, false, Rvalue::OptionIsSome(inner_local)),
+                    _ => return inner_local,
+                };
+                let cond = self.new_local(Ty::Bool);
+                self.push_stmt(Statement::Assign(Lvalue::Local(cond), cond_rval));
+                let ok_bb = self.new_block();
+                let panic_bb = self.new_block();
+                let merge_bb = self.new_block();
+                self.blocks[self.current_block.0 as usize].terminator =
+                    Some(Terminator::Branch {
+                        cond,
+                        then_block: ok_bb,
+                        else_block: panic_bb,
+                    });
+
+                self.current_block = panic_bb;
+                let msg_local = self.new_local(Ty::String);
+                self.push_stmt(Statement::Assign(
+                    Lvalue::Local(msg_local),
+                    Rvalue::Constant(Constant::String(if is_result {
+                        "Attempted to force-unwrap an error Result".to_string()
+                    } else {
+                        "Attempted to force-unwrap a null optional".to_string()
+                    })),
+                ));
+                let void_local = self.new_local(Ty::Never);
+                self.push_stmt(Statement::Assign(
+                    Lvalue::Local(void_local),
+                    Rvalue::BuiltinCall("pace_panic_str".to_string(), vec![msg_local]),
+                ));
+                self.blocks[self.current_block.0 as usize].terminator =
+                    Some(Terminator::Goto(merge_bb));
+
+                self.current_block = ok_bb;
+                let out_local = self.new_local(val_ty);
+                let ok_rval = if is_result {
+                    Rvalue::ResultOk(inner_local)
+                } else {
+                    Rvalue::Use(inner_local)
+                };
+                self.push_stmt(Statement::Assign(Lvalue::Local(out_local), ok_rval));
+                self.retain_if_rc(out_local);
+                self.blocks[self.current_block.0 as usize].terminator =
+                    Some(Terminator::Goto(merge_bb));
+
+                self.current_block = merge_bb;
+                out_local
             }
             Expr::ListLiteral(elements, _) => {
                 let (has_expected, elem_ty) =
@@ -2755,30 +2731,18 @@ impl<'a> MirBuilder<'a> {
             Expr::Index { target, index, span: _ } => {
                 let obj_local = self.build_expr(target);
                 let obj_ty = self.locals[obj_local.0 as usize].clone();
-                let idx_local = self.build_expr(index);
-                match obj_ty {
-                    Ty::List(elem_ty) => {
-                        let temp = self.new_local(*elem_ty);
-                        self.push_stmt(Statement::Assign(
-                            Lvalue::Local(temp),
-                            Rvalue::ListGet(obj_local, idx_local),
-                        ));
-                        self.retain_if_rc(temp);
-                        temp
-                    }
-                    Ty::Map(_, val_ty) => {
-                        let temp = self.new_local(Self::wrap_optional(&val_ty));
-                        self.push_stmt(Statement::Assign(
-                            Lvalue::Local(temp),
-                            Rvalue::MapGet(obj_local, idx_local),
-                        ));
-                        self.retain_if_rc(temp);
-                        temp
-                    }
-                    other => {
-                        eprintln!("ICE: Indexing non-collection type {:?}", other);
-                        self.new_local(Ty::Int)
-                    }
+                if let Ty::Optional(inner_ty) = obj_ty {
+                    return self.build_optional_index(obj_local, *inner_ty, index);
+                }
+                self.build_index_on_local(obj_local, obj_ty, index)
+            }
+            Expr::OptionalIndex { target, index, span: _ } => {
+                let obj_local = self.build_expr(target);
+                let obj_ty = self.locals[obj_local.0 as usize].clone();
+                if let Ty::Optional(inner_ty) = obj_ty {
+                    self.build_optional_index(obj_local, *inner_ty, index)
+                } else {
+                    self.build_index_on_local(obj_local, obj_ty, index)
                 }
             }
         }
@@ -2948,5 +2912,505 @@ impl<'a> MirBuilder<'a> {
                 }
             })
             .collect()
+    }
+
+    fn build_index_on_local(&mut self, obj_local: Local, obj_ty: Ty, index: &Expr) -> Local {
+        let idx_local = self.build_expr(index);
+        match obj_ty {
+            Ty::List(elem_ty) => {
+                let temp = self.new_local(*elem_ty);
+                self.push_stmt(Statement::Assign(
+                    Lvalue::Local(temp),
+                    Rvalue::ListGet(obj_local, idx_local),
+                ));
+                self.retain_if_rc(temp);
+                temp
+            }
+            Ty::Map(_, val_ty) => {
+                let temp = self.new_local(Self::wrap_optional(&val_ty));
+                self.push_stmt(Statement::Assign(
+                    Lvalue::Local(temp),
+                    Rvalue::MapGet(obj_local, idx_local),
+                ));
+                self.retain_if_rc(temp);
+                temp
+            }
+            other => {
+                eprintln!("ICE: Indexing non-collection type {:?}", other);
+                self.new_local(Ty::Int)
+            }
+        }
+    }
+
+    fn build_optional_index(&mut self, opt_local: Local, inner_ty: Ty, index: &Expr) -> Local {
+        let elem_ty = match &inner_ty {
+            Ty::List(e) => (**e).clone(),
+            Ty::Map(_, v) => (**v).clone(),
+            _ => Ty::Int,
+        };
+        let res_ty = Self::wrap_optional(&elem_ty);
+        let cond = self.new_local(Ty::Bool);
+        self.push_stmt(Statement::Assign(
+            Lvalue::Local(cond),
+            Rvalue::OptionIsSome(opt_local),
+        ));
+        let res = self.new_local(res_ty.clone());
+        let then_bb = self.new_block();
+        let else_bb = self.new_block();
+        let merge_bb = self.new_block();
+        self.blocks[self.current_block.0 as usize].terminator = Some(Terminator::Branch {
+            cond,
+            then_block: then_bb,
+            else_block: else_bb,
+        });
+
+        self.current_block = then_bb;
+        let unwrapped = self.new_local(inner_ty.clone());
+        self.push_stmt(Statement::Assign(
+            Lvalue::Local(unwrapped),
+            Rvalue::Use(opt_local),
+        ));
+        self.retain_if_rc(unwrapped);
+        let val = self.build_index_on_local(unwrapped, inner_ty, index);
+        let val_coerced = self.coerce_to_ty(val, &res_ty);
+        self.push_stmt(Statement::Assign(
+            Lvalue::Local(res),
+            Rvalue::Use(val_coerced),
+        ));
+        self.retain_if_rc(res);
+        self.blocks[self.current_block.0 as usize].terminator = Some(Terminator::Goto(merge_bb));
+
+        self.current_block = else_bb;
+        let null_local = self.new_local(Ty::Optional(Box::new(Ty::Void)));
+        self.push_stmt(Statement::Assign(
+            Lvalue::Local(null_local),
+            Rvalue::Constant(Constant::Int("0".to_string())),
+        ));
+        self.push_stmt(Statement::Assign(
+            Lvalue::Local(res),
+            Rvalue::Use(null_local),
+        ));
+        self.blocks[self.current_block.0 as usize].terminator = Some(Terminator::Goto(merge_bb));
+
+        self.current_block = merge_bb;
+        res
+    }
+
+    fn build_optional_member(
+        &mut self,
+        opt_local: Local,
+        inner_ty: Ty,
+        member: &pace_span::Symbol,
+    ) -> Local {
+        let cond = self.new_local(Ty::Bool);
+        self.push_stmt(Statement::Assign(
+            Lvalue::Local(cond),
+            Rvalue::OptionIsSome(opt_local),
+        ));
+        let placeholder_ty = Ty::Optional(Box::new(Ty::Void));
+        let res = self.new_local(placeholder_ty);
+        let then_bb = self.new_block();
+        let else_bb = self.new_block();
+        let merge_bb = self.new_block();
+        self.blocks[self.current_block.0 as usize].terminator = Some(Terminator::Branch {
+            cond,
+            then_block: then_bb,
+            else_block: else_bb,
+        });
+
+        self.current_block = then_bb;
+        let unwrapped = self.new_local(inner_ty.clone());
+        self.push_stmt(Statement::Assign(
+            Lvalue::Local(unwrapped),
+            Rvalue::Use(opt_local),
+        ));
+        self.retain_if_rc(unwrapped);
+        let val = self.build_member_on_local(unwrapped, inner_ty, member);
+        let val_ty = self.locals[val.0 as usize].clone();
+        let res_ty = Self::wrap_optional(&val_ty);
+        self.locals[res.0 as usize] = res_ty.clone();
+        if Self::is_rc_ty(&res_ty) {
+            self.register_scope_managed_local(res);
+        }
+        let val_coerced = self.coerce_to_ty(val, &res_ty);
+        self.push_stmt(Statement::Assign(
+            Lvalue::Local(res),
+            Rvalue::Use(val_coerced),
+        ));
+        self.retain_if_rc(res);
+        self.blocks[self.current_block.0 as usize].terminator = Some(Terminator::Goto(merge_bb));
+
+        self.current_block = else_bb;
+        let null_local = self.new_local(Ty::Optional(Box::new(Ty::Void)));
+        self.push_stmt(Statement::Assign(
+            Lvalue::Local(null_local),
+            Rvalue::Constant(Constant::Int("0".to_string())),
+        ));
+        self.push_stmt(Statement::Assign(
+            Lvalue::Local(res),
+            Rvalue::Use(null_local),
+        ));
+        self.blocks[self.current_block.0 as usize].terminator = Some(Terminator::Goto(merge_bb));
+
+        self.current_block = merge_bb;
+        res
+    }
+
+    fn build_optional_method_call(
+        &mut self,
+        opt_local: Local,
+        inner_ty: Ty,
+        member: &pace_span::Symbol,
+        args: &[pace_hir::HirCallArg],
+    ) -> Local {
+        let cond = self.new_local(Ty::Bool);
+        self.push_stmt(Statement::Assign(
+            Lvalue::Local(cond),
+            Rvalue::OptionIsSome(opt_local),
+        ));
+        let placeholder_ty = Ty::Optional(Box::new(Ty::Void));
+        let res = self.new_local(placeholder_ty);
+        let then_bb = self.new_block();
+        let else_bb = self.new_block();
+        let merge_bb = self.new_block();
+        self.blocks[self.current_block.0 as usize].terminator = Some(Terminator::Branch {
+            cond,
+            then_block: then_bb,
+            else_block: else_bb,
+        });
+
+        self.current_block = then_bb;
+        let unwrapped = self.new_local(inner_ty.clone());
+        self.push_stmt(Statement::Assign(
+            Lvalue::Local(unwrapped),
+            Rvalue::Use(opt_local),
+        ));
+        self.retain_if_rc(unwrapped);
+        let call_val = self.build_instance_method_on_local(unwrapped, inner_ty, member, args);
+        let call_ty = self.locals[call_val.0 as usize].clone();
+        if matches!(call_ty, Ty::Void | Ty::Never) {
+            self.locals[res.0 as usize] = Ty::Void;
+        } else {
+            let res_ty = Self::wrap_optional(&call_ty);
+            self.locals[res.0 as usize] = res_ty.clone();
+            if Self::is_rc_ty(&res_ty) {
+                self.register_scope_managed_local(res);
+            }
+            let coerced = self.coerce_to_ty(call_val, &res_ty);
+            self.push_stmt(Statement::Assign(
+                Lvalue::Local(res),
+                Rvalue::Use(coerced),
+            ));
+            self.retain_if_rc(res);
+        }
+        self.blocks[self.current_block.0 as usize].terminator = Some(Terminator::Goto(merge_bb));
+
+        self.current_block = else_bb;
+        if !matches!(self.locals[res.0 as usize], Ty::Void) {
+            let null_local = self.new_local(Ty::Optional(Box::new(Ty::Void)));
+            self.push_stmt(Statement::Assign(
+                Lvalue::Local(null_local),
+                Rvalue::Constant(Constant::Int("0".to_string())),
+            ));
+            self.push_stmt(Statement::Assign(
+                Lvalue::Local(res),
+                Rvalue::Use(null_local),
+            ));
+        }
+        self.blocks[self.current_block.0 as usize].terminator = Some(Terminator::Goto(merge_bb));
+
+        self.current_block = merge_bb;
+        res
+    }
+
+    fn build_instance_method_on_local(
+        &mut self,
+        obj_local: Local,
+        obj_ty: Ty,
+        member: &pace_span::Symbol,
+        args: &[pace_hir::HirCallArg],
+    ) -> Local {
+        if args.is_empty() && (member == "isEmpty" || member == "isNotEmpty") {
+            let len_fn = match &obj_ty {
+                Ty::List(_) => Some("pace_list_len"),
+                Ty::String => Some("pace_string_len"),
+                Ty::StringBuilder => Some("pace_sb_len"),
+                Ty::Map(_, _) => Some("pace_map_len"),
+                Ty::Set(_) => Some("pace_set_len"),
+                _ => None,
+            };
+            if let Some(fn_name) = len_fn {
+                return self.build_is_empty(fn_name, obj_local, member == "isEmpty");
+            }
+        }
+        match &obj_ty {
+            Ty::String => {
+                let (fn_name, ret_ty) = match member.as_str() {
+                    "len" => ("pace_string_len", Ty::Int),
+                    "contains" => ("pace_string_contains", Ty::Bool),
+                    "startsWith" => ("pace_string_starts_with", Ty::Bool),
+                    "endsWith" => ("pace_string_ends_with", Ty::Bool),
+                    "indexOf" => ("pace_string_index_of", Ty::Int),
+                    "trim" => ("pace_string_trim", Ty::String),
+                    "slice" => ("pace_string_slice", Ty::String),
+                    "replace" => ("pace_string_replace", Ty::String),
+                    "toLower" => ("pace_string_to_lower", Ty::String),
+                    "toUpper" => ("pace_string_to_upper", Ty::String),
+                    "split" => ("pace_string_split", Ty::List(Box::new(Ty::String))),
+                    "toInt" => ("pace_string_to_int", Ty::Result(Box::new(Ty::Int), Box::new(Ty::String))),
+                    "toFloat" => ("pace_string_to_float", Ty::Result(Box::new(Ty::Float), Box::new(Ty::String))),
+                    "charAt" => ("pace_string_char_at", Ty::Optional(Box::new(Ty::String))),
+                    "chars" => ("pace_string_chars", Ty::List(Box::new(Ty::String))),
+                    _ => ("", Ty::Void),
+                };
+                let mut call_args = vec![obj_local];
+                for arg in args {
+                    call_args.push(self.build_expr(&arg.expr));
+                }
+                let temp = self.new_local(ret_ty);
+                self.push_stmt(Statement::Assign(
+                    Lvalue::Local(temp),
+                    Rvalue::BuiltinCall(fn_name.to_string(), call_args),
+                ));
+                temp
+            }
+            Ty::List(_) if member == "len" => {
+                let temp = self.new_local(Ty::Int);
+                self.push_stmt(Statement::Assign(
+                    Lvalue::Local(temp),
+                    Rvalue::BuiltinCall("pace_list_len".to_string(), vec![obj_local]),
+                ));
+                temp
+            }
+            Ty::Map(_, _) if member == "len" => {
+                let temp = self.new_local(Ty::Int);
+                self.push_stmt(Statement::Assign(
+                    Lvalue::Local(temp),
+                    Rvalue::BuiltinCall("pace_map_len".to_string(), vec![obj_local]),
+                ));
+                temp
+            }
+            Ty::Set(_) if member == "len" => {
+                let temp = self.new_local(Ty::Int);
+                self.push_stmt(Statement::Assign(
+                    Lvalue::Local(temp),
+                    Rvalue::BuiltinCall("pace_set_len".to_string(), vec![obj_local]),
+                ));
+                temp
+            }
+            Ty::StringBuilder if member == "len" => {
+                let temp = self.new_local(Ty::Int);
+                self.push_stmt(Statement::Assign(
+                    Lvalue::Local(temp),
+                    Rvalue::BuiltinCall("pace_sb_len".to_string(), vec![obj_local]),
+                ));
+                temp
+            }
+            Ty::Struct(id) | Ty::Class(id) | Ty::Actor(id) => {
+                let id = *id;
+                let mut curr_id = Some(id);
+                let mut resolved_method_name = None;
+                while let Some(cid) = curr_id {
+                    let mut tname = "";
+                    for (name, &(tid, _)) in self.named_types {
+                        if cid == tid {
+                            tname = name;
+                            break;
+                        }
+                    }
+                    let mname = format!("{}_{}", tname, member);
+                    if self.methods_env.contains_key(&mname) {
+                        resolved_method_name = Some(mname);
+                        break;
+                    }
+                    curr_id = self.class_parents.get(&cid).copied();
+                }
+                if let Some(global_name) = resolved_method_name {
+                    let method_param_tys = match self.methods_env.get(&global_name) {
+                        Some(Ty::Function(ptys, _)) if !ptys.is_empty() => ptys[1..].to_vec(),
+                        _ => Vec::new(),
+                    };
+                    let method_param_names = self.fn_param_names.get(&global_name).map(|ns| {
+                        if ns.first().map(|s| s.as_str()) == Some("self") {
+                            ns[1..].to_vec()
+                        } else {
+                            ns.clone()
+                        }
+                    });
+                    let ordered_args = self.build_ordered_call_args(
+                        args,
+                        method_param_names.as_deref(),
+                        &method_param_tys,
+                    );
+                    let mut new_arg_locals = vec![obj_local];
+                    new_arg_locals.extend(ordered_args);
+                    let ret_ty = match self.methods_env.get(&global_name) {
+                        Some(Ty::Function(_, ret)) => *ret.clone(),
+                        _ => Ty::Int,
+                    };
+                    if matches!(obj_ty, Ty::Class(_))
+                        && let Some(vtable) = self.class_vtables.get(&id)
+                        && let Some(vtable_idx) = vtable.iter().position(|v| v.name == *member)
+                    {
+                        let temp = self.new_local(ret_ty);
+                        self.push_stmt(Statement::Assign(
+                            Lvalue::Local(temp),
+                            Rvalue::VirtualCall(vtable_idx, obj_local, new_arg_locals[1..].to_vec()),
+                        ));
+                        return temp;
+                    }
+                    let temp = self.new_local(ret_ty);
+                    self.push_stmt(Statement::Assign(
+                        Lvalue::Local(temp),
+                        Rvalue::GlobalCall(global_name, new_arg_locals),
+                    ));
+                    temp
+                } else {
+                    self.new_local(Ty::Void)
+                }
+            }
+            _ => self.new_local(Ty::Void),
+        }
+    }
+
+    fn build_member_on_local(
+        &mut self,
+        obj_local: Local,
+        obj_ty: Ty,
+        member: &pace_span::Symbol,
+    ) -> Local {
+        let len_fn = match &obj_ty {
+            Ty::List(_) => Some("pace_list_len"),
+            Ty::String => Some("pace_string_len"),
+            Ty::StringBuilder => Some("pace_sb_len"),
+            Ty::Map(_, _) => Some("pace_map_len"),
+            Ty::Set(_) => Some("pace_set_len"),
+            _ => None,
+        };
+        if let Some(fn_name) = len_fn {
+            if member == "len" {
+                let len_local = self.new_local(Ty::Int);
+                self.push_stmt(Statement::Assign(
+                    Lvalue::Local(len_local),
+                    Rvalue::BuiltinCall(fn_name.to_string(), vec![obj_local]),
+                ));
+                return len_local;
+            }
+            if member == "isEmpty" || member == "isNotEmpty" {
+                return self.build_is_empty(fn_name, obj_local, member == "isEmpty");
+            }
+        }
+        if let Ty::List(elem_ty) = &obj_ty
+            && (member == "first" || member == "last")
+        {
+            let len_local = self.new_local(Ty::Int);
+            self.push_stmt(Statement::Assign(
+                Lvalue::Local(len_local),
+                Rvalue::BuiltinCall("pace_list_len".to_string(), vec![obj_local]),
+            ));
+            let zero = self.new_local(Ty::Int);
+            self.push_stmt(Statement::Assign(
+                Lvalue::Local(zero),
+                Rvalue::Constant(Constant::Int("0".to_string())),
+            ));
+            let cond = self.new_local(Ty::Bool);
+            self.push_stmt(Statement::Assign(
+                Lvalue::Local(cond),
+                Rvalue::BinaryOp(pace_ast::BinaryOp::Gt, len_local, zero),
+            ));
+            let res = self.new_local(Self::wrap_optional(elem_ty));
+            let then_bb = self.new_block();
+            let else_bb = self.new_block();
+            let merge_bb = self.new_block();
+            self.blocks[self.current_block.0 as usize].terminator = Some(Terminator::Branch {
+                cond,
+                then_block: then_bb,
+                else_block: else_bb,
+            });
+            self.current_block = then_bb;
+            let idx = if member == "first" {
+                zero
+            } else {
+                let one = self.new_local(Ty::Int);
+                self.push_stmt(Statement::Assign(
+                    Lvalue::Local(one),
+                    Rvalue::Constant(Constant::Int("1".to_string())),
+                ));
+                let last_idx = self.new_local(Ty::Int);
+                self.push_stmt(Statement::Assign(
+                    Lvalue::Local(last_idx),
+                    Rvalue::BinaryOp(pace_ast::BinaryOp::Sub, len_local, one),
+                ));
+                last_idx
+            };
+            self.push_stmt(Statement::Assign(
+                Lvalue::Local(res),
+                Rvalue::ListGet(obj_local, idx),
+            ));
+            self.retain_if_rc(res);
+            self.blocks[self.current_block.0 as usize].terminator =
+                Some(Terminator::Goto(merge_bb));
+            self.current_block = else_bb;
+            let null_local = self.new_local(Ty::Optional(Box::new(Ty::Void)));
+            self.push_stmt(Statement::Assign(
+                Lvalue::Local(null_local),
+                Rvalue::Constant(Constant::Int("0".to_string())),
+            ));
+            self.push_stmt(Statement::Assign(
+                Lvalue::Local(res),
+                Rvalue::Use(null_local),
+            ));
+            self.blocks[self.current_block.0 as usize].terminator =
+                Some(Terminator::Goto(merge_bb));
+            self.current_block = merge_bb;
+            return res;
+        }
+        let field_ty = match obj_ty {
+            Ty::Struct(id) => {
+                let mut ft = Ty::Int;
+                if let Some(fields) = self.struct_defs.get(&id) {
+                    for pace_ty::ResolvedField { name: n, ty: t, .. } in fields {
+                        if n == member {
+                            ft = t.clone();
+                            break;
+                        }
+                    }
+                }
+                ft
+            }
+            Ty::Class(id) | Ty::Actor(id) => {
+                let mut ft = Ty::Int;
+                if let Some(fields) = self.class_defs.get(&id) {
+                    for pace_ty::ResolvedField { name: n, ty: t, .. } in fields {
+                        if n == member {
+                            ft = t.clone();
+                            break;
+                        }
+                    }
+                }
+                ft
+            }
+            Ty::Enum(id) => {
+                let mut ft = Ty::Int;
+                if let Some(variants) = self.enum_defs.get(&id) {
+                    for v in variants {
+                        if v.name == *member {
+                            ft = Ty::Enum(id);
+                            break;
+                        }
+                    }
+                }
+                ft
+            }
+            _ => Ty::Int,
+        };
+
+        let temp = self.new_local(field_ty);
+        self.push_stmt(Statement::Assign(
+            Lvalue::Local(temp),
+            Rvalue::FieldAccess(obj_local, member.to_string()),
+        ));
+        self.retain_if_rc(temp);
+        temp
     }
 }

@@ -161,7 +161,7 @@ impl<'a> MirBuilder<'a> {
         }
     }
 
-    fn release_scopes_from(&mut self, start_depth: usize, skip_local: Option<Local>) {
+    pub(super) fn release_scopes_from(&mut self, start_depth: usize, skip_local: Option<Local>) {
         let to_release: Vec<Local> = self
             .scope_stack
             .iter()

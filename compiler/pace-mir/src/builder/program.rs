@@ -521,6 +521,11 @@ fn collect_captured_vars_in_expr(
             target,
             index: value,
             ..
+        }
+        | pace_hir::Expr::OptionalIndex {
+            target,
+            index: value,
+            ..
         } => {
             collect_captured_vars_in_expr(target, out);
             collect_captured_vars_in_expr(value, out);
@@ -533,6 +538,7 @@ fn collect_captured_vars_in_expr(
         }
         pace_hir::Expr::Await(inner, _)
         | pace_hir::Expr::Try(inner, _)
+        | pace_hir::Expr::ForceUnwrap(inner, _)
         | pace_hir::Expr::Unary { expr: inner, .. } => {
             collect_captured_vars_in_expr(inner, out);
         }

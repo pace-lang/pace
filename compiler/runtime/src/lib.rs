@@ -49,6 +49,23 @@ pub extern "C" fn pace_panic(msg: *const c_char) -> ! {
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn pace_panic_str(msg: *mut PaceString) -> ! {
+    unsafe {
+        if msg.is_null() || (*msg).data.is_null() {
+            dprintf(2, c"Fatal error: panic\n".as_ptr());
+        } else {
+            dprintf(
+                2,
+                c"Fatal error: %.*s\n".as_ptr(),
+                (*msg).length as c_int,
+                (*msg).data,
+            );
+        }
+        abort();
+    }
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn pace_assert(cond: c_int, msg: *mut PaceString) {
     if cond == 0 {
         unsafe {

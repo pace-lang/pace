@@ -233,11 +233,16 @@ impl<'a> MirBuilder<'a> {
         let l = Local(self.locals.len() as u32);
         let is_rc = Self::is_rc_ty(&ty);
         self.locals.push(ty);
-        if is_rc && self.scope_stack.len() > 1 {
-            self.scope_stack.last_mut().unwrap().push(l);
-            self.scope_managed_locals.insert(l);
+        if is_rc {
+            self.register_scope_managed_local(l);
         }
         l
+    }
+
+    pub(super) fn register_scope_managed_local(&mut self, l: Local) {
+        if self.scope_stack.len() > 1 && self.scope_managed_locals.insert(l) {
+            self.scope_stack.last_mut().unwrap().push(l);
+        }
     }
 
     pub(super) fn new_box_cell_local(&mut self) -> Local {

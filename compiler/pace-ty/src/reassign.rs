@@ -222,7 +222,7 @@ pub fn reassign_expr_ids(
                 pace_hir::ClosureBody::Block(b) => reassign_block_ids(tc, b, id_map),
             }
         }
-        Expr::Await(inner, _) | Expr::Try(inner, _) => {
+        Expr::Await(inner, _) | Expr::Try(inner, _) | Expr::ForceUnwrap(inner, _) => {
             reassign_expr_ids(tc, inner, id_map);
         }
         Expr::ListLiteral(elements, _) => {
@@ -236,7 +236,7 @@ pub fn reassign_expr_ids(
                 reassign_expr_ids(tc, v, id_map);
             }
         }
-        Expr::Index { target, index, .. } => {
+        Expr::Index { target, index, .. } | Expr::OptionalIndex { target, index, .. } => {
             reassign_expr_ids(tc, target, id_map);
             reassign_expr_ids(tc, index, id_map);
         }

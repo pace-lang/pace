@@ -622,7 +622,8 @@ fn substitute_types_in_expr(
             substitute_types_in_block(body, mapping);
         }
         pace_hir::Expr::Assign { target, value, .. }
-        | pace_hir::Expr::Index { target, index: value, .. } => {
+        | pace_hir::Expr::Index { target, index: value, .. }
+        | pace_hir::Expr::OptionalIndex { target, index: value, .. } => {
             substitute_types_in_expr(target, mapping);
             substitute_types_in_expr(value, mapping);
         }
@@ -653,6 +654,7 @@ fn substitute_types_in_expr(
         }
         pace_hir::Expr::Await(inner, _)
         | pace_hir::Expr::Try(inner, _)
+        | pace_hir::Expr::ForceUnwrap(inner, _)
         | pace_hir::Expr::Unary { expr: inner, .. } => {
             substitute_types_in_expr(inner, mapping);
         }
