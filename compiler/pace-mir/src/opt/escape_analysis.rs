@@ -12,18 +12,24 @@ impl EscapeAnalyzer {
         Self
     }
 
-    pub fn optimize_program(&self, program: &mut MirProgram) {
+    pub fn optimize_program(&self, program: &mut MirProgram) -> bool {
         let trivial_classes = Self::find_trivial_classes(program);
         if trivial_classes.is_empty() {
-            return;
+            return false;
         }
 
         let summaries = Self::compute_param_summaries(program);
 
+        let mut changed = false;
         for func in &mut program.functions {
-            Self::optimize_body(&mut func.body, &trivial_classes, &summaries, program.class_vtables.values());
+            if Self::optimize_body(&mut func.body, &trivial_classes, &summaries, program.class_vtables.values()) {
+                changed = true;
+            }
         }
-        Self::optimize_body(&mut program.main_body, &trivial_classes, &summaries, program.class_vtables.values());
+        if Self::optimize_body(&mut program.main_body, &trivial_classes, &summaries, program.class_vtables.values()) {
+            changed = true;
+        }
+        changed
     }
 
     fn find_trivial_classes(program: &MirProgram) -> HashSet<HirId> {
@@ -269,7 +275,7 @@ impl EscapeAnalyzer {
         trivial_classes: &HashSet<HirId>,
         summaries: &HashMap<String, Vec<bool>>,
         vtables: impl Iterator<Item = &'a Vec<pace_ty::VTableEntry>> + Clone,
-    ) {
+    ) -> bool {
         let mut def_counts: HashMap<Local, usize> = HashMap::new();
         let mut candidates: Vec<(usize, usize, Local, HirId)> = Vec::new();
 
@@ -480,6 +486,7 @@ impl EscapeAnalyzer {
             }
         }
 
+        let changed = !stack_inst_sites.is_empty();
         // Apply StackInstantiate and elide Retain/Release on stack_locals
         for (bi, si) in stack_inst_sites {
             if let Statement::Assign(_, rval) = &mut body.blocks[bi].statements[si] {
@@ -502,6 +509,7 @@ impl EscapeAnalyzer {
                 });
             }
         }
+        changed
     }
 }
 

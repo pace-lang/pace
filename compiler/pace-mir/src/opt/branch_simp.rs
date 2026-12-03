@@ -17,14 +17,21 @@ impl BranchSimplifier {
         Self
     }
 
-    pub fn optimize_program(&self, program: &mut MirProgram) {
+    pub fn optimize_program(&self, program: &mut MirProgram) -> bool {
+        let mut changed = false;
         for func in &mut program.functions {
-            Self::optimize_body(&mut func.body);
+            if Self::optimize_body(&mut func.body) {
+                changed = true;
+            }
         }
-        Self::optimize_body(&mut program.main_body);
+        if Self::optimize_body(&mut program.main_body) {
+            changed = true;
+        }
+        changed
     }
 
-    pub fn optimize_body(body: &mut MirBody) {
+    pub fn optimize_body(body: &mut MirBody) -> bool {
+        let mut any_changed = false;
         loop {
             let mut changed = false;
 
@@ -117,7 +124,9 @@ impl BranchSimplifier {
             if !changed {
                 break;
             }
+            any_changed = true;
         }
+        any_changed
     }
 
     fn compute_reachable(body: &MirBody) -> HashSet<BasicBlockId> {

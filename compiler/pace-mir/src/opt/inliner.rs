@@ -12,6 +12,8 @@ pub struct MirInliner;
 
 const MAX_INLINE_STMTS: usize = 40;
 const MAX_INLINE_BLOCKS: usize = 8;
+const MAX_AUTO_INLINE_STMTS: usize = 10;
+const MAX_AUTO_INLINE_BLOCKS: usize = 2;
 const MAX_EXPANSIONS_PER_BODY: usize = 16;
 
 impl Default for MirInliner {
@@ -25,7 +27,7 @@ impl MirInliner {
         Self
     }
 
-    pub fn optimize_program(&self, program: &mut MirProgram) {
+    pub fn optimize_program(&self, program: &mut MirProgram) -> bool {
         let mut inline_candidates: HashMap<String, MirFunction> = HashMap::new();
         for func in &program.functions {
             if Self::is_eligible_callee(func) {
@@ -33,25 +35,51 @@ impl MirInliner {
             }
         }
         if inline_candidates.is_empty() {
-            return;
+            return false;
         }
 
+        let mut changed = false;
         for func in &mut program.functions {
-            Self::inline_into_body(&func.name, &mut func.body, &inline_candidates);
+            if Self::inline_into_body(&func.name, &mut func.body, &inline_candidates) {
+                changed = true;
+            }
         }
-        Self::inline_into_body("pace_init", &mut program.main_body, &inline_candidates);
+        if Self::inline_into_body("pace_init", &mut program.main_body, &inline_candidates) {
+            changed = true;
+        }
+        changed
     }
 
     fn is_eligible_callee(func: &MirFunction) -> bool {
-        if !func.is_inline || func.is_async || func.env_layout.is_some() {
-            return false;
-        }
-        if func.body.blocks.is_empty() || func.body.blocks.len() > MAX_INLINE_BLOCKS {
+        if func.is_async || func.env_layout.is_some() || func.body.blocks.is_empty() {
             return false;
         }
         let stmt_count: usize = func.body.blocks.iter().map(|b| b.statements.len()).sum();
-        if stmt_count > MAX_INLINE_STMTS {
-            return false;
+        if func.is_inline {
+            if func.body.blocks.len() > MAX_INLINE_BLOCKS || stmt_count > MAX_INLINE_STMTS {
+                return false;
+            }
+        } else {
+            if func.body.blocks.len() > MAX_AUTO_INLINE_BLOCKS
+                || stmt_count > MAX_AUTO_INLINE_STMTS
+            {
+                return false;
+            }
+            // Reject loops (back-edges) in non-@inline helpers.
+            for (idx, block) in func.body.blocks.iter().enumerate() {
+                let has_back_edge = match block.terminator {
+                    Some(Terminator::Goto(t)) => t.0 as usize <= idx,
+                    Some(Terminator::Branch {
+                        then_block,
+                        else_block,
+                        ..
+                    }) => then_block.0 as usize <= idx || else_block.0 as usize <= idx,
+                    _ => false,
+                };
+                if has_back_edge {
+                    return false;
+                }
+            }
         }
         // Reject direct self-recursion.
         for block in &func.body.blocks {
@@ -70,7 +98,8 @@ impl MirInliner {
         caller_name: &str,
         body: &mut MirBody,
         candidates: &HashMap<String, MirFunction>,
-    ) {
+    ) -> bool {
+        let mut changed = false;
         let mut expansions = 0usize;
         let mut bb_idx = 0usize;
         while bb_idx < body.blocks.len() && expansions < MAX_EXPANSIONS_PER_BODY {
@@ -135,8 +164,10 @@ impl MirInliner {
             });
 
             expansions += 1;
-            bb_idx = cont_bb.0 as usize;
+            changed = true;
+            bb_idx += 1;
         }
+        changed
     }
 
     fn shift_block(block: &mut BasicBlock, local_offset: u32, block_offset: u32) {
@@ -303,5 +334,186 @@ mod tests {
                 .any(|s| matches!(s, Statement::Assign(_, Rvalue::GlobalCall(n, _)) if n == "addOne"))
         });
         assert!(!has_global_call, "expected addOne call to be inlined");
+    }
+
+    #[test]
+    fn test_inlines_across_then_and_else_branches() {
+        let helper = MirFunction {
+            name: "inc".to_string(),
+            params: vec![Local(0)],
+            return_type: Ty::Int,
+            is_async: false,
+            is_inline: true,
+            env_layout: None,
+            body: MirBody {
+                locals: vec![Ty::Int, Ty::Int, Ty::Int],
+                blocks: vec![BasicBlock {
+                    statements: vec![
+                        Statement::Assign(
+                            Lvalue::Local(Local(1)),
+                            Rvalue::Constant(crate::mir::Constant::Int("1".to_string())),
+                        ),
+                        Statement::Assign(
+                            Lvalue::Local(Local(2)),
+                            Rvalue::BinaryOp(BinaryOp::Add, Local(0), Local(1)),
+                        ),
+                    ],
+                    terminator: Some(Terminator::Return(Local(2))),
+                }],
+            },
+        };
+        // main: bb0 branches to bb1 (then) or bb2 (else); both call `inc`.
+        let main_fn = MirFunction {
+            name: "main".to_string(),
+            params: vec![Local(0)],
+            return_type: Ty::Int,
+            is_async: false,
+            is_inline: false,
+            env_layout: None,
+            body: MirBody {
+                locals: vec![Ty::Bool, Ty::Int, Ty::Int],
+                blocks: vec![
+                    BasicBlock {
+                        statements: vec![Statement::Assign(
+                            Lvalue::Local(Local(1)),
+                            Rvalue::Constant(crate::mir::Constant::Int("5".to_string())),
+                        )],
+                        terminator: Some(Terminator::Branch {
+                            cond: Local(0),
+                            then_block: BasicBlockId(1),
+                            else_block: BasicBlockId(2),
+                        }),
+                    },
+                    BasicBlock {
+                        statements: vec![Statement::Assign(
+                            Lvalue::Local(Local(2)),
+                            Rvalue::GlobalCall("inc".to_string(), vec![Local(1)]),
+                        )],
+                        terminator: Some(Terminator::Return(Local(2))),
+                    },
+                    BasicBlock {
+                        statements: vec![Statement::Assign(
+                            Lvalue::Local(Local(2)),
+                            Rvalue::GlobalCall("inc".to_string(), vec![Local(1)]),
+                        )],
+                        terminator: Some(Terminator::Return(Local(2))),
+                    },
+                ],
+            },
+        };
+        let mut prog = MirProgram {
+            functions: vec![helper, main_fn],
+            main_body: MirBody {
+                blocks: vec![],
+                locals: vec![],
+            },
+            struct_defs: HashMap::new(),
+            class_defs: HashMap::new(),
+            actor_defs: Default::default(),
+            class_vtables: HashMap::new(),
+            enum_defs: HashMap::new(),
+            global_vars: vec![],
+        };
+
+        assert!(MirInliner::new().optimize_program(&mut prog));
+        let main_after = prog.functions.iter().find(|f| f.name == "main").unwrap();
+        let remaining_calls = main_after
+            .body
+            .blocks
+            .iter()
+            .flat_map(|b| &b.statements)
+            .filter(|s| matches!(s, Statement::Assign(_, Rvalue::GlobalCall(n, _)) if n == "inc"))
+            .count();
+        assert_eq!(remaining_calls, 0, "expected both then and else calls to be inlined");
+    }
+
+    #[test]
+    fn test_auto_inlines_small_non_annotated_helper_but_skips_loop() {
+        let small_helper = MirFunction {
+            name: "small".to_string(),
+            params: vec![Local(0)],
+            return_type: Ty::Int,
+            is_async: false,
+            is_inline: false,
+            env_layout: None,
+            body: MirBody {
+                locals: vec![Ty::Int],
+                blocks: vec![BasicBlock {
+                    statements: vec![],
+                    terminator: Some(Terminator::Return(Local(0))),
+                }],
+            },
+        };
+        let loop_fn = MirFunction {
+            name: "loopy".to_string(),
+            params: vec![Local(0)],
+            return_type: Ty::Int,
+            is_async: false,
+            is_inline: false,
+            env_layout: None,
+            body: MirBody {
+                locals: vec![Ty::Int],
+                blocks: vec![BasicBlock {
+                    statements: vec![],
+                    terminator: Some(Terminator::Goto(BasicBlockId(0))),
+                }],
+            },
+        };
+        let main_fn = MirFunction {
+            name: "main".to_string(),
+            params: vec![],
+            return_type: Ty::Int,
+            is_async: false,
+            is_inline: false,
+            env_layout: None,
+            body: MirBody {
+                locals: vec![Ty::Int, Ty::Int, Ty::Int],
+                blocks: vec![BasicBlock {
+                    statements: vec![
+                        Statement::Assign(
+                            Lvalue::Local(Local(0)),
+                            Rvalue::Constant(crate::mir::Constant::Int("7".to_string())),
+                        ),
+                        Statement::Assign(
+                            Lvalue::Local(Local(1)),
+                            Rvalue::GlobalCall("small".to_string(), vec![Local(0)]),
+                        ),
+                        Statement::Assign(
+                            Lvalue::Local(Local(2)),
+                            Rvalue::GlobalCall("loopy".to_string(), vec![Local(1)]),
+                        ),
+                    ],
+                    terminator: Some(Terminator::Return(Local(2))),
+                }],
+            },
+        };
+        let mut prog = MirProgram {
+            functions: vec![small_helper, loop_fn, main_fn],
+            main_body: MirBody {
+                blocks: vec![],
+                locals: vec![],
+            },
+            struct_defs: HashMap::new(),
+            class_defs: HashMap::new(),
+            actor_defs: Default::default(),
+            class_vtables: HashMap::new(),
+            enum_defs: HashMap::new(),
+            global_vars: vec![],
+        };
+
+        assert!(MirInliner::new().optimize_program(&mut prog));
+        let main_after = prog.functions.iter().find(|f| f.name == "main").unwrap();
+        let has_small = main_after.body.blocks.iter().any(|b| {
+            b.statements
+                .iter()
+                .any(|s| matches!(s, Statement::Assign(_, Rvalue::GlobalCall(n, _)) if n == "small"))
+        });
+        let has_loopy = main_after.body.blocks.iter().any(|b| {
+            b.statements
+                .iter()
+                .any(|s| matches!(s, Statement::Assign(_, Rvalue::GlobalCall(n, _)) if n == "loopy"))
+        });
+        assert!(!has_small, "small non-@inline helper should be inlined");
+        assert!(has_loopy, "looping non-@inline function should not be inlined");
     }
 }

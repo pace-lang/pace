@@ -17,20 +17,26 @@ impl CopyPropagator {
         Self
     }
 
-    pub fn optimize_program(&self, program: &mut MirProgram) {
+    pub fn optimize_program(&self, program: &mut MirProgram) -> bool {
+        let mut changed = false;
         for func in &mut program.functions {
-            Self::optimize_body(&func.params, &mut func.body);
+            if Self::optimize_body(&func.params, &mut func.body) {
+                changed = true;
+            }
         }
-        Self::optimize_body(&[], &mut program.main_body);
+        if Self::optimize_body(&[], &mut program.main_body) {
+            changed = true;
+        }
+        changed
     }
 
-    pub fn optimize_body(params: &[Local], body: &mut MirBody) {
+    pub fn optimize_body(params: &[Local], body: &mut MirBody) -> bool {
         let mut def_counts: HashMap<Local, usize> = HashMap::new();
         for &p in params {
             *def_counts.entry(p).or_insert(0) += 1;
         }
 
-        let mut arc_or_boxed: HashSet<Local> = HashSet::new();
+        let mut boxed_cells: HashSet<Local> = HashSet::new();
         let mut copies: HashMap<Local, Local> = HashMap::new();
 
         for block in &body.blocks {
@@ -42,17 +48,8 @@ impl CopyPropagator {
                             copies.insert(*dst, *src);
                         }
                     }
-                    Statement::Retain(Lvalue::Local(l)) | Statement::Release(Lvalue::Local(l)) => {
-                        arc_or_boxed.insert(*l);
-                    }
-                    Statement::Retain(Lvalue::FieldAccess(l, _))
-                    | Statement::Release(Lvalue::FieldAccess(l, _))
-                    | Statement::Retain(Lvalue::EnumFieldAccess(l, _, _))
-                    | Statement::Release(Lvalue::EnumFieldAccess(l, _, _)) => {
-                        arc_or_boxed.insert(*l);
-                    }
                     Statement::BoxSet(cell, _) => {
-                        arc_or_boxed.insert(*cell);
+                        boxed_cells.insert(*cell);
                     }
                     _ => {}
                 }
@@ -68,8 +65,8 @@ impl CopyPropagator {
                 }
                 if def_counts.get(&cur).copied().unwrap_or(0) != 1
                     || def_counts.get(&next).copied().unwrap_or(0) > 1
-                    || arc_or_boxed.contains(&cur)
-                    || arc_or_boxed.contains(&next)
+                    || boxed_cells.contains(&cur)
+                    || boxed_cells.contains(&next)
                 {
                     break;
                 }
@@ -94,12 +91,16 @@ impl CopyPropagator {
             }
         }
         if repl.is_empty() {
-            return;
+            return false;
         }
 
-        let resolve = |l: &mut Local| {
-            if let Some(&r) = repl.get(l) {
+        let mut changed = false;
+        let resolve = |l: &mut Local, changed: &mut bool| {
+            if let Some(&r) = repl.get(l)
+                && *l != r
+            {
                 *l = r;
+                *changed = true;
             }
         };
 
@@ -110,33 +111,44 @@ impl CopyPropagator {
                         match lval {
                             Lvalue::Local(_) => {}
                             Lvalue::FieldAccess(l, _) | Lvalue::EnumFieldAccess(l, _, _) => {
-                                resolve(l);
+                                resolve(l, &mut changed);
                             }
                         }
-                        Self::rewrite_rvalue(rval, &repl);
+                        if Self::rewrite_rvalue(rval, &repl) {
+                            changed = true;
+                        }
                     }
-                    Statement::GlobalWrite(_, l) => resolve(l),
+                    Statement::GlobalWrite(_, l) => resolve(l, &mut changed),
                     Statement::BoxSet(cell, val) => {
-                        resolve(cell);
-                        resolve(val);
+                        resolve(cell, &mut changed);
+                        resolve(val, &mut changed);
                     }
-                    Statement::Retain(_) | Statement::Release(_) => {}
+                    Statement::Retain(lval) | Statement::Release(lval) => match lval {
+                        Lvalue::Local(l)
+                        | Lvalue::FieldAccess(l, _)
+                        | Lvalue::EnumFieldAccess(l, _, _) => resolve(l, &mut changed),
+                    },
                 }
             }
             if let Some(term) = &mut block.terminator {
                 match term {
-                    Terminator::Return(l) => resolve(l),
-                    Terminator::Branch { cond, .. } => resolve(cond),
+                    Terminator::Return(l) => resolve(l, &mut changed),
+                    Terminator::Branch { cond, .. } => resolve(cond, &mut changed),
                     Terminator::Goto(_) => {}
                 }
             }
         }
+        changed
     }
 
-    fn rewrite_rvalue(rval: &mut Rvalue, repl: &HashMap<Local, Local>) {
-        let sub = |l: &mut Local| {
-            if let Some(&r) = repl.get(l) {
+    fn rewrite_rvalue(rval: &mut Rvalue, repl: &HashMap<Local, Local>) -> bool {
+        let mut changed = false;
+        let mut sub = |l: &mut Local| {
+            if let Some(&r) = repl.get(l)
+                && *l != r
+            {
                 *l = r;
+                changed = true;
             }
         };
         match rval {
@@ -181,6 +193,7 @@ impl CopyPropagator {
             }
             Rvalue::Constant(_) | Rvalue::GlobalRead(_) | Rvalue::MapNew(_, _) | Rvalue::SetNew(_) => {}
         }
+        changed
     }
 }
 
@@ -213,5 +226,31 @@ mod tests {
             &body.blocks[0].statements[2],
             Statement::Assign(Lvalue::Local(Local(3)), Rvalue::Use(Local(0)))
         ));
+    }
+
+    #[test]
+    fn test_copy_prop_propagates_through_retain_and_release() {
+        let mut body = MirBody {
+            locals: vec![Ty::String, Ty::String],
+            blocks: vec![BasicBlock {
+                statements: vec![
+                    Statement::Assign(Lvalue::Local(Local(1)), Rvalue::Use(Local(0))),
+                    Statement::Retain(Lvalue::Local(Local(1))),
+                    Statement::Release(Lvalue::Local(Local(1))),
+                ],
+                terminator: Some(Terminator::Return(Local(1))),
+            }],
+        };
+
+        assert!(CopyPropagator::optimize_body(&[Local(0)], &mut body));
+        assert_eq!(
+            body.blocks[0].statements[1],
+            Statement::Retain(Lvalue::Local(Local(0)))
+        );
+        assert_eq!(
+            body.blocks[0].statements[2],
+            Statement::Release(Lvalue::Local(Local(0)))
+        );
+        assert_eq!(body.blocks[0].terminator, Some(Terminator::Return(Local(0))));
     }
 }

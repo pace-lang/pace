@@ -20,7 +20,7 @@ impl TreeShaker {
         Self
     }
 
-    pub fn optimize_program(&self, program: &mut MirProgram) {
+    pub fn optimize_program(&self, program: &mut MirProgram) -> bool {
         let fn_map: HashMap<&str, &MirFunction> = program
             .functions
             .iter()
@@ -31,21 +31,14 @@ impl TreeShaker {
         let mut fn_queue: VecDeque<String> = VecDeque::new();
         let mut reachable_types: HashSet<HirId> = HashSet::new();
         let mut type_queue: VecDeque<HirId> = VecDeque::new();
+        let mut reachable_globals: HashSet<String> = HashSet::new();
 
         let enqueue_fn = |name: &str, rf: &mut HashSet<String>, q: &mut VecDeque<String>| {
             if fn_map.contains_key(name) && rf.insert(name.to_string()) {
                 q.push_back(name.to_string());
             }
         };
-        let mut enqueue_ty_id = |id: HirId, rt: &mut HashSet<HirId>, tq: &mut VecDeque<HirId>| {
-            if rt.insert(id) {
-                tq.push_back(id);
-            }
-        };
 
-        for (_, ty) in &program.global_vars {
-            Self::collect_ty_ids(ty, &mut reachable_types, &mut type_queue);
-        }
         Self::scan_body(
             &program.main_body,
             &mut reachable_fns,
@@ -53,6 +46,7 @@ impl TreeShaker {
             &fn_map,
             &mut reachable_types,
             &mut type_queue,
+            &mut reachable_globals,
         );
         if fn_map.contains_key("main") {
             enqueue_fn("main", &mut reachable_fns, &mut fn_queue);
@@ -69,6 +63,7 @@ impl TreeShaker {
                         &fn_map,
                         &mut reachable_types,
                         &mut type_queue,
+                        &mut reachable_globals,
                     );
                 }
             }
@@ -98,15 +93,62 @@ impl TreeShaker {
                         enqueue_fn(&entry.mangled_name, &mut reachable_fns, &mut fn_queue);
                     }
                 }
-                // Keep actor metadata IDs consistent if already added.
-                let _ = &mut enqueue_ty_id;
             }
         }
 
+        for (gname, ty) in &program.global_vars {
+            if reachable_globals.contains(gname) {
+                Self::collect_ty_ids(ty, &mut reachable_types, &mut type_queue);
+            }
+        }
+        while let Some(tid) = type_queue.pop_front() {
+            if let Some(fields) = program.struct_defs.get(&tid) {
+                for f in fields {
+                    Self::collect_ty_ids(&f.ty, &mut reachable_types, &mut type_queue);
+                }
+            }
+            if let Some(fields) = program.class_defs.get(&tid) {
+                for f in fields {
+                    Self::collect_ty_ids(&f.ty, &mut reachable_types, &mut type_queue);
+                }
+            }
+            if let Some(variants) = program.enum_defs.get(&tid) {
+                for (_, vfields) in variants {
+                    if let Some(fs) = vfields {
+                        for (_, fty) in fs {
+                            Self::collect_ty_ids(fty, &mut reachable_types, &mut type_queue);
+                        }
+                    }
+                }
+            }
+        }
+
+        let before = (
+            program.functions.len(),
+            program.class_vtables.len(),
+            program.class_defs.len(),
+            program.actor_defs.len(),
+            program.struct_defs.len(),
+            program.enum_defs.len(),
+            program.global_vars.len(),
+        );
         program.functions.retain(|f| reachable_fns.contains(&f.name));
         program.class_vtables.retain(|id, _| reachable_types.contains(id));
         program.class_defs.retain(|id, _| reachable_types.contains(id));
         program.actor_defs.retain(|id| reachable_types.contains(id));
+        program.struct_defs.retain(|id, _| reachable_types.contains(id));
+        program.enum_defs.retain(|id, _| reachable_types.contains(id));
+        program.global_vars.retain(|(name, _)| reachable_globals.contains(name));
+        let after = (
+            program.functions.len(),
+            program.class_vtables.len(),
+            program.class_defs.len(),
+            program.actor_defs.len(),
+            program.struct_defs.len(),
+            program.enum_defs.len(),
+            program.global_vars.len(),
+        );
+        before != after
     }
 
     fn scan_body(
@@ -116,20 +158,27 @@ impl TreeShaker {
         fn_map: &HashMap<&str, &MirFunction>,
         reachable_types: &mut HashSet<HirId>,
         type_queue: &mut VecDeque<HirId>,
+        reachable_globals: &mut HashSet<String>,
     ) {
         for ty in &body.locals {
             Self::collect_ty_ids(ty, reachable_types, type_queue);
         }
         for block in &body.blocks {
             for stmt in &block.statements {
-                if let Statement::Assign(_, rval) = stmt {
-                    match rval {
+                match stmt {
+                    Statement::GlobalWrite(name, _) => {
+                        reachable_globals.insert(name.clone());
+                    }
+                    Statement::Assign(_, rval) => match rval {
                         Rvalue::GlobalCall(name, _) | Rvalue::MakeClosure(name, _) => {
                             if fn_map.contains_key(name.as_str())
                                 && reachable_fns.insert(name.clone())
                             {
                                 fn_queue.push_back(name.clone());
                             }
+                        }
+                        Rvalue::GlobalRead(name) => {
+                            reachable_globals.insert(name.clone());
                         }
                         Rvalue::Instantiate(ty, _)
                         | Rvalue::StackInstantiate(ty, _)
@@ -148,7 +197,8 @@ impl TreeShaker {
                             }
                         }
                         _ => {}
-                    }
+                    },
+                    _ => {}
                 }
             }
         }
@@ -229,5 +279,70 @@ mod tests {
         assert!(names.contains(&"main"));
         assert!(names.contains(&"used_helper"));
         assert!(!names.contains(&"unused_helper"));
+    }
+
+    #[test]
+    fn test_tree_shaker_prunes_unused_structs_enums_and_globals() {
+        let used_struct = HirId(1);
+        let unused_struct = HirId(2);
+        let used_enum = HirId(3);
+        let unused_enum = HirId(4);
+
+        let mut struct_defs = HashMap::new();
+        struct_defs.insert(used_struct, vec![]);
+        struct_defs.insert(unused_struct, vec![]);
+
+        let mut enum_defs = HashMap::new();
+        enum_defs.insert(used_enum, vec![]);
+        enum_defs.insert(unused_enum, vec![]);
+
+        let main_fn = MirFunction {
+            name: "main".to_string(),
+            params: vec![],
+            return_type: Ty::Struct(used_struct),
+            is_async: false,
+            is_inline: false,
+            env_layout: None,
+            body: MirBody {
+                locals: vec![Ty::Struct(used_struct), Ty::Int],
+                blocks: vec![BasicBlock {
+                    statements: vec![
+                        Statement::Assign(
+                            Lvalue::Local(Local(1)),
+                            Rvalue::GlobalRead("used_global".to_string()),
+                        ),
+                        Statement::Assign(
+                            Lvalue::Local(Local(0)),
+                            Rvalue::InstantiateEnum(used_enum, "A".to_string(), vec![]),
+                        ),
+                    ],
+                    terminator: Some(Terminator::Return(Local(0))),
+                }],
+            },
+        };
+
+        let mut prog = MirProgram {
+            functions: vec![main_fn],
+            main_body: MirBody {
+                blocks: vec![],
+                locals: vec![],
+            },
+            struct_defs,
+            class_defs: HashMap::new(),
+            actor_defs: Default::default(),
+            class_vtables: HashMap::new(),
+            enum_defs,
+            global_vars: vec![
+                ("used_global".to_string(), Ty::Int),
+                ("unused_global".to_string(), Ty::Struct(unused_struct)),
+            ],
+        };
+
+        assert!(TreeShaker::new().optimize_program(&mut prog));
+        assert!(prog.struct_defs.contains_key(&used_struct));
+        assert!(!prog.struct_defs.contains_key(&unused_struct));
+        assert!(prog.enum_defs.contains_key(&used_enum));
+        assert!(!prog.enum_defs.contains_key(&unused_enum));
+        assert_eq!(prog.global_vars, vec![("used_global".to_string(), Ty::Int)]);
     }
 }
