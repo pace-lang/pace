@@ -1,21 +1,40 @@
-enum Option<T> {
-    Some(val: T)
-    None
+fn divideSafe(a: int, b: int) -> Result<int, string> {
+    if b == 0 {
+        return error("division by zero")
+    }
+    return ok(a / b)
 }
 
-enum Result<T, E> {
-    Ok(val: T)
-    Err(err: E)
+fn computeTwice(a: int, b: int) -> Result<int, string> {
+    let q = divideSafe(a, b)?
+    return ok(q * 2)
 }
 
 fn testOptionResult() {
     println("--- Testing Option & Result ---")
-    let some_val = Option<int>.Some(val: 42)
-    let _none_val = Option<int>.None
-    let _res_ok = Result<int, string>.Ok(val: 100)
-    let _res_err = Result<int, string>.Err(err: "Error occurred")
-    match some_val {
-        Some(val) => println(val)
-        None => println("None")
+    let okRes = computeTwice(20, 4)
+    let errRes = computeTwice(20, 0)
+
+    println(okRes ?? -1)
+    println(errRes.toOptional() ?? -1)
+
+    let recovered = errRes catch err {
+        println("Recovered from: ${err}")
+        0
     }
+    println(recovered)
+
+    let msg = match okRes {
+        ok(v) => "ok: ${v}",
+        error(e) => "error: ${e}"
+    }
+    println(msg)
+
+    let maybe: int? = 42
+    let label = match maybe {
+        null => "none",
+        v if v > 10 => "big: ${v}",
+        v => "small: ${v}"
+    }
+    println(label)
 }

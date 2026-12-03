@@ -1,12 +1,30 @@
 class User {
     var name: string
+
+    fn greeting() -> string {
+        return "Hello, ${self.name}"
+    }
+}
+
+fn describeName(maybeName: string?) -> string {
+    if maybeName == null {
+        return "Guest"
+    }
+    return maybeName.trim()
 }
 
 fn testNullSafety() {
     println("--- Testing Null Safety ---")
-    let user: User? = null
-    let _name = user?.name
-    let safe_name = user?.name ?? "Guest"
-    println("Null safety safe name:")
-    println(safe_name)
+    let user: User? = User(name: "Aniket")
+    println(user?.greeting() ?? "Guest")
+
+    let missing: User? = null
+    println(missing?.name ?? "Guest")
+
+    let nums: List<int>? = [10, 20, 30]
+    println(nums?[1] ?? -1)
+
+    let fallback = (missing?.name) catch => "Anonymous"
+    println(fallback)
+    println(describeName("  Pace  "))
 }
