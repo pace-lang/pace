@@ -953,7 +953,14 @@ fn build_c_compile_command(
         }
         CompilerKind::GnuLike => {
             if release {
-                cmd.arg("-O3");
+                cmd.arg("-O3")
+                    .arg("-ffunction-sections")
+                    .arg("-fdata-sections");
+                if cfg!(target_os = "macos") {
+                    cmd.arg("-Wl,-dead_strip");
+                } else {
+                    cmd.arg("-Wl,--gc-sections").arg("-s");
+                }
             } else {
                 cmd.arg("-O0").arg("-pipe");
             }
@@ -1656,6 +1663,29 @@ mod tests {
         assert!(gnu_args.contains(&"-pipe".to_string()));
         assert!(gnu_args.contains(&"-lpthread".to_string()));
         assert!(gnu_args.contains(&"-lm".to_string()));
+
+        let gnu_rel_cmd = build_c_compile_command(
+            &cc_path,
+            CompilerKind::GnuLike,
+            &c_file,
+            &unix_bin,
+            &rt_dir,
+            true,
+            false,
+        );
+        let gnu_rel_args: Vec<String> = gnu_rel_cmd
+            .get_args()
+            .map(|a| a.to_string_lossy().to_string())
+            .collect();
+        assert!(gnu_rel_args.contains(&"-O3".to_string()));
+        assert!(gnu_rel_args.contains(&"-ffunction-sections".to_string()));
+        assert!(gnu_rel_args.contains(&"-fdata-sections".to_string()));
+        if cfg!(target_os = "macos") {
+            assert!(gnu_rel_args.contains(&"-Wl,-dead_strip".to_string()));
+        } else {
+            assert!(gnu_rel_args.contains(&"-Wl,--gc-sections".to_string()));
+            assert!(gnu_rel_args.contains(&"-s".to_string()));
+        }
 
         let _ = fs::remove_dir_all(&base);
     }

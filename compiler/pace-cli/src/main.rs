@@ -44,6 +44,9 @@ enum Commands {
         /// Build in debug mode (unoptimized)
         #[arg(long)]
         debug: bool,
+        /// Build with release optimizations enabled (default)
+        #[arg(long, conflicts_with = "debug")]
+        release: bool,
     },
     /// Typecheck the current package
     Check {
@@ -797,7 +800,11 @@ async fn main() {
                 Err(e) => fatal_exit(format!("Error: {}", e)),
             }
         }
-        Commands::Build { file, debug } => {
+        Commands::Build {
+            file,
+            debug,
+            release: _,
+        } => {
             if let Err(e) = execute_build_or_run(file, false, false, !debug, &[]).await {
                 fatal_exit(e);
             }

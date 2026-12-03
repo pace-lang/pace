@@ -10,6 +10,8 @@ fn main() {
     println!("cargo:rerun-if-changed=pace_runtime.h");
     
     cc::Build::new()
+        .flag_if_supported("-ffunction-sections")
+        .flag_if_supported("-fdata-sections")
         .file("src/c_utils.c")
         .file("src/concurrency.c")
         .file("src/list.c")
