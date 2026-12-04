@@ -1,0 +1,1098 @@
+use pace_hir::{Expr, HirCallArg};
+
+use crate::ty::Ty;
+use pace_errors::{Diagnostic, ErrorCode};
+
+use super::super::TypeChecker;
+
+impl TypeChecker {
+    pub(super) fn check_call_expr(
+        &mut self,
+        callee: &Expr,
+        args: &[HirCallArg],
+        span: pace_span::Span,
+    ) -> Result<Ty, String> {
+            let mut generic_instantiation = None;
+            if let Expr::Ident(callee_id, name, generic_args, _) = callee {
+                let mangled_name = if let Some(curr) = &self.current_module {
+                    if let Some(scope) = self.module_scopes.get(curr) {
+                        scope
+                            .visible_symbols
+                            .get(&name.to_string())
+                            .cloned()
+                            .unwrap_or_else(|| name.to_string())
+                    } else {
+                        name.to_string()
+                    }
+                } else {
+                    name.to_string()
+                };
+                let gname = if self.generic_templates.contains_key(&mangled_name) {
+                    Some(mangled_name.as_str())
+                } else if self.generic_templates.contains_key(name.as_str()) {
+                    Some(name.as_str())
+                } else {
+                    None
+                };
+                if let (Some(explicit_args), Some(gname)) = (generic_args, gname) {
+                    if let Ok((func_ty, mono_name)) =
+                        self.instantiate_generic_named(gname, explicit_args)
+                    {
+                        self.used_bindings.insert(*callee_id);
+                        self.used_bindings_by_name.insert(name.to_string());
+                        self.resolved_global_names.insert(*callee_id, mono_name);
+                        generic_instantiation = Some(func_ty);
+                    }
+                } else if let Some(gname) = gname
+                    && self.generic_templates.contains_key(gname)
+                {
+                    let template = self
+                        .generic_templates
+                        .get(gname)
+                        .unwrap()
+                        .clone();
+                    if let pace_hir::Decl::Function {
+                        generic_params,
+                        params,
+                        ..
+                    } = template
+                    {
+                        let generic_params = generic_params.unwrap_or_default();
+                        let mut inferred_args = std::collections::HashMap::new();
+                        for (i, pace_hir::HirCallArg { expr: arg_expr, .. }) in
+                            args.iter().enumerate()
+                        {
+                            if i < params.len() {
+                                let arg_ty = self.check_expr(arg_expr)?;
+                                let (_, _, param_ty) = &params[i];
+                                infer_generic_args_from_param(
+                                    param_ty,
+                                    &arg_ty,
+                                    &generic_params,
+                                    &self.named_types,
+                                    &mut inferred_args,
+                                );
+                            }
+                        }
+
+                        let mut ast_args = Vec::new();
+                        for (param_name, _, _) in &generic_params {
+                            if let Some(ty) = inferred_args.get(&param_name.to_string())
+                                && let Some(ast_ty) =
+                                    ty_to_ast_type(ty, &self.named_types, span)
+                            {
+                                ast_args.push(ast_ty);
+                            }
+                        }
+
+                        if ast_args.len() == generic_params.len()
+                            && let Ok((func_ty, mono_name)) =
+                                self.instantiate_generic_named(gname, &ast_args)
+                        {
+                            self.used_bindings.insert(*callee_id);
+                            self.used_bindings_by_name.insert(name.to_string());
+                            self.resolved_global_names.insert(*callee_id, mono_name);
+                            generic_instantiation = Some(func_ty);
+                        }
+                    }
+                }
+            } else if let Expr::MemberAccess { object, member, .. }
+            | Expr::OptionalMemberAccess { object, member, .. } = callee
+                && matches!(member.as_str(), "len" | "isEmpty" | "isNotEmpty")
+                && args.is_empty()
+            {
+                let obj_ty = self.check_expr(object)?;
+                let is_opt = matches!(callee, Expr::OptionalMemberAccess { .. })
+                    || Self::is_optional_chain_expr(object);
+                let target_ty = match &obj_ty {
+                    Ty::Optional(inner) if is_opt => inner.as_ref(),
+                    _ => &obj_ty,
+                };
+                if matches!(
+                    target_ty,
+                    Ty::List(_) | Ty::Map(_, _) | Ty::Set(_) | Ty::String | Ty::StringBuilder
+                ) {
+                    let base = if member == "len" { Ty::Int } else { Ty::Bool };
+                    return Ok(if matches!(&obj_ty, Ty::Optional(_)) && is_opt {
+                        Self::wrap_optional(&base)
+                    } else {
+                        base
+                    });
+                }
+            } else if let Expr::MemberAccess { object, member, .. } = callee
+                && (member == "map" || member == "reduce")
+            {
+                let obj_ty = self.check_expr(object)?;
+                if let Ty::List(elem_ty) = obj_ty {
+                    if member == "map" {
+                        if args.len() != 1 {
+                            return Err(format!(
+                                "List.map() expects 1 argument, found {}",
+                                args.len()
+                            ));
+                        }
+                        let fn_ty = self.check_expr(&args[0].expr)?;
+                        let (params, ret) = match fn_ty {
+                            Ty::Function(params, ret) | Ty::Closure(params, ret) => (params, ret),
+                            other => {
+                                return Err(format!(
+                                    "List.map() requires a function or closure, found {}",
+                                    self.display_ty(&other)
+                                ));
+                            }
+                        };
+                        if params.len() != 1 {
+                            return Err(format!(
+                                "List.map() callback must take 1 parameter, found {}",
+                                params.len()
+                            ));
+                        }
+                        if !self.is_assignable(&params[0], &elem_ty) {
+                            return Err(format!(
+                                "List.map() callback parameter type mismatch: expected {}, found {}",
+                                self.display_ty(&elem_ty),
+                                self.display_ty(&params[0])
+                            ));
+                        }
+                        return Ok(Ty::List(ret));
+                    } else if member == "reduce" {
+                        if args.len() != 2 {
+                            return Err(format!(
+                                "List.reduce() expects 2 arguments, found {}",
+                                args.len()
+                            ));
+                        }
+                        let init_ty = self.check_expr(&args[0].expr)?;
+                        let fn_ty = self.check_expr(&args[1].expr)?;
+                        let (params, ret) = match fn_ty {
+                            Ty::Function(params, ret) | Ty::Closure(params, ret) => (params, ret),
+                            other => {
+                                return Err(format!(
+                                    "List.reduce() requires a function or closure, found {}",
+                                    self.display_ty(&other)
+                                ));
+                            }
+                        };
+                        if params.len() != 2 {
+                            return Err(format!(
+                                "List.reduce() callback must take 2 parameters, found {}",
+                                params.len()
+                            ));
+                        }
+                        if !self.is_assignable(&params[0], &init_ty) {
+                            return Err(format!(
+                                "List.reduce() accumulator parameter type mismatch: expected {}, found {}",
+                                self.display_ty(&init_ty),
+                                self.display_ty(&params[0])
+                            ));
+                        }
+                        if !self.is_assignable(&params[1], &elem_ty) {
+                            return Err(format!(
+                                "List.reduce() element parameter type mismatch: expected {}, found {}",
+                                self.display_ty(&elem_ty),
+                                self.display_ty(&params[1])
+                            ));
+                        }
+                        if !self.is_assignable(&init_ty, &ret) {
+                            return Err(format!(
+                                "List.reduce() callback return type mismatch: expected {}, found {}",
+                                self.display_ty(&init_ty),
+                                self.display_ty(&ret)
+                            ));
+                        }
+                        return Ok(*ret);
+                    }
+                }
+            }
+
+            let callee_ty = if let Some(ty) = generic_instantiation {
+                ty
+            } else {
+                self.check_expr(callee)?
+            };
+
+            if let Ty::Struct(id) = callee_ty {
+                let mut struct_name = "";
+                for (name, &(nid, _)) in &self.named_types {
+                    if nid == id {
+                        struct_name = name;
+                        break;
+                    }
+                }
+                let init_name = format!("{}_init", struct_name);
+
+                if let Some(Ty::Function(param_tys, _)) =
+                    self.methods_env.get(&init_name).cloned()
+                {
+                    let p_names = self.fn_param_names.get(&init_name).cloned();
+                    let p_names_slice = p_names.as_deref().map(|ns| {
+                        if ns.first().map(|s| s.as_str()) == Some("self") {
+                            &ns[1..]
+                        } else {
+                            ns
+                        }
+                    });
+                    self.check_named_or_positional_args(
+                        args,
+                        &param_tys[1..],
+                        p_names_slice,
+                        &init_name,
+                        span,
+                    )?;
+                    return Ok(Ty::Struct(id));
+                }
+
+                let def_fields = match self.struct_defs.get(&id) {
+                    Some(fields) => fields.clone(),
+                    None => {
+                        let type_name = if struct_name.is_empty() {
+                            format!("{:?}", id)
+                        } else {
+                            struct_name.to_string()
+                        };
+                        self.reporter.report(
+                            Diagnostic::error(format!("Undefined struct: '{}'", type_name))
+                                .with_span(span)
+                                .with_code(ErrorCode::UndefinedType),
+                        );
+                        return Err(format!("Undefined struct: '{}'", type_name));
+                    }
+                };
+                let mut def_map: std::collections::HashMap<_, _> = def_fields
+                    .into_iter()
+                    .map(|f| (f.name.clone(), f.ty.clone()))
+                    .collect();
+                for pace_hir::HirCallArg { label, expr: fexpr } in args {
+                    let prev_expected = self.current_expected_ty.take();
+                    self.current_expected_ty = label
+                        .as_ref()
+                        .and_then(|fname| def_map.get(fname.as_str()).cloned());
+                    let fty = self.check_expr(fexpr)?;
+                    self.current_expected_ty = prev_expected;
+                    if let Some(fname) = label {
+                        if let Some(expected_ty) = def_map.remove(fname.as_str()) {
+                            if !self.is_assignable(&expected_ty, &fty) {
+                                self.reporter.report(
+                                    Diagnostic::error(format!(
+                                        "Field '{}' expects type {}, got {}",
+                                        fname,
+                                        self.display_ty(&expected_ty),
+                                        self.display_ty(&fty)
+                                    ))
+                                    .with_span(span)
+                                    .with_code(ErrorCode::TypeMismatch),
+                                );
+                                return Err(format!(
+                                    "Field '{}' expects type {}, got {}",
+                                    fname,
+                                    self.display_ty(&expected_ty),
+                                    self.display_ty(&fty)
+                                ));
+                            }
+                        } else {
+                            self.reporter.report(
+                                Diagnostic::error(format!(
+                                    "Unknown field '{}' in instantiation",
+                                    fname
+                                ))
+                                .with_span(span)
+                                .with_code(ErrorCode::UnknownField),
+                            );
+                            return Err(format!("Unknown field '{}' in instantiation", fname));
+                        }
+                    } else {
+                        self.reporter.report(
+                            Diagnostic::error("Struct instantiation requires named arguments")
+                                .with_span(span)
+                                .with_code(ErrorCode::InvalidArguments),
+                        );
+                        return Err("Struct instantiation requires named arguments".to_string());
+                    }
+                }
+                def_map.retain(|_, ty| !matches!(ty, Ty::Optional(_)));
+                if !def_map.is_empty() {
+                    self.reporter.report(
+                        Diagnostic::error(format!(
+                            "Missing fields in struct instantiation: {:?}",
+                            def_map.keys()
+                        ))
+                        .with_span(span)
+                        .with_code(ErrorCode::MissingFields),
+                    );
+                    return Err(format!(
+                        "Missing fields in struct instantiation: {:?}",
+                        def_map.keys()
+                    ));
+                }
+                return Ok(Ty::Struct(id));
+            }
+
+            if let Ty::Class(id) | Ty::Actor(id) = callee_ty {
+                let is_actor = matches!(callee_ty, Ty::Actor(_));
+                let mut class_name = "";
+                for (name, &(nid, _)) in &self.named_types {
+                    if nid == id {
+                        class_name = name;
+                        break;
+                    }
+                }
+                let init_name = format!("{}_init", class_name);
+
+                if let Some(Ty::Function(param_tys, _)) =
+                    self.methods_env.get(&init_name).cloned()
+                {
+                    let p_names = self.fn_param_names.get(&init_name).cloned();
+                    let p_names_slice = p_names.as_deref().map(|ns| {
+                        if ns.first().map(|s| s.as_str()) == Some("self") {
+                            &ns[1..]
+                        } else {
+                            ns
+                        }
+                    });
+                    self.check_named_or_positional_args(
+                        args,
+                        &param_tys[1..],
+                        p_names_slice,
+                        &init_name,
+                        span,
+                    )?;
+                    if is_actor { return Ok(Ty::Actor(id)); } else { return Ok(Ty::Class(id)); }
+                }
+
+                let def_fields = match self.class_defs.get(&id) {
+                    Some(fields) => fields.clone(),
+                    None => {
+                        let type_name = if class_name.is_empty() {
+                            format!("{:?}", id)
+                        } else {
+                            class_name.to_string()
+                        };
+                        self.reporter.report(
+                            Diagnostic::error(format!("Undefined class: '{}'", type_name))
+                                .with_span(span)
+                                .with_code(ErrorCode::UndefinedType),
+                        );
+                        return Err(format!("Undefined class: '{}'", type_name));
+                    }
+                };
+                let mut def_map: std::collections::HashMap<_, _> = def_fields
+                    .into_iter()
+                    .map(|f| (f.name.clone(), f.ty.clone()))
+                    .collect();
+                for pace_hir::HirCallArg { label, expr: fexpr } in args {
+                    let prev_expected = self.current_expected_ty.take();
+                    self.current_expected_ty = label
+                        .as_ref()
+                        .and_then(|fname| def_map.get(fname.as_str()).cloned());
+                    let fty = self.check_expr(fexpr)?;
+                    self.current_expected_ty = prev_expected;
+                    if let Some(fname) = label {
+                        if let Some(expected_ty) = def_map.remove(fname.as_str()) {
+                            if !self.is_assignable(&expected_ty, &fty) {
+                                self.reporter.report(
+                                    Diagnostic::error(format!(
+                                        "Field '{}' expects type {}, got {}",
+                                        fname,
+                                        self.display_ty(&expected_ty),
+                                        self.display_ty(&fty)
+                                    ))
+                                    .with_span(span)
+                                    .with_code(ErrorCode::TypeMismatch),
+                                );
+                                return Err(format!(
+                                    "Field '{}' expects type {}, got {}",
+                                    fname,
+                                    self.display_ty(&expected_ty),
+                                    self.display_ty(&fty)
+                                ));
+                            }
+                        } else {
+                            self.reporter.report(
+                                Diagnostic::error(format!(
+                                    "Unknown field '{}' in instantiation",
+                                    fname
+                                ))
+                                .with_span(span)
+                                .with_code(ErrorCode::UnknownField),
+                            );
+                            return Err(format!("Unknown field '{}' in instantiation", fname));
+                        }
+                    } else {
+                        self.reporter.report(
+                            Diagnostic::error("Class instantiation requires named arguments")
+                                .with_span(span)
+                                .with_code(ErrorCode::InvalidArguments),
+                        );
+                        return Err("Class instantiation requires named arguments".to_string());
+                    }
+                }
+                def_map.retain(|_, ty| !matches!(ty, Ty::Optional(_)));
+                if !def_map.is_empty() {
+                    self.reporter.report(
+                        Diagnostic::error(format!(
+                            "Missing fields in class instantiation: {:?}",
+                            def_map.keys()
+                        ))
+                        .with_span(span)
+                        .with_code(ErrorCode::MissingFields),
+                    );
+                    return Err(format!(
+                        "Missing fields in class instantiation: {:?}",
+                        def_map.keys()
+                    ));
+                }
+                if is_actor { return Ok(Ty::Actor(id)); } else { return Ok(Ty::Class(id)); }
+            }
+
+            if let Ty::Function(_, ret_ty) = &callee_ty
+                && let Ty::Enum(enum_id) = **ret_ty
+                && match callee {
+                    Expr::MemberAccess { member, .. } => self
+                        .enum_defs
+                        .get(&enum_id)
+                        .is_some_and(|vs| vs.iter().any(|v| v.name == *member)),
+                    Expr::Ident(id, name, _, _) => {
+                        !self.resolved_global_names.contains_key(id)
+                            && self
+                                .enum_defs
+                                .get(&enum_id)
+                                .is_some_and(|vs| vs.iter().any(|v| v.name == *name))
+                    }
+                    _ => false,
+                }
+            {
+                // Enum variant instantiation!
+                let variants = match self.enum_defs.get(&enum_id) {
+                    Some(v) => v,
+                    None => {
+                        let mut enum_name = String::new();
+                        for (name, &(nid, _)) in &self.named_types {
+                            if nid == enum_id {
+                                enum_name = name.clone();
+                                break;
+                            }
+                        }
+                        let type_name = if enum_name.is_empty() {
+                            format!("{:?}", enum_id)
+                        } else {
+                            enum_name
+                        };
+                        self.reporter.report(
+                            Diagnostic::error(format!("Undefined enum: '{}'", type_name))
+                                .with_span(span)
+                                .with_code(ErrorCode::UndefinedType),
+                        );
+                        return Err(format!("Undefined enum: '{}'", type_name));
+                    }
+                };
+                let mut variant_name = "";
+                if let Expr::MemberAccess { member, .. } = callee {
+                    variant_name = member;
+                }
+                let mut def_fields = Vec::new();
+                for v in variants {
+                    if v.name == variant_name
+                        && let Some(f) = &v.fields
+                    {
+                        def_fields = f.clone();
+                    }
+                }
+                let mut def_map = std::collections::HashMap::new();
+                for (n, t) in def_fields {
+                    def_map.insert(n, self.resolve_type(&t)?);
+                }
+                for pace_hir::HirCallArg { label, expr: fexpr } in args {
+                    let prev_expected = self.current_expected_ty.take();
+                    self.current_expected_ty = label
+                        .as_ref()
+                        .and_then(|fname| def_map.get(fname).cloned());
+                    let fty = self.check_expr(fexpr)?;
+                    self.current_expected_ty = prev_expected;
+                    if let Some(fname) = label {
+                        if let Some(expected_ty) = def_map.remove(fname) {
+                            if !self.is_assignable(&expected_ty, &fty) {
+                                self.reporter.report(
+                                    Diagnostic::error(format!(
+                                        "Field '{}' expects type {}, got {}",
+                                        fname,
+                                        self.display_ty(&expected_ty),
+                                        self.display_ty(&fty)
+                                    ))
+                                    .with_span(span)
+                                    .with_code(ErrorCode::TypeMismatch),
+                                );
+                                return Err(format!(
+                                    "Field '{}' expects type {}, got {}",
+                                    fname,
+                                    self.display_ty(&expected_ty),
+                                    self.display_ty(&fty)
+                                ));
+                            }
+                        } else {
+                            self.reporter.report(
+                                Diagnostic::error(format!(
+                                    "Unknown field '{}' in variant instantiation",
+                                    fname
+                                ))
+                                .with_span(span)
+                                .with_code(ErrorCode::UnknownField),
+                            );
+                            return Err(format!(
+                                "Unknown field '{}' in variant instantiation",
+                                fname
+                            ));
+                        }
+                    } else {
+                        self.reporter.report(
+                            Diagnostic::error("Variant instantiation requires named arguments")
+                                .with_span(span)
+                                .with_code(ErrorCode::InvalidArguments),
+                        );
+                        return Err(
+                            "Variant instantiation requires named arguments".to_string()
+                        );
+                    }
+                }
+                def_map.retain(|_, ty| !matches!(ty, Ty::Optional(_)));
+                if !def_map.is_empty() {
+                    self.reporter.report(
+                        Diagnostic::error(format!(
+                            "Missing fields in variant instantiation: {:?}",
+                            def_map.keys()
+                        ))
+                        .with_span(span)
+                        .with_code(ErrorCode::MissingFields),
+                    );
+                    return Err(format!(
+                        "Missing fields in variant instantiation: {:?}",
+                        def_map.keys()
+                    ));
+                }
+                return Ok(Ty::Enum(enum_id));
+            }
+
+            if let Ty::Function(ref param_tys, _) | Ty::Closure(ref param_tys, _) = callee_ty {
+                let (fn_key, p_names) = self.resolve_callee_param_names(callee);
+                let is_super_call = matches!(
+                    callee,
+                    Expr::MemberAccess { object, .. } if matches!(&**object, Expr::Super(_))
+                );
+                let has_self_param = is_super_call
+                    || p_names
+                        .as_ref()
+                        .is_some_and(|ns| ns.first().map(|s| s.as_str()) == Some("self"));
+                let effective_param_tys = if has_self_param && !param_tys.is_empty() {
+                    &param_tys[1..]
+                } else {
+                    param_tys.as_slice()
+                };
+                let p_names_slice = p_names.as_deref().map(|ns| {
+                    if ns.first().map(|s| s.as_str()) == Some("self") {
+                        &ns[1..]
+                    } else {
+                        ns
+                    }
+                });
+                self.check_named_or_positional_args(
+                    args,
+                    effective_param_tys,
+                    p_names_slice,
+                    &fn_key,
+                    span,
+                )?;
+            } else {
+                for pace_hir::HirCallArg { expr: arg, .. } in args {
+                    self.check_expr(arg)?;
+                }
+            }
+            self.function_calls.push((span, callee_ty.clone()));
+            if let Ty::Function(_, ret_ty) | Ty::Closure(_, ret_ty) = callee_ty {
+                return Ok(*ret_ty);
+            }
+            if let Ty::List(_) | Ty::Map(_, _) | Ty::Set(_) | Ty::StringBuilder = callee_ty {
+                if !args.is_empty() {
+                    return Err(format!(
+                        "{}() takes 0 arguments, found {}",
+                        self.display_ty(&callee_ty),
+                        args.len()
+                    ));
+                }
+                return Ok(callee_ty);
+            }
+            Ok(Ty::Int) // Fallback for MVP
+    }
+
+    pub(super) fn check_builtin_call_expr(
+        &mut self,
+        name: &str,
+        args: &[Expr],
+    ) -> Result<Ty, String> {
+            let mut arg_types = Vec::new();
+            for arg in args {
+                arg_types.push(self.check_expr(arg)?);
+            }
+
+            if name == "print" || name == "println" {
+                if arg_types.len() != 1 {
+                    return Err(format!("{} takes exactly 1 argument", name));
+                }
+                Ok(Ty::Int)
+            } else if name.starts_with("pace_") {
+                match name {
+                    "pace_eprintln" | "pace_env_set" | "pace_env_remove" | "pace_time_sleep_ms"
+                    | "pace_test_mark_used" | "pace_test_mark_finished" => Ok(Ty::Void),
+                    "pace_process_exit" => Ok(Ty::Never),
+                    "pace_file_exists" | "pace_dir_exists" | "pace_env_has" => Ok(Ty::Bool),
+                    "pace_time_now_ms" | "pace_time_monotonic_ms" | "pace_os_cpus" | "pace_os_pid" => Ok(Ty::Int),
+                    "pace_os_name" | "pace_os_arch" | "pace_os_temp_dir" | "pace_process_cwd"
+                    | "pace_path_join" | "pace_path_dirname" | "pace_path_basename" | "pace_path_ext" => Ok(Ty::String),
+                    "pace_env_get" | "pace_os_home_dir" => Ok(Ty::Optional(Box::new(Ty::String))),
+                    "pace_env_vars" => Ok(Ty::Map(Box::new(Ty::String), Box::new(Ty::String))),
+                    "pace_process_args" => Ok(Ty::List(Box::new(Ty::String))),
+                    "pace_read_line" | "pace_file_read_text" => {
+                        Ok(Ty::Result(Box::new(Ty::String), Box::new(Ty::String)))
+                    }
+                    "pace_file_size" | "pace_process_exec" => {
+                        Ok(Ty::Result(Box::new(Ty::Int), Box::new(Ty::String)))
+                    }
+                    "pace_dir_list" | "pace_process_run_raw" | "pace_process_run_args" => {
+                        Ok(Ty::Result(Box::new(Ty::List(Box::new(Ty::String))), Box::new(Ty::String)))
+                    }
+                    "pace_file_write_text" | "pace_file_append_text" | "pace_file_remove"
+                    | "pace_file_copy" | "pace_file_move" | "pace_dir_make" | "pace_dir_remove" => {
+                        Ok(Ty::Result(Box::new(Ty::Void), Box::new(Ty::String)))
+                    }
+                    "pace_math_sqrt" | "pace_math_pow" | "pace_math_abs"
+                    | "pace_math_round" | "pace_math_floor" | "pace_math_ceil"
+                    | "pace_math_sin" | "pace_math_cos" | "pace_math_tan" => Ok(Ty::Float),
+                    _ => Err(format!("Unknown runtime builtin '{}'", name)),
+                }
+            } else if name == "assert" {
+                if arg_types.is_empty() || arg_types.len() > 2 {
+                    return Err("assert takes 1 or 2 arguments: assert(condition, [message])".to_string());
+                }
+                if !matches!(arg_types[0], Ty::Bool | Ty::Int) {
+                    return Err("assert condition must evaluate to a boolean".to_string());
+                }
+                if arg_types.len() == 2 && !matches!(arg_types[1], Ty::String) {
+                    return Err("assert message must be a string".to_string());
+                }
+                if let Some(cond_expr) = args.first() {
+                    let (true_ids, _) = self.extract_null_facts(cond_expr);
+                    self.narrow_ids(&true_ids);
+                }
+                Ok(Ty::Void)
+            } else if name == "panic" {
+                if arg_types.len() != 1 || arg_types[0] != Ty::String {
+                    return Err("panic takes exactly 1 string argument: panic(message)".to_string());
+                }
+                Ok(Ty::Never)
+            } else if name == "sleep" {
+                if arg_types.len() != 1 {
+                    return Err(format!("{} takes exactly 1 argument", name));
+                }
+                if !matches!(arg_types[0], Ty::Int) {
+                    return Err(format!("{} takes an int", name));
+                }
+                Ok(Ty::Future(Box::new(Ty::Void)))
+            } else if name == "ok" {
+                if arg_types.len() > 1 {
+                    return Err("ok() takes 0 or 1 arguments".to_string());
+                }
+                let mut expected = self
+                    .current_expected_ty
+                    .as_ref()
+                    .or(self.current_return_ty.as_ref())
+                    .cloned();
+                if let Some(Ty::Future(inner)) = expected {
+                    expected = Some(*inner);
+                }
+                if let Some(Ty::Result(ok_ty, err_ty)) = expected {
+                    let actual_ok = arg_types.first().cloned().unwrap_or(Ty::Void);
+                    if !self.is_assignable(&ok_ty, &actual_ok) {
+                        return Err(format!(
+                            "Type mismatch in ok(): expected {}, found {}",
+                            self.display_ty(&ok_ty),
+                            self.display_ty(&actual_ok)
+                        ));
+                    }
+                    Ok(Ty::Result(ok_ty, err_ty))
+                } else {
+                    let val_ty = arg_types.first().cloned().unwrap_or(Ty::Void);
+                    Ok(Ty::Result(Box::new(val_ty), Box::new(Ty::Never)))
+                }
+            } else if name == "error" {
+                if arg_types.len() != 1 {
+                    return Err("error() takes exactly 1 argument".to_string());
+                }
+                let mut expected = self
+                    .current_expected_ty
+                    .as_ref()
+                    .or(self.current_return_ty.as_ref())
+                    .cloned();
+                if let Some(Ty::Future(inner)) = expected {
+                    expected = Some(*inner);
+                }
+                if let Some(Ty::Result(ok_ty, err_ty)) = expected {
+                    if !self.is_assignable(&err_ty, &arg_types[0]) {
+                        return Err(format!(
+                            "Type mismatch in error(): expected {}, found {}",
+                            self.display_ty(&err_ty),
+                            self.display_ty(&arg_types[0])
+                        ));
+                    }
+                    Ok(Ty::Result(ok_ty, err_ty))
+                } else {
+                    Ok(Ty::Result(Box::new(Ty::Never), Box::new(arg_types[0].clone())))
+                }
+            } else {
+                Err(format!("Unknown builtin: {}", name))
+            }
+    }
+
+    pub(super) fn resolve_callee_param_names(&self, callee: &Expr) -> (String, Option<Vec<String>>) {
+        match callee {
+            Expr::Ident(id, name, _, _) => {
+                if let Some(mangled) = self.resolved_global_names.get(id)
+                    && let Some(p_names) = self.fn_param_names.get(mangled)
+                {
+                    return (mangled.clone(), Some(p_names.clone()));
+                }
+                (name.to_string(), self.fn_param_names.get(&name.to_string()).cloned())
+            }
+            Expr::MemberAccess { object, member, .. }
+            | Expr::OptionalMemberAccess { object, member, .. } => {
+                if let Expr::Ident(id, _, _, _) = &**object {
+                    if let Some(mangled) = self.resolved_global_names.get(id) {
+                        let key = format!("{}_{}", mangled, member);
+                        if let Some(p_names) = self.fn_param_names.get(&key) {
+                            return (key, Some(p_names.clone()));
+                        }
+                    }
+                    if let Some(ty) = self.env.get(id).or_else(|| self.local_types.get(id)) {
+                        let base_ty = match ty {
+                            Ty::Optional(inner) => inner.as_ref(),
+                            other => other,
+                        };
+                        if let Some(nid) = match base_ty {
+                            Ty::Struct(i) | Ty::Class(i) | Ty::Actor(i) => Some(*i),
+                            _ => None,
+                        } {
+                            let mut curr = Some(nid);
+                            while let Some(cid) = curr {
+                                for (tname, &(tid, _)) in &self.named_types {
+                                    if tid == cid {
+                                        let key = format!("{}_{}", tname, member);
+                                        if let Some(p_names) = self.fn_param_names.get(&key) {
+                                            return (key, Some(p_names.clone()));
+                                        }
+                                    }
+                                }
+                                curr = self.class_parents.get(&cid).copied();
+                            }
+                        }
+                    }
+                }
+                (member.to_string(), None)
+            }
+            _ => ("call".to_string(), None),
+        }
+    }
+
+    pub(super) fn check_named_or_positional_args(
+        &mut self,
+        args: &[pace_hir::HirCallArg],
+        param_tys: &[Ty],
+        param_names: Option<&[String]>,
+        callee_name: &str,
+        span: pace_span::Span,
+    ) -> Result<(), String> {
+        let has_named = args.iter().any(|a| a.label.is_some());
+        if !has_named {
+            if args.len() != param_tys.len() {
+                let msg = format!(
+                    "{} takes {} arguments, got {}",
+                    callee_name,
+                    param_tys.len(),
+                    args.len()
+                );
+                self.reporter.report(
+                    Diagnostic::error(msg.clone())
+                        .with_span(span)
+                        .with_code(ErrorCode::ArityMismatch),
+                );
+                return Err(msg);
+            }
+            for (i, pace_hir::HirCallArg { expr: fexpr, .. }) in args.iter().enumerate() {
+                let prev_expected = self.current_expected_ty.take();
+                self.current_expected_ty = Some(param_tys[i].clone());
+                let fty = self.check_expr(fexpr)?;
+                self.current_expected_ty = prev_expected;
+                if !self.is_assignable(&param_tys[i], &fty) {
+                    let msg = format!(
+                        "Argument {} expects type {}, got {}",
+                        i,
+                        self.display_ty(&param_tys[i]),
+                        self.display_ty(&fty)
+                    );
+                    self.reporter.report(
+                        Diagnostic::error(msg.clone())
+                            .with_span(span)
+                            .with_code(ErrorCode::TypeMismatch),
+                    );
+                    return Err(msg);
+                }
+            }
+            return Ok(());
+        }
+
+        let names = match param_names {
+            Some(ns) if ns.len() == param_tys.len() => ns,
+            _ => {
+                let msg = format!("Named arguments are not supported for '{}'", callee_name);
+                self.reporter.report(
+                    Diagnostic::error(msg.clone())
+                        .with_span(span)
+                        .with_code(ErrorCode::InvalidArguments),
+                );
+                return Err(msg);
+            }
+        };
+
+        let mut filled = vec![false; param_tys.len()];
+        let mut seen_named = false;
+        let mut pos_idx = 0usize;
+
+        for pace_hir::HirCallArg { label, expr: fexpr } in args {
+            let slot = if let Some(lbl) = label {
+                seen_named = true;
+                let Some(idx) = names.iter().position(|n| n == lbl) else {
+                    let msg = format!("Unknown parameter '{}' in call to '{}'", lbl, callee_name);
+                    self.reporter.report(
+                        Diagnostic::error(msg.clone())
+                            .with_span(span)
+                            .with_code(ErrorCode::UnknownField),
+                    );
+                    return Err(msg);
+                };
+                if filled[idx] {
+                    let msg = format!("Duplicate argument for parameter '{}' in call to '{}'", lbl, callee_name);
+                    self.reporter.report(
+                        Diagnostic::error(msg.clone())
+                            .with_span(span)
+                            .with_code(ErrorCode::InvalidArguments),
+                    );
+                    return Err(msg);
+                }
+                idx
+            } else {
+                if seen_named {
+                    let msg = "Positional argument cannot follow a named argument".to_string();
+                    self.reporter.report(
+                        Diagnostic::error(msg.clone())
+                            .with_span(span)
+                            .with_code(ErrorCode::InvalidArguments),
+                    );
+                    return Err(msg);
+                }
+                let idx = pos_idx;
+                pos_idx += 1;
+                if idx >= param_tys.len() {
+                    let msg = format!(
+                        "{} takes at most {} arguments, got {}",
+                        callee_name,
+                        param_tys.len(),
+                        args.len()
+                    );
+                    self.reporter.report(
+                        Diagnostic::error(msg.clone())
+                            .with_span(span)
+                            .with_code(ErrorCode::ArityMismatch),
+                    );
+                    return Err(msg);
+                }
+                idx
+            };
+
+            filled[slot] = true;
+            let prev_expected = self.current_expected_ty.take();
+            self.current_expected_ty = Some(param_tys[slot].clone());
+            let fty = self.check_expr(fexpr)?;
+            self.current_expected_ty = prev_expected;
+            if !self.is_assignable(&param_tys[slot], &fty) {
+                let msg = format!(
+                    "Parameter '{}' expects type {}, got {}",
+                    names[slot],
+                    self.display_ty(&param_tys[slot]),
+                    self.display_ty(&fty)
+                );
+                self.reporter.report(
+                    Diagnostic::error(msg.clone())
+                        .with_span(span)
+                        .with_code(ErrorCode::TypeMismatch),
+                );
+                return Err(msg);
+            }
+        }
+
+        for (i, is_filled) in filled.iter().enumerate() {
+            if !is_filled && !matches!(param_tys[i], Ty::Optional(_)) {
+                let msg = format!(
+                    "Missing required parameter '{}' in call to '{}'",
+                    names[i], callee_name
+                );
+                self.reporter.report(
+                    Diagnostic::error(msg.clone())
+                        .with_span(span)
+                        .with_code(ErrorCode::MissingFields),
+                );
+                return Err(msg);
+            }
+        }
+        Ok(())
+    }
+
+}
+
+pub(super) fn infer_generic_args_from_param(
+    param_ty: &pace_ast::Type,
+    arg_ty: &Ty,
+    generic_params: &[(pace_span::Symbol, Vec<pace_ast::Type>, Option<pace_ast::Type>)],
+    named_types: &std::collections::HashMap<String, (pace_hir::HirId, u8)>,
+    inferred: &mut std::collections::HashMap<String, Ty>,
+) {
+    match (param_ty, arg_ty) {
+        (pace_ast::Type::Named(ident), _)
+            if generic_params.iter().any(|(p, _, _)| p == &ident.name) =>
+        {
+            inferred
+                .entry(ident.name.to_string())
+                .or_insert_with(|| arg_ty.clone());
+        }
+        (pace_ast::Type::Optional(inner_p, _), Ty::Optional(inner_a)) => {
+            infer_generic_args_from_param(inner_p, inner_a, generic_params, named_types, inferred);
+        }
+        (pace_ast::Type::Generic(base_p, args_p, _), Ty::Result(ok_a, err_a))
+            if matches!(base_p.as_ref(), pace_ast::Type::Named(id) if id.name == "Result")
+                && args_p.len() == 2 =>
+        {
+            infer_generic_args_from_param(&args_p[0], ok_a, generic_params, named_types, inferred);
+            infer_generic_args_from_param(&args_p[1], err_a, generic_params, named_types, inferred);
+        }
+        (pace_ast::Type::Generic(base_p, args_p, _), Ty::List(elem_a))
+            if matches!(base_p.as_ref(), pace_ast::Type::Named(id) if id.name == "List")
+                && args_p.len() == 1 =>
+        {
+            infer_generic_args_from_param(&args_p[0], elem_a, generic_params, named_types, inferred);
+        }
+        (pace_ast::Type::Generic(base_p, args_p, _), Ty::Set(elem_a))
+            if matches!(base_p.as_ref(), pace_ast::Type::Named(id) if id.name == "Set")
+                && args_p.len() == 1 =>
+        {
+            infer_generic_args_from_param(&args_p[0], elem_a, generic_params, named_types, inferred);
+        }
+        (pace_ast::Type::Generic(base_p, args_p, _), Ty::Map(k_a, v_a))
+            if matches!(base_p.as_ref(), pace_ast::Type::Named(id) if id.name == "Map")
+                && args_p.len() == 2 =>
+        {
+            infer_generic_args_from_param(&args_p[0], k_a, generic_params, named_types, inferred);
+            infer_generic_args_from_param(&args_p[1], v_a, generic_params, named_types, inferred);
+        }
+        (pace_ast::Type::Generic(base_p, args_p, _), Ty::Future(inner_a))
+            if matches!(base_p.as_ref(), pace_ast::Type::Named(id) if id.name == "Future")
+                && args_p.len() == 1 =>
+        {
+            infer_generic_args_from_param(&args_p[0], inner_a, generic_params, named_types, inferred);
+        }
+        (pace_ast::Type::Generic(base_p, args_p, _), Ty::Optional(inner_a))
+            if matches!(base_p.as_ref(), pace_ast::Type::Named(id) if id.name == "Option")
+                && args_p.len() == 1 =>
+        {
+            infer_generic_args_from_param(&args_p[0], inner_a, generic_params, named_types, inferred);
+        }
+        (
+            pace_ast::Type::Closure(params_p, ret_p, _),
+            Ty::Closure(params_a, ret_a) | Ty::Function(params_a, ret_a),
+        ) if params_p.len() == params_a.len() => {
+            for (pp, pa) in params_p.iter().zip(params_a.iter()) {
+                infer_generic_args_from_param(pp, pa, generic_params, named_types, inferred);
+            }
+            infer_generic_args_from_param(ret_p, ret_a, generic_params, named_types, inferred);
+        }
+        _ => {
+            let _ = named_types;
+        }
+    }
+}
+
+fn ty_to_ast_type(
+    ty: &Ty,
+    named_types: &std::collections::HashMap<String, (pace_hir::HirId, u8)>,
+    span: pace_span::Span,
+) -> Option<pace_ast::Type> {
+    let named = |s: &str| {
+        pace_ast::Type::Named(pace_ast::Ident {
+            name: pace_span::intern(s),
+            span,
+        })
+    };
+    match ty {
+        Ty::Int => Some(named("int")),
+        Ty::Float => Some(named("float")),
+        Ty::String => Some(named("string")),
+        Ty::Bool => Some(named("bool")),
+        Ty::Void => Some(named("Unit")),
+        Ty::Never => Some(named("Never")),
+        Ty::StringBuilder => Some(named("StringBuilder")),
+        Ty::Optional(inner) => Some(pace_ast::Type::Optional(
+            Box::new(ty_to_ast_type(inner, named_types, span)?),
+            span,
+        )),
+        Ty::List(elem) => Some(pace_ast::Type::Generic(
+            Box::new(named("List")),
+            vec![ty_to_ast_type(elem, named_types, span)?],
+            span,
+        )),
+        Ty::Set(elem) => Some(pace_ast::Type::Generic(
+            Box::new(named("Set")),
+            vec![ty_to_ast_type(elem, named_types, span)?],
+            span,
+        )),
+        Ty::Future(inner) => Some(pace_ast::Type::Generic(
+            Box::new(named("Future")),
+            vec![ty_to_ast_type(inner, named_types, span)?],
+            span,
+        )),
+        Ty::Map(k, v) => Some(pace_ast::Type::Generic(
+            Box::new(named("Map")),
+            vec![
+                ty_to_ast_type(k, named_types, span)?,
+                ty_to_ast_type(v, named_types, span)?,
+            ],
+            span,
+        )),
+        Ty::Result(ok, err) => Some(pace_ast::Type::Generic(
+            Box::new(named("Result")),
+            vec![
+                ty_to_ast_type(ok, named_types, span)?,
+                ty_to_ast_type(err, named_types, span)?,
+            ],
+            span,
+        )),
+        Ty::Struct(id) | Ty::Class(id) | Ty::Enum(id) | Ty::Actor(id) => named_types
+            .iter()
+            .find(|(_, (tid, _))| tid == id)
+            .map(|(name, _)| named(name)),
+        Ty::Closure(params, ret) | Ty::Function(params, ret) => {
+            let p: Option<Vec<_>> = params
+                .iter()
+                .map(|pt| ty_to_ast_type(pt, named_types, span))
+                .collect();
+            Some(pace_ast::Type::Closure(
+                p?,
+                Box::new(ty_to_ast_type(ret, named_types, span)?),
+                span,
+            ))
+        }
+    }
+}

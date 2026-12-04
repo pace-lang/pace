@@ -1,0 +1,406 @@
+use super::super::ResolvedField;
+use crate::ty::Ty;
+use pace_errors::Diagnostic;
+use pace_hir::Expr;
+
+use super::super::TypeChecker;
+
+impl TypeChecker {
+    pub(super) fn check_index_on_ty(
+        &mut self,
+        target_ty: Ty,
+        index: &Expr,
+        span: pace_span::Span,
+    ) -> Result<Ty, String> {
+        let prev_exp = self.current_expected_ty.take();
+        let index_ty = match &target_ty {
+            Ty::List(_) => {
+                self.current_expected_ty = Some(Ty::Int);
+                let ty = self.check_expr(index)?;
+                self.current_expected_ty = prev_exp;
+                ty
+            }
+            Ty::Map(k, _) => {
+                self.current_expected_ty = Some((**k).clone());
+                let ty = self.check_expr(index)?;
+                self.current_expected_ty = prev_exp;
+                ty
+            }
+            _ => {
+                self.current_expected_ty = prev_exp;
+                self.check_expr(index)?
+            }
+        };
+
+        match target_ty {
+            Ty::List(elem) => {
+                if index_ty != Ty::Int {
+                    self.reporter.report(
+                        Diagnostic::error(format!(
+                            "List index must be int, got {}",
+                            self.display_ty(&index_ty)
+                        ))
+                        .with_span(index.span()),
+                    );
+                }
+                Ok(*elem)
+            }
+            Ty::Map(k, v) => {
+                if index_ty != *k {
+                    self.reporter.report(
+                        Diagnostic::error(format!(
+                            "Map key must be {}, got {}",
+                            self.display_ty(&k),
+                            self.display_ty(&index_ty)
+                        ))
+                        .with_span(index.span()),
+                    );
+                }
+                Ok(Self::wrap_optional(&v))
+            }
+            other => {
+                self.reporter.report(
+                    Diagnostic::error(format!(
+                        "Cannot index into type '{}'",
+                        self.display_ty(&other)
+                    ))
+                    .with_span(span),
+                );
+                Err(format!(
+                    "Cannot index into type '{}'",
+                    self.display_ty(&other)
+                ))
+            }
+        }
+    }
+
+    pub(super) fn check_member_on_ty(
+        &mut self,
+        obj_ty: Ty,
+        member: &pace_span::Symbol,
+        span: pace_span::Span,
+    ) -> Result<Ty, String> {
+        match obj_ty {
+            Ty::Struct(hir_id) => {
+                let mut struct_name = "";
+                for (name, &(nid, _)) in &self.named_types {
+                    if nid == hir_id {
+                        struct_name = name;
+                        break;
+                    }
+                }
+
+                let fields = self
+                    .struct_defs
+                    .get(&hir_id)
+                    .ok_or("Struct definition not found")?;
+                for ResolvedField {
+                    name: fname,
+                    ty: fty,
+                    is_private,
+                    ..
+                } in fields
+                {
+                    if fname == member {
+                        if *is_private {
+                            let mut can_access = false;
+                            if let Some(current_fn) = &self.current_fn_name
+                                && current_fn.starts_with(&format!("{}_", struct_name))
+                            {
+                                can_access = true;
+                            }
+                            if !can_access {
+                                return Err(format!(
+                                    "Field '{}' of '{}' is private",
+                                    member, struct_name
+                                ));
+                            }
+                        }
+                        self.used_bindings_by_name.insert(fname.clone());
+                        return Ok(fty.clone());
+                    }
+                }
+
+                if let Some(sfty) = self
+                    .static_fields_env
+                    .get(&format!("{}_{}", struct_name, member))
+                {
+                    return Ok(sfty.clone());
+                }
+
+                let method_name = format!("{}_{}", struct_name, member);
+                if let Some(mty) = self.methods_env.get(&method_name) {
+                    self.used_bindings_by_name.insert(method_name.clone());
+                    let short_struct = struct_name.split('_').next_back().unwrap_or(struct_name);
+                    self.used_bindings_by_name
+                        .insert(format!("{}_{}", short_struct, member));
+                    if let Some(def_span) = self.global_spans.get(&method_name) {
+                        self.definition_info.insert(span, *def_span);
+                    }
+                    return Ok(mty.clone());
+                }
+
+                Err(format!("Struct has no member '{}'", member))
+            }
+            Ty::Class(hir_id) | Ty::Actor(hir_id) => {
+                let is_actor = matches!(obj_ty, Ty::Actor(_));
+                let mut class_name = "";
+                for (name, &(nid, _)) in &self.named_types {
+                    if nid == hir_id {
+                        class_name = name;
+                        break;
+                    }
+                }
+
+                let fields = self
+                    .class_defs
+                    .get(&hir_id)
+                    .ok_or("Class/Actor definition not found")?;
+                for ResolvedField {
+                    name: fname,
+                    ty: fty,
+                    is_private,
+                    ..
+                } in fields
+                {
+                    if fname == member {
+                        if *is_private || is_actor {
+                            let mut can_access = false;
+                            if let Some(current_fn) = &self.current_fn_name
+                                && current_fn.starts_with(&format!("{}_", class_name))
+                            {
+                                can_access = true;
+                            }
+                            if !can_access {
+                                return Err(format!(
+                                    "Field '{}' of '{}' is private",
+                                    member, class_name
+                                ));
+                            }
+                        }
+                        self.used_bindings_by_name.insert(fname.clone());
+                        return Ok(fty.clone());
+                    }
+                }
+
+                if let Some(sfty) = self
+                    .static_fields_env
+                    .get(&format!("{}_{}", class_name, member))
+                {
+                    return Ok(sfty.clone());
+                }
+
+                let mut curr_class_id = Some(hir_id);
+                while let Some(cid) = curr_class_id {
+                    let mut cname = "";
+                    for (name, &(nid, _)) in &self.named_types {
+                        if nid == cid {
+                            cname = name;
+                            break;
+                        }
+                    }
+                    let method_name = format!("{}_{}", cname, member);
+                    if let Some(mty) = self.methods_env.get(&method_name) {
+                        self.used_bindings_by_name.insert(method_name.clone());
+                        let short_class = cname.split('_').next_back().unwrap_or(cname);
+                        self.used_bindings_by_name
+                            .insert(format!("{}_{}", short_class, member));
+                        if let Some(def_span) = self.global_spans.get(&method_name) {
+                            self.definition_info.insert(span, *def_span);
+                        }
+                        return Ok(mty.clone());
+                    }
+                    curr_class_id = self.class_parents.get(&cid).copied();
+                }
+
+                Err(format!("Class/Actor has no member '{}'", member))
+            }
+            Ty::Enum(hir_id) => {
+                let variants = self
+                    .enum_defs
+                    .get(&hir_id)
+                    .ok_or("Enum definition not found")?
+                    .clone();
+                for v in variants {
+                    if &v.name == member {
+                        if let Some(fields) = &v.fields {
+                            let mut param_tys = Vec::new();
+                            for (_, fty) in fields {
+                                param_tys.push(self.resolve_type(fty)?);
+                            }
+                            return Ok(Ty::Function(param_tys, Box::new(Ty::Enum(hir_id))));
+                        } else {
+                            return Ok(Ty::Enum(hir_id));
+                        }
+                    }
+                }
+                Err(format!("Enum has no variant '{}'", member))
+            }
+            Ty::List(elem) => match member.as_str() {
+                "__iter" => Ok(Ty::Function(vec![], Box::new(Ty::List(elem.clone())))),
+                "len" => Ok(Ty::Int),
+                "isEmpty" | "isNotEmpty" => Ok(Ty::Bool),
+                "first" | "last" => Ok(Self::wrap_optional(elem.as_ref())),
+                "push" | "add" => Ok(Ty::Function(vec![*elem.clone()], Box::new(Ty::Void))),
+                "pop" => Ok(Ty::Function(
+                    vec![],
+                    Box::new(Self::wrap_optional(elem.as_ref())),
+                )),
+                "get" => Ok(Ty::Function(
+                    vec![Ty::Int],
+                    Box::new(Self::wrap_optional(elem.as_ref())),
+                )),
+                "set" => Ok(Ty::Function(
+                    vec![Ty::Int, *elem.clone()],
+                    Box::new(Ty::Void),
+                )),
+                "insert" => Ok(Ty::Function(
+                    vec![Ty::Int, *elem.clone()],
+                    Box::new(Ty::Void),
+                )),
+                "removeAt" => Ok(Ty::Function(vec![Ty::Int], elem.clone())),
+                "contains" => {
+                    self.validate_list_comparable_elem(elem.as_ref(), "contains")?;
+                    Ok(Ty::Function(vec![*elem.clone()], Box::new(Ty::Bool)))
+                }
+                "indexOf" => {
+                    self.validate_list_comparable_elem(elem.as_ref(), "indexOf")?;
+                    Ok(Ty::Function(vec![*elem.clone()], Box::new(Ty::Int)))
+                }
+                "slice" => Ok(Ty::Function(
+                    vec![Ty::Int, Ty::Int],
+                    Box::new(Ty::List(elem.clone())),
+                )),
+                "reversed" => Ok(Ty::Function(vec![], Box::new(Ty::List(elem.clone())))),
+                "join" => {
+                    if matches!(elem.as_ref(), Ty::String) {
+                        Ok(Ty::Function(vec![Ty::String], Box::new(Ty::String)))
+                    } else {
+                        Err(format!(
+                            "List.join() requires List<string>, found List<{}>",
+                            self.display_ty(elem.as_ref())
+                        ))
+                    }
+                }
+                "clear" => Ok(Ty::Function(vec![], Box::new(Ty::Void))),
+                "forEach" => Ok(Ty::Function(
+                    vec![Ty::Closure(vec![*elem.clone()], Box::new(Ty::Void))],
+                    Box::new(Ty::Void),
+                )),
+                "filter" => Ok(Ty::Function(
+                    vec![Ty::Closure(vec![*elem.clone()], Box::new(Ty::Bool))],
+                    Box::new(Ty::List(elem.clone())),
+                )),
+                "find" => Ok(Ty::Function(
+                    vec![Ty::Closure(vec![*elem.clone()], Box::new(Ty::Bool))],
+                    Box::new(Ty::Optional(elem.clone())),
+                )),
+                "any" | "every" => Ok(Ty::Function(
+                    vec![Ty::Closure(vec![*elem.clone()], Box::new(Ty::Bool))],
+                    Box::new(Ty::Bool),
+                )),
+                _ => Err(format!("List has no member '{}'", member)),
+            },
+            Ty::Map(k, v) => match member.as_str() {
+                "__iter" => Ok(Ty::Function(vec![], Box::new(Ty::List(k.clone())))),
+                "len" => Ok(Ty::Int),
+                "isEmpty" | "isNotEmpty" => Ok(Ty::Bool),
+                "set" => Ok(Ty::Function(
+                    vec![*k.clone(), *v.clone()],
+                    Box::new(Ty::Void),
+                )),
+                "get" => Ok(Ty::Function(
+                    vec![*k.clone()],
+                    Box::new(Self::wrap_optional(v.as_ref())),
+                )),
+                "getOrDefault" => Ok(Ty::Function(vec![*k.clone(), *v.clone()], v.clone())),
+                "has" | "containsKey" => Ok(Ty::Function(vec![*k.clone()], Box::new(Ty::Bool))),
+                "remove" => Ok(Ty::Function(
+                    vec![*k.clone()],
+                    Box::new(Self::wrap_optional(v.as_ref())),
+                )),
+                "clear" => Ok(Ty::Function(vec![], Box::new(Ty::Void))),
+                "keys" => Ok(Ty::Function(vec![], Box::new(Ty::List(k.clone())))),
+                "values" => Ok(Ty::Function(vec![], Box::new(Ty::List(v.clone())))),
+                "forEach" => Ok(Ty::Function(
+                    vec![Ty::Closure(vec![*k.clone(), *v.clone()], Box::new(Ty::Void))],
+                    Box::new(Ty::Void),
+                )),
+                _ => Err(format!("Map has no member '{}'", member)),
+            },
+            Ty::Set(elem) => {
+                let set_ty = Ty::Set(elem.clone());
+                match member.as_str() {
+                    "__iter" => Ok(Ty::Function(vec![], Box::new(Ty::List(elem.clone())))),
+                    "len" => Ok(Ty::Int),
+                    "isEmpty" | "isNotEmpty" => Ok(Ty::Bool),
+                    "add" => Ok(Ty::Function(vec![*elem.clone()], Box::new(Ty::Bool))),
+                    "has" | "contains" => Ok(Ty::Function(vec![*elem.clone()], Box::new(Ty::Bool))),
+                    "remove" => Ok(Ty::Function(vec![*elem.clone()], Box::new(Ty::Bool))),
+                    "clear" => Ok(Ty::Function(vec![], Box::new(Ty::Void))),
+                    "toList" => Ok(Ty::Function(vec![], Box::new(Ty::List(elem.clone())))),
+                    "union" | "intersection" | "difference" => {
+                        Ok(Ty::Function(vec![set_ty.clone()], Box::new(set_ty)))
+                    }
+                    _ => Err(format!("Set has no member '{}'", member)),
+                }
+            }
+            Ty::String => match member.as_str() {
+                "len" => Ok(Ty::Int),
+                "isEmpty" | "isNotEmpty" => Ok(Ty::Bool),
+                "contains" | "startsWith" | "endsWith" => {
+                    Ok(Ty::Function(vec![Ty::String], Box::new(Ty::Bool)))
+                }
+                "indexOf" => Ok(Ty::Function(vec![Ty::String], Box::new(Ty::Int))),
+                "trim" | "toLower" | "toUpper" => Ok(Ty::Function(vec![], Box::new(Ty::String))),
+                "slice" => Ok(Ty::Function(vec![Ty::Int, Ty::Int], Box::new(Ty::String))),
+                "replace" => Ok(Ty::Function(
+                    vec![Ty::String, Ty::String],
+                    Box::new(Ty::String),
+                )),
+                "split" => Ok(Ty::Function(
+                    vec![Ty::String],
+                    Box::new(Ty::List(Box::new(Ty::String))),
+                )),
+                "toInt" => Ok(Ty::Function(
+                    vec![],
+                    Box::new(Ty::Result(Box::new(Ty::Int), Box::new(Ty::String))),
+                )),
+                "toFloat" => Ok(Ty::Function(
+                    vec![],
+                    Box::new(Ty::Result(Box::new(Ty::Float), Box::new(Ty::String))),
+                )),
+                "charAt" => Ok(Ty::Function(
+                    vec![Ty::Int],
+                    Box::new(Ty::Optional(Box::new(Ty::String))),
+                )),
+                "chars" => Ok(Ty::Function(
+                    vec![],
+                    Box::new(Ty::List(Box::new(Ty::String))),
+                )),
+                _ => Err(format!("string has no member '{}'", member)),
+            },
+            Ty::StringBuilder => match member.as_str() {
+                "len" => Ok(Ty::Int),
+                "isEmpty" | "isNotEmpty" => Ok(Ty::Bool),
+                "append" => Ok(Ty::Function(vec![Ty::String], Box::new(Ty::Void))),
+                "toString" => Ok(Ty::Function(vec![], Box::new(Ty::String))),
+                "clear" => Ok(Ty::Function(vec![], Box::new(Ty::Void))),
+                _ => Err(format!("StringBuilder has no member '{}'", member)),
+            },
+            Ty::Result(ok_ty, _) => match member.as_str() {
+                "isOk" | "isError" => Ok(Ty::Function(vec![], Box::new(Ty::Bool))),
+                "toOptional" => Ok(Ty::Function(
+                    vec![],
+                    Box::new(Self::wrap_optional(ok_ty.as_ref())),
+                )),
+                _ => Err(format!("Result has no member '{}'", member)),
+            },
+            _ => Err(format!(
+                "Cannot access member '{}' on type {}",
+                member,
+                self.display_ty(&obj_ty)
+            )),
+        }
+    }
+}
