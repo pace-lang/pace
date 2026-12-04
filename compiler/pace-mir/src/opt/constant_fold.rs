@@ -317,6 +317,15 @@ impl ConstantFolder {
                         BinaryOp::Mul => v1.checked_mul(v2).map(|r| Constant::Int(r.to_string())),
                         BinaryOp::Div if v2 != 0 => v1.checked_div(v2).map(|r| Constant::Int(r.to_string())),
                         BinaryOp::Mod if v2 != 0 => v1.checked_rem(v2).map(|r| Constant::Int(r.to_string())),
+                        BinaryOp::BitAnd => Some(Constant::Int((v1 & v2).to_string())),
+                        BinaryOp::BitOr => Some(Constant::Int((v1 | v2).to_string())),
+                        BinaryOp::BitXor => Some(Constant::Int((v1 ^ v2).to_string())),
+                        BinaryOp::Shl if (0..64).contains(&v2) => {
+                            Some(Constant::Int((((v1 as u64) << (v2 as u32)) as i64).to_string()))
+                        }
+                        BinaryOp::Shr if (0..64).contains(&v2) => {
+                            Some(Constant::Int((v1 >> (v2 as u32)).to_string()))
+                        }
                         BinaryOp::EqEq => Some(Constant::Bool(v1 == v2)),
                         BinaryOp::NotEq => Some(Constant::Bool(v1 != v2)),
                         BinaryOp::Lt => Some(Constant::Bool(v1 < v2)),

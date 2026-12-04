@@ -52,6 +52,11 @@ impl TypeChecker {
                 (target_ty == Ty::Int && val_ty == Ty::Int)
                     || (target_ty == Ty::Float && val_ty == Ty::Float)
             }
+            pace_ast::BinaryOp::BitAnd
+            | pace_ast::BinaryOp::BitOr
+            | pace_ast::BinaryOp::BitXor
+            | pace_ast::BinaryOp::Shl
+            | pace_ast::BinaryOp::Shr => target_ty == Ty::Int && val_ty == Ty::Int,
             _ => false,
         };
         if !valid {

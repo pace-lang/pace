@@ -415,6 +415,11 @@ pub enum BinaryOp {
     NullCoalesce,
     And,
     Or,
+    BitAnd,
+    BitOr,
+    BitXor,
+    Shl,
+    Shr,
 }
 
 impl Expr {

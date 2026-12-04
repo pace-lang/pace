@@ -202,10 +202,18 @@ pub enum TokenKind<'a> {
     Lt,
     #[token("<=")]
     LtEq,
+    #[token("<<")]
+    Shl,
+    #[token("<<=")]
+    ShlEq,
     #[token(">")]
     Gt,
     #[token(">=")]
     GtEq,
+    #[token(">>")]
+    Shr,
+    #[token(">>=")]
+    ShrEq,
 
     #[token("+")]
     Plus,
@@ -230,10 +238,20 @@ pub enum TokenKind<'a> {
 
     #[token("&&")]
     AndAnd,
+    #[token("&")]
+    Amp,
+    #[token("&=")]
+    AmpEq,
     #[token("||")]
     OrOr,
     #[token("|")]
     Pipe,
+    #[token("|=")]
+    PipeEq,
+    #[token("^")]
+    Caret,
+    #[token("^=")]
+    CaretEq,
     #[token("!")]
     Bang,
 

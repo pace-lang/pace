@@ -150,28 +150,38 @@ impl<'a> Parser<'a> {
             (pace_ast::BinaryOp::And, 2)
         } else if self.check(&TokenKind::NullCoalesce) {
             (pace_ast::BinaryOp::NullCoalesce, 3)
+        } else if self.check(&TokenKind::Pipe) {
+            (pace_ast::BinaryOp::BitOr, 4)
+        } else if self.check(&TokenKind::Caret) {
+            (pace_ast::BinaryOp::BitXor, 5)
+        } else if self.check(&TokenKind::Amp) {
+            (pace_ast::BinaryOp::BitAnd, 6)
         } else if self.check(&TokenKind::EqEq) {
-            (pace_ast::BinaryOp::EqEq, 4)
+            (pace_ast::BinaryOp::EqEq, 7)
         } else if self.check(&TokenKind::NotEq) {
-            (pace_ast::BinaryOp::NotEq, 4)
+            (pace_ast::BinaryOp::NotEq, 7)
         } else if self.check(&TokenKind::Gt) {
-            (pace_ast::BinaryOp::Gt, 5)
+            (pace_ast::BinaryOp::Gt, 8)
         } else if self.check(&TokenKind::Lt) {
-            (pace_ast::BinaryOp::Lt, 5)
+            (pace_ast::BinaryOp::Lt, 8)
         } else if self.check(&TokenKind::GtEq) {
-            (pace_ast::BinaryOp::GtEq, 5)
+            (pace_ast::BinaryOp::GtEq, 8)
         } else if self.check(&TokenKind::LtEq) {
-            (pace_ast::BinaryOp::LtEq, 5)
+            (pace_ast::BinaryOp::LtEq, 8)
+        } else if self.check(&TokenKind::Shl) {
+            (pace_ast::BinaryOp::Shl, 9)
+        } else if self.check(&TokenKind::Shr) {
+            (pace_ast::BinaryOp::Shr, 9)
         } else if self.check(&TokenKind::Plus) {
-            (pace_ast::BinaryOp::Add, 6)
+            (pace_ast::BinaryOp::Add, 10)
         } else if self.check(&TokenKind::Minus) {
-            (pace_ast::BinaryOp::Sub, 6)
+            (pace_ast::BinaryOp::Sub, 10)
         } else if self.check(&TokenKind::Star) {
-            (pace_ast::BinaryOp::Mul, 7)
+            (pace_ast::BinaryOp::Mul, 11)
         } else if self.check(&TokenKind::Slash) {
-            (pace_ast::BinaryOp::Div, 7)
+            (pace_ast::BinaryOp::Div, 11)
         } else if self.check(&TokenKind::Percent) {
-            (pace_ast::BinaryOp::Mod, 7)
+            (pace_ast::BinaryOp::Mod, 11)
         } else {
             return None;
         };
@@ -202,6 +212,16 @@ impl<'a> Parser<'a> {
             Some(pace_ast::BinaryOp::Div)
         } else if self.check(&TokenKind::PercentEq) {
             Some(pace_ast::BinaryOp::Mod)
+        } else if self.check(&TokenKind::AmpEq) {
+            Some(pace_ast::BinaryOp::BitAnd)
+        } else if self.check(&TokenKind::PipeEq) {
+            Some(pace_ast::BinaryOp::BitOr)
+        } else if self.check(&TokenKind::CaretEq) {
+            Some(pace_ast::BinaryOp::BitXor)
+        } else if self.check(&TokenKind::ShlEq) {
+            Some(pace_ast::BinaryOp::Shl)
+        } else if self.check(&TokenKind::ShrEq) {
+            Some(pace_ast::BinaryOp::Shr)
         } else {
             None
         };

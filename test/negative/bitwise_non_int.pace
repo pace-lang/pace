@@ -1,0 +1,4 @@
+// expect-error: Bitwise operation requires int
+fn main() {
+    let _x = 1.5 & 2.5
+}

@@ -413,6 +413,11 @@ impl<'a> MirBuilder<'a> {
                         | pace_ast::BinaryOp::Mul
                         | pace_ast::BinaryOp::Div
                         | pace_ast::BinaryOp::Mod
+                        | pace_ast::BinaryOp::BitAnd
+                        | pace_ast::BinaryOp::BitOr
+                        | pace_ast::BinaryOp::BitXor
+                        | pace_ast::BinaryOp::Shl
+                        | pace_ast::BinaryOp::Shr
                 ) {
                     self.locals[lhs.0 as usize].clone()
                 } else {

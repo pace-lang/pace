@@ -756,6 +756,20 @@ impl CGenerator {
                         }
                     } else if is_float && matches!(op, BinaryOp::Mod) {
                         write!(&mut self.output, "fmod(_{}, _{})", lhs.0, rhs.0).unwrap();
+                    } else if matches!(op, BinaryOp::Shl) {
+                        write!(
+                            &mut self.output,
+                            "(long long)((unsigned long long)_{} << (_{} & 63))",
+                            lhs.0, rhs.0
+                        )
+                        .unwrap();
+                    } else if matches!(op, BinaryOp::Shr) {
+                        write!(
+                            &mut self.output,
+                            "(_{} >> (_{} & 63))",
+                            lhs.0, rhs.0
+                        )
+                        .unwrap();
                     } else {
                         let op_str = match op {
                             BinaryOp::Add => "+",
@@ -763,6 +777,9 @@ impl CGenerator {
                             BinaryOp::Mul => "*",
                             BinaryOp::Div => "/",
                             BinaryOp::Mod => "%",
+                            BinaryOp::BitAnd => "&",
+                            BinaryOp::BitOr => "|",
+                            BinaryOp::BitXor => "^",
                             BinaryOp::EqEq => "==",
                             BinaryOp::NotEq => "!=",
                             BinaryOp::Gt => ">",

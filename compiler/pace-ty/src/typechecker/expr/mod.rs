@@ -393,6 +393,21 @@ impl TypeChecker {
                             ))
                         }
                     }
+                    pace_ast::BinaryOp::BitAnd
+                    | pace_ast::BinaryOp::BitOr
+                    | pace_ast::BinaryOp::BitXor
+                    | pace_ast::BinaryOp::Shl
+                    | pace_ast::BinaryOp::Shr => {
+                        if left_ty == Ty::Int && right_ty == Ty::Int {
+                            Ok(Ty::Int)
+                        } else {
+                            Err(format!(
+                                "Bitwise operation requires int operands, found {} and {}",
+                                self.display_ty(&left_ty),
+                                self.display_ty(&right_ty)
+                            ))
+                        }
+                    }
                     pace_ast::BinaryOp::EqEq | pace_ast::BinaryOp::NotEq => {
                         if self.is_assignable(&left_ty, &right_ty)
                             || self.is_assignable(&right_ty, &left_ty)

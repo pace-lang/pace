@@ -408,4 +408,24 @@ extern fn c_noop()
         let (_, bad_diags, _) = bad_parser.parse_program();
         assert!(!bad_diags.is_empty());
     }
+
+    #[test]
+    fn test_parse_bitwise_and_nested_generics() {
+        let source = r#"
+fn bits(a: int, b: int, nested: List<List<int>>) -> int {
+    var x = (a & b) | (a ^ b)
+    x = (x << 2) >> 1
+    x &= 255
+    x |= 1
+    x ^= 2
+    x <<= 1
+    x >>= 1
+    return x + nested.len
+}
+"#;
+        let mut parser = Parser::new(Lexer::new(source, pace_span::FileId::DUMMY));
+        let (decls, diags, _) = parser.parse_program();
+        assert!(diags.is_empty(), "Unexpected parse errors: {:?}", diags);
+        assert_eq!(decls.len(), 1);
+    }
 }

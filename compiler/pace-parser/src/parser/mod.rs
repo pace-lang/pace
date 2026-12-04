@@ -162,16 +162,31 @@ impl<'a> Parser<'a> {
             let mut args = Vec::new();
             self.advance();
             let mut end_span = ident_span;
-            while !self.check(&TokenKind::Gt) && self.current.is_some() {
+            while !self.check(&TokenKind::Gt)
+                && !self.check(&TokenKind::Shr)
+                && self.current.is_some()
+            {
                 args.push(self.parse_type()?);
                 if self.check(&TokenKind::Comma) {
                     self.advance();
                 }
             }
-            if let Some(tok) = &self.current {
-                end_span = tok.span;
+            if let Some(Token {
+                kind: TokenKind::Shr,
+                span,
+            }) = self.current.clone()
+            {
+                end_span = pace_span::Span::new(span.file_id, span.start, span.start + 1);
+                self.current = Some(Token {
+                    kind: TokenKind::Gt,
+                    span: pace_span::Span::new(span.file_id, span.start + 1, span.end),
+                });
+            } else {
+                if let Some(tok) = &self.current {
+                    end_span = tok.span;
+                }
+                self.expect(TokenKind::Gt)?;
             }
-            self.expect(TokenKind::Gt)?;
             Type::Generic(
                 Box::new(Type::Named(ident)),
                 args,

@@ -77,6 +77,11 @@ impl Formatter {
                     BinaryOp::NullCoalesce => "??",
                     BinaryOp::And => "&&",
                     BinaryOp::Or => "||",
+                    BinaryOp::BitAnd => "&",
+                    BinaryOp::BitOr => "|",
+                    BinaryOp::BitXor => "^",
+                    BinaryOp::Shl => "<<",
+                    BinaryOp::Shr => ">>",
                 });
                 self.write(" ");
                 self.format_expr_paren(right, right_paren);
@@ -160,6 +165,11 @@ impl Formatter {
                     BinaryOp::Mul => " *= ",
                     BinaryOp::Div => " /= ",
                     BinaryOp::Mod => " %= ",
+                    BinaryOp::BitAnd => " &= ",
+                    BinaryOp::BitOr => " |= ",
+                    BinaryOp::BitXor => " ^= ",
+                    BinaryOp::Shl => " <<= ",
+                    BinaryOp::Shr => " >>= ",
                     _ => " = ",
                 };
                 self.write(op_str);
@@ -317,10 +327,14 @@ impl Formatter {
             BinaryOp::Or => 1,
             BinaryOp::And => 2,
             BinaryOp::NullCoalesce => 3,
-            BinaryOp::EqEq | BinaryOp::NotEq => 4,
-            BinaryOp::Gt | BinaryOp::Lt | BinaryOp::GtEq | BinaryOp::LtEq => 5,
-            BinaryOp::Add | BinaryOp::Sub => 6,
-            BinaryOp::Mul | BinaryOp::Div | BinaryOp::Mod => 7,
+            BinaryOp::BitOr => 4,
+            BinaryOp::BitXor => 5,
+            BinaryOp::BitAnd => 6,
+            BinaryOp::EqEq | BinaryOp::NotEq => 7,
+            BinaryOp::Gt | BinaryOp::Lt | BinaryOp::GtEq | BinaryOp::LtEq => 8,
+            BinaryOp::Shl | BinaryOp::Shr => 9,
+            BinaryOp::Add | BinaryOp::Sub => 10,
+            BinaryOp::Mul | BinaryOp::Div | BinaryOp::Mod => 11,
         }
     }
 
