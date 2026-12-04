@@ -24,6 +24,9 @@ fn main() {
     assert((1 + 2) * 3 == 9, "parentheses override precedence")
     assert(20 / 3 == 6, "integer division")
     assert(20 % 3 == 2, "modulo")
+    let intMin = -9223372036854775807 - 1
+    let negOne = -1
+    assert((intMin % negOne) == 0, "INT64_MIN % -1 does not trap or UB")
 
     // Float arithmetic
     let f = 1.5 + 2.5 * 2.0

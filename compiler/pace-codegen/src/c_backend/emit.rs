@@ -756,6 +756,10 @@ impl CGenerator {
                         }
                     } else if is_float && matches!(op, BinaryOp::Mod) {
                         write!(&mut self.output, "fmod(_{}, _{})", lhs.0, rhs.0).unwrap();
+                    } else if !is_float && matches!(op, BinaryOp::Div) {
+                        write!(&mut self.output, "pace_int_div(_{}, _{})", lhs.0, rhs.0).unwrap();
+                    } else if !is_float && matches!(op, BinaryOp::Mod) {
+                        write!(&mut self.output, "pace_int_mod(_{}, _{})", lhs.0, rhs.0).unwrap();
                     } else if matches!(op, BinaryOp::Shl) {
                         write!(
                             &mut self.output,

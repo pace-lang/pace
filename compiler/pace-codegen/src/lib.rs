@@ -859,4 +859,44 @@ mod tests {
         assert!(inner_enum_pos < outer_pos);
         assert!(outer_pos < env_pos);
     }
+
+    #[test]
+    fn test_int_div_and_mod_use_guarded_helpers() {
+        use pace_ast::BinaryOp;
+        use pace_mir::Statement;
+
+        let main_body = MirBody {
+            locals: vec![Ty::Int, Ty::Int, Ty::Int, Ty::Int, Ty::Float, Ty::Float, Ty::Float, Ty::Float],
+            blocks: vec![BasicBlock {
+                statements: vec![
+                    Statement::Assign(Lvalue::Local(Local(2)), Rvalue::BinaryOp(BinaryOp::Div, Local(0), Local(1))),
+                    Statement::Assign(Lvalue::Local(Local(3)), Rvalue::BinaryOp(BinaryOp::Mod, Local(0), Local(1))),
+                    Statement::Assign(Lvalue::Local(Local(6)), Rvalue::BinaryOp(BinaryOp::Div, Local(4), Local(5))),
+                    Statement::Assign(Lvalue::Local(Local(7)), Rvalue::BinaryOp(BinaryOp::Mod, Local(4), Local(5))),
+                ],
+                terminator: None,
+            }],
+        };
+
+        let program = MirProgram {
+            extern_functions: vec![],
+            link_libs: vec![],
+            functions: vec![],
+            main_body,
+            struct_defs: Default::default(),
+            class_defs: Default::default(),
+            class_vtables: Default::default(),
+            enum_defs: Default::default(),
+            actor_defs: Default::default(),
+            global_vars: vec![],
+        };
+
+        let mut generator = CGenerator::new();
+        let code = generator.generate(&program);
+
+        assert!(code.contains("pace_int_div(_0, _1)"));
+        assert!(code.contains("pace_int_mod(_0, _1)"));
+        assert!(code.contains("_4 / _5"));
+        assert!(code.contains("fmod(_4, _5)"));
+    }
 }

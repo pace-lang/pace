@@ -203,6 +203,7 @@ impl CGenerator {
             self.extern_fns.insert(ext.mangled_name.clone(), ext.clone());
             self.extern_fns.insert(ext.c_name.clone(), ext.clone());
         }
+        self.output.push_str("#include <limits.h>\n");
         self.output.push_str("#include <stdio.h>\n");
         self.output.push_str("#include <stdlib.h>\n");
         self.output.push_str("#include <string.h>\n");
@@ -239,7 +240,9 @@ impl CGenerator {
         self.output.push_str("static inline void pace_map_set_float_take(struct PaceMap* m, double k, void* p) { pace_map_set_float(m, k, p); pace_release(p); }\n");
         self.output.push_str("static inline void pace_map_set_str_take(struct PaceMap* m, struct PaceString* k, void* p) { pace_map_set_str(m, k, p); pace_release(p); }\n");
         self.output.push_str("static inline struct PaceString* pace_ffi_cstr_to_pace(const char* s) { return pace_string_new(s ? s : \"\"); }\n");
-        self.output.push_str("static inline const char* pace_ffi_pace_to_cstr(struct PaceString* s) { return (s && s->data) ? s->data : \"\"; }\n\n");
+        self.output.push_str("static inline const char* pace_ffi_pace_to_cstr(struct PaceString* s) { return (s && s->data) ? s->data : \"\"; }\n");
+        self.output.push_str("static inline long long pace_int_div(long long a, long long b) { if (b == 0) pace_panic(\"Division by zero\"); if (a == LLONG_MIN && b == -1) pace_panic(\"Integer overflow in division\"); return a / b; }\n");
+        self.output.push_str("static inline long long pace_int_mod(long long a, long long b) { if (b == 0) pace_panic(\"Modulo by zero\"); if (a == LLONG_MIN && b == -1) return 0; return a % b; }\n\n");
 
         self.enum_defs = program.enum_defs.clone();
         self.class_defs = program.class_defs.clone();
