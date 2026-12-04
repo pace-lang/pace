@@ -130,6 +130,7 @@ impl TypeChecker {
 
                 let method_name = format!("{}_{}", struct_name, member);
                 if let Some(mty) = self.methods_env.get(&method_name) {
+                    self.resolved_member_methods.insert(span, method_name.clone());
                     self.used_bindings_by_name.insert(method_name.clone());
                     let short_struct = struct_name.split('_').next_back().unwrap_or(struct_name);
                     self.used_bindings_by_name
@@ -201,6 +202,7 @@ impl TypeChecker {
                     }
                     let method_name = format!("{}_{}", cname, member);
                     if let Some(mty) = self.methods_env.get(&method_name) {
+                        self.resolved_member_methods.insert(span, method_name.clone());
                         self.used_bindings_by_name.insert(method_name.clone());
                         let short_class = cname.split('_').next_back().unwrap_or(cname);
                         self.used_bindings_by_name

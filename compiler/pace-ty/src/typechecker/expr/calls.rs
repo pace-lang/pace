@@ -856,8 +856,13 @@ impl TypeChecker {
                 }
                 (name.to_string(), self.fn_param_names.get(&name.to_string()).cloned())
             }
-            Expr::MemberAccess { object, member, .. }
-            | Expr::OptionalMemberAccess { object, member, .. } => {
+            Expr::MemberAccess { object, member, span }
+            | Expr::OptionalMemberAccess { object, member, span } => {
+                if let Some(method_name) = self.resolved_member_methods.get(span)
+                    && let Some(p_names) = self.fn_param_names.get(method_name)
+                {
+                    return (method_name.clone(), Some(p_names.clone()));
+                }
                 if let Expr::Ident(id, _, _, _) = &**object {
                     if let Some(mangled) = self.resolved_global_names.get(id) {
                         let key = format!("{}_{}", mangled, member);

@@ -52,4 +52,40 @@ fn main() {
         Failed(c, m) => c
     }
     assert(code == 500, "function returning enum + reordered enum variant args")
+
+    let h = Holder(Counter(10))
+    assert(h.bumpInner(5) == 15, "method call on self.field")
+    assert(h.getCounter().bump(3) == 18, "chained method call")
+
+    let m = Map<string, Counter>()
+    m.set("a", Counter(20))
+    assert((m.get("a")?.bump(4) ?? 0) == 24, "optional chain method call")
+    assert((m.get("missing")?.bump(4) ?? -1) == -1, "optional chain method call on null")
+}
+
+class Counter {
+    var count: int,
+    init(count: int) {
+        self.count = count
+    }
+
+    fn bump(delta: int) -> int {
+        self.count += delta
+        return self.count
+    }
+}
+
+class Holder {
+    counter: Counter,
+    init(counter: Counter) {
+        self.counter = counter
+    }
+
+    fn getCounter() -> Counter {
+        return self.counter
+    }
+
+    fn bumpInner(delta: int) -> int {
+        return self.counter.bump(delta)
+    }
 }
