@@ -756,4 +756,107 @@ mod tests {
         assert!(code.contains("extern const char* custom_c_fn(const char*, struct pace_1, void*);"));
         assert!(code.contains("pace_ffi_cstr_to_pace(custom_c_fn(pace_ffi_pace_to_cstr(_0), _1, (void*)_2))"));
     }
+
+    #[test]
+    fn test_nested_struct_and_enum_c_declaration_order() {
+        use pace_mir::MirFunction;
+
+        let outer_id = pace_hir::HirId(1);
+        let inner_struct_id = pace_hir::HirId(2);
+        let inner_enum_id = pace_hir::HirId(3);
+        let leaf_id = pace_hir::HirId(4);
+
+        let mut struct_defs = std::collections::HashMap::new();
+        struct_defs.insert(
+            outer_id,
+            vec![
+                pace_ty::ResolvedField {
+                    name: "inner".to_string(),
+                    ty: Ty::Struct(inner_struct_id),
+                    is_mut: true,
+                    is_private: false,
+                },
+                pace_ty::ResolvedField {
+                    name: "kind".to_string(),
+                    ty: Ty::Enum(inner_enum_id),
+                    is_mut: true,
+                    is_private: false,
+                },
+            ],
+        );
+        struct_defs.insert(
+            inner_struct_id,
+            vec![pace_ty::ResolvedField {
+                name: "x".to_string(),
+                ty: Ty::Int,
+                is_mut: true,
+                is_private: false,
+            }],
+        );
+        struct_defs.insert(
+            leaf_id,
+            vec![pace_ty::ResolvedField {
+                name: "y".to_string(),
+                ty: Ty::Int,
+                is_mut: true,
+                is_private: false,
+            }],
+        );
+
+        let mut enum_defs = std::collections::HashMap::new();
+        enum_defs.insert(
+            inner_enum_id,
+            vec![(
+                "WithLeaf".to_string(),
+                Some(vec![("leaf".to_string(), Ty::Struct(leaf_id))]),
+            )],
+        );
+
+        let program = MirProgram {
+            extern_functions: vec![],
+            link_libs: vec![],
+            functions: vec![MirFunction {
+                name: "closure_capture".to_string(),
+                params: vec![],
+                return_type: Ty::Void,
+                is_async: false,
+                is_inline: false,
+                body: MirBody {
+                    locals: vec![Ty::Void],
+                    blocks: vec![BasicBlock {
+                        statements: vec![],
+                        terminator: Some(Terminator::Return(Local(0))),
+                    }],
+                },
+                env_layout: Some(vec![(Local(0), Ty::Struct(outer_id))]),
+            }],
+            main_body: MirBody {
+                locals: vec![Ty::Void],
+                blocks: vec![BasicBlock {
+                    statements: vec![],
+                    terminator: Some(Terminator::Return(Local(0))),
+                }],
+            },
+            struct_defs,
+            class_defs: Default::default(),
+            class_vtables: Default::default(),
+            enum_defs,
+            actor_defs: Default::default(),
+            global_vars: vec![],
+        };
+
+        let mut generator = CGenerator::new();
+        let code = generator.generate(&program);
+
+        let leaf_pos = code.find("struct pace_4 {").expect("leaf struct");
+        let inner_struct_pos = code.find("struct pace_2 {").expect("inner struct");
+        let inner_enum_pos = code.find("struct pace_3 {").expect("inner enum");
+        let outer_pos = code.find("struct pace_1 {").expect("outer struct");
+        let env_pos = code.find("struct __Env_closure_capture {").expect("env struct");
+
+        assert!(leaf_pos < inner_enum_pos);
+        assert!(inner_struct_pos < outer_pos);
+        assert!(inner_enum_pos < outer_pos);
+        assert!(outer_pos < env_pos);
+    }
 }

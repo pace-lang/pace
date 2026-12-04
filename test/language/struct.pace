@@ -45,4 +45,29 @@ fn main() {
     let b2 = mutateBag(b1)
     assert(b1.name == "alpha_long_string_test", "struct ARC string preserved on original")
     assert(b2.name == "alpha_long_string_test_updated", "struct ARC string updated on copy")
+
+    let r1 = Rect(origin: Point(x: 1, y: 2), width: 10)
+    let r2 = r1
+    assert(r1 == r2, "nested struct equality")
+    let c = Canvas(shape: Shape.Box(rect: r1), label: "main")
+    let ok = match c.shape {
+        Box(rect) => rect.origin.x == 1 && rect.width == 10,
+        Dot(pt) => false
+    }
+    assert(ok, "struct embedding enum embedding struct")
+}
+
+struct Rect {
+    var origin: Point
+    var width: int
+}
+
+enum Shape {
+    Dot(pt: Point),
+    Box(rect: Rect)
+}
+
+struct Canvas {
+    var shape: Shape
+    var label: string
 }

@@ -35,6 +35,68 @@ impl CGenerator {
         }
     }
 
+    fn collect_value_deps(ty: &Ty, deps: &mut Vec<pace_hir::HirId>) {
+        match ty {
+            Ty::Struct(id) | Ty::Enum(id) => deps.push(*id),
+            Ty::Optional(inner) if !Self::is_boxed_collection_ty(inner) => {
+                Self::collect_value_deps(inner, deps);
+            }
+            _ => {}
+        }
+    }
+
+    fn visit_value_type(
+        id: pace_hir::HirId,
+        program: &MirProgram,
+        visited: &mut std::collections::HashSet<pace_hir::HirId>,
+        visiting: &mut std::collections::HashSet<pace_hir::HirId>,
+        order: &mut Vec<pace_hir::HirId>,
+    ) {
+        if visited.contains(&id) || !visiting.insert(id) {
+            return;
+        }
+        let mut deps = Vec::new();
+        if let Some(fields) = program.struct_defs.get(&id) {
+            for f in fields {
+                Self::collect_value_deps(&f.ty, &mut deps);
+            }
+        } else if let Some(variants) = program.enum_defs.get(&id) {
+            for (_, v_fields) in variants {
+                if let Some(fields) = v_fields {
+                    for (_, fty) in fields {
+                        Self::collect_value_deps(fty, &mut deps);
+                    }
+                }
+            }
+        }
+        deps.sort_by_key(|d| d.0);
+        for dep in deps {
+            Self::visit_value_type(dep, program, visited, visiting, order);
+        }
+        visiting.remove(&id);
+        visited.insert(id);
+        order.push(id);
+    }
+
+    /// Order value types (`struct` and `enum`) bottom-up so embedded fields
+    /// are always complete C types when their enclosing definitions are emitted.
+    fn toposort_value_types(program: &MirProgram) -> Vec<pace_hir::HirId> {
+        let mut ids: Vec<_> = program
+            .struct_defs
+            .keys()
+            .chain(program.enum_defs.keys())
+            .copied()
+            .collect();
+        ids.sort_by_key(|id| id.0);
+        let mut visited = std::collections::HashSet::new();
+        let mut visiting = std::collections::HashSet::new();
+        let mut order = Vec::with_capacity(ids.len());
+        for id in ids {
+            Self::visit_value_type(id, program, &mut visited, &mut visiting, &mut order);
+        }
+        order
+    }
+
     fn is_c_stdlib_symbol(name: &str) -> bool {
         matches!(
             name,
@@ -179,6 +241,44 @@ impl CGenerator {
         self.output.push_str("static inline struct PaceString* pace_ffi_cstr_to_pace(const char* s) { return pace_string_new(s ? s : \"\"); }\n");
         self.output.push_str("static inline const char* pace_ffi_pace_to_cstr(struct PaceString* s) { return (s && s->data) ? s->data : \"\"; }\n\n");
 
+        self.enum_defs = program.enum_defs.clone();
+        self.class_defs = program.class_defs.clone();
+
+        for id in Self::toposort_value_types(program) {
+            if let Some(fields) = program.struct_defs.get(&id) {
+                self.output.push_str(&format!("struct pace_{} {{\n", id.0));
+                for pace_ty::ResolvedField {
+                    name: fname,
+                    ty: fty,
+                    ..
+                } in fields
+                {
+                    self.output
+                        .push_str(&format!("    {} {};\n", self.emit_c_type(fty), fname));
+                }
+                self.output.push_str("};\n\n");
+            } else if let Some(variants) = program.enum_defs.get(&id) {
+                self.output.push_str(&format!("struct pace_{} {{\n", id.0));
+                self.output.push_str("    long long tag;\n");
+                self.output.push_str("    union {\n");
+                for (v_name, v_fields) in variants {
+                    if let Some(fields) = v_fields {
+                        self.output.push_str("        struct {\n");
+                        for (fname, fty) in fields {
+                            self.output.push_str(&format!(
+                                "            {} {};\n",
+                                self.emit_c_type(fty),
+                                fname
+                            ));
+                        }
+                        self.output.push_str(&format!("        }} {};\n", v_name));
+                    }
+                }
+                self.output.push_str("    } payload;\n");
+                self.output.push_str("};\n\n");
+            }
+        }
+
         for func in &program.functions {
             if let Some(env_layout) = &func.env_layout {
                 self.output.push_str(&format!("struct __Env_{} {{\n", func.name));
@@ -205,44 +305,6 @@ impl CGenerator {
                 }
                 self.output.push('\n');
             }
-        }
-
-        self.enum_defs = program.enum_defs.clone();
-        self.class_defs = program.class_defs.clone();
-
-        for (id, fields) in &program.struct_defs {
-            self.output.push_str(&format!("struct pace_{} {{\n", id.0));
-            for pace_ty::ResolvedField {
-                name: fname,
-                ty: fty,
-                ..
-            } in fields
-            {
-                self.output
-                    .push_str(&format!("    {} {};\n", self.emit_c_type(fty), fname));
-            }
-            self.output.push_str("};\n\n");
-        }
-
-        for (id, variants) in &program.enum_defs {
-            self.output.push_str(&format!("struct pace_{} {{\n", id.0));
-            self.output.push_str("    long long tag;\n");
-            self.output.push_str("    union {\n");
-            for (v_name, v_fields) in variants {
-                if let Some(fields) = v_fields {
-                    self.output.push_str("        struct {\n");
-                    for (fname, fty) in fields {
-                        self.output.push_str(&format!(
-                            "            {} {};\n",
-                            self.emit_c_type(fty),
-                            fname
-                        ));
-                    }
-                    self.output.push_str(&format!("        }} {};\n", v_name));
-                }
-            }
-            self.output.push_str("    } payload;\n");
-            self.output.push_str("};\n\n");
         }
 
         // Forward declarations and equality helpers for structs & enums
