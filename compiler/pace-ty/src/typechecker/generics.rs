@@ -260,6 +260,7 @@ impl TypeChecker {
             id,
             name,
             params,
+            param_defaults,
             return_type,
             ..
         } = &new_decl
@@ -267,9 +268,14 @@ impl TypeChecker {
             self.used_bindings.insert(*id);
             self.used_bindings_by_name.insert(name.to_string());
             let mut param_tys = Vec::new();
-            for (_, _, ty) in params {
+            let mut param_names = Vec::new();
+            for (_, p_name, ty) in params {
                 param_tys.push(self.resolve_type(ty)?);
+                param_names.push(p_name.to_string());
             }
+            self.fn_param_names.insert(name.to_string(), param_names);
+            self.fn_param_defaults
+                .insert(name.to_string(), param_defaults.clone());
             let ret_ty = if let Some(rty) = return_type {
                 self.resolve_type(rty)?
             } else {
@@ -317,6 +323,7 @@ impl TypeChecker {
                         id: m_id,
                         name: m_name,
                         params,
+                        param_defaults,
                         return_type,
                         ..
                     } = method
@@ -335,6 +342,8 @@ impl TypeChecker {
                         let func_ty = Ty::Function(param_tys, Box::new(ret_ty));
                         self.resolved_global_names.insert(*m_id, m_name.to_string());
                         self.fn_param_names.insert(m_name.to_string(), param_names);
+                        self.fn_param_defaults
+                            .insert(m_name.to_string(), param_defaults.clone());
                         self.env.insert(*m_id, func_ty.clone());
                         self.methods_env.insert(m_name.to_string(), func_ty);
                     }
@@ -408,6 +417,7 @@ impl TypeChecker {
                         id: m_id,
                         name: m_name,
                         params,
+                        param_defaults,
                         return_type,
                         ..
                     } = method
@@ -426,6 +436,8 @@ impl TypeChecker {
                         let func_ty = Ty::Function(param_tys, Box::new(ret_ty));
                         self.resolved_global_names.insert(*m_id, m_name.to_string());
                         self.fn_param_names.insert(m_name.to_string(), param_names);
+                        self.fn_param_defaults
+                            .insert(m_name.to_string(), param_defaults.clone());
                         self.env.insert(*m_id, func_ty.clone());
                         self.methods_env.insert(m_name.to_string(), func_ty);
                     }

@@ -1,8 +1,8 @@
 let moduleVersion = 5
 var moduleCounter = 10
 
-fn greet(name: string) -> string {
-    return "hello ${name}"
+fn greet(name: string, prefix: string = "hello") -> string {
+    return "${prefix} ${name}"
 }
 
 @inline

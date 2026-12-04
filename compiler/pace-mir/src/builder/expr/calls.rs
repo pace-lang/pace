@@ -2027,17 +2027,12 @@ impl<'a> MirBuilder<'a> {
                                 Some(Ty::Function(ptys, _)) if ptys.len() > 1 => ptys[1..].to_vec(),
                                 _ => Vec::new(),
                             };
-                            let method_param_names: Option<Vec<String>> =
-                                self.fn_param_names.get(&global_name).map(|ns| {
-                                    if ns.first().map(|s| s.as_str()) == Some("self") {
-                                        ns[1..].to_vec()
-                                    } else {
-                                        ns.clone()
-                                    }
-                                });
+                            let (method_param_names, method_param_defaults) =
+                                self.lookup_fn_param_info(&global_name, true);
                             let ordered_args = self.build_ordered_call_args(
                                 args,
                                 method_param_names.as_deref(),
+                                method_param_defaults.as_deref(),
                                 &method_param_tys,
                             );
                             let mut new_arg_locals = vec![obj_local];
@@ -2104,17 +2099,12 @@ impl<'a> MirBuilder<'a> {
                         Some(Ty::Function(ptys, _)) if ptys.len() > 1 => ptys[1..].to_vec(),
                         _ => Vec::new(),
                     };
-                    let init_param_names: Option<Vec<String>> =
-                        self.fn_param_names.get(&init_name).map(|ns| {
-                            if ns.first().map(|s| s.as_str()) == Some("self") {
-                                ns[1..].to_vec()
-                            } else {
-                                ns.clone()
-                            }
-                        });
+                    let (init_param_names, init_param_defaults) =
+                        self.lookup_fn_param_info(&init_name, true);
                     let arg_locals = self.build_ordered_call_args(
                         args,
                         init_param_names.as_deref(),
+                        init_param_defaults.as_deref(),
                         &init_param_tys,
                     );
                     self.push_stmt(Statement::Assign(
@@ -2158,6 +2148,7 @@ impl<'a> MirBuilder<'a> {
                     let arg_locals = self.build_ordered_call_args(
                         args,
                         Some(&expected_field_names),
+                        None,
                         &expected_field_tys,
                     );
                     if matches!(ty, Ty::Class(_) | Ty::Actor(_)) {
@@ -2237,6 +2228,7 @@ impl<'a> MirBuilder<'a> {
                     let arg_locals = self.build_ordered_call_args(
                         args,
                         if v_names.is_empty() { None } else { Some(&v_names) },
+                        None,
                         &v_tys,
                     );
                     let temp = self.new_local(Ty::Enum(eid));
@@ -2247,10 +2239,12 @@ impl<'a> MirBuilder<'a> {
                     return temp;
                 }
 
-                let param_names = self.fn_param_names.get(&global_name).cloned();
+                let (param_names, param_defaults) =
+                    self.lookup_fn_param_info(&global_name, false);
                 let arg_locals = self.build_ordered_call_args(
                     args,
                     param_names.as_deref(),
+                    param_defaults.as_deref(),
                     param_tys_opt.as_deref().unwrap_or(&[]),
                 );
                 let temp = self.new_local(ret_ty);
@@ -2366,14 +2360,37 @@ impl<'a> MirBuilder<'a> {
             temp
     }
 
+    pub(super) fn lookup_fn_param_info(
+        &self,
+        fn_key: &str,
+        strip_self: bool,
+    ) -> (Option<Vec<String>>, Option<Vec<Option<pace_hir::Expr>>>) {
+        let names = self.fn_param_names.get(fn_key).map(|ns| {
+            if strip_self && ns.first().map(|s| s.as_str()) == Some("self") {
+                ns[1..].to_vec()
+            } else {
+                ns.clone()
+            }
+        });
+        let defaults = self.fn_param_defaults.get(fn_key).map(|ds| {
+            if strip_self && !ds.is_empty() {
+                ds[1..].to_vec()
+            } else {
+                ds.clone()
+            }
+        });
+        (names, defaults)
+    }
+
     pub(super) fn build_ordered_call_args(
         &mut self,
         args: &[pace_hir::HirCallArg],
         expected_names: Option<&[String]>,
+        expected_defaults: Option<&[Option<pace_hir::Expr>]>,
         expected_tys: &[Ty],
     ) -> Vec<Local> {
         let has_named = args.iter().any(|a| a.label.is_some());
-        if !has_named || expected_names.is_none() {
+        if !has_named && (expected_names.is_none() || args.len() >= expected_tys.len()) {
             let mut built = Vec::with_capacity(args.len());
             for (i, pace_hir::HirCallArg { expr: arg, .. }) in args.iter().enumerate() {
                 let prev = self.current_expected_ty.take();
@@ -2388,14 +2405,15 @@ impl<'a> MirBuilder<'a> {
             return built;
         }
 
-        let names = expected_names.unwrap();
-        let slot_count = names.len().max(expected_tys.len());
+        let slot_count = expected_names
+            .map_or(0, |ns| ns.len())
+            .max(expected_tys.len());
         let mut slots: Vec<Option<Local>> = vec![None; slot_count];
         let mut pos_idx = 0usize;
 
         for pace_hir::HirCallArg { label, expr: arg } in args {
             let slot = if let Some(lbl) = label {
-                names.iter().position(|n| n == lbl)
+                expected_names.and_then(|ns| ns.iter().position(|n| n == lbl))
             } else {
                 let idx = pos_idx;
                 pos_idx += 1;
@@ -2420,6 +2438,15 @@ impl<'a> MirBuilder<'a> {
             .enumerate()
             .map(|(i, opt_l)| {
                 if let Some(l) = opt_l {
+                    l
+                } else if let Some(Some(def_expr)) = expected_defaults.and_then(|ds| ds.get(i)) {
+                    let prev = self.current_expected_ty.take();
+                    self.current_expected_ty = expected_tys.get(i).cloned();
+                    let mut l = self.build_expr(def_expr);
+                    self.current_expected_ty = prev;
+                    if let Some(exp_ty) = expected_tys.get(i) {
+                        l = self.coerce_to_ty(l, exp_ty);
+                    }
                     l
                 } else {
                     let null_local = self.build_expr(&Expr::Null(pace_span::Span::DUMMY));

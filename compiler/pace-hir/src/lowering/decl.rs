@@ -245,6 +245,7 @@ impl LoweringContext {
                             },
                             generic_params: None,
                             params: vec![],
+                            param_defaults: vec![],
                             return_type: None,
                             body: ast::Block {
                                 statements: initializers,
@@ -267,6 +268,7 @@ impl LoweringContext {
                         name: m_name,
                         generic_params: m_generic_params,
                         params,
+                        param_defaults,
                         return_type,
                         body,
                         span: m_span,
@@ -278,6 +280,7 @@ impl LoweringContext {
                     } = method
                     {
                         let mut new_params = Vec::new();
+                        let mut new_defaults = Vec::new();
                         if !is_static {
                             new_params.push((
                                 ast::Ident {
@@ -286,8 +289,10 @@ impl LoweringContext {
                                 },
                                 ast::Type::Named(name.clone()),
                             ));
+                            new_defaults.push(None);
                         }
                         new_params.extend(params);
+                        new_defaults.extend(param_defaults);
                         let m_decl = ast::Decl::Function {
                             name: ast::Ident {
                                 name: pace_span::intern(&format!("{}_{}", name.name, m_name.name)),
@@ -295,6 +300,7 @@ impl LoweringContext {
                             },
                             generic_params: m_generic_params,
                             params: new_params,
+                            param_defaults: new_defaults,
                             return_type,
                             body,
                             span: m_span,
@@ -465,6 +471,7 @@ impl LoweringContext {
                             },
                             generic_params: None,
                             params: vec![],
+                            param_defaults: vec![],
                             return_type: None,
                             body: ast::Block {
                                 statements: initializers,
@@ -487,6 +494,7 @@ impl LoweringContext {
                         name: m_name,
                         generic_params: m_generic_params,
                         params,
+                        param_defaults,
                         return_type,
                         body,
                         span: m_span,
@@ -498,6 +506,7 @@ impl LoweringContext {
                     } = method
                     {
                         let mut new_params = Vec::new();
+                        let mut new_defaults = Vec::new();
                         if !is_static {
                             new_params.push((
                                 ast::Ident {
@@ -506,8 +515,10 @@ impl LoweringContext {
                                 },
                                 ast::Type::Named(name.clone()),
                             ));
+                            new_defaults.push(None);
                         }
                         new_params.extend(params);
+                        new_defaults.extend(param_defaults);
                         let m_decl = ast::Decl::Function {
                             name: ast::Ident {
                                 name: pace_span::intern(&format!("{}_{}", name.name, m_name.name)),
@@ -515,6 +526,7 @@ impl LoweringContext {
                             },
                             generic_params: m_generic_params,
                             params: new_params,
+                            param_defaults: new_defaults,
                             return_type,
                             body,
                             span: m_span,
@@ -644,6 +656,7 @@ impl LoweringContext {
                             },
                             generic_params: None,
                             params: vec![],
+                            param_defaults: vec![],
                             return_type: None,
                             body: ast::Block {
                                 statements: initializers,
@@ -666,6 +679,7 @@ impl LoweringContext {
                         name: m_name,
                         generic_params: m_generic_params,
                         params,
+                        param_defaults,
                         return_type,
                         body,
                         span: m_span,
@@ -677,6 +691,7 @@ impl LoweringContext {
                     } = method
                     {
                         let mut new_params = Vec::new();
+                        let mut new_defaults = Vec::new();
                         if !is_static {
                             new_params.push((
                                 ast::Ident {
@@ -685,8 +700,10 @@ impl LoweringContext {
                                 },
                                 ast::Type::Named(name.clone()),
                             ));
+                            new_defaults.push(None);
                         }
                         new_params.extend(params);
+                        new_defaults.extend(param_defaults);
                         let new_return_type = match return_type {
                             Some(ast::Type::Generic(ref base, _, _)) if let ast::Type::Named(id) = &**base && id.name.as_str() == "Future" => return_type,
                             Some(t) => Some(ast::Type::Generic(
@@ -717,6 +734,7 @@ impl LoweringContext {
                             },
                             generic_params: m_generic_params,
                             params: new_params,
+                            param_defaults: new_defaults,
                             return_type: new_return_type,
                             body,
                             span: m_span,
@@ -769,6 +787,7 @@ impl LoweringContext {
                         name: m_name,
                         generic_params: m_generic_params,
                         params,
+                        param_defaults,
                         return_type,
                         body,
                         span: m_span,
@@ -780,6 +799,7 @@ impl LoweringContext {
                     } = method
                     {
                         let mut new_params = Vec::new();
+                        let mut new_defaults = Vec::new();
                         if !is_static {
                             new_params.push((
                                 ast::Ident {
@@ -788,8 +808,10 @@ impl LoweringContext {
                                 },
                                 ast::Type::Named(name.clone()),
                             ));
+                            new_defaults.push(None);
                         }
                         new_params.extend(params);
+                        new_defaults.extend(param_defaults);
                         let m_decl = ast::Decl::Function {
                             name: ast::Ident {
                                 name: pace_span::intern(&format!("{}_{}", name.name, m_name.name)),
@@ -797,6 +819,7 @@ impl LoweringContext {
                             },
                             generic_params: m_generic_params,
                             params: new_params,
+                            param_defaults: new_defaults,
                             return_type,
                             body,
                             span: m_span,
@@ -882,6 +905,7 @@ impl LoweringContext {
                 name,
                 generic_params,
                 params,
+                param_defaults,
                 return_type,
                 body,
                 span,
@@ -893,10 +917,15 @@ impl LoweringContext {
             } => {
                 let id = self.generate_id();
                 self.name_spans.insert(id, name.span);
-                // We do NOT insert global functions into `self.scope` because they are resolved
-                // by the TypeChecker using names and module imports.
-                // However, if this is a method, we might need it? No, methods are resolved by TypeChecker too.
-                // Wait! Let's just NOT insert it into the global scope.
+                // Lower default expressions before pushing the function's parameter scope
+                // so defaults cannot reference sibling parameters.
+                let mut lowered_defaults = Vec::with_capacity(param_defaults.len());
+                for def in param_defaults {
+                    lowered_defaults.push(match def {
+                        Some(expr) => Some(self.lower_expr(expr)?),
+                        None => None,
+                    });
+                }
 
                 let outer_scope = self.push_scope();
                 let mut lowered_params = Vec::new();
@@ -921,6 +950,7 @@ impl LoweringContext {
                     name: name.name,
                     generic_params: hir_generic_params,
                     params: lowered_params,
+                    param_defaults: lowered_defaults,
                     return_type,
                     body: lowered_body,
                     is_static,

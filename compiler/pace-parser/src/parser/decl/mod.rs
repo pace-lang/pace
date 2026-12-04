@@ -431,10 +431,71 @@ impl<'a> Parser<'a> {
 
         let generic_params = self.parse_generic_params()?;
 
-        self.expect(TokenKind::LParen)?;
+        let (params, param_defaults, rparen_span) = self.parse_param_list(!is_extern)?;
 
+        let mut return_type = None;
+        if self.check(&TokenKind::Arrow) {
+            self.advance();
+            return_type = Some(self.parse_type()?);
+        }
+
+        let body = if is_extern {
+            if self.check(&TokenKind::LBrace) {
+                return Err(Diagnostic::error(
+                    "extern fn declarations cannot have a body",
+                )
+                .with_span(self.current_span()));
+            }
+            let sig_end = return_type
+                .as_ref()
+                .map(|t| t.span())
+                .unwrap_or(rparen_span);
+            pace_ast::Block {
+                statements: vec![],
+                span: pace_span::Span::new(sig_end.file_id, sig_end.end, sig_end.end),
+            }
+        } else if self.check(&TokenKind::LBrace) {
+            self.parse_block()?
+        } else {
+            let sig_end = return_type
+                .as_ref()
+                .map(|t| t.span())
+                .unwrap_or(rparen_span);
+            pace_ast::Block {
+                statements: vec![],
+                span: pace_span::Span::new(sig_end.file_id, sig_end.end, sig_end.end),
+            }
+        };
+        let end_span = body.span;
+
+        Ok(Decl::Function {
+            name: name_tok,
+            generic_params,
+            params,
+            param_defaults,
+            return_type,
+            body,
+            is_static: false,
+            is_private,
+            is_async,
+            is_extern,
+            annotations: Vec::new(),
+            span: if is_private || is_async || is_extern {
+                start_span.merge(end_span)
+            } else {
+                start_tok.span.merge(end_span)
+            },
+        })
+    }
+
+    pub(super) fn parse_param_list(
+        &mut self,
+        allow_defaults: bool,
+    ) -> Result<(Vec<(Ident, pace_ast::Type)>, Vec<Option<pace_ast::Expr>>, pace_span::Span), Diagnostic> {
+        self.expect(TokenKind::LParen)?;
         let mut params = Vec::new();
-        while !self.check(&TokenKind::RParen) {
+        let mut param_defaults = Vec::new();
+        while !self.check(&TokenKind::RParen) && self.current.is_some() {
             let param_name = match &self.current {
                 Some(Token {
                     kind: TokenKind::Ident(name),
@@ -456,8 +517,21 @@ impl<'a> Parser<'a> {
 
             self.expect(TokenKind::Colon)?;
             let param_type = self.parse_type()?;
+            let default_expr = if self.check(&TokenKind::Eq) {
+                if !allow_defaults {
+                    return Err(Diagnostic::error(
+                        "extern fn parameters cannot have default values",
+                    )
+                    .with_span(self.current_span()));
+                }
+                self.advance();
+                Some(self.parse_expr()?)
+            } else {
+                None
+            };
 
             params.push((param_name, param_type));
+            param_defaults.push(default_expr);
 
             if self.check(&TokenKind::Comma) {
                 self.advance();
@@ -466,58 +540,6 @@ impl<'a> Parser<'a> {
             }
         }
         let rparen_tok = self.expect(TokenKind::RParen)?;
-
-        let mut return_type = None;
-        if self.check(&TokenKind::Arrow) {
-            self.advance();
-            return_type = Some(self.parse_type()?);
-        }
-
-        let body = if is_extern {
-            if self.check(&TokenKind::LBrace) {
-                return Err(Diagnostic::error(
-                    "extern fn declarations cannot have a body",
-                )
-                .with_span(self.current_span()));
-            }
-            let sig_end = return_type
-                .as_ref()
-                .map(|t| t.span())
-                .unwrap_or(rparen_tok.span);
-            pace_ast::Block {
-                statements: vec![],
-                span: pace_span::Span::new(sig_end.file_id, sig_end.end, sig_end.end),
-            }
-        } else if self.check(&TokenKind::LBrace) {
-            self.parse_block()?
-        } else {
-            let sig_end = return_type
-                .as_ref()
-                .map(|t| t.span())
-                .unwrap_or(rparen_tok.span);
-            pace_ast::Block {
-                statements: vec![],
-                span: pace_span::Span::new(sig_end.file_id, sig_end.end, sig_end.end),
-            }
-        };
-        let end_span = body.span;
-
-        Ok(Decl::Function {
-            name: name_tok,
-            generic_params,
-            params,
-            return_type,
-            body,
-            is_static: false,
-            is_private,
-            is_async,
-            is_extern,
-            annotations: Vec::new(),
-            span: if is_private || is_async || is_extern {
-                start_span.merge(end_span)
-            } else {
-                start_tok.span.merge(end_span)
-            },
-        })
+        Ok((params, param_defaults, rparen_tok.span))
     }
 }

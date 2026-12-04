@@ -533,6 +533,7 @@ pub enum Decl {
         name: Symbol,
         generic_params: Option<GenericParams>,
         params: Vec<(HirId, Symbol, Type)>,
+        param_defaults: Vec<Option<Expr>>,
         return_type: Option<Type>,
         body: Block,
         is_static: bool,

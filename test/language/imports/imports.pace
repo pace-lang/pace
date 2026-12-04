@@ -4,6 +4,7 @@ import helper as h
 fn main() {
     assert(greet("pace") == "hello pace", "direct module import function")
     assert(h.greet("world") == "hello world", "aliased module import function")
+    assert(h.greet("world", prefix: "hi") == "hi world", "aliased module import with named override")
     assert(moduleVersion == 5, "imported top-level let")
     assert(h.moduleVersion == 5, "aliased top-level let")
     assert(moduleCounter == 10, "imported top-level var")

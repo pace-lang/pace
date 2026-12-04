@@ -120,6 +120,7 @@ impl Formatter {
                 name,
                 generic_params,
                 params,
+                param_defaults,
                 return_type,
                 body,
                 is_static,
@@ -155,6 +156,10 @@ impl Formatter {
                     self.write(&p_name.name);
                     self.write(": ");
                     self.format_type(p_ty);
+                    if let Some(Some(def_expr)) = param_defaults.get(i) {
+                        self.write(" = ");
+                        self.format_expr(def_expr);
+                    }
                 }
                 self.write(")");
                 if let Some(rt) = return_type {

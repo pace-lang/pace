@@ -314,10 +314,12 @@ impl TypeChecker {
                             ns
                         }
                     });
+                    let p_defaults = self.param_has_defaults(&init_name, p_names.as_ref().is_some_and(|ns| ns.first().map(|s| s.as_str()) == Some("self")));
                     self.check_named_or_positional_args(
                         args,
                         &param_tys[1..],
                         p_names_slice,
+                        p_defaults.as_deref(),
                         &init_name,
                         span,
                     )?;
@@ -431,10 +433,12 @@ impl TypeChecker {
                             ns
                         }
                     });
+                    let p_defaults = self.param_has_defaults(&init_name, p_names.as_ref().is_some_and(|ns| ns.first().map(|s| s.as_str()) == Some("self")));
                     self.check_named_or_positional_args(
                         args,
                         &param_tys[1..],
                         p_names_slice,
+                        p_defaults.as_deref(),
                         &init_name,
                         span,
                     )?;
@@ -675,10 +679,12 @@ impl TypeChecker {
                         ns
                     }
                 });
+                let p_defaults = self.param_has_defaults(&fn_key, has_self_param);
                 self.check_named_or_positional_args(
                     args,
                     effective_param_tys,
                     p_names_slice,
+                    p_defaults.as_deref(),
                     &fn_key,
                     span,
                 )?;
@@ -900,19 +906,31 @@ impl TypeChecker {
         }
     }
 
+    fn param_has_defaults(&self, fn_key: &str, strip_self: bool) -> Option<Vec<bool>> {
+        self.fn_param_defaults.get(fn_key).map(|ds| {
+            let slice = if strip_self && !ds.is_empty() {
+                &ds[1..]
+            } else {
+                ds.as_slice()
+            };
+            slice.iter().map(|d| d.is_some()).collect()
+        })
+    }
+
     pub(super) fn check_named_or_positional_args(
         &mut self,
         args: &[pace_hir::HirCallArg],
         param_tys: &[Ty],
         param_names: Option<&[String]>,
+        param_defaults: Option<&[bool]>,
         callee_name: &str,
         span: pace_span::Span,
     ) -> Result<(), String> {
         let has_named = args.iter().any(|a| a.label.is_some());
         if !has_named {
-            if args.len() != param_tys.len() {
+            if args.len() > param_tys.len() {
                 let msg = format!(
-                    "{} takes {} arguments, got {}",
+                    "{} takes at most {} arguments, got {}",
                     callee_name,
                     param_tys.len(),
                     args.len()
@@ -940,6 +958,25 @@ impl TypeChecker {
                         Diagnostic::error(msg.clone())
                             .with_span(span)
                             .with_code(ErrorCode::TypeMismatch),
+                    );
+                    return Err(msg);
+                }
+            }
+            for i in args.len()..param_tys.len() {
+                let has_default = param_defaults
+                    .and_then(|ds| ds.get(i).copied())
+                    .unwrap_or(false);
+                if !has_default && !matches!(param_tys[i], Ty::Optional(_)) {
+                    let msg = format!(
+                        "{} takes {} arguments, got {}",
+                        callee_name,
+                        param_tys.len(),
+                        args.len()
+                    );
+                    self.reporter.report(
+                        Diagnostic::error(msg.clone())
+                            .with_span(span)
+                            .with_code(ErrorCode::ArityMismatch),
                     );
                     return Err(msg);
                 }
@@ -1037,7 +1074,10 @@ impl TypeChecker {
         }
 
         for (i, is_filled) in filled.iter().enumerate() {
-            if !is_filled && !matches!(param_tys[i], Ty::Optional(_)) {
+            let has_default = param_defaults
+                .and_then(|ds| ds.get(i).copied())
+                .unwrap_or(false);
+            if !is_filled && !has_default && !matches!(param_tys[i], Ty::Optional(_)) {
                 let msg = format!(
                     "Missing required parameter '{}' in call to '{}'",
                     names[i], callee_name

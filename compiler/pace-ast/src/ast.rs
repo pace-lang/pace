@@ -110,6 +110,7 @@ pub enum Decl {
         name: Ident,
         generic_params: Option<Vec<GenericParam>>,
         params: Vec<(Ident, Type)>,
+        param_defaults: Vec<Option<Expr>>,
         return_type: Option<Type>,
         body: Block,
         is_static: bool,

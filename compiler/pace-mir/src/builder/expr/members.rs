@@ -339,16 +339,12 @@ impl<'a> MirBuilder<'a> {
                         Some(Ty::Function(ptys, _)) if !ptys.is_empty() => ptys[1..].to_vec(),
                         _ => Vec::new(),
                     };
-                    let method_param_names = self.fn_param_names.get(&global_name).map(|ns| {
-                        if ns.first().map(|s| s.as_str()) == Some("self") {
-                            ns[1..].to_vec()
-                        } else {
-                            ns.clone()
-                        }
-                    });
+                    let (method_param_names, method_param_defaults) =
+                        self.lookup_fn_param_info(&global_name, true);
                     let ordered_args = self.build_ordered_call_args(
                         args,
                         method_param_names.as_deref(),
+                        method_param_defaults.as_deref(),
                         &method_param_tys,
                     );
                     let mut new_arg_locals = vec![obj_local];

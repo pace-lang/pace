@@ -76,6 +76,7 @@ impl<'a> MirBuilder<'a> {
                     self.resolved_global_names,
                 );
                 fn_builder.fn_param_names = self.fn_param_names.clone();
+                fn_builder.fn_param_defaults = self.fn_param_defaults.clone();
                 fn_builder.narrowed_ident_spans = self.narrowed_ident_spans.clone();
 
                 let mut mir_params = Vec::new();

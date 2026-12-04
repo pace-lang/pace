@@ -392,6 +392,7 @@ impl TypeChecker {
                 name,
                 generic_params,
                 params,
+                param_defaults,
                 return_type,
                 body,
                 span,
@@ -539,6 +540,31 @@ impl TypeChecker {
                                     return Err("Definite assignment error".to_string());
                                 }
                             }
+                        }
+                    }
+                }
+
+                for (i, (_, param_name, pty)) in params.iter().enumerate() {
+                    if let Some(Some(def_expr)) = param_defaults.get(i) {
+                        let expected_ty = self.resolve_type(pty)?;
+                        let prev_expected = self.current_expected_ty.take();
+                        self.current_expected_ty = Some(expected_ty.clone());
+                        let def_ty_res = self.check_expr(def_expr);
+                        self.current_expected_ty = prev_expected;
+                        let def_ty = def_ty_res?;
+                        if !self.is_assignable(&expected_ty, &def_ty) {
+                            let msg = format!(
+                                "Default value for parameter '{}' expects type {}, got {}",
+                                param_name,
+                                self.display_ty(&expected_ty),
+                                self.display_ty(&def_ty)
+                            );
+                            self.reporter.report(
+                                Diagnostic::error(msg.clone())
+                                    .with_span(def_expr.span())
+                                    .with_code(ErrorCode::TypeMismatch),
+                            );
+                            return Err(msg);
                         }
                     }
                 }

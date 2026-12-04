@@ -175,37 +175,14 @@ impl<'a> Parser<'a> {
                             span: init_span_start,
                         };
 
-                        self.expect(TokenKind::LParen)?;
-                        let mut params = Vec::new();
-                        while !self.check(&TokenKind::RParen) && self.current.is_some() {
-                            let param_name = match &self.current {
-                                Some(Token {
-                                    kind: TokenKind::Ident(n),
-                                    span,
-                                }) => Ident {
-                                    name: pace_span::intern(n),
-                                    span: *span,
-                                },
-                                _ => {
-                                    return Err(Diagnostic::error("Expected parameter name")
-                                        .with_span(self.current_span()));
-                                }
-                            };
-                            self.advance();
-                            self.expect(TokenKind::Colon)?;
-                            let param_ty = self.parse_type()?;
-                            params.push((param_name, param_ty));
-                            if self.check(&TokenKind::Comma) {
-                                self.advance();
-                            }
-                        }
-                        self.expect(TokenKind::RParen)?;
+                        let (params, param_defaults, _) = self.parse_param_list(true)?;
 
                         let body = self.parse_block()?;
                         methods.push(Decl::Function {
                             name: ident,
                             generic_params: None,
                             params,
+                            param_defaults,
                             return_type: None,
                             body: body.clone(),
                             is_static: false,
@@ -546,37 +523,14 @@ impl<'a> Parser<'a> {
                             span: init_span_start,
                         };
 
-                        self.expect(TokenKind::LParen)?;
-                        let mut params = Vec::new();
-                        while !self.check(&TokenKind::RParen) && self.current.is_some() {
-                            let param_name = match &self.current {
-                                Some(Token {
-                                    kind: TokenKind::Ident(n),
-                                    span,
-                                }) => Ident {
-                                    name: pace_span::intern(n),
-                                    span: *span,
-                                },
-                                _ => {
-                                    return Err(Diagnostic::error("Expected parameter name")
-                                        .with_span(self.current_span()));
-                                }
-                            };
-                            self.advance();
-                            self.expect(TokenKind::Colon)?;
-                            let param_ty = self.parse_type()?;
-                            params.push((param_name, param_ty));
-                            if self.check(&TokenKind::Comma) {
-                                self.advance();
-                            }
-                        }
-                        self.expect(TokenKind::RParen)?;
+                        let (params, param_defaults, _) = self.parse_param_list(true)?;
 
                         let body = self.parse_block()?;
                         methods.push(Decl::Function {
                             name: ident,
                             generic_params: None,
                             params,
+                            param_defaults,
                             return_type: None,
                             body: body.clone(),
                             is_static: false,
@@ -734,37 +688,14 @@ impl<'a> Parser<'a> {
                             span: init_span_start,
                         };
 
-                        self.expect(TokenKind::LParen)?;
-                        let mut params = Vec::new();
-                        while !self.check(&TokenKind::RParen) && self.current.is_some() {
-                            let param_name = match &self.current {
-                                Some(Token {
-                                    kind: TokenKind::Ident(n),
-                                    span,
-                                }) => Ident {
-                                    name: pace_span::intern(n),
-                                    span: *span,
-                                },
-                                _ => {
-                                    return Err(Diagnostic::error("Expected parameter name")
-                                        .with_span(self.current_span()));
-                                }
-                            };
-                            self.advance();
-                            self.expect(TokenKind::Colon)?;
-                            let param_ty = self.parse_type()?;
-                            params.push((param_name, param_ty));
-                            if self.check(&TokenKind::Comma) {
-                                self.advance();
-                            }
-                        }
-                        self.expect(TokenKind::RParen)?;
+                        let (params, param_defaults, _) = self.parse_param_list(true)?;
 
                         let body = self.parse_block()?;
                         methods.push(Decl::Function {
                             name: ident,
                             generic_params: None,
                             params,
+                            param_defaults,
                             return_type: None,
                             body: body.clone(),
                             is_static: false,

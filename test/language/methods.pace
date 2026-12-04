@@ -61,6 +61,45 @@ fn main() {
     m.set("a", Counter(20))
     assert((m.get("a")?.bump(4) ?? 0) == 24, "optional chain method call")
     assert((m.get("missing")?.bump(4) ?? -1) == -1, "optional chain method call on null")
+
+    // Default parameters on fn, static fn, instance/optional methods, and init
+    assert(greetDefault("World") == "Hello World", "fn default trailing args")
+    assert(greetDefault("World", "Hi") == "Hi World", "fn partial positional override")
+    assert(greetDefault("World", excited: true) == "Hello World!", "fn named override skipping middle default")
+    assert(greetDefault(excited: true, name: "Pace") == "Hello Pace!", "fn reordered named args with default")
+    assert(ServerCfg.buildUrl("/api") == "http://127.0.0.1:8080/api", "static fn default param + Map default")
+    assert(ServerCfg.buildUrl("/api", headers: {"X-Test": "1"}) == "http://127.0.0.1:8080/api#1", "static fn Map default overridden")
+
+    let cfgDefault = ServerCfg()
+    assert(cfgDefault.host == "127.0.0.1" && cfgDefault.port == 8080, "init all defaults")
+    let cfgNamed = ServerCfg(port: 9000)
+    assert(cfgNamed.host == "127.0.0.1" && cfgNamed.port == 9000, "init named override with default")
+
+    let c2 = Counter(10)
+    assert(c2.bump() == 11, "method default parameter")
+    assert((m.get("a")?.bump() ?? 0) == 25, "optional chain method default parameter")
+}
+
+fn greetDefault(name: string, prefix: string = "Hello", excited: bool = false) -> string {
+    let bang = if excited { "!" } else { "" }
+    return "${prefix} ${name}${bang}"
+}
+
+class ServerCfg {
+    host: string,
+    port: int,
+
+    init(host: string = "127.0.0.1", port: int = 8080) {
+        self.host = host
+        self.port = port
+    }
+
+    static fn buildUrl(path: string, host: string = "127.0.0.1", port: int = 8080, headers: Map<string, string> = {}) -> string {
+        if headers.len > 0 {
+            return "http://${host}:${port}${path}#${headers.len}"
+        }
+        return "http://${host}:${port}${path}"
+    }
 }
 
 class Counter {
@@ -69,7 +108,7 @@ class Counter {
         self.count = count
     }
 
-    fn bump(delta: int) -> int {
+    fn bump(delta: int = 1) -> int {
         self.count += delta
         return self.count
     }

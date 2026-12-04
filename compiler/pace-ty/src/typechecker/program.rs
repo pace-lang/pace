@@ -290,6 +290,7 @@ impl TypeChecker {
                         if let Decl::Function {
                             name: m_name,
                             params,
+                            param_defaults,
                             return_type,
                             id: m_id,
                             span: m_span,
@@ -320,6 +321,7 @@ impl TypeChecker {
                                 format!("{}_{}", mangled_name, short_method_name);
                             self.resolved_global_names.insert(*m_id, method_mangled_name.clone());
                             self.fn_param_names.insert(method_mangled_name.clone(), param_names);
+                            self.fn_param_defaults.insert(method_mangled_name.clone(), param_defaults.clone());
                             self.env.insert(
                                 *m_id,
                                 Ty::Function(param_tys.clone(), Box::new(ret_ty.clone())),
@@ -374,6 +376,7 @@ impl TypeChecker {
                         if let Decl::Function {
                             name: m_name,
                             params,
+                            param_defaults,
                             return_type,
                             id: m_id,
                             span: m_span,
@@ -404,6 +407,7 @@ impl TypeChecker {
                                 format!("{}_{}", mangled_name, short_method_name);
                             self.resolved_global_names.insert(*m_id, method_mangled_name.clone());
                             self.fn_param_names.insert(method_mangled_name.clone(), param_names);
+                            self.fn_param_defaults.insert(method_mangled_name.clone(), param_defaults.clone());
                             self.env.insert(
                                 *m_id,
                                 Ty::Function(param_tys.clone(), Box::new(ret_ty.clone())),
@@ -430,6 +434,7 @@ impl TypeChecker {
                         if let Decl::Function {
                             name: m_name,
                             params,
+                            param_defaults,
                             return_type,
                             id: m_id,
                             span: m_span,
@@ -460,6 +465,7 @@ impl TypeChecker {
                                 format!("{}_{}", mangled_name, short_method_name);
                             self.resolved_global_names.insert(*m_id, method_mangled_name.clone());
                             self.fn_param_names.insert(method_mangled_name.clone(), param_names);
+                            self.fn_param_defaults.insert(method_mangled_name.clone(), param_defaults.clone());
                             self.env.insert(
                                 *m_id,
                                 Ty::Function(param_tys.clone(), Box::new(ret_ty.clone())),
@@ -660,6 +666,7 @@ impl TypeChecker {
                 is_private,
                 generic_params,
                 params,
+                param_defaults,
                 return_type,
                 span,
                 ..
@@ -690,6 +697,8 @@ impl TypeChecker {
                     format!("{}_{}", module_name, name)
                 };
                 self.fn_param_names.insert(mangled_name.clone(), param_names);
+                self.fn_param_defaults
+                    .insert(mangled_name.clone(), param_defaults.clone());
                 self.global_functions.insert(
                     mangled_name.clone(),
                     Ty::Function(param_tys, Box::new(ret_ty)),
