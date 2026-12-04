@@ -1,0 +1,82 @@
+import std.net
+
+async fn tcpEchoServer(listener: TcpListener) -> Future<Result<string, string>> {
+    let client = listener.acceptTimeout(2000)?
+    let msg = client.recvTimeout(1024, 2000)?
+    client.sendAll("echo:${msg}")?
+    client.close()
+    return ok(msg)
+}
+
+async fn checkTcpFiberEcho() -> Future<Result<Unit, string>> {
+    let listener = TcpListener.bind("127.0.0.1", 0)?
+    let port = listener.localPort()?
+    assertTrue(port > 0)
+
+    let serverFut = tcpEchoServer(listener)
+    let conn = TcpStream.connectTimeout("127.0.0.1", port, 2000)?
+    conn.sendAll("hello net")?
+    let reply = conn.recvTimeout(1024, 2000)?
+    assertEq<string>(reply, "echo:hello net")
+    conn.close()
+
+    let serverRes = await serverFut
+    assertOk<string, string>(serverRes)
+    let got = serverRes catch err {
+        return error(err)
+    }
+    assertEq<string>(got, "hello net")
+    listener.close()
+    return ok()
+}
+
+fn checkUdpLoopback() -> Result<Unit, string> {
+    let server = UdpSocket.bind("127.0.0.1", 0)?
+    let port = server.localPort()?
+    assertTrue(port > 0)
+
+    let client = UdpSocket.bind("127.0.0.1", 0)?
+    let sent = client.sendTo("ping udp", "127.0.0.1", port)?
+    assertEq<int>(sent, 8)
+
+    let pkt = server.recvFromTimeout(1024, 2000)?
+    assertEq<string>(pkt.data, "ping udp")
+    assertTrue(pkt.port > 0)
+
+    let _ = server.sendTo("pong udp", pkt.host, pkt.port)?
+    let reply = client.recvFromTimeout(1024, 2000)?
+    assertEq<string>(reply.data, "pong udp")
+
+    client.close()
+    server.close()
+    return ok()
+}
+
+fn checkTimeouts() -> Result<Unit, string> {
+    let listener = TcpListener.bind("127.0.0.1", 0)?
+    let res = listener.acceptTimeout(25)
+    assertErr<TcpStream, string>(res)
+    listener.close()
+
+    let udp = UdpSocket.bind("127.0.0.1", 0)?
+    let ures = udp.recvFromTimeout(128, 25)
+    assertErr<UdpPacket, string>(ures)
+    udp.close()
+    return ok()
+}
+
+async fn main() -> Future<Unit> {
+    let tcpRes = await checkTcpFiberEcho()
+    group("std.net", () => {
+        test("non-blocking TCP echo across fibers", () => {
+            assertOk<Unit, string>(tcpRes)
+        })
+        test("non-blocking UDP loopback", () => {
+            assertOk<Unit, string>(checkUdpLoopback())
+        })
+        test("TCP and UDP timeouts", () => {
+            assertOk<Unit, string>(checkTimeouts())
+        })
+    })
+    finishTests()
+}

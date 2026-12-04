@@ -1,0 +1,195 @@
+class TcpStream {
+    fd: int
+    var closed: bool
+
+    init(fd: int) {
+        self.fd = fd
+        self.closed = false
+    }
+
+    fn deinit() {
+        self.close()
+    }
+
+    static fn connect(host: string, port: int) -> Result<TcpStream, string> {
+        return TcpStream.connectTimeout(host, port, 10000)
+    }
+
+    static fn connectTimeout(host: string, port: int, timeoutMs: int) -> Result<TcpStream, string> {
+        let fd = pace_net_tcp_connect(host, port, timeoutMs)?
+        return ok(TcpStream(fd))
+    }
+
+    fn send(data: string) -> Result<int, string> {
+        if self.closed {
+            return error("TcpStream is closed")
+        }
+        return pace_net_send(self.fd, data)
+    }
+
+    fn sendAll(data: string) -> Result<Unit, string> {
+        if self.closed {
+            return error("TcpStream is closed")
+        }
+        var offset = 0
+        let total = data.byteLen
+        while offset < total {
+            let chunk = data.slice(offset, total)
+            let sent = pace_net_send(self.fd, chunk)?
+            if sent <= 0 {
+                return error("Socket closed while sending")
+            }
+            offset = offset + sent
+        }
+        return ok()
+    }
+
+    fn sendBytes(bytes: List<int>) -> Result<int, string> {
+        if self.closed {
+            return error("TcpStream is closed")
+        }
+        return pace_net_send_bytes(self.fd, bytes)
+    }
+
+    fn recv(maxBytes: int) -> Result<string, string> {
+        return self.recvTimeout(maxBytes, 10000)
+    }
+
+    fn recvTimeout(maxBytes: int, timeoutMs: int) -> Result<string, string> {
+        if self.closed {
+            return error("TcpStream is closed")
+        }
+        return pace_net_recv(self.fd, maxBytes, timeoutMs)
+    }
+
+    fn recvBytes(maxBytes: int) -> Result<List<int>, string> {
+        if self.closed {
+            return error("TcpStream is closed")
+        }
+        return pace_net_recv_bytes(self.fd, maxBytes, 10000)
+    }
+
+    fn localPort() -> Result<int, string> {
+        if self.closed {
+            return error("TcpStream is closed")
+        }
+        return pace_net_local_port(self.fd)
+    }
+
+    fn close() -> Unit {
+        if !self.closed {
+            self.closed = true
+            pace_net_close(self.fd)
+        }
+    }
+}
+
+class TcpListener {
+    fd: int
+    var closed: bool
+
+    init(fd: int) {
+        self.fd = fd
+        self.closed = false
+    }
+
+    fn deinit() {
+        self.close()
+    }
+
+    static fn bind(host: string, port: int) -> Result<TcpListener, string> {
+        let fd = pace_net_tcp_listen(host, port, 128)?
+        return ok(TcpListener(fd))
+    }
+
+    fn accept() -> Result<TcpStream, string> {
+        return self.acceptTimeout(-1)
+    }
+
+    fn acceptTimeout(timeoutMs: int) -> Result<TcpStream, string> {
+        if self.closed {
+            return error("TcpListener is closed")
+        }
+        let clientFd = pace_net_tcp_accept(self.fd, timeoutMs)?
+        return ok(TcpStream(clientFd))
+    }
+
+    fn localPort() -> Result<int, string> {
+        if self.closed {
+            return error("TcpListener is closed")
+        }
+        return pace_net_local_port(self.fd)
+    }
+
+    fn close() -> Unit {
+        if !self.closed {
+            self.closed = true
+            pace_net_close(self.fd)
+        }
+    }
+}
+
+class UdpPacket {
+    data: string
+    host: string
+    port: int
+
+    init(data: string, host: string, port: int) {
+        self.data = data
+        self.host = host
+        self.port = port
+    }
+}
+
+class UdpSocket {
+    fd: int
+    var closed: bool
+
+    init(fd: int) {
+        self.fd = fd
+        self.closed = false
+    }
+
+    fn deinit() {
+        self.close()
+    }
+
+    static fn bind(host: string, port: int) -> Result<UdpSocket, string> {
+        let fd = pace_net_udp_bind(host, port)?
+        return ok(UdpSocket(fd))
+    }
+
+    fn sendTo(data: string, host: string, port: int) -> Result<int, string> {
+        if self.closed {
+            return error("UdpSocket is closed")
+        }
+        return pace_net_udp_send_to(self.fd, data, host, port)
+    }
+
+    fn recvFrom(maxBytes: int) -> Result<UdpPacket, string> {
+        return self.recvFromTimeout(maxBytes, 10000)
+    }
+
+    fn recvFromTimeout(maxBytes: int, timeoutMs: int) -> Result<UdpPacket, string> {
+        if self.closed {
+            return error("UdpSocket is closed")
+        }
+        let parts = pace_net_udp_recv_from(self.fd, maxBytes, timeoutMs)?
+        let port = parts[2].toInt() catch _ { 0 }
+        return ok(UdpPacket(parts[0], parts[1], port))
+    }
+
+    fn localPort() -> Result<int, string> {
+        if self.closed {
+            return error("UdpSocket is closed")
+        }
+        return pace_net_local_port(self.fd)
+    }
+
+    fn close() -> Unit {
+        if !self.closed {
+            self.closed = true
+            pace_net_close(self.fd)
+        }
+    }
+}

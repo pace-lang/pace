@@ -300,6 +300,20 @@ int pace_math_is_nan(double x);
 double pace_math_random(void);
 void pace_test_mark_used(void);
 void pace_test_mark_finished(void);
+void pace_fiber_yield_ms(int64_t ms);
+int pace_in_fiber(void);
+PaceResult pace_net_tcp_connect(struct PaceString* host, int64_t port, int64_t timeout_ms);
+PaceResult pace_net_tcp_listen(struct PaceString* host, int64_t port, int64_t backlog);
+PaceResult pace_net_tcp_accept(int64_t listener_fd, int64_t timeout_ms);
+PaceResult pace_net_local_port(int64_t fd);
+PaceResult pace_net_send(int64_t fd, struct PaceString* data);
+PaceResult pace_net_send_bytes(int64_t fd, PaceList* bytes);
+PaceResult pace_net_recv(int64_t fd, int64_t max_bytes, int64_t timeout_ms);
+PaceResult pace_net_recv_bytes(int64_t fd, int64_t max_bytes, int64_t timeout_ms);
+void pace_net_close(int64_t fd);
+PaceResult pace_net_udp_bind(struct PaceString* host, int64_t port);
+PaceResult pace_net_udp_send_to(int64_t fd, struct PaceString* data, struct PaceString* host, int64_t port);
+PaceResult pace_net_udp_recv_from(int64_t fd, int64_t max_bytes, int64_t timeout_ms);
 
 #ifdef __cplusplus
 }

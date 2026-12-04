@@ -7,6 +7,10 @@
 
 #ifndef _WIN32
 #include <pthread.h>
+#ifdef __APPLE__
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+#endif
 #include <ucontext.h>
 #include <time.h>
 #include <unistd.h>
@@ -811,3 +815,26 @@ void pace_thread_pool_shutdown(void) {
 }
 
 #endif // _WIN32
+
+void pace_fiber_yield_ms(int64_t ms) {
+    if (ms < 0) ms = 0;
+#ifdef _WIN32
+    ensure_main_fiber();
+#endif
+    if (current_fiber && platform_can_yield_current()) {
+        insert_sleep_entry(current_fiber, ms > 0 ? ms : 1);
+        current_fiber->waiting_on = (void*)1;
+        platform_yield_to_main();
+        current_fiber->waiting_on = NULL;
+    } else {
+        pace_time_sleep_ms(ms > 0 ? ms : 1);
+    }
+}
+
+int pace_in_fiber(void) {
+    return current_fiber != NULL ? 1 : 0;
+}
+
+#ifdef __APPLE__
+#pragma GCC diagnostic pop
+#endif
