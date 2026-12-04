@@ -120,14 +120,16 @@ impl TypeChecker {
                     });
                 }
             } else if let Expr::MemberAccess { object, member, .. } = callee
-                && (member == "map" || member == "reduce")
+                && (member == "map" || member == "reduce" || member == "flatMap" || member == "mapValues")
             {
                 let obj_ty = self.check_expr(object)?;
                 if let Ty::List(elem_ty) = obj_ty {
-                    if member == "map" {
+                    if member == "map" || member == "flatMap" {
+                        let label = if member == "flatMap" { "List.flatMap" } else { "List.map" };
                         if args.len() != 1 {
                             return Err(format!(
-                                "List.map() expects 1 argument, found {}",
+                                "{}() expects 1 argument, found {}",
+                                label,
                                 args.len()
                             ));
                         }
@@ -136,22 +138,34 @@ impl TypeChecker {
                             Ty::Function(params, ret) | Ty::Closure(params, ret) => (params, ret),
                             other => {
                                 return Err(format!(
-                                    "List.map() requires a function or closure, found {}",
+                                    "{}() requires a function or closure, found {}",
+                                    label,
                                     self.display_ty(&other)
                                 ));
                             }
                         };
                         if params.len() != 1 {
                             return Err(format!(
-                                "List.map() callback must take 1 parameter, found {}",
+                                "{}() callback must take 1 parameter, found {}",
+                                label,
                                 params.len()
                             ));
                         }
                         if !self.is_assignable(&params[0], &elem_ty) {
                             return Err(format!(
-                                "List.map() callback parameter type mismatch: expected {}, found {}",
+                                "{}() callback parameter type mismatch: expected {}, found {}",
+                                label,
                                 self.display_ty(&elem_ty),
                                 self.display_ty(&params[0])
+                            ));
+                        }
+                        if member == "flatMap" {
+                            if let Ty::List(inner_ret) = *ret {
+                                return Ok(Ty::List(inner_ret));
+                            }
+                            return Err(format!(
+                                "List.flatMap() callback must return a List<T>, found {}",
+                                self.display_ty(&ret)
                             ));
                         }
                         return Ok(Ty::List(ret));
@@ -202,6 +216,74 @@ impl TypeChecker {
                         }
                         return Ok(*ret);
                     }
+                } else if let Ty::Set(ref elem_ty) = obj_ty
+                    && member == "map"
+                {
+                    if args.len() != 1 {
+                        return Err(format!(
+                            "Set.map() expects 1 argument, found {}",
+                            args.len()
+                        ));
+                    }
+                    let fn_ty = self.check_expr(&args[0].expr)?;
+                    let (params, ret) = match fn_ty {
+                        Ty::Function(params, ret) | Ty::Closure(params, ret) => (params, ret),
+                        other => {
+                            return Err(format!(
+                                "Set.map() requires a function or closure, found {}",
+                                self.display_ty(&other)
+                            ));
+                        }
+                    };
+                    if params.len() != 1 {
+                        return Err(format!(
+                            "Set.map() callback must take 1 parameter, found {}",
+                            params.len()
+                        ));
+                    }
+                    if !self.is_assignable(&params[0], &elem_ty) {
+                        return Err(format!(
+                            "Set.map() callback parameter type mismatch: expected {}, found {}",
+                            self.display_ty(&elem_ty),
+                            self.display_ty(&params[0])
+                        ));
+                    }
+                    return Ok(Ty::List(ret));
+                } else if let Ty::Map(k_ty, v_ty) = obj_ty
+                    && member == "mapValues"
+                {
+                    if args.len() != 1 {
+                        return Err(format!(
+                            "Map.mapValues() expects 1 argument, found {}",
+                            args.len()
+                        ));
+                    }
+                    let fn_ty = self.check_expr(&args[0].expr)?;
+                    let (params, ret) = match fn_ty {
+                        Ty::Function(params, ret) | Ty::Closure(params, ret) => (params, ret),
+                        other => {
+                            return Err(format!(
+                                "Map.mapValues() requires a function or closure, found {}",
+                                self.display_ty(&other)
+                            ));
+                        }
+                    };
+                    if params.len() != 2 {
+                        return Err(format!(
+                            "Map.mapValues() callback must take 2 parameters (key, value), found {}",
+                            params.len()
+                        ));
+                    }
+                    if !self.is_assignable(&params[0], &k_ty) || !self.is_assignable(&params[1], &v_ty) {
+                        return Err(format!(
+                            "Map.mapValues() callback parameter type mismatch: expected ({}, {}), found ({}, {})",
+                            self.display_ty(&k_ty),
+                            self.display_ty(&v_ty),
+                            self.display_ty(&params[0]),
+                            self.display_ty(&params[1])
+                        ));
+                    }
+                    return Ok(Ty::Map(k_ty, ret));
                 }
             }
 

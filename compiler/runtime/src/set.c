@@ -381,3 +381,43 @@ PaceSet* pace_set_difference(PaceSet* a, PaceSet* b) {
     }
     return out;
 }
+
+static int pace_set_has_raw_key(PaceSet* set, void* key, int key_is_string) {
+    if (!set) return 0;
+    if (key_is_string == 1) {
+        return pace_set_has_str(set, (struct PaceString*)key);
+    } else if (key_is_string == 2) {
+        return pace_set_has_float(set, pace_set_ptr_to_float(key));
+    } else {
+        return pace_set_has_int(set, (int64_t)(intptr_t)key);
+    }
+}
+
+int pace_set_is_subset(PaceSet* a, PaceSet* b) {
+    if (!a || a->count == 0) return 1;
+    if (!b || a->count > b->count) return 0;
+    for (size_t i = 0; i < a->capacity; i++) {
+        if (a->entries[i].state == MAP_STATE_OCCUPIED) {
+            if (!pace_set_has_raw_key(b, a->entries[i].key, a->key_is_string)) {
+                return 0;
+            }
+        }
+    }
+    return 1;
+}
+
+int pace_set_is_superset(PaceSet* a, PaceSet* b) {
+    return pace_set_is_subset(b, a);
+}
+
+int pace_set_is_disjoint(PaceSet* a, PaceSet* b) {
+    if (!a || !b || a->count == 0 || b->count == 0) return 1;
+    for (size_t i = 0; i < a->capacity; i++) {
+        if (a->entries[i].state == MAP_STATE_OCCUPIED) {
+            if (pace_set_has_raw_key(b, a->entries[i].key, a->key_is_string)) {
+                return 0;
+            }
+        }
+    }
+    return 1;
+}

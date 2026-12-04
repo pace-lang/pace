@@ -272,6 +272,49 @@ impl TypeChecker {
                     Box::new(Ty::List(elem.clone())),
                 )),
                 "reversed" => Ok(Ty::Function(vec![], Box::new(Ty::List(elem.clone())))),
+                "reverse" => Ok(Ty::Function(vec![], Box::new(Ty::Void))),
+                "sort" => {
+                    if matches!(elem.as_ref(), Ty::Int | Ty::Float | Ty::String) {
+                        Ok(Ty::Function(vec![], Box::new(Ty::Void)))
+                    } else {
+                        Err(format!(
+                            "List.sort() requires int, float, or string elements, found List<{}> (use sortBy instead)",
+                            self.display_ty(elem.as_ref())
+                        ))
+                    }
+                }
+                "sortBy" => Ok(Ty::Function(
+                    vec![Ty::Closure(
+                        vec![*elem.clone(), *elem.clone()],
+                        Box::new(Ty::Int),
+                    )],
+                    Box::new(Ty::Void),
+                )),
+                "remove" => {
+                    self.validate_list_comparable_elem(elem.as_ref(), "remove")?;
+                    Ok(Ty::Function(vec![*elem.clone()], Box::new(Ty::Bool)))
+                }
+                "removeWhere" => Ok(Ty::Function(
+                    vec![Ty::Closure(vec![*elem.clone()], Box::new(Ty::Bool))],
+                    Box::new(Ty::Void),
+                )),
+                "toSet" => {
+                    if matches!(elem.as_ref(), Ty::Int | Ty::Float | Ty::String | Ty::Bool) {
+                        Ok(Ty::Function(vec![], Box::new(Ty::Set(elem.clone()))))
+                    } else {
+                        Err(format!(
+                            "List.toSet() requires hashable elements (int, float, string, bool), found List<{}>",
+                            self.display_ty(elem.as_ref())
+                        ))
+                    }
+                }
+                "enumerate" => Ok(Ty::Function(
+                    vec![Ty::Closure(
+                        vec![Ty::Int, *elem.clone()],
+                        Box::new(Ty::Void),
+                    )],
+                    Box::new(Ty::Void),
+                )),
                 "join" => {
                     if matches!(elem.as_ref(), Ty::String) {
                         Ok(Ty::Function(vec![Ty::String], Box::new(Ty::String)))
@@ -314,6 +357,10 @@ impl TypeChecker {
                     Box::new(Self::wrap_optional(v.as_ref())),
                 )),
                 "getOrDefault" => Ok(Ty::Function(vec![*k.clone(), *v.clone()], v.clone())),
+                "getOrPut" => Ok(Ty::Function(
+                    vec![*k.clone(), Ty::Closure(vec![], v.clone())],
+                    v.clone(),
+                )),
                 "has" | "containsKey" => Ok(Ty::Function(vec![*k.clone()], Box::new(Ty::Bool))),
                 "remove" => Ok(Ty::Function(
                     vec![*k.clone()],
@@ -325,6 +372,14 @@ impl TypeChecker {
                 "forEach" => Ok(Ty::Function(
                     vec![Ty::Closure(vec![*k.clone(), *v.clone()], Box::new(Ty::Void))],
                     Box::new(Ty::Void),
+                )),
+                "filter" => Ok(Ty::Function(
+                    vec![Ty::Closure(vec![*k.clone(), *v.clone()], Box::new(Ty::Bool))],
+                    Box::new(Ty::Map(k.clone(), v.clone())),
+                )),
+                "any" | "every" => Ok(Ty::Function(
+                    vec![Ty::Closure(vec![*k.clone(), *v.clone()], Box::new(Ty::Bool))],
+                    Box::new(Ty::Bool),
                 )),
                 _ => Err(format!("Map has no member '{}'", member)),
             },
@@ -339,8 +394,23 @@ impl TypeChecker {
                     "remove" => Ok(Ty::Function(vec![*elem.clone()], Box::new(Ty::Bool))),
                     "clear" => Ok(Ty::Function(vec![], Box::new(Ty::Void))),
                     "toList" => Ok(Ty::Function(vec![], Box::new(Ty::List(elem.clone())))),
+                    "forEach" => Ok(Ty::Function(
+                        vec![Ty::Closure(vec![*elem.clone()], Box::new(Ty::Void))],
+                        Box::new(Ty::Void),
+                    )),
+                    "filter" => Ok(Ty::Function(
+                        vec![Ty::Closure(vec![*elem.clone()], Box::new(Ty::Bool))],
+                        Box::new(set_ty.clone()),
+                    )),
+                    "any" | "every" => Ok(Ty::Function(
+                        vec![Ty::Closure(vec![*elem.clone()], Box::new(Ty::Bool))],
+                        Box::new(Ty::Bool),
+                    )),
                     "union" | "intersection" | "difference" => {
                         Ok(Ty::Function(vec![set_ty.clone()], Box::new(set_ty)))
+                    }
+                    "isSubsetOf" | "isSupersetOf" | "isDisjointWith" => {
+                        Ok(Ty::Function(vec![set_ty], Box::new(Ty::Bool)))
                     }
                     _ => Err(format!("Set has no member '{}'", member)),
                 }

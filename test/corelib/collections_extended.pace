@@ -165,4 +165,87 @@ fn main() {
     assert(strSet.len == 2 && strSet.has("alpha"), "Set<string> literal")
     let emptySet: Set<int> = {}
     assert(emptySet.len == 0, "empty Set<int> from {}")
+
+    // 10. List, Map & Set collection helpers
+    var revList = [1, 2, 3, 4]
+    revList.reverse()
+    assert(revList[0] == 4 && revList[1] == 3 && revList[2] == 2 && revList[3] == 1, "List.reverse")
+
+    var sortInts = [30, 10, 20, 5]
+    sortInts.sort()
+    assert(sortInts[0] == 5 && sortInts[1] == 10 && sortInts[2] == 20 && sortInts[3] == 30, "List<int>.sort")
+
+    var sortFloats = [2.5, 0.5, 1.5]
+    sortFloats.sort()
+    assert(sortFloats[0] == 0.5 && sortFloats[1] == 1.5 && sortFloats[2] == 2.5, "List<float>.sort")
+
+    var sortStrs = ["pear", "apple", "mango"]
+    sortStrs.sort()
+    assert(sortStrs[0] == "apple" && sortStrs[1] == "mango" && sortStrs[2] == "pear", "List<string>.sort")
+
+    var sortDesc = [1, 4, 2, 3]
+    sortDesc.sortBy((a: int, b: int) -> int => b - a)
+    assert(sortDesc[0] == 4 && sortDesc[1] == 3 && sortDesc[2] == 2 && sortDesc[3] == 1, "List.sortBy")
+
+    let flat = [1, 2, 3].flatMap((n: int) -> List<int> => [n, n * 10])
+    assert(flat.len == 6 && flat[0] == 1 && flat[1] == 10 && flat[4] == 3 && flat[5] == 30, "List.flatMap")
+
+    var remList = [10, 20, 30, 40]
+    let removed = remList.remove(20)
+    let notRemoved = remList.remove(999)
+    assert(removed && !notRemoved && remList.len == 3 && remList[1] == 30, "List.remove")
+
+    remList.removeWhere((x: int) -> bool => x >= 30)
+    assert(remList.len == 1 && remList[0] == 10, "List.removeWhere")
+
+    let dedupSet = [1, 2, 2, 3].toSet()
+    assert(dedupSet.len == 3 && dedupSet.has(1) && dedupSet.has(2) && dedupSet.has(3), "List.toSet")
+
+    var enumWeighted = 0
+    let enumList = [10, 20, 30]
+    enumList.enumerate((idx: int, val: int) -> Unit => {
+        enumWeighted = enumWeighted + (idx + 1) * val
+    })
+    assert(enumWeighted == 140, "List.enumerate")
+
+    var m = {"a": 1, "b": 2}
+    let vA = m.getOrPut("a", () -> int => 99)
+    let vC = m.getOrPut("c", () -> int => 3)
+    assert(vA == 1 && vC == 3 && m["c"] == 3 && m.len == 3, "Map.getOrPut")
+
+    let mFiltered = m.filter((k: string, v: int) -> bool => v >= 2)
+    assert(mFiltered.len == 2 && !mFiltered.has("a") && mFiltered["b"] == 2 && mFiltered["c"] == 3, "Map.filter")
+
+    let mMapped = m.mapValues((k: string, v: int) -> int => v * 10)
+    assert(mMapped.len == 3 && mMapped["a"] == 10 && mMapped["c"] == 30, "Map.mapValues")
+
+    assert(m.any((k: string, v: int) -> bool => v == 3), "Map.any true")
+    assert(!m.any((k: string, v: int) -> bool => v == 99), "Map.any false")
+    assert(m.every((k: string, v: int) -> bool => v > 0), "Map.every true")
+    assert(!m.every((k: string, v: int) -> bool => v > 1), "Map.every false")
+
+    let s1 = {1, 2, 3}
+    var sSum = 0
+    s1.forEach((x: int) -> Unit => {
+        sSum = sSum + x
+    })
+    assert(sSum == 6, "Set.forEach")
+
+    let sMapped = {1, 2, 3}.map((x: int) -> int => x * 2)
+    assert(sMapped.len == 3 && sMapped[0] + sMapped[1] + sMapped[2] == 12, "Set.map")
+
+    let sFiltered = {1, 2, 3, 4}.filter((x: int) -> bool => x % 2 == 0)
+    assert(sFiltered.len == 2 && sFiltered.has(2) && sFiltered.has(4), "Set.filter")
+
+    assert(s1.any((x: int) -> bool => x == 2), "Set.any true")
+    assert(!s1.any((x: int) -> bool => x == 9), "Set.any false")
+    assert(s1.every((x: int) -> bool => x < 10), "Set.every true")
+    assert(!s1.every((x: int) -> bool => x < 3), "Set.every false")
+
+    assert({1, 2}.isSubsetOf(s1), "Set.isSubsetOf true")
+    assert(!{1, 4}.isSubsetOf(s1), "Set.isSubsetOf false")
+    assert(s1.isSupersetOf({2, 3}), "Set.isSupersetOf true")
+    assert(!s1.isSupersetOf({2, 5}), "Set.isSupersetOf false")
+    assert({1, 2}.isDisjointWith({3, 4}), "Set.isDisjointWith true")
+    assert(!{1, 2}.isDisjointWith({2, 3}), "Set.isDisjointWith false")
 }

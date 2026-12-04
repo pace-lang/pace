@@ -243,3 +243,55 @@ struct PaceString* pace_list_join(PaceList* list, struct PaceString* sep) {
     return res;
 }
 
+void pace_list_reverse(PaceList* list) {
+    if (!list || list->length <= 1) return;
+    size_t i = 0;
+    size_t j = list->length - 1;
+    while (i < j) {
+        void* tmp = list->data[i];
+        list->data[i] = list->data[j];
+        list->data[j] = tmp;
+        i++;
+        j--;
+    }
+}
+
+static int pace_cmp_int(const void* a, const void* b) {
+    int64_t va = (int64_t)(intptr_t)(*(void* const*)a);
+    int64_t vb = (int64_t)(intptr_t)(*(void* const*)b);
+    return (va > vb) - (va < vb);
+}
+
+static int pace_cmp_float(const void* a, const void* b) {
+    double da = 0.0;
+    double db = 0.0;
+    uintptr_t ua = (uintptr_t)(*(void* const*)a);
+    uintptr_t ub = (uintptr_t)(*(void* const*)b);
+    memcpy(&da, &ua, sizeof(double));
+    memcpy(&db, &ub, sizeof(double));
+    return (da > db) - (da < db);
+}
+
+static int pace_cmp_str(const void* a, const void* b) {
+    struct PaceString* sa = (struct PaceString*)(*(void* const*)a);
+    struct PaceString* sb = (struct PaceString*)(*(void* const*)b);
+    const char* pa = (sa && sa->data) ? sa->data : "";
+    const char* pb = (sb && sb->data) ? sb->data : "";
+    return strcmp(pa, pb);
+}
+
+void pace_list_sort_int(PaceList* list) {
+    if (!list || list->length <= 1) return;
+    qsort(list->data, list->length, sizeof(void*), pace_cmp_int);
+}
+
+void pace_list_sort_float(PaceList* list) {
+    if (!list || list->length <= 1) return;
+    qsort(list->data, list->length, sizeof(void*), pace_cmp_float);
+}
+
+void pace_list_sort_str(PaceList* list) {
+    if (!list || list->length <= 1) return;
+    qsort(list->data, list->length, sizeof(void*), pace_cmp_str);
+}
+

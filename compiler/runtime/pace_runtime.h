@@ -144,6 +144,10 @@ int64_t pace_list_index_of_str(PaceList* list, struct PaceString* val);
 int64_t pace_list_index_of_ptr(PaceList* list, void* val);
 PaceList* pace_list_slice(PaceList* list, int64_t start, int64_t end);
 PaceList* pace_list_reversed(PaceList* list);
+void pace_list_reverse(PaceList* list);
+void pace_list_sort_int(PaceList* list);
+void pace_list_sort_float(PaceList* list);
+void pace_list_sort_str(PaceList* list);
 struct PaceString* pace_list_join(PaceList* list, struct PaceString* sep);
 
 PaceMap* pace_map_new(size_t capacity, int key_is_string, void (*val_deinit)(void*));
@@ -184,6 +188,9 @@ PaceList* pace_set_to_list(PaceSet* set);
 PaceSet* pace_set_union(PaceSet* a, PaceSet* b);
 PaceSet* pace_set_intersection(PaceSet* a, PaceSet* b);
 PaceSet* pace_set_difference(PaceSet* a, PaceSet* b);
+int pace_set_is_subset(PaceSet* a, PaceSet* b);
+int pace_set_is_superset(PaceSet* a, PaceSet* b);
+int pace_set_is_disjoint(PaceSet* a, PaceSet* b);
 
 // String & StringBuilder API
 int64_t pace_string_len(struct PaceString* s);
