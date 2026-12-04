@@ -1,0 +1,94 @@
+import std.datetime
+import std.time as time
+
+fn checkCalendarAndIso() -> Result<Unit, string> {
+    let epoch0 = DateTime.fromEpochMs(0)
+    assertEq<int>(epoch0.year, 1970)
+    assertEq<int>(epoch0.month, 1)
+    assertEq<int>(epoch0.day, 1)
+    assertEq<int>(epoch0.hour, 0)
+    assertEq<int>(epoch0.weekday, 4)
+    assertEq<int>(epoch0.yearday, 1)
+    assertEq<string>(epoch0.toDateString(), "1970-01-01")
+    assertEq<string>(epoch0.toTimeString(), "00:00:00")
+    assertEq<string>(epoch0.toIsoString(), "1970-01-01T00:00:00.000Z")
+
+    let leap = DateTime.utc(2024, 2, 29, 14, 30, 45, 123)?
+    assertEq<string>(leap.toIsoString(), "2024-02-29T14:30:45.123Z")
+    let nextDay = leap.add(Duration.fromHours(12))
+    assertEq<int>(nextDay.month, 3)
+    assertEq<int>(nextDay.day, 1)
+    assertEq<int>(nextDay.hour, 2)
+    let delta = nextDay.diff(leap)
+    assertEq<int>(delta.inHours(), 12)
+
+    let parsedZ = DateTime.parseIso("2026-12-04T10:15:30.45Z")?
+    assertEq<int>(parsedZ.year, 2026)
+    assertEq<int>(parsedZ.month, 12)
+    assertEq<int>(parsedZ.day, 4)
+    assertEq<int>(parsedZ.hour, 10)
+    assertEq<int>(parsedZ.minute, 15)
+    assertEq<int>(parsedZ.second, 30)
+    assertEq<int>(parsedZ.millisecond, 450)
+
+    let parsedOffset = DateTime.parseIso("2026-12-04T15:45:30+05:30")?
+    assertEq<int>(parsedOffset.hour, 10)
+    assertEq<int>(parsedOffset.minute, 15)
+
+    let parsedDateOnly = DateTime.parseIso("2025-07-04")?
+    assertEq<string>(parsedDateOnly.toIsoString(), "2025-07-04T00:00:00.000Z")
+
+    let localDt = DateTime.local(2026, 6, 15, 12, 0, 0, 0)?
+    assertFalse(localDt.isUtc)
+    let utcConverted = localDt.toUtc()
+    assertTrue(utcConverted.isUtc)
+    assertEq<int>(utcConverted.toEpochMs(), localDt.toEpochMs())
+    return ok()
+}
+
+fn main() {
+    group("std.datetime", () => {
+        test("Duration arithmetic and conversions", () => {
+            let d1 = Duration.fromSeconds(90)
+            let d2 = Duration.fromMinutes(1)
+            let sum = d1.add(d2)
+            assertEq<int>(sum.inSeconds(), 150)
+            assertEq<int>(sum.inMinutes(), 2)
+            let neg = d2.sub(d1)
+            assertTrue(neg.isNegative())
+            let absNeg = neg.abs()
+            assertEq<int>(absNeg.inSeconds(), 30)
+            let zero = Duration.fromMs(0)
+            assertTrue(zero.isZero())
+            let halfSec = Duration.fromMs(500)
+            assertEq<string>(halfSec.toString(), "500ms")
+        })
+        test("DateTime UTC, local, epoch, and ISO-8601", () => {
+            assertOk<Unit, string>(checkCalendarAndIso())
+            let nowLocal = DateTime.now()
+            let nowUtc = DateTime.utcNow()
+            assertFalse(nowLocal.isUtc)
+            assertTrue(nowUtc.isUtc)
+            assertTrue(nowUtc.toEpochSeconds() > 1700000000)
+        })
+        test("invalid DateTime and ISO-8601 return errors", () => {
+            assertErr<DateTime, string>(DateTime.utc(2025, 2, 29, 0, 0, 0, 0))
+            assertErr<DateTime, string>(DateTime.utc(2025, 13, 1, 0, 0, 0, 0))
+            assertErr<DateTime, string>(DateTime.parseIso("bad"))
+            assertErr<DateTime, string>(DateTime.parseIso("2025-01-01T25:00:00Z"))
+            assertErr<DateTime, string>(DateTime.parseIso("2025-01-01T10:00:00+99:00"))
+        })
+        test("Stopwatch monotonic timer", () => {
+            let sw = Stopwatch.startNew()
+            time.sleep(5)
+            sw.stop()
+            let t1 = sw.elapsedMs()
+            assertTrue(t1 >= 0)
+            time.sleep(5)
+            assertEq<int>(sw.elapsedMs(), t1)
+            sw.reset()
+            assertEq<int>(sw.elapsedMs(), 0)
+        })
+    })
+    finishTests()
+}

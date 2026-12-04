@@ -1167,6 +1167,142 @@ void pace_time_sleep_ms(int64_t ms) {
 #endif
 }
 
+static int64_t pace_days_from_civil(int64_t y, int64_t m, int64_t d) {
+    y -= m <= 2;
+    int64_t era = (y >= 0 ? y : y - 399) / 400;
+    int64_t yoe = y - era * 400;
+    int64_t doy = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + d - 1;
+    int64_t doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    return era * 146097 + doe - 719468;
+}
+
+static int pace_is_leap_year(int64_t y) {
+    return (y % 4 == 0 && y % 100 != 0) || (y % 400 == 0);
+}
+
+static int pace_days_in_month(int64_t y, int64_t m) {
+    static const int days[12] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+    if (m < 1 || m > 12) return 0;
+    if (m == 2 && pace_is_leap_year(y)) return 29;
+    return days[m - 1];
+}
+
+static int pace_validate_calendar_parts(
+    int64_t year, int64_t month, int64_t day,
+    int64_t hour, int64_t minute, int64_t second, int64_t ms
+) {
+    if (month < 1 || month > 12) return 0;
+    int max_day = pace_days_in_month(year, month);
+    if (day < 1 || day > max_day) return 0;
+    if (hour < 0 || hour > 23) return 0;
+    if (minute < 0 || minute > 59) return 0;
+    if (second < 0 || second > 59) return 0;
+    if (ms < 0 || ms > 999) return 0;
+    return 1;
+}
+
+static void pace_split_epoch_ms(int64_t epoch_ms, time_t* out_sec, int64_t* out_ms) {
+    int64_t sec = epoch_ms / 1000;
+    int64_t rem = epoch_ms % 1000;
+    if (rem < 0) {
+        rem += 1000;
+        sec -= 1;
+    }
+    *out_sec = (time_t)sec;
+    *out_ms = rem;
+}
+
+static PaceList* pace_tm_to_parts(const struct tm* t, int64_t ms, int64_t offset_sec) {
+    PaceList* out = pace_list_new(10, NULL);
+    pace_list_push(out, (void*)(intptr_t)(t->tm_year + 1900));
+    pace_list_push(out, (void*)(intptr_t)(t->tm_mon + 1));
+    pace_list_push(out, (void*)(intptr_t)t->tm_mday);
+    pace_list_push(out, (void*)(intptr_t)t->tm_hour);
+    pace_list_push(out, (void*)(intptr_t)t->tm_min);
+    pace_list_push(out, (void*)(intptr_t)t->tm_sec);
+    pace_list_push(out, (void*)(intptr_t)ms);
+    pace_list_push(out, (void*)(intptr_t)t->tm_wday);
+    pace_list_push(out, (void*)(intptr_t)(t->tm_yday + 1));
+    pace_list_push(out, (void*)(intptr_t)offset_sec);
+    return out;
+}
+
+PaceList* pace_datetime_utc_parts(int64_t epoch_ms) {
+    time_t sec = 0;
+    int64_t ms = 0;
+    pace_split_epoch_ms(epoch_ms, &sec, &ms);
+    struct tm tm_utc;
+    memset(&tm_utc, 0, sizeof(tm_utc));
+#ifdef _WIN32
+    gmtime_s(&tm_utc, &sec);
+#else
+    gmtime_r(&sec, &tm_utc);
+#endif
+    return pace_tm_to_parts(&tm_utc, ms, 0);
+}
+
+PaceList* pace_datetime_local_parts(int64_t epoch_ms) {
+    time_t sec = 0;
+    int64_t ms = 0;
+    pace_split_epoch_ms(epoch_ms, &sec, &ms);
+    struct tm tm_local;
+    memset(&tm_local, 0, sizeof(tm_local));
+#ifdef _WIN32
+    localtime_s(&tm_local, &sec);
+#else
+    localtime_r(&sec, &tm_local);
+#endif
+    int64_t local_as_utc_days = pace_days_from_civil(
+        (int64_t)tm_local.tm_year + 1900,
+        (int64_t)tm_local.tm_mon + 1,
+        (int64_t)tm_local.tm_mday
+    );
+    int64_t local_as_utc_sec = local_as_utc_days * 86400
+        + (int64_t)tm_local.tm_hour * 3600
+        + (int64_t)tm_local.tm_min * 60
+        + (int64_t)tm_local.tm_sec;
+    int64_t offset_sec = local_as_utc_sec - (int64_t)sec;
+    return pace_tm_to_parts(&tm_local, ms, offset_sec);
+}
+
+PaceResult pace_datetime_from_utc_parts(
+    int64_t year, int64_t month, int64_t day,
+    int64_t hour, int64_t minute, int64_t second, int64_t ms
+) {
+    if (!pace_validate_calendar_parts(year, month, day, hour, minute, second, ms)) {
+        return (PaceResult){0, NULL, pace_string_new("Invalid UTC DateTime components")};
+    }
+    int64_t days = pace_days_from_civil(year, month, day);
+    int64_t epoch_sec = days * 86400 + hour * 3600 + minute * 60 + second;
+    int64_t epoch_ms = epoch_sec * 1000 + ms;
+    return (PaceResult){1, (void*)(intptr_t)epoch_ms, NULL};
+}
+
+PaceResult pace_datetime_from_local_parts(
+    int64_t year, int64_t month, int64_t day,
+    int64_t hour, int64_t minute, int64_t second, int64_t ms
+) {
+    if (!pace_validate_calendar_parts(year, month, day, hour, minute, second, ms)) {
+        return (PaceResult){0, NULL, pace_string_new("Invalid local DateTime components")};
+    }
+    struct tm t;
+    memset(&t, 0, sizeof(t));
+    t.tm_year = (int)(year - 1900);
+    t.tm_mon = (int)(month - 1);
+    t.tm_mday = (int)day;
+    t.tm_hour = (int)hour;
+    t.tm_min = (int)minute;
+    t.tm_sec = (int)second;
+    t.tm_isdst = -1;
+    errno = 0;
+    time_t sec = mktime(&t);
+    if (sec == (time_t)-1 && errno != 0) {
+        return (PaceResult){0, NULL, pace_string_new("Failed to convert local DateTime")};
+    }
+    int64_t epoch_ms = (int64_t)sec * 1000 + ms;
+    return (PaceResult){1, (void*)(intptr_t)epoch_ms, NULL};
+}
+
 double pace_math_sqrt(double x) { return sqrt(x); }
 double pace_math_pow(double x, double y) { return pow(x, y); }
 double pace_math_abs(double x) { return fabs(x); }

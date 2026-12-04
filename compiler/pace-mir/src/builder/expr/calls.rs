@@ -234,7 +234,7 @@ impl<'a> MirBuilder<'a> {
                     if ty_opt.is_none() {
                         ty_opt = self.local_types.get(id).cloned();
                     }
-                    if let Some(ty) = ty_opt.filter(|t| is_type_name || matches!(t, Ty::Enum(_))) {
+                    if let Some(ty) = ty_opt.as_ref().filter(|t| is_type_name || matches!(t, Ty::Enum(_))) {
                         if matches!(ty, Ty::Struct(_) | Ty::Class(_)) {
                             let mut type_name = "";
                             let nid = match ty {
@@ -243,7 +243,7 @@ impl<'a> MirBuilder<'a> {
                                 _ => unreachable!(),
                             };
                             for (name, &(tid, _)) in self.named_types {
-                                if nid == tid {
+                                if *nid == tid {
                                     type_name = name;
                                     break;
                                 }
@@ -259,44 +259,46 @@ impl<'a> MirBuilder<'a> {
                             global_name = member.to_string();
                             is_static_method = true;
                         }
-                    } else if let Some(&(nid, kind)) = self.named_types.get(&name.to_string()) {
-                        if kind == 0 || kind == 1 || kind == 3 {
-                            let mut type_name = "";
-                            for (name, &(tid, _)) in self.named_types {
-                                if nid == tid {
-                                    type_name = name;
-                                    break;
+                    } else if ty_opt.is_none() {
+                        if let Some(&(nid, kind)) = self.named_types.get(&name.to_string()) {
+                            if kind == 0 || kind == 1 || kind == 3 {
+                                let mut type_name = "";
+                                for (name, &(tid, _)) in self.named_types {
+                                    if nid == tid {
+                                        type_name = name;
+                                        break;
+                                    }
                                 }
-                            }
-                            let static_name = format!("{}_{}", type_name, member);
-                            if self.methods_env.contains_key(&static_name) {
+                                let static_name = format!("{}_{}", type_name, member);
+                                if self.methods_env.contains_key(&static_name) {
+                                    is_global = true;
+                                    global_name = static_name;
+                                    is_static_method = true;
+                                }
+                            } else if kind == 2 {
                                 is_global = true;
-                                global_name = static_name;
+                                global_name = member.to_string();
                                 is_static_method = true;
                             }
-                        } else if kind == 2 {
-                            is_global = true;
-                            global_name = member.to_string();
-                            is_static_method = true;
-                        }
-                    } else if let Some(expected) = &self.current_expected_ty {
-                        if let Ty::Enum(_eid) = expected {
-                            is_global = true;
-                            global_name = member.to_string();
-                            is_static_method = true;
-                        } else if let Ty::Struct(nid) | Ty::Class(nid) = expected {
-                            let mut type_name = "";
-                            for (name, &(tid, _)) in self.named_types {
-                                if *nid == tid {
-                                    type_name = name;
-                                    break;
-                                }
-                            }
-                            let static_name = format!("{}_{}", type_name, member);
-                            if self.methods_env.contains_key(&static_name) {
+                        } else if let Some(expected) = &self.current_expected_ty {
+                            if let Ty::Enum(_eid) = expected {
                                 is_global = true;
-                                global_name = static_name;
+                                global_name = member.to_string();
                                 is_static_method = true;
+                            } else if let Ty::Struct(nid) | Ty::Class(nid) = expected {
+                                let mut type_name = "";
+                                for (name, &(tid, _)) in self.named_types {
+                                    if *nid == tid {
+                                        type_name = name;
+                                        break;
+                                    }
+                                }
+                                let static_name = format!("{}_{}", type_name, member);
+                                if self.methods_env.contains_key(&static_name) {
+                                    is_global = true;
+                                    global_name = static_name;
+                                    is_static_method = true;
+                                }
                             }
                         }
                     }
@@ -2302,13 +2304,17 @@ impl<'a> MirBuilder<'a> {
                     "pace_env_get" | "pace_os_home_dir" => Ty::Optional(Box::new(Ty::String)),
                     "pace_env_vars" => Ty::Map(Box::new(Ty::String), Box::new(Ty::String)),
                     "pace_process_args" => Ty::List(Box::new(Ty::String)),
+                    "pace_datetime_utc_parts" | "pace_datetime_local_parts" => {
+                        Ty::List(Box::new(Ty::Int))
+                    }
                     "pace_read_line" | "pace_file_read_text" => {
                         Ty::Result(Box::new(Ty::String), Box::new(Ty::String))
                     }
                     "pace_file_read_bytes" => {
                         Ty::Result(Box::new(Ty::List(Box::new(Ty::Int))), Box::new(Ty::String))
                     }
-                    "pace_file_size" | "pace_process_exec" => {
+                    "pace_file_size" | "pace_process_exec"
+                    | "pace_datetime_from_utc_parts" | "pace_datetime_from_local_parts" => {
                         Ty::Result(Box::new(Ty::Int), Box::new(Ty::String))
                     }
                     "pace_dir_list" | "pace_process_run_raw" | "pace_process_run_args" => {

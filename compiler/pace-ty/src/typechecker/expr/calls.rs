@@ -731,13 +731,17 @@ impl TypeChecker {
                     "pace_env_get" | "pace_os_home_dir" => Ok(Ty::Optional(Box::new(Ty::String))),
                     "pace_env_vars" => Ok(Ty::Map(Box::new(Ty::String), Box::new(Ty::String))),
                     "pace_process_args" => Ok(Ty::List(Box::new(Ty::String))),
+                    "pace_datetime_utc_parts" | "pace_datetime_local_parts" => {
+                        Ok(Ty::List(Box::new(Ty::Int)))
+                    }
                     "pace_read_line" | "pace_file_read_text" => {
                         Ok(Ty::Result(Box::new(Ty::String), Box::new(Ty::String)))
                     }
                     "pace_file_read_bytes" => {
                         Ok(Ty::Result(Box::new(Ty::List(Box::new(Ty::Int))), Box::new(Ty::String)))
                     }
-                    "pace_file_size" | "pace_process_exec" => {
+                    "pace_file_size" | "pace_process_exec"
+                    | "pace_datetime_from_utc_parts" | "pace_datetime_from_local_parts" => {
                         Ok(Ty::Result(Box::new(Ty::Int), Box::new(Ty::String)))
                     }
                     "pace_dir_list" | "pace_process_run_raw" | "pace_process_run_args" => {

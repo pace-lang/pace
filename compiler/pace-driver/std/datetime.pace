@@ -1,0 +1,408 @@
+class Duration {
+    ms: int
+
+    init(ms: int) {
+        self.ms = ms
+    }
+
+    static fn fromMs(ms: int) -> Duration {
+        return Duration(ms)
+    }
+
+    static fn fromSeconds(sec: int) -> Duration {
+        return Duration(sec * 1000)
+    }
+
+    static fn fromMinutes(minutes: int) -> Duration {
+        return Duration(minutes * 60000)
+    }
+
+    static fn fromHours(hours: int) -> Duration {
+        return Duration(hours * 3600000)
+    }
+
+    static fn fromDays(days: int) -> Duration {
+        return Duration(days * 86400000)
+    }
+
+    fn inMs() -> int {
+        return self.ms
+    }
+
+    fn inSeconds() -> int {
+        return self.ms / 1000
+    }
+
+    fn inMinutes() -> int {
+        return self.ms / 60000
+    }
+
+    fn inHours() -> int {
+        return self.ms / 3600000
+    }
+
+    fn inDays() -> int {
+        return self.ms / 86400000
+    }
+
+    fn add(other: Duration) -> Duration {
+        return Duration(self.ms + other.ms)
+    }
+
+    fn sub(other: Duration) -> Duration {
+        return Duration(self.ms - other.ms)
+    }
+
+    fn abs() -> Duration {
+        if self.ms < 0 {
+            return Duration(-self.ms)
+        }
+        return Duration(self.ms)
+    }
+
+    fn isNegative() -> bool {
+        return self.ms < 0
+    }
+
+    fn isZero() -> bool {
+        return self.ms == 0
+    }
+
+    fn toString() -> string {
+        return "${self.ms}ms"
+    }
+}
+
+fn _pad2(n: int) -> string {
+    return "${n}".padStart(2, "0")
+}
+
+fn _pad3(n: int) -> string {
+    return "${n}".padStart(3, "0")
+}
+
+fn _pad4(n: int) -> string {
+    if n < 0 {
+        let absN = -n
+        let s = "${absN}".padStart(4, "0")
+        return "-${s}"
+    }
+    return "${n}".padStart(4, "0")
+}
+
+fn _parseDigits(s: string, start: int, count: int) -> Result<int, string> {
+    if start + count > s.byteLen {
+        return error("Unexpected end of ISO-8601 string")
+    }
+    var acc = 0
+    var i = 0
+    while i < count {
+        let b = s.byteAt(start + i)
+        if b < 48 || b > 57 {
+            return error("Expected digit in ISO-8601 string at position ${start + i}")
+        }
+        acc = acc * 10 + (b - 48)
+        i = i + 1
+    }
+    return ok(acc)
+}
+
+class DateTime {
+    year: int
+    month: int
+    day: int
+    hour: int
+    minute: int
+    second: int
+    millisecond: int
+    weekday: int
+    yearday: int
+    isUtc: bool
+    utcOffsetSec: int
+    epochMs: int
+
+    init(
+        year: int,
+        month: int,
+        day: int,
+        hour: int,
+        minute: int,
+        second: int,
+        millisecond: int,
+        weekday: int,
+        yearday: int,
+        isUtc: bool,
+        utcOffsetSec: int,
+        epochMs: int
+    ) {
+        self.year = year
+        self.month = month
+        self.day = day
+        self.hour = hour
+        self.minute = minute
+        self.second = second
+        self.millisecond = millisecond
+        self.weekday = weekday
+        self.yearday = yearday
+        self.isUtc = isUtc
+        self.utcOffsetSec = utcOffsetSec
+        self.epochMs = epochMs
+    }
+
+    static fn fromEpochMs(ms: int) -> DateTime {
+        let p = pace_datetime_utc_parts(ms)
+        return DateTime(p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7], p[8], true, 0, ms)
+    }
+
+    static fn fromEpochSeconds(sec: int) -> DateTime {
+        return DateTime.fromEpochMs(sec * 1000)
+    }
+
+    static fn fromLocalEpochMs(ms: int) -> DateTime {
+        let p = pace_datetime_local_parts(ms)
+        return DateTime(p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7], p[8], false, p[9], ms)
+    }
+
+    static fn utcNow() -> DateTime {
+        return DateTime.fromEpochMs(pace_time_now_ms())
+    }
+
+    static fn now() -> DateTime {
+        return DateTime.fromLocalEpochMs(pace_time_now_ms())
+    }
+
+    static fn utc(
+        year: int,
+        month: int,
+        day: int,
+        hour: int,
+        minute: int,
+        second: int,
+        ms: int
+    ) -> Result<DateTime, string> {
+        let epochMs = pace_datetime_from_utc_parts(year, month, day, hour, minute, second, ms)?
+        return ok(DateTime.fromEpochMs(epochMs))
+    }
+
+    static fn local(
+        year: int,
+        month: int,
+        day: int,
+        hour: int,
+        minute: int,
+        second: int,
+        ms: int
+    ) -> Result<DateTime, string> {
+        let epochMs = pace_datetime_from_local_parts(year, month, day, hour, minute, second, ms)?
+        return ok(DateTime.fromLocalEpochMs(epochMs))
+    }
+
+    static fn parseIso(raw: string) -> Result<DateTime, string> {
+        let s = raw.trim()
+        let n = s.byteLen
+        if n < 10 {
+            return error("ISO-8601 string too short: '${raw}'")
+        }
+        let year = _parseDigits(s, 0, 4)?
+        if s.byteAt(4) != 45 {
+            return error("Expected '-' in ISO-8601 date")
+        }
+        let month = _parseDigits(s, 5, 2)?
+        if s.byteAt(7) != 45 {
+            return error("Expected '-' in ISO-8601 date")
+        }
+        let day = _parseDigits(s, 8, 2)?
+        if n == 10 {
+            return DateTime.utc(year, month, day, 0, 0, 0, 0)
+        }
+        let sep = s.byteAt(10)
+        if sep != 84 && sep != 116 && sep != 32 {
+            return error("Expected 'T' or space separator in ISO-8601 string")
+        }
+        let hour = _parseDigits(s, 11, 2)?
+        if 13 >= n || s.byteAt(13) != 58 {
+            return error("Expected ':' in ISO-8601 time")
+        }
+        let minute = _parseDigits(s, 14, 2)?
+        var second = 0
+        var pos = 16
+        if pos < n && s.byteAt(pos) == 58 {
+            pos = pos + 1
+            second = _parseDigits(s, pos, 2)?
+            pos = pos + 2
+        }
+        var ms = 0
+        if pos < n && s.byteAt(pos) == 46 {
+            pos = pos + 1
+            let fracStart = pos
+            var mult = 100
+            while pos < n {
+                let d = s.byteAt(pos)
+                if d < 48 || d > 57 {
+                    break
+                }
+                if mult > 0 {
+                    ms = ms + (d - 48) * mult
+                    mult = mult / 10
+                }
+                pos = pos + 1
+            }
+            if pos == fracStart {
+                return error("Expected digits after '.' in ISO-8601 fractional seconds")
+            }
+        }
+        var offsetSec = 0
+        if pos < n {
+            let tz = s.byteAt(pos)
+            if tz == 90 || tz == 122 {
+                pos = pos + 1
+            } else if tz == 43 || tz == 45 {
+                var sign = 1
+                if tz == 45 {
+                    sign = -1
+                }
+                pos = pos + 1
+                let tzHour = _parseDigits(s, pos, 2)?
+                pos = pos + 2
+                if pos < n && s.byteAt(pos) == 58 {
+                    pos = pos + 1
+                }
+                let tzMin = _parseDigits(s, pos, 2)?
+                pos = pos + 2
+                if tzHour > 23 || tzMin > 59 {
+                    return error("Invalid timezone offset in ISO-8601 string")
+                }
+                offsetSec = sign * (tzHour * 3600 + tzMin * 60)
+            } else {
+                return error("Unexpected character in ISO-8601 timezone at position ${pos}")
+            }
+        }
+        if pos != n {
+            return error("Unexpected trailing characters in ISO-8601 string")
+        }
+        let baseEpochMs = pace_datetime_from_utc_parts(year, month, day, hour, minute, second, ms)?
+        let adjustedMs = baseEpochMs - offsetSec * 1000
+        return ok(DateTime.fromEpochMs(adjustedMs))
+    }
+
+    fn toEpochMs() -> int {
+        return self.epochMs
+    }
+
+    fn toEpochSeconds() -> int {
+        return self.epochMs / 1000
+    }
+
+    fn toUtc() -> DateTime {
+        if self.isUtc {
+            return self
+        }
+        return DateTime.fromEpochMs(self.epochMs)
+    }
+
+    fn toLocal() -> DateTime {
+        if !self.isUtc {
+            return self
+        }
+        return DateTime.fromLocalEpochMs(self.epochMs)
+    }
+
+    fn add(d: Duration) -> DateTime {
+        let nextMs = self.epochMs + d.ms
+        if self.isUtc {
+            return DateTime.fromEpochMs(nextMs)
+        }
+        return DateTime.fromLocalEpochMs(nextMs)
+    }
+
+    fn sub(d: Duration) -> DateTime {
+        return self.add(Duration(-d.ms))
+    }
+
+    fn diff(other: DateTime) -> Duration {
+        return Duration(self.epochMs - other.epochMs)
+    }
+
+    fn toDateString() -> string {
+        let y = _pad4(self.year)
+        let m = _pad2(self.month)
+        let d = _pad2(self.day)
+        return "${y}-${m}-${d}"
+    }
+
+    fn toTimeString() -> string {
+        let hh = _pad2(self.hour)
+        let mm = _pad2(self.minute)
+        let ss = _pad2(self.second)
+        return "${hh}:${mm}:${ss}"
+    }
+
+    fn toIsoString() -> string {
+        let datePart = self.toDateString()
+        let timePart = self.toTimeString()
+        let msPart = _pad3(self.millisecond)
+        if self.isUtc {
+            return "${datePart}T${timePart}.${msPart}Z"
+        }
+        var sign = "+"
+        var absOff = self.utcOffsetSec
+        if absOff < 0 {
+            sign = "-"
+            absOff = -absOff
+        }
+        let offH = _pad2(absOff / 3600)
+        let offM = _pad2((absOff % 3600) / 60)
+        return "${datePart}T${timePart}.${msPart}${sign}${offH}:${offM}"
+    }
+}
+
+class Stopwatch {
+    var startMs: int
+    var accumulatedMs: int
+    var running: bool
+
+    init(running: bool) {
+        self.accumulatedMs = 0
+        self.running = running
+        self.startMs = 0
+        if running {
+            self.startMs = pace_time_monotonic_ms()
+        }
+    }
+
+    static fn startNew() -> Stopwatch {
+        return Stopwatch(true)
+    }
+
+    fn start() -> Unit {
+        if !self.running {
+            self.startMs = pace_time_monotonic_ms()
+            self.running = true
+        }
+    }
+
+    fn stop() -> Unit {
+        if self.running {
+            self.accumulatedMs = self.accumulatedMs + (pace_time_monotonic_ms() - self.startMs)
+            self.running = false
+        }
+    }
+
+    fn reset() -> Unit {
+        self.accumulatedMs = 0
+        if self.running {
+            self.startMs = pace_time_monotonic_ms()
+        }
+    }
+
+    fn elapsedMs() -> int {
+        if self.running {
+            return self.accumulatedMs + (pace_time_monotonic_ms() - self.startMs)
+        }
+        return self.accumulatedMs
+    }
+
+    fn elapsed() -> Duration {
+        return Duration(self.elapsedMs())
+    }
+}
