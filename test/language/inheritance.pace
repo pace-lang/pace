@@ -52,5 +52,10 @@ fn main() {
 
     let poly: Animal = Dog("Buddy", "Labrador")
     assert(poly.name == "Buddy", "polymorphic base-typed binding")
+
+    var polyVar: Animal = Dog("Max", "Beagle")
+    assert(polyVar.name == "Max", "mutable polymorphic base-typed binding")
+    polyVar = Cat("Luna")
+    assert(polyVar.name == "Luna", "reassignment to another subclass")
 }
 
