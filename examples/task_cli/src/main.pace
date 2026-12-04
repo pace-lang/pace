@@ -94,8 +94,7 @@ class TaskBoard {
     fn save(path: string) -> Result<bool, string> {
         let sb = StringBuilder()
         for task in self.tasks {
-            sb.append(task.serialize())
-            sb.append("\n")
+            sb.appendLine(task.serialize())
         }
         let _ = File.writeText(path, sb.toString())?
         return ok(true)
@@ -105,10 +104,10 @@ class TaskBoard {
         if !File.exists(path) {
             return
         }
-        let raw = File.readText(path) catch _err {
+        let lines = File.readLines(path) catch _err {
             return
         }
-        for line in raw.split("\n") {
+        for line in lines {
             let trimmed = line.trim()
             if trimmed.isEmpty() {
                 continue

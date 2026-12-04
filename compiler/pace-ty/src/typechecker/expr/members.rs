@@ -472,7 +472,7 @@ impl TypeChecker {
                 "len" => Ok(Ty::Int),
                 "isEmpty" | "isNotEmpty" => Ok(Ty::Bool),
                 "append" | "appendLine" => Ok(Ty::Function(vec![Ty::String], Box::new(Ty::Void))),
-                "appendInt" => Ok(Ty::Function(vec![Ty::Int], Box::new(Ty::Void))),
+                "appendInt" | "appendByte" => Ok(Ty::Function(vec![Ty::Int], Box::new(Ty::Void))),
                 "appendFloat" => Ok(Ty::Function(vec![Ty::Float], Box::new(Ty::Void))),
                 "appendBool" => Ok(Ty::Function(vec![Ty::Bool], Box::new(Ty::Void))),
                 "toString" => Ok(Ty::Function(vec![], Box::new(Ty::String))),

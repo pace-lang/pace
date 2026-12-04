@@ -1,0 +1,53 @@
+import std.io
+import std.json as json
+import std.json show JsonValue
+import std.os
+
+fn exerciseStore() -> Result<Unit, string> {
+    let dir = Path.join(Path.join(OS.tempDir(), "pace_todo_test"), "nested")
+    Directory.makeAll(dir)?
+    let path = Path.join(dir, "todos.json")
+
+    var items: List<JsonValue> = []
+    var t1: Map<string, JsonValue> = {}
+    t1["id"] = json.intVal(1)
+    t1["title"] = json.stringVal("Parse JSON")
+    t1["done"] = json.boolVal(true)
+    items.push(json.objectVal(t1))
+
+    var t2: Map<string, JsonValue> = {}
+    t2["id"] = json.intVal(2)
+    t2["title"] = json.stringVal("Test File I/O")
+    t2["done"] = json.boolVal(false)
+    items.push(json.objectVal(t2))
+
+    var root: Map<string, JsonValue> = {}
+    root["todos"] = json.arrayVal(items)
+    File.writeText(path, json.stringifyPretty(json.objectVal(root)))?
+
+    let raw = File.readText(path)?
+    let parsed = json.parse(raw)?
+    let todosNode = parsed.get("todos")
+    assertNotNull<JsonValue>(todosNode)
+    assertEq<int>(todosNode?.len() ?? 0, 2)
+
+    let first = todosNode?.at(0)
+    let firstTitle = first?.get("title")
+    let firstDone = first?.get("done")
+    assertEq<string>(firstTitle?.asString() ?? "", "Parse JSON")
+    assertEq<bool>(firstDone?.asBool() ?? false, true)
+
+    let _ = File.remove(path)
+    let _ = Directory.remove(dir)
+    let _ = Directory.remove(Path.join(OS.tempDir(), "pace_todo_test"))
+    return ok()
+}
+
+fn main() {
+    group("todo_file_app", () => {
+        test("save and reload JSON todo file", () => {
+            assertOk<Unit, string>(exerciseStore())
+        })
+    })
+    finishTests()
+}

@@ -1,0 +1,10 @@
+[package]
+name = "todo_file_app"
+version = "0.1.0"
+description = "JSON-backed file todo application using std.json, std.io, std.os, and collection helpers"
+license = "MIT"
+authors = ["Pace Contributors"]
+repository = "https://github.com/Pace-Lang/pace"
+
+[environment]
+sdk = ">=0.6.0"

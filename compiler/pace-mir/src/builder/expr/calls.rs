@@ -1902,6 +1902,7 @@ impl<'a> MirBuilder<'a> {
                             "append" => ("pace_sb_append", Ty::Void),
                             "appendLine" => ("pace_sb_append_line", Ty::Void),
                             "appendInt" => ("pace_sb_append_int", Ty::Void),
+                            "appendByte" => ("pace_sb_append_byte", Ty::Void),
                             "appendFloat" => ("pace_sb_append_float", Ty::Void),
                             "appendBool" => ("pace_sb_append_bool", Ty::Void),
                             "toString" => ("pace_sb_to_string", Ty::String),

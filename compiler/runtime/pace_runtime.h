@@ -227,6 +227,7 @@ void pace_sb_append_line(PaceStringBuilder* sb, struct PaceString* s);
 void pace_sb_append_int(PaceStringBuilder* sb, int64_t v);
 void pace_sb_append_float(PaceStringBuilder* sb, double v);
 void pace_sb_append_bool(PaceStringBuilder* sb, int v);
+void pace_sb_append_byte(PaceStringBuilder* sb, int64_t b);
 struct PaceString* pace_sb_to_string(PaceStringBuilder* sb);
 int64_t pace_sb_len(PaceStringBuilder* sb);
 void pace_sb_clear(PaceStringBuilder* sb);

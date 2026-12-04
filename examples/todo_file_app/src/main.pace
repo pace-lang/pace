@@ -1,0 +1,150 @@
+import std.io
+import std.json as json
+import std.json show JsonValue
+import std.os
+
+class TodoItem {
+    let id: int
+    var title: string
+    var priority: int
+    var done: bool
+
+    fn init(id: int, title: string, priority: int, done: bool) {
+        self.id = id
+        self.title = title
+        self.priority = priority
+        self.done = done
+    }
+
+    fn toJson() -> JsonValue {
+        var fields: Map<string, JsonValue> = {}
+        fields["id"] = json.intVal(self.id)
+        fields["title"] = json.stringVal(self.title)
+        fields["priority"] = json.intVal(self.priority)
+        fields["done"] = json.boolVal(self.done)
+        return json.objectVal(fields)
+    }
+
+    static fn fromJson(node: JsonValue) -> Result<TodoItem, string> {
+        let idNode = node.get("id")
+        let titleNode = node.get("title")
+        let prioNode = node.get("priority")
+        let doneNode = node.get("done")
+        let id = idNode?.asInt() ?? -1
+        let title = titleNode?.asString() ?? ""
+        let priority = prioNode?.asInt() ?? 0
+        let done = doneNode?.asBool() ?? false
+        if id < 0 || title.isEmpty {
+            return error("Invalid todo item in JSON")
+        }
+        return ok(TodoItem(id, title, priority, done))
+    }
+}
+
+class TodoStore {
+    var items: List<TodoItem>
+    var nextId: int
+
+    fn init() {
+        self.items = []
+        self.nextId = 1
+    }
+
+    fn add(title: string, priority: int) -> TodoItem {
+        let item = TodoItem(self.nextId, title, priority, false)
+        self.nextId = self.nextId + 1
+        self.items.push(item)
+        return item
+    }
+
+    fn markDone(id: int) -> bool {
+        var i = 0
+        while i < self.items.len {
+            var item = self.items[i]
+            if item.id == id {
+                item.done = true
+                return true
+            }
+            i = i + 1
+        }
+        return false
+    }
+
+    fn clearCompleted() -> Unit {
+        self.items.removeWhere((item: TodoItem) -> bool => item.done)
+    }
+
+    fn sortByPriorityDesc() -> Unit {
+        self.items.sortBy((a: TodoItem, b: TodoItem) -> int => b.priority - a.priority)
+    }
+
+    fn saveJson(path: string) -> Result<Unit, string> {
+        var arr: List<JsonValue> = []
+        for item in self.items {
+            arr.push(item.toJson())
+        }
+        var root: Map<string, JsonValue> = {}
+        root["host"] = json.stringVal(OS.hostname())
+        root["todos"] = json.arrayVal(arr)
+        let payload = json.stringifyPretty(json.objectVal(root))
+        return File.writeText(path, payload)
+    }
+
+    fn loadJson(path: string) -> Result<Unit, string> {
+        let raw = File.readText(path)?
+        let root = json.parse(raw)?
+        let todosNode = root.get("todos")
+        if todosNode == null {
+            return error("Missing 'todos' array")
+        }
+        let emptyArr: List<JsonValue> = []
+        let arr = todosNode?.asArray() ?? emptyArr
+        self.items = []
+        for entry in arr {
+            let item = TodoItem.fromJson(entry)?
+            self.items.push(item)
+            if item.id >= self.nextId {
+                self.nextId = item.id + 1
+            }
+        }
+        return ok()
+    }
+}
+
+fn runApp() -> Result<Unit, string> {
+    let dir = Path.join(OS.tempDir(), "pace_todo_file_app_demo")
+    Directory.makeAll(dir)?
+    let storePath = Path.join(dir, "todos.json")
+
+    var store = TodoStore()
+    store.add("Ship std.json", 3)
+    store.add("Write examples", 2)
+    store.add("Clean temp files", 1)
+    let _ = store.markDone(2)
+    store.sortByPriorityDesc()
+    store.saveJson(storePath)?
+
+    var reloaded = TodoStore()
+    reloaded.loadJson(storePath)?
+    println("Loaded ${reloaded.items.len} todo(s) from ${storePath}:")
+    for item in reloaded.items {
+        var mark = "[ ]"
+        if item.done {
+            mark = "[x]"
+        }
+        println("  ${mark} #${item.id} (p${item.priority}) ${item.title}")
+    }
+
+    reloaded.clearCompleted()
+    println("Remaining open: ${reloaded.items.len}")
+
+    let _ = File.remove(storePath)
+    let _ = Directory.remove(dir)
+    return ok()
+}
+
+fn main() {
+    runApp() catch err {
+        eprintln("Error: ${err}")
+    }
+}

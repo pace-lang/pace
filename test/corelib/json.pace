@@ -1,0 +1,111 @@
+import std.json as json
+import std.json show JsonValue
+
+fn checkPrimitives() -> Result<Unit, string> {
+    let n = json.parse("null")?
+    assertTrue(n.isNull())
+    assertEq<string>(n.kind(), "null")
+
+    let b = json.parse("true")?
+    assertTrue(b.isBool())
+    assertEq<bool>(b.asBool() ?? false, true)
+
+    let i = json.parse("-42")?
+    assertTrue(i.isNumber())
+    assertEq<int>(i.asInt() ?? 0, -42)
+    assertApproxEq(i.asFloat() ?? 0.0, -42.0, 0.0001)
+
+    let f = json.parse("3.5e1")?
+    assertTrue(f.isNumber())
+    assertNull<int>(f.asInt())
+    assertApproxEq(f.asFloat() ?? 0.0, 35.0, 0.0001)
+
+    let s = json.parse("\"hello\\n\\t\\\"world\\\" \\u0041 \\uD83D\\uDE00\"")?
+    assertTrue(s.isString())
+    let text = s.asString() ?? ""
+    assertContains(text, "hello\n\t\"world\" A ")
+    assertEq<int>(text.byteLen, 21)
+    return ok()
+}
+
+fn checkNestedAndStringify() -> Result<Unit, string> {
+    let raw = "{\"name\":\"pace\",\"version\":7,\"active\":true,\"tags\":[\"fast\",\"safe\",null],\"meta\":{\"pi\":3.14}}"
+    let root = json.parse(raw)?
+    assertTrue(root.isObject())
+    assertTrue(root.has("name"))
+    assertFalse(root.has("missing"))
+    assertEq<int>(root.len(), 5)
+
+    let name = root.get("name")
+    assertNotNull<JsonValue>(name)
+    assertEq<string>(name?.asString() ?? "", "pace")
+
+    let ver = root.get("version")
+    assertEq<int>(ver?.asInt() ?? 0, 7)
+
+    let tags = root.get("tags")
+    assertEq<int>(tags?.len() ?? 0, 3)
+    let tag0 = tags?.at(0)
+    let tag2 = tags?.at(2)
+    assertEq<string>(tag0?.asString() ?? "", "fast")
+    assertTrue(tag2?.isNull() ?? false)
+    assertNull<JsonValue>(tags?.at(99))
+
+    let meta = root.get("meta")
+    let piNode = meta?.get("pi")
+    let piVal = piNode?.asFloat() ?? 0.0
+    assertApproxEq(piVal, 3.14, 0.0001)
+
+    let out = json.stringify(root)
+    let reparsed = json.parse(out)?
+    let rName = reparsed.get("name")
+    let rVer = reparsed.get("version")
+    let rTags = reparsed.get("tags")
+    let rTag1 = rTags?.at(1)
+    assertEq<string>(rName?.asString() ?? "", "pace")
+    assertEq<int>(rVer?.asInt() ?? 0, 7)
+    assertEq<string>(rTag1?.asString() ?? "", "safe")
+
+    let pretty = json.stringifyPretty(root)
+    assertContains(pretty, "\n  ")
+    let reparsedPretty = json.parse(pretty)?
+    let rActive = reparsedPretty.get("active")
+    assertEq<bool>(rActive?.asBool() ?? false, true)
+    return ok()
+}
+
+fn main() {
+    group("std.json", () => {
+        test("primitives and unicode escapes", () => {
+            assertOk<Unit, string>(checkPrimitives())
+        })
+        test("nested objects, arrays, and roundtrip stringify", () => {
+            assertOk<Unit, string>(checkNestedAndStringify())
+        })
+        test("builders and StringBuilder.appendByte", () => {
+            var fields: Map<string, JsonValue> = {}
+            fields["ok"] = json.boolVal(true)
+            fields["count"] = json.intVal(3)
+            fields["items"] = json.arrayVal([json.stringVal("a"), json.nullVal()])
+            let obj = json.objectVal(fields)
+            let s = obj.stringify()
+            assertContains(s, "\"ok\":true")
+            assertContains(s, "\"count\":3")
+            assertContains(s, "\"items\":[\"a\",null]")
+
+            var sb = StringBuilder()
+            sb.appendByte(80)
+            sb.appendByte(65)
+            assertEq<string>(sb.toString(), "PA")
+        })
+        test("invalid JSON returns error", () => {
+            assertErr<JsonValue, string>(json.parse(""))
+            assertErr<JsonValue, string>(json.parse("{bad"))
+            assertErr<JsonValue, string>(json.parse("[1,]"))
+            assertErr<JsonValue, string>(json.parse("123 trailing"))
+            assertErr<JsonValue, string>(json.parse("\"unterminated"))
+            assertErr<JsonValue, string>(json.parse("\"\\uD800\""))
+        })
+    })
+    finishTests()
+}

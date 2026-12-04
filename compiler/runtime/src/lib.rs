@@ -3,7 +3,7 @@
 
 extern crate alloc;
 
-use alloc::alloc::{Layout, alloc, dealloc, handle_alloc_error};
+use alloc::alloc::{Layout, alloc_zeroed, dealloc, handle_alloc_error};
 use core::ffi::{c_char, c_double, c_int, c_longlong, c_void};
 use core::sync::atomic::{AtomicUsize, Ordering};
 use mimalloc::MiMalloc;
@@ -98,7 +98,7 @@ pub extern "C" fn pace_alloc(
         });
 
     unsafe {
-        let ptr = alloc(layout);
+        let ptr = alloc_zeroed(layout);
         if ptr.is_null() {
             handle_alloc_error(layout);
         }

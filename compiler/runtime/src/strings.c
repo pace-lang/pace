@@ -496,3 +496,8 @@ void pace_sb_append_bool(PaceStringBuilder* sb, int v) {
     }
 }
 
+void pace_sb_append_byte(PaceStringBuilder* sb, int64_t b) {
+    char c = (char)(unsigned char)(b & 0xFF);
+    pace_sb_append_cstr_len(sb, &c, 1);
+}
+
