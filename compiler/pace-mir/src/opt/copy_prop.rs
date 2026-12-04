@@ -48,6 +48,14 @@ impl CopyPropagator {
                             copies.insert(*dst, *src);
                         }
                     }
+                    Statement::Assign(
+                        Lvalue::FieldAccess(dst, _) | Lvalue::EnumFieldAccess(dst, _, _),
+                        _,
+                    ) => {
+                        // Field writes mutate value types (structs/enums) in place, so
+                        // treat them as a redefinition to avoid aliasing a copied value.
+                        *def_counts.entry(*dst).or_insert(0) += 1;
+                    }
                     Statement::BoxSet(cell, _) => {
                         boxed_cells.insert(*cell);
                     }
@@ -252,5 +260,36 @@ mod tests {
             Statement::Release(Lvalue::Local(Local(0)))
         );
         assert_eq!(body.blocks[0].terminator, Some(Terminator::Return(Local(0))));
+    }
+
+    #[test]
+    fn test_copy_prop_does_not_alias_field_mutated_struct_copy() {
+        let mut body = MirBody {
+            locals: vec![
+                Ty::Struct(pace_hir::HirId(1)),
+                Ty::Struct(pace_hir::HirId(1)),
+                Ty::Int,
+            ],
+            blocks: vec![BasicBlock {
+                statements: vec![
+                    Statement::Assign(Lvalue::Local(Local(1)), Rvalue::Use(Local(0))),
+                    Statement::Assign(
+                        Lvalue::FieldAccess(Local(1), "x".to_string()),
+                        Rvalue::Use(Local(2)),
+                    ),
+                ],
+                terminator: Some(Terminator::Return(Local(1))),
+            }],
+        };
+
+        assert!(!CopyPropagator::optimize_body(&[Local(0)], &mut body));
+        assert_eq!(
+            body.blocks[0].statements[1],
+            Statement::Assign(
+                Lvalue::FieldAccess(Local(1), "x".to_string()),
+                Rvalue::Use(Local(2)),
+            )
+        );
+        assert_eq!(body.blocks[0].terminator, Some(Terminator::Return(Local(1))));
     }
 }

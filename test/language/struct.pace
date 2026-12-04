@@ -3,11 +3,46 @@ struct Point {
     var y: int
 }
 
+class RefTag {
+    var label: string
+
+    init(label: string) {
+        self.label = label
+    }
+}
+
+struct Bag {
+    var name: string
+    var nums: List<int>
+    var tag: RefTag
+}
+
 fn add(p: Point) -> int {
     return p.x + p.y
 }
 
+fn mutatePoint(p: Point) -> Point {
+    var copy = p
+    copy.x = 99
+    return copy
+}
+
+fn mutateBag(b: Bag) -> Bag {
+    var copy = b
+    copy.name = "${b.name}_updated"
+    return copy
+}
+
 fn main() {
     let p = Point(x: 10, y: 20)
-    println(add(p))
+    assert(add(p) == 30, "struct field read")
+
+    let p2 = mutatePoint(p)
+    assert(p.x == 10 && p.y == 20, "struct value semantics preserve original Point")
+    assert(p2.x == 99 && p2.y == 20, "struct copy mutation returns updated Point")
+
+    let b1 = Bag(name: "alpha_long_string_test", nums: [1, 2, 3], tag: RefTag("t1"))
+    let b2 = mutateBag(b1)
+    assert(b1.name == "alpha_long_string_test", "struct ARC string preserved on original")
+    assert(b2.name == "alpha_long_string_test_updated", "struct ARC string updated on copy")
 }
