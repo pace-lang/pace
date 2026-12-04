@@ -1,6 +1,7 @@
 #include <ctype.h>
 #include <errno.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include "../pace_runtime.h"
@@ -181,7 +182,6 @@ PaceList* pace_string_split(struct PaceString* s, struct PaceString* delim) {
     pace_release(tail);
     return out;
 }
-
 // ---------------------------------------------------------
 // PaceStringBuilder Implementation
 // ---------------------------------------------------------
@@ -315,5 +315,184 @@ PaceList* pace_string_chars(struct PaceString* s) {
         i += char_len;
     }
     return out;
+}
+
+int64_t pace_string_byte_len(struct PaceString* s) {
+    return s ? (int64_t)s->length : 0;
+}
+
+int64_t pace_string_byte_at(struct PaceString* s, int64_t index) {
+    if (!s || !s->data || index < 0 || (size_t)index >= s->length) {
+        return -1;
+    }
+    return (int64_t)(unsigned char)s->data[index];
+}
+
+PaceList* pace_string_bytes(struct PaceString* s) {
+    size_t cap = (s && s->length > 4) ? s->length : 4;
+    PaceList* out = pace_list_new(cap, NULL);
+    if (!s || !s->data) return out;
+    for (size_t i = 0; i < s->length; i++) {
+        pace_list_push(out, (void*)(intptr_t)(unsigned char)s->data[i]);
+    }
+    return out;
+}
+
+struct PaceString* pace_string_trim_start(struct PaceString* s) {
+    if (!s || s->length == 0) return pace_string_new("");
+    size_t start = 0;
+    while (start < s->length && isspace((unsigned char)s->data[start])) start++;
+    return pace_string_from_slice(s->data + start, s->length - start);
+}
+
+struct PaceString* pace_string_trim_end(struct PaceString* s) {
+    if (!s || s->length == 0) return pace_string_new("");
+    size_t end = s->length;
+    while (end > 0 && isspace((unsigned char)s->data[end - 1])) end--;
+    return pace_string_from_slice(s->data, end);
+}
+
+int64_t pace_string_last_index_of(struct PaceString* s, struct PaceString* sub) {
+    if (!s || !sub) return -1;
+    if (sub->length == 0) return pace_string_len(s);
+    if (sub->length > s->length) return -1;
+    for (size_t i = s->length - sub->length + 1; i > 0; i--) {
+        size_t pos = i - 1;
+        if (memcmp(s->data + pos, sub->data, sub->length) == 0) {
+            return (int64_t)pace_utf8_count_range(s->data, pos);
+        }
+    }
+    return -1;
+}
+
+struct PaceString* pace_string_repeat(struct PaceString* s, int64_t count) {
+    if (!s || !s->data || s->length == 0 || count <= 0) return pace_string_new("");
+    size_t total = s->length * (size_t)count;
+    struct PaceString* res = pace_string_alloc(total);
+    char* dst = res->data;
+    for (int64_t i = 0; i < count; i++) {
+        memcpy(dst, s->data, s->length);
+        dst += s->length;
+    }
+    return res;
+}
+
+static struct PaceString* pace_string_pad_impl(
+    struct PaceString* s,
+    int64_t target_len,
+    struct PaceString* pad,
+    int pad_left
+) {
+    if (!s || !s->data) s = pace_string_new("");
+    int64_t cur_chars = pace_string_len(s);
+    if (target_len <= cur_chars || !pad || !pad->data || pad->length == 0) {
+        return pace_string_from_slice(s->data, s->length);
+    }
+    int64_t pad_chars = pace_string_len(pad);
+    if (pad_chars <= 0) {
+        return pace_string_from_slice(s->data, s->length);
+    }
+    int64_t needed_chars = target_len - cur_chars;
+    size_t full_repeats = (size_t)(needed_chars / pad_chars);
+    int64_t rem_chars = needed_chars % pad_chars;
+    size_t rem_bytes = rem_chars > 0 ? pace_utf8_byte_offset(pad->data, pad->length, rem_chars) : 0;
+    size_t pad_total_bytes = full_repeats * pad->length + rem_bytes;
+
+    struct PaceString* res = pace_string_alloc(s->length + pad_total_bytes);
+    char* dst = res->data;
+    if (!pad_left) {
+        memcpy(dst, s->data, s->length);
+        dst += s->length;
+    }
+    for (size_t i = 0; i < full_repeats; i++) {
+        memcpy(dst, pad->data, pad->length);
+        dst += pad->length;
+    }
+    if (rem_bytes > 0) {
+        memcpy(dst, pad->data, rem_bytes);
+        dst += rem_bytes;
+    }
+    if (pad_left) {
+        memcpy(dst, s->data, s->length);
+    }
+    return res;
+}
+
+struct PaceString* pace_string_pad_start(struct PaceString* s, int64_t target_len, struct PaceString* pad) {
+    return pace_string_pad_impl(s, target_len, pad, 1);
+}
+
+struct PaceString* pace_string_pad_end(struct PaceString* s, int64_t target_len, struct PaceString* pad) {
+    return pace_string_pad_impl(s, target_len, pad, 0);
+}
+
+PaceList* pace_string_lines(struct PaceString* s) {
+    PaceList* out = pace_list_new(8, pace_release);
+    if (!s || !s->data || s->length == 0) return out;
+    size_t start = 0;
+    for (size_t i = 0; i <= s->length; i++) {
+        if (i == s->length || s->data[i] == '\n') {
+            size_t end = i;
+            if (end > start && s->data[end - 1] == '\r') {
+                end--;
+            }
+            struct PaceString* line = pace_string_from_slice(s->data + start, end - start);
+            pace_list_push(out, line);
+            pace_release(line);
+            start = i + 1;
+            if (i == s->length - 1 && s->data[i] == '\n') {
+                break;
+            }
+        }
+    }
+    return out;
+}
+
+static void pace_sb_append_cstr_len(PaceStringBuilder* sb, const char* data, size_t len) {
+    if (!sb || !data || len == 0) return;
+    size_t needed = sb->length + len + 1;
+    if (needed > sb->capacity) {
+        size_t new_cap = sb->capacity * 2;
+        while (new_cap < needed) new_cap *= 2;
+        char* new_buf = (char*)mi_realloc(sb->buf, new_cap);
+        if (!new_buf) pace_panic("Fatal error: out of memory in pace_sb_append");
+        sb->buf = new_buf;
+        sb->capacity = new_cap;
+    }
+    memcpy(sb->buf + sb->length, data, len);
+    sb->length += len;
+    sb->buf[sb->length] = '\0';
+}
+
+void pace_sb_append_line(PaceStringBuilder* sb, struct PaceString* s) {
+    if (!sb) return;
+    if (s && s->length > 0) {
+        pace_sb_append(sb, s);
+    }
+    pace_sb_append_cstr_len(sb, "\n", 1);
+}
+
+void pace_sb_append_int(PaceStringBuilder* sb, int64_t v) {
+    char buf[32];
+    int n = snprintf(buf, sizeof(buf), "%lld", (long long)v);
+    if (n > 0) {
+        pace_sb_append_cstr_len(sb, buf, (size_t)n);
+    }
+}
+
+void pace_sb_append_float(PaceStringBuilder* sb, double v) {
+    char buf[64];
+    int n = snprintf(buf, sizeof(buf), "%g", v);
+    if (n > 0) {
+        pace_sb_append_cstr_len(sb, buf, (size_t)n);
+    }
+}
+
+void pace_sb_append_bool(PaceStringBuilder* sb, int v) {
+    if (v) {
+        pace_sb_append_cstr_len(sb, "true", 4);
+    } else {
+        pace_sb_append_cstr_len(sb, "false", 5);
+    }
 }
 

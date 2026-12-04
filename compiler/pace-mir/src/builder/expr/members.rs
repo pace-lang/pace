@@ -222,7 +222,15 @@ impl<'a> MirBuilder<'a> {
         args: &[pace_hir::HirCallArg],
     ) -> Local {
         if args.is_empty() && (member == "isEmpty" || member == "isNotEmpty") {
-            let len_fn = match &obj_ty {
+            if obj_ty == Ty::String && member == "byteLen" {
+            let temp = self.new_local(Ty::Int);
+            self.push_stmt(Statement::Assign(
+                Lvalue::Local(temp),
+                Rvalue::BuiltinCall("pace_string_byte_len".to_string(), vec![obj_local]),
+            ));
+            return temp;
+        }
+        let len_fn = match &obj_ty {
                 Ty::List(_) => Some("pace_list_len"),
                 Ty::String => Some("pace_string_len"),
                 Ty::StringBuilder => Some("pace_sb_len"),
@@ -238,16 +246,26 @@ impl<'a> MirBuilder<'a> {
             Ty::String => {
                 let (fn_name, ret_ty) = match member.as_str() {
                     "len" => ("pace_string_len", Ty::Int),
+                    "byteLen" => ("pace_string_byte_len", Ty::Int),
+                    "byteAt" => ("pace_string_byte_at", Ty::Int),
+                    "bytes" => ("pace_string_bytes", Ty::List(Box::new(Ty::Int))),
                     "contains" => ("pace_string_contains", Ty::Bool),
                     "startsWith" => ("pace_string_starts_with", Ty::Bool),
                     "endsWith" => ("pace_string_ends_with", Ty::Bool),
                     "indexOf" => ("pace_string_index_of", Ty::Int),
+                    "lastIndexOf" => ("pace_string_last_index_of", Ty::Int),
                     "trim" => ("pace_string_trim", Ty::String),
+                    "trimStart" => ("pace_string_trim_start", Ty::String),
+                    "trimEnd" => ("pace_string_trim_end", Ty::String),
                     "slice" => ("pace_string_slice", Ty::String),
                     "replace" => ("pace_string_replace", Ty::String),
+                    "repeat" => ("pace_string_repeat", Ty::String),
+                    "padStart" => ("pace_string_pad_start", Ty::String),
+                    "padEnd" => ("pace_string_pad_end", Ty::String),
                     "toLower" => ("pace_string_to_lower", Ty::String),
                     "toUpper" => ("pace_string_to_upper", Ty::String),
                     "split" => ("pace_string_split", Ty::List(Box::new(Ty::String))),
+                    "lines" => ("pace_string_lines", Ty::List(Box::new(Ty::String))),
                     "toInt" => ("pace_string_to_int", Ty::Result(Box::new(Ty::Int), Box::new(Ty::String))),
                     "toFloat" => ("pace_string_to_float", Ty::Result(Box::new(Ty::Float), Box::new(Ty::String))),
                     "charAt" => ("pace_string_char_at", Ty::Optional(Box::new(Ty::String))),
@@ -370,6 +388,14 @@ impl<'a> MirBuilder<'a> {
         obj_ty: Ty,
         member: &pace_span::Symbol,
     ) -> Local {
+        if obj_ty == Ty::String && member == "byteLen" {
+            let temp = self.new_local(Ty::Int);
+            self.push_stmt(Statement::Assign(
+                Lvalue::Local(temp),
+                Rvalue::BuiltinCall("pace_string_byte_len".to_string(), vec![obj_local]),
+            ));
+            return temp;
+        }
         let len_fn = match &obj_ty {
             Ty::List(_) => Some("pace_list_len"),
             Ty::String => Some("pace_string_len"),

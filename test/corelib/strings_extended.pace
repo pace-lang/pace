@@ -81,5 +81,38 @@ fn main() {
     let st = Set<int>()
     st.add(1)
     assert(st.isNotEmpty(), "set isNotEmpty method")
+
+    // Extended string helpers
+    assert("  hi  ".trimStart() == "hi  ", "trimStart")
+    assert("  hi  ".trimEnd() == "  hi", "trimEnd")
+    assert("ababa".lastIndexOf("ba") == 3, "lastIndexOf")
+    assert("ababa".lastIndexOf("z") == -1, "lastIndexOf missing")
+    assert("ab".repeat(3) == "ababab", "repeat")
+    assert("ab".repeat(0) == "", "repeat zero")
+    assert("42".padStart(5, "0") == "00042", "padStart")
+    assert("hi".padEnd(5, ".") == "hi...", "padEnd")
+
+    let ls = "a\r\nb\nc".lines()
+    assert(ls.len == 3 && ls[0] == "a" && ls[1] == "b" && ls[2] == "c", "lines")
+    assert("".lines().len == 0, "empty lines")
+
+    // Byte / index helpers (UTF-8 multi-byte vs byteLen)
+    let utf = "aé"
+    assert(utf.len == 2 && utf.byteLen == 3, "byteLen")
+    assert(utf.byteAt(0) == 97 && utf.byteAt(1) == 195 && utf.byteAt(99) == -1, "byteAt")
+    let bs = utf.bytes()
+    assert(bs.len == 3 && bs[0] == 97 && bs[1] == 195 && bs[2] == 169, "bytes")
+
+    // StringBuilder typed append helpers
+    let sb2 = StringBuilder()
+    sb2.appendLine("header")
+    sb2.appendInt(42)
+    sb2.append(",")
+    sb2.appendFloat(3.5)
+    sb2.append(",")
+    sb2.appendBool(true)
+    sb2.append(",")
+    sb2.appendBool(false)
+    assert(sb2.toString() == "header\n42,3.5,true,false", "sb typed appends")
 }
 

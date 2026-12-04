@@ -346,13 +346,31 @@ impl TypeChecker {
                 }
             }
             Ty::String => match member.as_str() {
-                "len" => Ok(Ty::Int),
+                "len" | "byteLen" => Ok(Ty::Int),
                 "isEmpty" | "isNotEmpty" => Ok(Ty::Bool),
                 "contains" | "startsWith" | "endsWith" => {
                     Ok(Ty::Function(vec![Ty::String], Box::new(Ty::Bool)))
                 }
-                "indexOf" => Ok(Ty::Function(vec![Ty::String], Box::new(Ty::Int))),
-                "trim" | "toLower" | "toUpper" => Ok(Ty::Function(vec![], Box::new(Ty::String))),
+                "indexOf" | "lastIndexOf" => {
+                    Ok(Ty::Function(vec![Ty::String], Box::new(Ty::Int)))
+                }
+                "trim" | "trimStart" | "trimEnd" | "toLower" | "toUpper" => {
+                    Ok(Ty::Function(vec![], Box::new(Ty::String)))
+                }
+                "repeat" => Ok(Ty::Function(vec![Ty::Int], Box::new(Ty::String))),
+                "padStart" | "padEnd" => Ok(Ty::Function(
+                    vec![Ty::Int, Ty::String],
+                    Box::new(Ty::String),
+                )),
+                "byteAt" => Ok(Ty::Function(vec![Ty::Int], Box::new(Ty::Int))),
+                "bytes" => Ok(Ty::Function(
+                    vec![],
+                    Box::new(Ty::List(Box::new(Ty::Int))),
+                )),
+                "lines" => Ok(Ty::Function(
+                    vec![],
+                    Box::new(Ty::List(Box::new(Ty::String))),
+                )),
                 "slice" => Ok(Ty::Function(vec![Ty::Int, Ty::Int], Box::new(Ty::String))),
                 "replace" => Ok(Ty::Function(
                     vec![Ty::String, Ty::String],
@@ -383,7 +401,10 @@ impl TypeChecker {
             Ty::StringBuilder => match member.as_str() {
                 "len" => Ok(Ty::Int),
                 "isEmpty" | "isNotEmpty" => Ok(Ty::Bool),
-                "append" => Ok(Ty::Function(vec![Ty::String], Box::new(Ty::Void))),
+                "append" | "appendLine" => Ok(Ty::Function(vec![Ty::String], Box::new(Ty::Void))),
+                "appendInt" => Ok(Ty::Function(vec![Ty::Int], Box::new(Ty::Void))),
+                "appendFloat" => Ok(Ty::Function(vec![Ty::Float], Box::new(Ty::Void))),
+                "appendBool" => Ok(Ty::Function(vec![Ty::Bool], Box::new(Ty::Void))),
                 "toString" => Ok(Ty::Function(vec![], Box::new(Ty::String))),
                 "clear" => Ok(Ty::Function(vec![], Box::new(Ty::Void))),
                 _ => Err(format!("StringBuilder has no member '{}'", member)),
