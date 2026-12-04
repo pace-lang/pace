@@ -1,0 +1,10 @@
+[package]
+name = "rest_api_server"
+version = "0.1.0"
+description = "Native HTTP REST API server using std.http, std.json, and std.env"
+license = "MIT"
+authors = ["Pace Contributors"]
+repository = "https://github.com/Pace-Lang/pace"
+
+[environment]
+sdk = ">=0.6.0"

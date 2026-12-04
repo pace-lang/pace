@@ -1,0 +1,149 @@
+import std.env as env
+import std.http
+import std.io
+import std.json as json
+import std.json show JsonValue
+
+class ApiTask {
+    var id: int
+    var title: string
+    var done: bool
+
+    fn init(id: int, title: string, done: bool) {
+        self.id = id
+        self.title = title
+        self.done = done
+    }
+
+    fn toJson() -> JsonValue {
+        var obj: Map<string, JsonValue> = {}
+        obj["id"] = json.intVal(self.id)
+        obj["title"] = json.stringVal(self.title)
+        obj["done"] = json.boolVal(self.done)
+        return json.objectVal(obj)
+    }
+}
+
+class TaskStore {
+    var items: List<ApiTask>
+    var nextId: int
+
+    fn init() {
+        self.items = [ApiTask(1, "Try Pace std.http", false), ApiTask(2, "Test with Postman", false)]
+        self.nextId = 3
+    }
+
+    fn listJson() -> JsonValue {
+        var arr: List<JsonValue> = []
+        for item in self.items {
+            arr.push(item.toJson())
+        }
+        var out: Map<string, JsonValue> = {}
+        out["tasks"] = json.arrayVal(arr)
+        out["count"] = json.intVal(self.items.len)
+        return json.objectVal(out)
+    }
+
+    fn find(id: int) -> ApiTask? {
+        for item in self.items {
+            if item.id == id {
+                return item
+            }
+        }
+        return null
+    }
+
+    fn add(title: string) -> ApiTask {
+        let t = ApiTask(self.nextId, title, false)
+        self.nextId = self.nextId + 1
+        self.items.push(t)
+        return t
+    }
+
+    fn delete(id: int) -> bool {
+        let before = self.items.len
+        self.items.removeWhere((t: ApiTask) -> bool => t.id == id)
+        return self.items.len < before
+    }
+}
+
+fn buildRouter() -> HttpRouter {
+    let store = TaskStore()
+    var router = HttpRouter()
+    router.get("/", (_req: HttpRequest) -> HttpServerResponse => {
+        var info: Map<string, JsonValue> = {}
+        info["name"] = json.stringVal("pace-rest-api")
+        info["endpoints"] = json.arrayVal([json.stringVal("GET /health"), json.stringVal("GET /tasks"), json.stringVal("GET /tasks/:id"), json.stringVal("POST /tasks"), json.stringVal("DELETE /tasks/:id")])
+        return HttpServerResponse.json(200, json.objectVal(info))
+    })
+    router.get("/health", (_req: HttpRequest) -> HttpServerResponse => {
+        var okObj: Map<string, JsonValue> = {}
+        okObj["status"] = json.stringVal("ok")
+        return HttpServerResponse.json(200, json.objectVal(okObj))
+    })
+    router.get("/tasks", (_req: HttpRequest) -> HttpServerResponse => {
+        return HttpServerResponse.json(200, store.listJson())
+    })
+    router.get("/tasks/:id", (req: HttpRequest) -> HttpServerResponse => {
+        let idStr = req.param("id") ?? ""
+        let id = idStr.toInt() catch _ {
+            -1
+        }
+        let found = store.find(id)
+        if found == null {
+            var errObj: Map<string, JsonValue> = {}
+            errObj["error"] = json.stringVal("Task not found")
+            return HttpServerResponse.json(404, json.objectVal(errObj))
+        }
+        let task = found ?? ApiTask(0, "", false)
+        return HttpServerResponse.json(200, task.toJson())
+    })
+    router.post("/tasks", (req: HttpRequest) -> HttpServerResponse => {
+        let body = req.json() catch err {
+            var errObj: Map<string, JsonValue> = {}
+            errObj["error"] = json.stringVal("Invalid JSON: ${err}")
+            return HttpServerResponse.json(400, json.objectVal(errObj))
+        }
+        let titleNode = body.get("title")
+        let title = titleNode?.asString() ?? ""
+        if title.isEmpty {
+            var errObj: Map<string, JsonValue> = {}
+            errObj["error"] = json.stringVal("Missing 'title' field")
+            return HttpServerResponse.json(400, json.objectVal(errObj))
+        }
+        let created = store.add(title)
+        return HttpServerResponse.json(201, created.toJson())
+    })
+    router.delete("/tasks/:id", (req: HttpRequest) -> HttpServerResponse => {
+        let idStr = req.param("id") ?? ""
+        let id = idStr.toInt() catch _ {
+            -1
+        }
+        if !store.delete(id) {
+            var errObj: Map<string, JsonValue> = {}
+            errObj["error"] = json.stringVal("Task not found")
+            return HttpServerResponse.json(404, json.objectVal(errObj))
+        }
+        var okObj: Map<string, JsonValue> = {}
+        okObj["deleted"] = json.intVal(id)
+        return HttpServerResponse.json(200, json.objectVal(okObj))
+    })
+    return router
+}
+
+fn main() {
+    let portStr = env.get("PORT") ?? "8080"
+    let port = portStr.toInt() catch _ {
+        8080
+    }
+    let router = buildRouter()
+    let server = HttpServer.bind("127.0.0.1", port, router) catch err {
+        eprintln("Failed to bind port ${port}: ${err}")
+        return
+    }
+    println("Pace REST API listening on http://127.0.0.1:${port}")
+    println("Try in Postman or curl: GET http://127.0.0.1:${port}/tasks")
+    server.serve() catch err {
+        eprintln("Server error: ${err}")
+    }
+}

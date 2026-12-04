@@ -171,7 +171,8 @@ impl<'a> MirBuilder<'a> {
                         });
                         struct_name = name.to_string();
                     }
-                } else if let Some(expected) = &self.current_expected_ty
+                } else if !self.hir_to_local.contains_key(id)
+                    && let Some(expected) = &self.current_expected_ty
                     && let Ty::Struct(nid) | Ty::Class(nid) = expected
                 {
                     is_instantiation = true;

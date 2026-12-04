@@ -115,6 +115,7 @@ fn get_virtual_stdlib_module(name: &str) -> Option<&'static str> {
         "json" => Some(include_str!("../std/json.pace")),
         "datetime" => Some(include_str!("../std/datetime.pace")),
         "net" => Some(include_str!("../std/net.pace")),
+        "http" => Some(include_str!("../std/http.pace")),
         _ => None,
     }
 }
@@ -706,7 +707,7 @@ fn toolchain_cache_prefix() -> &'static str {
     TC_HASH.get_or_init(|| {
         let mut h = Sha256::new();
         h.update(runtime_hash_prefix().as_bytes());
-        for name in ["io", "math", "os", "env", "process", "time", "test", "json", "datetime", "net"] {
+        for name in ["io", "math", "os", "env", "process", "time", "test", "json", "datetime", "net", "http"] {
             if let Some(src) = get_virtual_stdlib_module(name) {
                 h.update(name.as_bytes());
                 h.update(src.len().to_le_bytes());

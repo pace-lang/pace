@@ -1,0 +1,74 @@
+import std.http
+import std.json as json
+import std.json show JsonValue
+
+async fn runServer(server: HttpServer) -> Future<Result<Unit, string>> {
+    return server.serveN(3)
+}
+
+async fn checkHttpClientAndServer() -> Future<Result<Unit, string>> {
+    var router = HttpRouter()
+    router.get("/hello", (req: HttpRequest) -> HttpServerResponse => {
+        let lang = req.queryParam("lang") ?? "world"
+        return HttpServerResponse.ok("hello ${lang}")
+    })
+    router.post("/users/:id", (req: HttpRequest) -> HttpServerResponse => {
+        let id = req.param("id") ?? ""
+        let bodyJson = req.json() catch _ {
+            return HttpServerResponse.text(400, "invalid json")
+        }
+        let nameNode = bodyJson.get("name")
+        let name = nameNode?.asString() ?? "anon"
+        var out: Map<string, JsonValue> = {}
+        out["id"] = json.stringVal(id)
+        out["name"] = json.stringVal(name)
+        out["role"] = json.stringVal(req.header("x-role") ?? "user")
+        return HttpServerResponse.json(201, json.objectVal(out))
+    })
+
+    let server = HttpServer.bind("127.0.0.1", 0, router)?
+    let port = server.localPort()?
+    let serverFut = runServer(server)
+
+    let r1 = Http.get("http://127.0.0.1:${port}/hello?lang=pace")?
+    assertEq<int>(r1.status, 200)
+    assertTrue(r1.isOk())
+    assertEq<string>(r1.body, "hello pace")
+
+    var postHeaders: Map<string, string> = {}
+    postHeaders["Content-Type"] = "application/json"
+    postHeaders["X-Role"] = "admin"
+    let r2 = Http.post("http://127.0.0.1:${port}/users/42", "{\"name\":\"ada\"}", postHeaders)?
+    assertEq<int>(r2.status, 201)
+    assertTrue(r2.isOk())
+    let parsed = r2.json()?
+    let pId = parsed.get("id")
+    let pName = parsed.get("name")
+    let pRole = parsed.get("role")
+    assertEq<string>(pId?.asString() ?? "", "42")
+    assertEq<string>(pName?.asString() ?? "", "ada")
+    assertEq<string>(pRole?.asString() ?? "", "admin")
+
+    let r3 = Http.get("http://127.0.0.1:${port}/missing")?
+    assertEq<int>(r3.status, 404)
+    assertFalse(r3.isOk())
+
+    let srvRes = await serverFut
+    server.close()
+    return srvRes
+}
+
+async fn main() -> Future<Unit> {
+    let e2eRes = await checkHttpClientAndServer()
+    group("std.http", () => {
+        test("HttpClient and HttpServer REST router", () => {
+            assertOk<Unit, string>(e2eRes)
+        })
+        test("invalid URLs return errors", () => {
+            assertErr<HttpResponse, string>(Http.get("https://example.com"))
+            assertErr<HttpResponse, string>(Http.get("ftp://example.com"))
+            assertErr<HttpResponse, string>(Http.get("http://"))
+        })
+    })
+    finishTests()
+}

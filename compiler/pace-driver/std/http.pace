@@ -1,0 +1,592 @@
+import std.json as json
+import std.json show JsonValue
+import std.net
+
+class HttpResponse {
+    status: int
+    statusText: string
+    headers: Map<string, string>
+    body: string
+
+    init(status: int, statusText: string, headers: Map<string, string>, body: string) {
+        self.status = status
+        self.statusText = statusText
+        self.headers = headers
+        self.body = body
+    }
+
+    fn isOk() -> bool {
+        return self.status >= 200 && self.status < 300
+    }
+
+    fn header(name: string) -> string? {
+        return self.headers.get(name.toLower())
+    }
+
+    fn json() -> Result<JsonValue, string> {
+        return json.parse(self.body)
+    }
+}
+
+class _ParsedUrl {
+    host: string
+    port: int
+    path: string
+
+    init(host: string, port: int, path: string) {
+        self.host = host
+        self.port = port
+        self.path = path
+    }
+}
+
+fn _parseHttpUrl(url: string) -> Result<_ParsedUrl, string> {
+    if url.startsWith("https://") {
+        return error("HTTPS is not supported without TLS")
+    }
+    if !url.startsWith("http://") {
+        return error("URL must start with http://")
+    }
+    let rest = url.slice(7, url.byteLen)
+    var slashIdx = rest.indexOf("/")
+    var queryIdx = rest.indexOf("?")
+    var authEnd = rest.byteLen
+    if slashIdx >= 0 && slashIdx < authEnd {
+        authEnd = slashIdx
+    }
+    if queryIdx >= 0 && queryIdx < authEnd {
+        authEnd = queryIdx
+    }
+    let authority = rest.slice(0, authEnd)
+    if authority.isEmpty {
+        return error("Missing host in URL: '${url}'")
+    }
+    var path = "/"
+    if authEnd < rest.byteLen {
+        let tail = rest.slice(authEnd, rest.byteLen)
+        if tail.startsWith("?") {
+            path = "/${tail}"
+        } else {
+            path = tail
+        }
+    }
+    let colonIdx = authority.lastIndexOf(":")
+    if colonIdx >= 0 {
+        let host = authority.slice(0, colonIdx)
+        let portStr = authority.slice(colonIdx + 1, authority.byteLen)
+        let port = portStr.toInt()?
+        if host.isEmpty || port <= 0 || port > 65535 {
+            return error("Invalid host or port in URL: '${url}'")
+        }
+        return ok(_ParsedUrl(host, port, path))
+    }
+    return ok(_ParsedUrl(authority, 80, path))
+}
+
+fn _parseHeaders(lines: List<string>, startIdx: int) -> Map<string, string> {
+    var headers: Map<string, string> = {}
+    var i = startIdx
+    while i < lines.len {
+        let line = lines[i].trim()
+        if !line.isEmpty {
+            let colon = line.indexOf(":")
+            if colon > 0 {
+                let k = line.slice(0, colon).trim().toLower()
+                let v = line.slice(colon + 1, line.byteLen).trim()
+                headers[k] = v
+            }
+        }
+        i = i + 1
+    }
+    return headers
+}
+
+fn _decodeChunkedBody(raw: string) -> string {
+    var sb = StringBuilder()
+    var pos = 0
+    let n = raw.byteLen
+    while pos < n {
+        let lineEnd = raw.slice(pos, n).indexOf("\r\n")
+        if lineEnd < 0 {
+            break
+        }
+        var sizeHex = raw.slice(pos, pos + lineEnd).trim()
+        let semi = sizeHex.indexOf(";")
+        if semi >= 0 {
+            sizeHex = sizeHex.slice(0, semi).trim()
+        }
+        var chunkSize = 0
+        var hi = 0
+        while hi < sizeHex.byteLen {
+            let b = sizeHex.byteAt(hi)
+            var d = -1
+            if b >= 48 && b <= 57 {
+                d = b - 48
+            } else if b >= 97 && b <= 102 {
+                d = b - 87
+            } else if b >= 65 && b <= 70 {
+                d = b - 55
+            }
+            if d < 0 {
+                break
+            }
+            chunkSize = chunkSize * 16 + d
+            hi = hi + 1
+        }
+        pos = pos + lineEnd + 2
+        if chunkSize == 0 {
+            break
+        }
+        let endPos = pos + chunkSize
+        if endPos <= n {
+            sb.append(raw.slice(pos, endPos))
+            pos = endPos + 2
+        } else {
+            sb.append(raw.slice(pos, n))
+            break
+        }
+    }
+    return sb.toString()
+}
+
+fn _readHttpMessage(stream: TcpStream, timeoutMs: int) -> Result<List<string>, string> {
+    var buf = StringBuilder()
+    var headerEnd = -1
+    var bodyStart = 0
+    while headerEnd < 0 {
+        let chunk = stream.recvTimeout(4096, timeoutMs)?
+        if chunk.byteLen == 0 {
+            break
+        }
+        buf.append(chunk)
+        let current = buf.toString()
+        let idx = current.indexOf("\r\n\r\n")
+        if idx >= 0 {
+            headerEnd = idx
+            bodyStart = idx + 4
+        }
+    }
+    let initial = buf.toString()
+    if headerEnd < 0 {
+        return error("Malformed HTTP message: missing header terminator")
+    }
+    let headStr = initial.slice(0, headerEnd)
+    let headLines = headStr.split("\r\n")
+    let headers = _parseHeaders(headLines, 1)
+    let te = headers.get("transfer-encoding") ?? ""
+    if te.toLower().contains("chunked") {
+        var bodyBuf = StringBuilder()
+        bodyBuf.append(initial.slice(bodyStart, initial.byteLen))
+        while !bodyBuf.toString().contains("0\r\n\r\n") {
+            let more = stream.recvTimeout(4096, timeoutMs) catch _ { "" }
+            if more.byteLen == 0 {
+                break
+            }
+            bodyBuf.append(more)
+        }
+        let decoded = _decodeChunkedBody(bodyBuf.toString())
+        return ok([headStr, decoded])
+    }
+    let clOpt = headers.get("content-length")
+    if clOpt != null {
+        let clStr = clOpt ?? "0"
+        let cl = clStr.toInt() catch _ { 0 }
+        var bodyBuf = StringBuilder()
+        bodyBuf.append(initial.slice(bodyStart, initial.byteLen))
+        while bodyBuf.toString().byteLen < cl {
+            let more = stream.recvTimeout(4096, timeoutMs)?
+            if more.byteLen == 0 {
+                break
+            }
+            bodyBuf.append(more)
+        }
+        let fullBody = bodyBuf.toString()
+        if fullBody.byteLen > cl {
+            return ok([headStr, fullBody.slice(0, cl)])
+        }
+        return ok([headStr, fullBody])
+    }
+    return ok([headStr, initial.slice(bodyStart, initial.byteLen)])
+}
+
+class Http {
+    static fn get(url: string) -> Result<HttpResponse, string> {
+        let empty: Map<string, string> = {}
+        return Http.request("GET", url, "", empty)
+    }
+
+    static fn getWithHeaders(url: string, headers: Map<string, string>) -> Result<HttpResponse, string> {
+        return Http.request("GET", url, "", headers)
+    }
+
+    static fn post(url: string, body: string, headers: Map<string, string>) -> Result<HttpResponse, string> {
+        return Http.request("POST", url, body, headers)
+    }
+
+    static fn request(
+        method: string,
+        url: string,
+        body: string,
+        headers: Map<string, string>
+    ) -> Result<HttpResponse, string> {
+        let parsed = _parseHttpUrl(url)?
+        let stream = TcpStream.connectTimeout(parsed.host, parsed.port, 10000)?
+
+        var reqSb = StringBuilder()
+        reqSb.append("${method} ${parsed.path} HTTP/1.1\r\n")
+        var hasHost = false
+        var hasConn = false
+        var hasLen = false
+        let keys = headers.keys()
+        for k in keys {
+            let lk = k.toLower()
+            if lk == "host" {
+                hasHost = true
+            }
+            if lk == "connection" {
+                hasConn = true
+            }
+            if lk == "content-length" {
+                hasLen = true
+            }
+            let v = headers.get(k) ?? ""
+            reqSb.append("${k}: ${v}\r\n")
+        }
+        if !hasHost {
+            if parsed.port == 80 {
+                reqSb.append("Host: ${parsed.host}\r\n")
+            } else {
+                reqSb.append("Host: ${parsed.host}:${parsed.port}\r\n")
+            }
+        }
+        if !hasConn {
+            reqSb.append("Connection: close\r\n")
+        }
+        if !hasLen && body.byteLen > 0 {
+            reqSb.append("Content-Length: ${body.byteLen}\r\n")
+        }
+        reqSb.append("\r\n")
+        if body.byteLen > 0 {
+            reqSb.append(body)
+        }
+
+        let sendRes = stream.sendAll(reqSb.toString())
+        if sendRes.isError() {
+            stream.close()
+            let _ = sendRes?
+        }
+
+        let msgRes = _readHttpMessage(stream, 10000)
+        stream.close()
+        let msg = msgRes?
+        let headLines = msg[0].split("\r\n")
+        if headLines.len == 0 {
+            return error("Empty HTTP response")
+        }
+        let statusLine = headLines[0]
+        let sp1 = statusLine.indexOf(" ")
+        if sp1 < 0 {
+            return error("Invalid HTTP status line: '${statusLine}'")
+        }
+        let afterVer = statusLine.slice(sp1 + 1, statusLine.byteLen)
+        let sp2 = afterVer.indexOf(" ")
+        var codeStr = afterVer
+        var statusText = ""
+        if sp2 >= 0 {
+            codeStr = afterVer.slice(0, sp2)
+            statusText = afterVer.slice(sp2 + 1, afterVer.byteLen).trim()
+        }
+        let status = codeStr.toInt()?
+        let respHeaders = _parseHeaders(headLines, 1)
+        return ok(HttpResponse(status, statusText, respHeaders, msg[1]))
+    }
+}
+
+class HttpRequest {
+    method: string
+    path: string
+    rawTarget: string
+    query: Map<string, string>
+    var params: Map<string, string>
+    headers: Map<string, string>
+    body: string
+
+    init(
+        method: string,
+        path: string,
+        rawTarget: string,
+        query: Map<string, string>,
+        params: Map<string, string>,
+        headers: Map<string, string>,
+        body: string
+    ) {
+        self.method = method
+        self.path = path
+        self.rawTarget = rawTarget
+        self.query = query
+        self.params = params
+        self.headers = headers
+        self.body = body
+    }
+
+    fn header(name: string) -> string? {
+        return self.headers.get(name.toLower())
+    }
+
+    fn param(name: string) -> string? {
+        return self.params.get(name)
+    }
+
+    fn queryParam(name: string) -> string? {
+        return self.query.get(name)
+    }
+
+    fn json() -> Result<JsonValue, string> {
+        return json.parse(self.body)
+    }
+}
+
+class HttpServerResponse {
+    var status: int
+    var headers: Map<string, string>
+    var body: string
+
+    init(status: int, headers: Map<string, string>, body: string) {
+        self.status = status
+        self.headers = headers
+        self.body = body
+    }
+
+    static fn ok(body: string) -> HttpServerResponse {
+        return HttpServerResponse.text(200, body)
+    }
+
+    static fn notFound(body: string) -> HttpServerResponse {
+        return HttpServerResponse.text(404, body)
+    }
+
+    static fn text(status: int, body: string) -> HttpServerResponse {
+        var h: Map<string, string> = {}
+        h["Content-Type"] = "text/plain; charset=utf-8"
+        return HttpServerResponse(status, h, body)
+    }
+
+    static fn json(status: int, val: JsonValue) -> HttpServerResponse {
+        var h: Map<string, string> = {}
+        h["Content-Type"] = "application/json; charset=utf-8"
+        return HttpServerResponse(status, h, val.stringify())
+    }
+
+    fn withHeader(k: string, v: string) -> HttpServerResponse {
+        self.headers[k] = v
+        return self
+    }
+}
+
+fn _statusReason(status: int) -> string {
+    if status == 200 {
+        return "OK"
+    }
+    if status == 201 {
+        return "Created"
+    }
+    if status == 204 {
+        return "No Content"
+    }
+    if status == 400 {
+        return "Bad Request"
+    }
+    if status == 404 {
+        return "Not Found"
+    }
+    if status == 500 {
+        return "Internal Server Error"
+    }
+    return "OK"
+}
+
+class _HttpRoute {
+    method: string
+    pattern: string
+    handler: (HttpRequest) -> HttpServerResponse
+
+    init(method: string, pattern: string, handler: (HttpRequest) -> HttpServerResponse) {
+        self.method = method
+        self.pattern = pattern
+        self.handler = handler
+    }
+}
+
+fn _matchRoutePath(pattern: string, path: string) -> Map<string, string>? {
+    let pSegs = pattern.split("/")
+    let aSegs = path.split("/")
+    if pSegs.len != aSegs.len {
+        return null
+    }
+    var params: Map<string, string> = {}
+    var i = 0
+    while i < pSegs.len {
+        let p = pSegs[i]
+        let a = aSegs[i]
+        if p.startsWith(":") {
+            let key = p.slice(1, p.byteLen)
+            params[key] = a
+        } else if p != a {
+            return null
+        }
+        i = i + 1
+    }
+    return params
+}
+
+class HttpRouter {
+    var routes: List<_HttpRoute>
+
+    init() {
+        self.routes = []
+    }
+
+    fn route(method: string, pattern: string, handler: (HttpRequest) -> HttpServerResponse) -> Unit {
+        self.routes.push(_HttpRoute(method.toUpper(), pattern, handler))
+    }
+
+    fn get(pattern: string, handler: (HttpRequest) -> HttpServerResponse) -> Unit {
+        self.route("GET", pattern, handler)
+    }
+
+    fn post(pattern: string, handler: (HttpRequest) -> HttpServerResponse) -> Unit {
+        self.route("POST", pattern, handler)
+    }
+
+    fn put(pattern: string, handler: (HttpRequest) -> HttpServerResponse) -> Unit {
+        self.route("PUT", pattern, handler)
+    }
+
+    fn delete(pattern: string, handler: (HttpRequest) -> HttpServerResponse) -> Unit {
+        self.route("DELETE", pattern, handler)
+    }
+
+    fn handle(req: HttpRequest) -> HttpServerResponse {
+        for r in self.routes {
+            if r.method == req.method {
+                let matched = _matchRoutePath(r.pattern, req.path)
+                if matched != null {
+                    req.params = matched ?? {}
+                    let h = r.handler
+                    let resp = h(req)
+                    return resp
+                }
+            }
+        }
+        return HttpServerResponse.notFound("Not Found")
+    }
+}
+
+fn _parseQuery(queryStr: string) -> Map<string, string> {
+    var q: Map<string, string> = {}
+    if queryStr.isEmpty {
+        return q
+    }
+    let pairs = queryStr.split("&")
+    for pair in pairs {
+        if !pair.isEmpty {
+            let eq = pair.indexOf("=")
+            if eq >= 0 {
+                q[pair.slice(0, eq)] = pair.slice(eq + 1, pair.byteLen)
+            } else {
+                q[pair] = ""
+            }
+        }
+    }
+    return q
+}
+
+class HttpServer {
+    listener: TcpListener
+    router: HttpRouter
+
+    init(listener: TcpListener, router: HttpRouter) {
+        self.listener = listener
+        self.router = router
+    }
+
+    static fn bind(host: string, port: int, router: HttpRouter) -> Result<HttpServer, string> {
+        let listener = TcpListener.bind(host, port)?
+        return ok(HttpServer(listener, router))
+    }
+
+    fn localPort() -> Result<int, string> {
+        let l = self.listener
+        return l.localPort()
+    }
+
+    fn serveOne(timeoutMs: int) -> Result<Unit, string> {
+        let l = self.listener
+        let client = l.acceptTimeout(timeoutMs)?
+        let msgRes = _readHttpMessage(client, 5000)
+        if msgRes.isError() {
+            let _ = client.sendAll("HTTP/1.1 400 Bad Request\r\nContent-Length: 11\r\nConnection: close\r\n\r\nBad Request")
+            client.close()
+            return ok()
+        }
+        let msg = msgRes catch _ { ["", ""] }
+        let headLines = msg[0].split("\r\n")
+        let reqLine = headLines[0]
+        let parts = reqLine.split(" ")
+        var method = "GET"
+        var target = "/"
+        if parts.len >= 2 {
+            method = parts[0].toUpper()
+            target = parts[1]
+        }
+        var path = target
+        var queryStr = ""
+        let qIdx = target.indexOf("?")
+        if qIdx >= 0 {
+            path = target.slice(0, qIdx)
+            queryStr = target.slice(qIdx + 1, target.byteLen)
+        }
+        let query = _parseQuery(queryStr)
+        let headers = _parseHeaders(headLines, 1)
+        let emptyParams: Map<string, string> = {}
+        let req = HttpRequest(method, path, target, query, emptyParams, headers, msg[1])
+        let router = self.router
+        let resp = router.handle(req)
+
+        var sb = StringBuilder()
+        sb.append("HTTP/1.1 ${resp.status} ${_statusReason(resp.status)}\r\n")
+        let rKeys = resp.headers.keys()
+        for k in rKeys {
+            let v = resp.headers.get(k) ?? ""
+            sb.append("${k}: ${v}\r\n")
+        }
+        sb.append("Content-Length: ${resp.body.byteLen}\r\n")
+        sb.append("Connection: close\r\n\r\n")
+        sb.append(resp.body)
+        let _ = client.sendAll(sb.toString())
+        client.close()
+        return ok()
+    }
+
+    fn serveN(count: int) -> Result<Unit, string> {
+        var i = 0
+        while i < count {
+            self.serveOne(-1)?
+            i = i + 1
+        }
+        return ok()
+    }
+
+    fn serve() -> Result<Unit, string> {
+        let l = self.listener
+        while !l.closed {
+            self.serveOne(-1)?
+        }
+        return ok()
+    }
+
+    fn close() -> Unit {
+        let l = self.listener
+        l.close()
+    }
+}
