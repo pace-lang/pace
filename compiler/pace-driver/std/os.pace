@@ -22,5 +22,28 @@ class OS {
     static fn pid() -> int {
         return pace_os_pid()
     }
+
+    static fn hostname() -> string {
+        return pace_os_hostname()
+    }
+
+    static fn isWindows() -> bool {
+        return pace_os_name() == "windows"
+    }
+
+    static fn isLinux() -> bool {
+        return pace_os_name() == "linux"
+    }
+
+    static fn isMacos() -> bool {
+        return pace_os_name() == "macos"
+    }
+
+    static fn eol() -> string {
+        if pace_os_name() == "windows" {
+            return "\r\n"
+        }
+        return "\n"
+    }
 }
 

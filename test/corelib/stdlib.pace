@@ -98,6 +98,25 @@ fn main() {
             assertEq<int>(max(10, 25), 25)
             assertTrue(isEven(4))
             assertTrue(isOdd(5))
+            assertEq<int>(absInt(-42), 42)
+            assertEq<int>(absInt(42), 42)
+            assertEq<int>(clamp(-5, 0, 10), 0)
+            assertEq<int>(clamp(15, 0, 10), 10)
+            assertEq<int>(clamp(5, 0, 10), 5)
+        })
+        test("extended float math and random", () => {
+            assertApproxEq(minFloat(1.5, 2.5), 1.5, 0.0001)
+            assertApproxEq(maxFloat(1.5, 2.5), 2.5, 0.0001)
+            assertApproxEq(clampFloat(-1.0, 0.0, 1.0), 0.0, 0.0001)
+            assertApproxEq(clampFloat(2.5, 0.0, 1.0), 1.0, 0.0001)
+            assertApproxEq(clampFloat(0.25, 0.0, 1.0), 0.25, 0.0001)
+            assertApproxEq(log(e()), 1.0, 0.0001)
+            assertApproxEq(exp(1.0), e(), 0.0001)
+            assertApproxEq(atan2(0.0, -1.0), pi(), 0.0001)
+            assertFalse(isNaN(1.0))
+            assertTrue(isNaN(sqrt(-1.0)))
+            let r = random()
+            assertTrue(r >= 0.0 && r < 1.0)
         })
     })
     group("os, env, process, time", () => {
@@ -107,6 +126,9 @@ fn main() {
             assertTrue(OS.tempDir().isNotEmpty)
             assertTrue(OS.cpus() >= 1)
             assertTrue(OS.pid() > 0)
+            assertTrue(OS.hostname().isNotEmpty)
+            assertTrue(OS.eol() == "\n" || OS.eol() == "\r\n")
+            assertTrue(OS.isLinux() || OS.isMacos() || OS.isWindows())
             let home = OS.homeDir()
             if home != null {
                 assertTrue((home ?? "").isNotEmpty)
@@ -166,6 +188,45 @@ fn main() {
             assertEq<string>(Path.ext("/tmp/a/b.txt"), ".txt")
             assertEq<string>(Path.ext("/tmp/a/.hidden"), "")
             assertOk<Unit, string>(checkFsOps())
+            assertErr<string, string>(File.readText("/tmp/pace_nonexistent_file_xyz_999.txt"))
+        })
+        test("Directory.makeAll, File.readLines, File.writeBytes, File.readBytes", () => {
+            let root = Path.join(OS.tempDir(), "pace_stdlib_nested_test")
+            let nested = Path.join(Path.join(root, "sub1"), "sub2")
+            assertOk<Unit, string>(Directory.makeAll(nested))
+            assertTrue(Directory.exists(nested))
+
+            let linesFile = Path.join(nested, "lines.txt")
+            assertOk<Unit, string>(File.writeText(linesFile, "one\ntwo\nthree"))
+            let linesRes = File.readLines(linesFile)
+            assertOk<List<string>, string>(linesRes)
+            let lines = linesRes catch err {
+                fail(err)
+                return
+            }
+            assertEq<int>(lines.len, 3)
+            assertEq<string>(lines[0], "one")
+            assertEq<string>(lines[2], "three")
+
+            let binFile = Path.join(nested, "data.bin")
+            assertOk<Unit, string>(File.writeBytes(binFile, [0, 65, 66, 255]))
+            let bytesRes = File.readBytes(binFile)
+            assertOk<List<int>, string>(bytesRes)
+            let bs = bytesRes catch err {
+                fail(err)
+                return
+            }
+            assertEq<int>(bs.len, 4)
+            assertEq<int>(bs[0], 0)
+            assertEq<int>(bs[1], 65)
+            assertEq<int>(bs[2], 66)
+            assertEq<int>(bs[3], 255)
+
+            let _ = File.remove(linesFile)
+            let _ = File.remove(binFile)
+            let _ = Directory.remove(nested)
+            let _ = Directory.remove(Path.join(root, "sub1"))
+            let _ = Directory.remove(root)
         })
     })
     finishTests()

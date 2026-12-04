@@ -46,6 +46,19 @@ class File {
     static fn size(path: string) -> Result<int, string> {
         return pace_file_size(path)
     }
+
+    static fn readLines(path: string) -> Result<List<string>, string> {
+        let text = pace_file_read_text(path)?
+        return ok(text.lines())
+    }
+
+    static fn readBytes(path: string) -> Result<List<int>, string> {
+        return pace_file_read_bytes(path)
+    }
+
+    static fn writeBytes(path: string, bytes: List<int>) -> Result<Unit, string> {
+        return pace_file_write_bytes(path, bytes)
+    }
 }
 
 class Directory {
@@ -55,6 +68,10 @@ class Directory {
 
     static fn make(path: string) -> Result<Unit, string> {
         return pace_dir_make(path)
+    }
+
+    static fn makeAll(path: string) -> Result<Unit, string> {
+        return pace_dir_make_all(path)
     }
 
     static fn list(path: string) -> Result<List<string>, string> {

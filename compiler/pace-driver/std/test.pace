@@ -95,6 +95,14 @@ fn assertContains(haystack: string, needle: string) -> Unit {
     }
 }
 
+fn assertApproxEq(actual: float, expected: float, tolerance: float) -> Unit {
+    pace_test_mark_used()
+    let diff = pace_math_abs(actual - expected)
+    if diff > tolerance {
+        recordPaceTestFailure("      Expected: $expected (±$tolerance), Actual: $actual")
+    }
+}
+
 fn finishTests() -> Unit {
     pace_test_mark_finished()
     if __paceTestAnyFailed {

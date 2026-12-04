@@ -173,6 +173,79 @@ static PaceResult pace_file_write_mode(struct PaceString* path, struct PaceStrin
     return (PaceResult){1, NULL, NULL};
 }
 
+PaceResult pace_file_read_bytes(struct PaceString* path) {
+    if (!path || !path->data) {
+        return (PaceResult){0, NULL, pace_string_new("Invalid path")};
+    }
+    struct stat st;
+    if (stat(path->data, &st) == 0 && S_ISDIR(st.st_mode)) {
+        return (PaceResult){0, NULL, pace_string_new(strerror(EISDIR))};
+    }
+    FILE* f = fopen(path->data, "rb");
+    if (!f) {
+        return (PaceResult){0, NULL, pace_string_new(strerror(errno))};
+    }
+    if (fseek(f, 0, SEEK_END) != 0) {
+        int err = errno;
+        fclose(f);
+        return (PaceResult){0, NULL, pace_string_new(strerror(err ? err : EINVAL))};
+    }
+    long sz = ftell(f);
+    if (sz < 0) {
+        int err = errno;
+        fclose(f);
+        return (PaceResult){0, NULL, pace_string_new(strerror(err ? err : EINVAL))};
+    }
+    fseek(f, 0, SEEK_SET);
+    size_t cap = sz > 4 ? (size_t)sz : 4;
+    PaceList* list = pace_list_new(cap, NULL);
+    if (sz > 0) {
+        unsigned char* buf = (unsigned char*)mi_malloc((size_t)sz);
+        if (!buf) {
+            fclose(f);
+            pace_release(list);
+            return (PaceResult){0, NULL, pace_string_new("Out of memory")};
+        }
+        size_t read_n = fread(buf, 1, (size_t)sz, f);
+        for (size_t i = 0; i < read_n; i++) {
+            pace_list_push(list, (void*)(intptr_t)buf[i]);
+        }
+        mi_free(buf);
+    }
+    fclose(f);
+    return (PaceResult){1, list, NULL};
+}
+
+PaceResult pace_file_write_bytes(struct PaceString* path, PaceList* bytes) {
+    if (!path || !path->data) {
+        return (PaceResult){0, NULL, pace_string_new("Invalid path")};
+    }
+    FILE* f = fopen(path->data, "wb");
+    if (!f) {
+        return (PaceResult){0, NULL, pace_string_new(strerror(errno))};
+    }
+    if (bytes) {
+        int64_t n = pace_list_len(bytes);
+        unsigned char chunk[4096];
+        int64_t idx = 0;
+        while (idx < n) {
+            size_t count = 0;
+            while (idx < n && count < sizeof(chunk)) {
+                intptr_t v = (intptr_t)pace_list_get(bytes, idx++);
+                chunk[count++] = (unsigned char)(v & 0xFF);
+            }
+            size_t written = fwrite(chunk, 1, count, f);
+            if (written != count) {
+                int err = errno;
+                fclose(f);
+                return (PaceResult){0, NULL, pace_string_new(strerror(err ? err : EIO))};
+            }
+        }
+    }
+    fclose(f);
+    return (PaceResult){1, NULL, NULL};
+}
+
 PaceResult pace_file_write_text(struct PaceString* path, struct PaceString* contents) {
     return pace_file_write_mode(path, contents, "wb");
 }
@@ -278,6 +351,56 @@ PaceResult pace_dir_make(struct PaceString* path) {
     if (rc != 0 && errno != EEXIST) {
         return (PaceResult){0, NULL, pace_string_new(strerror(errno))};
     }
+    return (PaceResult){1, NULL, NULL};
+}
+
+static int pace_mkdir_single(const char* p) {
+#ifdef _WIN32
+    int rc = _mkdir(p);
+#else
+    int rc = mkdir(p, 0755);
+#endif
+    if (rc == 0) return 0;
+    if (errno == EEXIST) {
+        struct stat st;
+        if (stat(p, &st) == 0 && S_ISDIR(st.st_mode)) {
+            return 0;
+        }
+        errno = ENOTDIR;
+    }
+    return -1;
+}
+
+PaceResult pace_dir_make_all(struct PaceString* path) {
+    if (!path || !path->data || path->length == 0) {
+        return (PaceResult){0, NULL, pace_string_new("Invalid path")};
+    }
+    char* buf = (char*)mi_malloc(path->length + 1);
+    if (!buf) {
+        return (PaceResult){0, NULL, pace_string_new("Out of memory")};
+    }
+    memcpy(buf, path->data, path->length + 1);
+    for (size_t i = 1; i < path->length; i++) {
+        if (buf[i] == '/' || buf[i] == '\\') {
+#ifdef _WIN32
+            if (i == 2 && buf[1] == ':') continue;
+#endif
+            char saved = buf[i];
+            buf[i] = '\0';
+            if (pace_mkdir_single(buf) != 0) {
+                int err = errno;
+                mi_free(buf);
+                return (PaceResult){0, NULL, pace_string_new(strerror(err))};
+            }
+            buf[i] = saved;
+        }
+    }
+    if (pace_mkdir_single(buf) != 0) {
+        int err = errno;
+        mi_free(buf);
+        return (PaceResult){0, NULL, pace_string_new(strerror(err))};
+    }
+    mi_free(buf);
     return (PaceResult){1, NULL, NULL};
 }
 
@@ -986,6 +1109,24 @@ int64_t pace_os_pid(void) {
 #endif
 }
 
+struct PaceString* pace_os_hostname(void) {
+#ifdef _WIN32
+    char buf[256];
+    DWORD sz = sizeof(buf);
+    if (GetComputerNameA(buf, &sz)) {
+        return pace_string_new(buf);
+    }
+    return pace_string_new("unknown");
+#else
+    char buf[256];
+    if (gethostname(buf, sizeof(buf)) == 0) {
+        buf[sizeof(buf) - 1] = '\0';
+        return pace_string_new(buf);
+    }
+    return pace_string_new("unknown");
+#endif
+}
+
 int64_t pace_time_now_ms(void) {
     struct timespec ts;
 #ifdef _WIN32
@@ -1035,6 +1176,26 @@ double pace_math_ceil(double x) { return ceil(x); }
 double pace_math_sin(double x) { return sin(x); }
 double pace_math_cos(double x) { return cos(x); }
 double pace_math_tan(double x) { return tan(x); }
+double pace_math_log(double x) { return log(x); }
+double pace_math_exp(double x) { return exp(x); }
+double pace_math_atan2(double y, double x) { return atan2(y, x); }
+int pace_math_is_nan(double x) { return isnan(x) ? 1 : 0; }
+
+static uint64_t g_pace_rng_state = 0;
+
+double pace_math_random(void) {
+    uint64_t x = g_pace_rng_state;
+    if (x == 0) {
+        x = (uint64_t)pace_time_monotonic_ms() ^ ((uint64_t)pace_os_pid() << 16) ^ 0x9e3779b97f4a7c15ULL;
+        if (x == 0) x = 0x9e3779b97f4a7c15ULL;
+    }
+    x ^= x >> 12;
+    x ^= x << 25;
+    x ^= x >> 27;
+    g_pace_rng_state = x;
+    uint64_t r = x * 0x2545F4914F6CDD1DULL;
+    return (double)(r >> 11) * (1.0 / 9007199254740992.0);
+}
 
 static int g_pace_test_used = 0;
 static int g_pace_test_finished = 0;

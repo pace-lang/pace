@@ -2294,9 +2294,9 @@ impl<'a> MirBuilder<'a> {
                     "pace_eprintln" | "pace_env_set" | "pace_env_remove" | "pace_time_sleep_ms"
                     | "pace_test_mark_used" | "pace_test_mark_finished" => Ty::Void,
                     "pace_process_exit" => Ty::Never,
-                    "pace_file_exists" | "pace_dir_exists" | "pace_env_has" => Ty::Bool,
+                    "pace_file_exists" | "pace_dir_exists" | "pace_env_has" | "pace_math_is_nan" => Ty::Bool,
                     "pace_time_now_ms" | "pace_time_monotonic_ms" | "pace_os_cpus" | "pace_os_pid" => Ty::Int,
-                    "pace_os_name" | "pace_os_arch" | "pace_os_temp_dir" | "pace_process_cwd"
+                    "pace_os_name" | "pace_os_arch" | "pace_os_temp_dir" | "pace_os_hostname" | "pace_process_cwd"
                     | "pace_path_join" | "pace_path_dirname" | "pace_path_basename" | "pace_path_ext" => Ty::String,
                     "pace_env_get" | "pace_os_home_dir" => Ty::Optional(Box::new(Ty::String)),
                     "pace_env_vars" => Ty::Map(Box::new(Ty::String), Box::new(Ty::String)),
@@ -2304,19 +2304,25 @@ impl<'a> MirBuilder<'a> {
                     "pace_read_line" | "pace_file_read_text" => {
                         Ty::Result(Box::new(Ty::String), Box::new(Ty::String))
                     }
+                    "pace_file_read_bytes" => {
+                        Ty::Result(Box::new(Ty::List(Box::new(Ty::Int))), Box::new(Ty::String))
+                    }
                     "pace_file_size" | "pace_process_exec" => {
                         Ty::Result(Box::new(Ty::Int), Box::new(Ty::String))
                     }
                     "pace_dir_list" | "pace_process_run_raw" | "pace_process_run_args" => {
                         Ty::Result(Box::new(Ty::List(Box::new(Ty::String))), Box::new(Ty::String))
                     }
-                    "pace_file_write_text" | "pace_file_append_text" | "pace_file_remove"
-                    | "pace_file_copy" | "pace_file_move" | "pace_dir_make" | "pace_dir_remove" => {
+                    "pace_file_write_text" | "pace_file_append_text" | "pace_file_write_bytes"
+                    | "pace_file_remove" | "pace_file_copy" | "pace_file_move"
+                    | "pace_dir_make" | "pace_dir_make_all" | "pace_dir_remove" => {
                         Ty::Result(Box::new(Ty::Void), Box::new(Ty::String))
                     }
                     "pace_math_sqrt" | "pace_math_pow" | "pace_math_abs"
                     | "pace_math_round" | "pace_math_floor" | "pace_math_ceil"
-                    | "pace_math_sin" | "pace_math_cos" | "pace_math_tan" => Ty::Float,
+                    | "pace_math_sin" | "pace_math_cos" | "pace_math_tan"
+                    | "pace_math_log" | "pace_math_exp" | "pace_math_atan2"
+                    | "pace_math_random" => Ty::Float,
                     _ => Ty::Int,
                 }
             } else if name == "ok" {

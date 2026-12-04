@@ -63,3 +63,64 @@ fn isEven(n: int) -> bool {
 fn isOdd(n: int) -> bool {
     return n % 2 != 0
 }
+
+fn absInt(x: int) -> int {
+    if x < 0 {
+        return -x
+    }
+    return x
+}
+
+fn minFloat(a: float, b: float) -> float {
+    if a < b {
+        return a
+    }
+    return b
+}
+
+fn maxFloat(a: float, b: float) -> float {
+    if a > b {
+        return a
+    }
+    return b
+}
+
+fn clamp(x: int, lo: int, hi: int) -> int {
+    if x < lo {
+        return lo
+    }
+    if x > hi {
+        return hi
+    }
+    return x
+}
+
+fn clampFloat(x: float, lo: float, hi: float) -> float {
+    if x < lo {
+        return lo
+    }
+    if x > hi {
+        return hi
+    }
+    return x
+}
+
+fn log(x: float) -> float {
+    return pace_math_log(x)
+}
+
+fn exp(x: float) -> float {
+    return pace_math_exp(x)
+}
+
+fn atan2(y: float, x: float) -> float {
+    return pace_math_atan2(y, x)
+}
+
+fn isNaN(x: float) -> bool {
+    return pace_math_is_nan(x)
+}
+
+fn random() -> float {
+    return pace_math_random()
+}
