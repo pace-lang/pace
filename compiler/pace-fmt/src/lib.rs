@@ -121,4 +121,11 @@ return x
         let expected = "@derive(Eq)\nstruct Box<T: Show + Eq> {\n    let v: T\n}\n\n@serializable\nclass Node {\n    let id: int\n}\n\n@isolated\nactor Worker {\n    var count: int = 0\n}\n\n@marker\ntrait Show {\n    fn show() -> string {\n    }\n}\n\n@repr\nenum Kind {\n    Empty\n    Val(x: int)\n}\n\nfn id<T: Show>(x: T) -> T {\n    return x\n}\n";
         assert_eq!(format_source(source), expected);
     }
+
+    #[test]
+    fn test_format_extern_fn_and_link() {
+        let source = "@link(\"m\")\nextern fn cos(x: float) -> float\n";
+        let formatted = format_source(source);
+        assert_eq!(formatted, source);
+    }
 }

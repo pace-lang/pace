@@ -124,6 +124,7 @@ impl Formatter {
                 body,
                 is_static,
                 is_async,
+                is_extern,
                 is_private,
                 annotations,
                 ..
@@ -137,6 +138,9 @@ impl Formatter {
                 }
                 if *is_async {
                     self.write("async ");
+                }
+                if *is_extern {
+                    self.write("extern ");
                 }
                 self.write("fn ");
                 self.write(&name.name);
@@ -157,9 +161,13 @@ impl Formatter {
                     self.write(" -> ");
                     self.format_type(rt);
                 }
-                self.write(" ");
-                self.format_block(body);
-                self.newline();
+                if *is_extern {
+                    self.newline();
+                } else {
+                    self.write(" ");
+                    self.format_block(body);
+                    self.newline();
+                }
             }
             Decl::Struct {
                 name,

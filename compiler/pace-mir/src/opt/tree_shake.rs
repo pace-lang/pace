@@ -261,6 +261,8 @@ mod tests {
         ));
 
         let mut prog = MirProgram {
+            extern_functions: vec![],
+            link_libs: vec![],
             functions: vec![main_fn, mk_fn("used_helper"), mk_fn("unused_helper")],
             main_body: MirBody {
                 blocks: vec![],
@@ -322,6 +324,8 @@ mod tests {
         };
 
         let mut prog = MirProgram {
+            extern_functions: vec![],
+            link_libs: vec![],
             functions: vec![main_fn],
             main_body: MirBody {
                 blocks: vec![],

@@ -32,6 +32,8 @@ mod tests {
         };
 
         let program = MirProgram {
+            extern_functions: vec![],
+            link_libs: vec![],
             functions: vec![],
             main_body: body,
             struct_defs: Default::default(),
@@ -124,6 +126,8 @@ mod tests {
         };
 
         let program = MirProgram {
+            extern_functions: vec![],
+            link_libs: vec![],
             functions: vec![deinit_fn],
             main_body: MirBody {
                 locals: vec![],
@@ -224,6 +228,8 @@ mod tests {
         };
 
         let program = MirProgram {
+            extern_functions: vec![],
+            link_libs: vec![],
             functions: vec![closure_fn],
             main_body,
             struct_defs: Default::default(),
@@ -272,6 +278,8 @@ mod tests {
         };
 
         let program = MirProgram {
+            extern_functions: vec![],
+            link_libs: vec![],
             functions: vec![],
             main_body,
             struct_defs: Default::default(),
@@ -339,6 +347,8 @@ mod tests {
         };
 
         let program = MirProgram {
+            extern_functions: vec![],
+            link_libs: vec![],
             functions: vec![],
             main_body,
             struct_defs: Default::default(),
@@ -392,6 +402,8 @@ mod tests {
         };
 
         let program = MirProgram {
+            extern_functions: vec![],
+            link_libs: vec![],
             functions: vec![],
             main_body,
             struct_defs: Default::default(),
@@ -490,6 +502,8 @@ mod tests {
         };
 
         let program = MirProgram {
+            extern_functions: vec![],
+            link_libs: vec![],
             functions: vec![async_float_fn, async_struct_fn],
             main_body,
             struct_defs,
@@ -561,6 +575,8 @@ mod tests {
         };
 
         let program = MirProgram {
+            extern_functions: vec![],
+            link_libs: vec![],
             functions: vec![],
             main_body,
             struct_defs: Default::default(),
@@ -609,6 +625,8 @@ mod tests {
         };
 
         let program = MirProgram {
+            extern_functions: vec![],
+            link_libs: vec![],
             functions: vec![],
             main_body,
             struct_defs: Default::default(),
@@ -656,6 +674,8 @@ mod tests {
         };
 
         let program = MirProgram {
+            extern_functions: vec![],
+            link_libs: vec![],
             functions: vec![],
             main_body,
             struct_defs: Default::default(),
@@ -671,5 +691,69 @@ mod tests {
 
         assert!(code.contains("pace_print_int_raw(_0)"));
         assert!(code.contains("pace_print_string((void*)_1)"));
+    }
+
+    #[test]
+    fn test_extern_fn_prototype_and_string_marshaling() {
+        use pace_hir::HirId;
+        use pace_mir::MirExternFunction;
+        use pace_ty::ResolvedField;
+        use std::collections::HashMap;
+
+        let struct_id = HirId(1);
+        let mut struct_defs = HashMap::new();
+        struct_defs.insert(
+            struct_id,
+            vec![ResolvedField {
+                name: "x".to_string(),
+                ty: Ty::Int,
+                is_mut: false,
+                is_private: false,
+            }],
+        );
+
+        let main_body = MirBody {
+            locals: vec![Ty::String, Ty::Struct(struct_id), Ty::Ptr, Ty::String],
+            blocks: vec![BasicBlock {
+                statements: vec![
+                    Statement::Assign(
+                        Lvalue::Local(Local(0)),
+                        Rvalue::Constant(Constant::String("hello".to_string())),
+                    ),
+                    Statement::Assign(
+                        Lvalue::Local(Local(3)),
+                        Rvalue::GlobalCall(
+                            "main_custom_c_fn".to_string(),
+                            vec![Local(0), Local(1), Local(2)],
+                        ),
+                    ),
+                ],
+                terminator: None,
+            }],
+        };
+
+        let program = MirProgram {
+            extern_functions: vec![MirExternFunction {
+                c_name: "custom_c_fn".to_string(),
+                mangled_name: "main_custom_c_fn".to_string(),
+                params: vec![Ty::String, Ty::Struct(struct_id), Ty::Ptr],
+                return_type: Ty::String,
+            }],
+            link_libs: vec!["custom".to_string()],
+            functions: vec![],
+            main_body,
+            struct_defs,
+            class_defs: Default::default(),
+            class_vtables: Default::default(),
+            enum_defs: Default::default(),
+            actor_defs: Default::default(),
+            global_vars: vec![],
+        };
+
+        let mut generator = CGenerator::new();
+        let code = generator.generate(&program);
+
+        assert!(code.contains("extern const char* custom_c_fn(const char*, struct pace_1, void*);"));
+        assert!(code.contains("pace_ffi_cstr_to_pace(custom_c_fn(pace_ffi_pace_to_cstr(_0), _1, (void*)_2))"));
     }
 }

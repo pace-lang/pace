@@ -254,6 +254,7 @@ impl LoweringContext {
                             annotations: vec![],
                             is_private: false,
                             is_async: false,
+                            is_extern: false,
                             span,
                         };
                         methods.push(synthetic_init);
@@ -273,6 +274,7 @@ impl LoweringContext {
                         annotations,
                         is_private: is_method_private,
                         is_async,
+                        ..
                     } = method
                     {
                         let mut new_params = Vec::new();
@@ -300,6 +302,7 @@ impl LoweringContext {
                             annotations,
                             is_private: is_method_private,
                             is_async,
+                            is_extern: false,
                         };
                         if let Some(lowered) = self.lower_decl(m_decl)? {
                             lowered_methods.push(lowered);
@@ -471,6 +474,7 @@ impl LoweringContext {
                             annotations: vec![],
                             is_private: false,
                             is_async: false,
+                            is_extern: false,
                             span,
                         };
                         methods.push(synthetic_init);
@@ -490,6 +494,7 @@ impl LoweringContext {
                         annotations,
                         is_private: is_method_private,
                         is_async,
+                        ..
                     } = method
                     {
                         let mut new_params = Vec::new();
@@ -517,6 +522,7 @@ impl LoweringContext {
                             annotations,
                             is_private: is_method_private,
                             is_async,
+                            is_extern: false,
                         };
                         if let Some(lowered) = self.lower_decl(m_decl)? {
                             lowered_methods.push(lowered);
@@ -647,6 +653,7 @@ impl LoweringContext {
                             annotations: vec![],
                             is_private: false,
                             is_async: false,
+                            is_extern: false,
                             span,
                         };
                         methods.push(synthetic_init);
@@ -666,6 +673,7 @@ impl LoweringContext {
                         annotations,
                         is_private: is_method_private,
                         is_async: _,
+                        ..
                     } = method
                     {
                         let mut new_params = Vec::new();
@@ -716,6 +724,7 @@ impl LoweringContext {
                             annotations,
                             is_private: is_method_private,
                             is_async: true, // Actor methods are ALWAYS implicitly async!
+                            is_extern: false,
                         };
                         if let Some(lowered) = self.lower_decl(m_decl)? {
                             lowered_methods.push(lowered);
@@ -767,6 +776,7 @@ impl LoweringContext {
                         annotations,
                         is_private: is_method_private,
                         is_async,
+                        ..
                     } = method
                     {
                         let mut new_params = Vec::new();
@@ -794,6 +804,7 @@ impl LoweringContext {
                             annotations,
                             is_private: is_method_private,
                             is_async,
+                            is_extern: false,
                         };
                         if let Some(lowered) = self.lower_decl(m_decl)? {
                             lowered_methods.push(lowered);
@@ -878,6 +889,7 @@ impl LoweringContext {
                 annotations,
                 is_private,
                 is_async,
+                is_extern,
             } => {
                 let id = self.generate_id();
                 self.name_spans.insert(id, name.span);
@@ -914,6 +926,7 @@ impl LoweringContext {
                     is_static,
                     is_private,
                     is_async,
+                    is_extern,
                     annotations: self.lower_annotations(annotations)?,
                     span,
                 }))

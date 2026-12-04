@@ -335,6 +335,16 @@ impl<'a> Parser<'a> {
             let mut decl = self.parse_fn_decl(is_private, true, start_span)?;
             Self::attach_annotations(&mut decl, annotations);
             Ok(decl)
+        } else if self.check(&TokenKind::Extern) {
+            let extern_tok = self.expect(TokenKind::Extern)?;
+            let eff_start = if is_private {
+                start_span
+            } else {
+                extern_tok.span
+            };
+            let mut decl = self.parse_fn_decl_inner(is_private, false, true, eff_start)?;
+            Self::attach_annotations(&mut decl, annotations);
+            Ok(decl)
         } else if self.check(&TokenKind::Fn) {
             let mut decl = self.parse_fn_decl(is_private, false, start_span)?;
             Self::attach_annotations(&mut decl, annotations);
@@ -387,6 +397,16 @@ impl<'a> Parser<'a> {
         &mut self,
         is_private: bool,
         is_async: bool,
+        start_span: pace_span::Span,
+    ) -> Result<Decl, Diagnostic> {
+        self.parse_fn_decl_inner(is_private, is_async, false, start_span)
+    }
+
+    pub(crate) fn parse_fn_decl_inner(
+        &mut self,
+        is_private: bool,
+        is_async: bool,
+        is_extern: bool,
         start_span: pace_span::Span,
     ) -> Result<Decl, Diagnostic> {
         let start_tok = self.expect(TokenKind::Fn)?;
@@ -453,7 +473,22 @@ impl<'a> Parser<'a> {
             return_type = Some(self.parse_type()?);
         }
 
-        let body = if self.check(&TokenKind::LBrace) {
+        let body = if is_extern {
+            if self.check(&TokenKind::LBrace) {
+                return Err(Diagnostic::error(
+                    "extern fn declarations cannot have a body",
+                )
+                .with_span(self.current_span()));
+            }
+            let sig_end = return_type
+                .as_ref()
+                .map(|t| t.span())
+                .unwrap_or(rparen_tok.span);
+            pace_ast::Block {
+                statements: vec![],
+                span: pace_span::Span::new(sig_end.file_id, sig_end.end, sig_end.end),
+            }
+        } else if self.check(&TokenKind::LBrace) {
             self.parse_block()?
         } else {
             let sig_end = return_type
@@ -476,8 +511,9 @@ impl<'a> Parser<'a> {
             is_static: false,
             is_private,
             is_async,
+            is_extern,
             annotations: Vec::new(),
-            span: if is_private || is_async {
+            span: if is_private || is_async || is_extern {
                 start_span.merge(end_span)
             } else {
                 start_tok.span.merge(end_span)

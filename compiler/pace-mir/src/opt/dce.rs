@@ -623,6 +623,8 @@ mod tests {
         };
 
         let mut prog = MirProgram {
+            extern_functions: vec![],
+            link_libs: vec![],
             functions: vec![closure_fn, main_fn],
             main_body: MirBody {
                 blocks: vec![],

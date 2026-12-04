@@ -14,6 +14,7 @@ pub struct CGenerator {
     class_defs: std::collections::HashMap<pace_hir::HirId, Vec<pace_ty::ResolvedField>>,
     closure_env_deinits: std::collections::HashSet<String>,
     string_pool: std::collections::HashMap<String, usize>,
+    extern_fns: std::collections::HashMap<String, pace_mir::MirExternFunction>,
 }
 
 impl Default for CGenerator {
@@ -30,6 +31,62 @@ impl CGenerator {
             class_defs: std::collections::HashMap::new(),
             closure_env_deinits: std::collections::HashSet::new(),
             string_pool: std::collections::HashMap::new(),
+            extern_fns: std::collections::HashMap::new(),
+        }
+    }
+
+    fn is_c_stdlib_symbol(name: &str) -> bool {
+        matches!(
+            name,
+            "puts"
+                | "putchar"
+                | "getchar"
+                | "printf"
+                | "strlen"
+                | "strcmp"
+                | "strncmp"
+                | "atoi"
+                | "atol"
+                | "atoll"
+                | "atof"
+                | "abs"
+                | "labs"
+                | "llabs"
+                | "exit"
+                | "abort"
+                | "getenv"
+                | "system"
+                | "malloc"
+                | "calloc"
+                | "realloc"
+                | "free"
+                | "sin"
+                | "cos"
+                | "tan"
+                | "asin"
+                | "acos"
+                | "atan"
+                | "atan2"
+                | "sinh"
+                | "cosh"
+                | "tanh"
+                | "exp"
+                | "log"
+                | "log10"
+                | "pow"
+                | "sqrt"
+                | "ceil"
+                | "floor"
+                | "round"
+                | "fabs"
+                | "fmod"
+        )
+    }
+
+    fn emit_ffi_c_type(&self, ty: &Ty) -> String {
+        match ty {
+            Ty::String => "const char*".to_string(),
+            other => self.emit_c_type(other),
         }
     }
 
@@ -79,6 +136,11 @@ impl CGenerator {
     pub fn generate(&mut self, program: &MirProgram) -> String {
         self.closure_env_deinits.clear();
         self.string_pool.clear();
+        self.extern_fns.clear();
+        for ext in &program.extern_functions {
+            self.extern_fns.insert(ext.mangled_name.clone(), ext.clone());
+            self.extern_fns.insert(ext.c_name.clone(), ext.clone());
+        }
         self.output.push_str("#include <stdio.h>\n");
         self.output.push_str("#include <stdlib.h>\n");
         self.output.push_str("#include <string.h>\n");
@@ -113,7 +175,9 @@ impl CGenerator {
         self.output.push_str("static inline void pace_list_insert_take(struct PaceList* l, long long i, void* p) { pace_list_insert(l, i, p); pace_release(p); }\n");
         self.output.push_str("static inline void pace_map_set_int_take(struct PaceMap* m, long long k, void* p) { pace_map_set_int(m, k, p); pace_release(p); }\n");
         self.output.push_str("static inline void pace_map_set_float_take(struct PaceMap* m, double k, void* p) { pace_map_set_float(m, k, p); pace_release(p); }\n");
-        self.output.push_str("static inline void pace_map_set_str_take(struct PaceMap* m, struct PaceString* k, void* p) { pace_map_set_str(m, k, p); pace_release(p); }\n\n");
+        self.output.push_str("static inline void pace_map_set_str_take(struct PaceMap* m, struct PaceString* k, void* p) { pace_map_set_str(m, k, p); pace_release(p); }\n");
+        self.output.push_str("static inline struct PaceString* pace_ffi_cstr_to_pace(const char* s) { return pace_string_new(s ? s : \"\"); }\n");
+        self.output.push_str("static inline const char* pace_ffi_pace_to_cstr(struct PaceString* s) { return (s && s->data) ? s->data : \"\"; }\n\n");
 
         for func in &program.functions {
             if let Some(env_layout) = &func.env_layout {
@@ -287,6 +351,30 @@ impl CGenerator {
             self.output.push_str(&format!("{} {};\n", c_ty, name));
         }
         self.output.push('\n');
+
+        // Forward declare extern FFI functions
+        if !program.extern_functions.is_empty() {
+            let mut emitted_externs = std::collections::HashSet::new();
+            for ext in &program.extern_functions {
+                if Self::is_c_stdlib_symbol(&ext.c_name) || !emitted_externs.insert(ext.c_name.clone()) {
+                    continue;
+                }
+                let ret_ty = self.emit_ffi_c_type(&ext.return_type);
+                self.output.push_str(&format!("extern {} {}(", ret_ty, ext.c_name));
+                if ext.params.is_empty() {
+                    self.output.push_str("void");
+                } else {
+                    for (i, p) in ext.params.iter().enumerate() {
+                        if i > 0 {
+                            self.output.push_str(", ");
+                        }
+                        self.output.push_str(&self.emit_ffi_c_type(p));
+                    }
+                }
+                self.output.push_str(");\n");
+            }
+            self.output.push('\n');
+        }
 
         // Forward declare functions
         for func in &program.functions {

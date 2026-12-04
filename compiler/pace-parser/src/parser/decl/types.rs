@@ -211,6 +211,7 @@ impl<'a> Parser<'a> {
                             is_static: false,
                             is_private: is_field_private,
                             is_async: false,
+                            is_extern: false,
                             annotations: member_annotations,
                             span: init_span_start.merge(body.span),
                         });
@@ -581,6 +582,7 @@ impl<'a> Parser<'a> {
                             is_static: false,
                             is_private: is_field_private,
                             is_async: false,
+                            is_extern: false,
                             annotations: member_annotations,
                             span: init_span_start.merge(body.span),
                         });
@@ -768,6 +770,7 @@ impl<'a> Parser<'a> {
                             is_static: false,
                             is_private: is_field_private,
                             is_async: false,
+                            is_extern: false,
                             annotations: member_annotations,
                             span: init_span_start.merge(body.span),
                         });

@@ -538,6 +538,7 @@ pub enum Decl {
         is_static: bool,
         is_private: bool,
         is_async: bool,
+        is_extern: bool,
         annotations: Vec<HirAnnotation>,
         span: Span,
     },

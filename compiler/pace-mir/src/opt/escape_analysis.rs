@@ -765,6 +765,8 @@ mod tests {
             }],
         );
         MirProgram {
+            extern_functions: vec![],
+            link_libs: vec![],
             functions,
             main_body,
             global_vars: vec![],
@@ -1011,6 +1013,8 @@ mod tests {
     #[test]
     fn test_elides_borrowed_list_get_retain_release() {
         let mut prog = MirProgram {
+            extern_functions: vec![],
+            link_libs: vec![],
             functions: vec![],
             main_body: MirBody {
                 locals: vec![

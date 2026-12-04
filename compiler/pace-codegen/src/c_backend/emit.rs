@@ -1020,18 +1020,42 @@ impl CGenerator {
                 self.output.push(')');
             }
             Rvalue::GlobalCall(name, args) => {
-                write!(&mut self.output, "{}(", name).unwrap();
-                for (i, arg) in args.iter().enumerate() {
-                    if i > 0 {
-                        write!(&mut self.output, ", ").unwrap();
+                if let Some(ext) = self.extern_fns.get(name).cloned() {
+                    let returns_str = ext.return_type == Ty::String;
+                    if returns_str {
+                        write!(&mut self.output, "pace_ffi_cstr_to_pace(").unwrap();
                     }
-                    if self.emit_c_type(&locals[arg.0 as usize]).contains("*") {
-                        write!(&mut self.output, "(void*)_{}", arg.0).unwrap();
-                    } else {
-                        write!(&mut self.output, "_{}", arg.0).unwrap();
+                    write!(&mut self.output, "{}(", ext.c_name).unwrap();
+                    for (i, arg) in args.iter().enumerate() {
+                        if i > 0 {
+                            write!(&mut self.output, ", ").unwrap();
+                        }
+                        if ext.params.get(i) == Some(&Ty::String) {
+                            write!(&mut self.output, "pace_ffi_pace_to_cstr(_{})", arg.0).unwrap();
+                        } else if self.emit_c_type(&locals[arg.0 as usize]).contains('*') {
+                            write!(&mut self.output, "(void*)_{}", arg.0).unwrap();
+                        } else {
+                            write!(&mut self.output, "_{}", arg.0).unwrap();
+                        }
                     }
+                    write!(&mut self.output, ")").unwrap();
+                    if returns_str {
+                        write!(&mut self.output, ")").unwrap();
+                    }
+                } else {
+                    write!(&mut self.output, "{}(", name).unwrap();
+                    for (i, arg) in args.iter().enumerate() {
+                        if i > 0 {
+                            write!(&mut self.output, ", ").unwrap();
+                        }
+                        if self.emit_c_type(&locals[arg.0 as usize]).contains("*") {
+                            write!(&mut self.output, "(void*)_{}", arg.0).unwrap();
+                        } else {
+                            write!(&mut self.output, "_{}", arg.0).unwrap();
+                        }
+                    }
+                    write!(&mut self.output, ")").unwrap();
                 }
-                write!(&mut self.output, ")").unwrap();
             }
             Rvalue::VirtualCall(idx, obj_local, args) => {
                 write!(

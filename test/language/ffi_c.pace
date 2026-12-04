@@ -1,0 +1,19 @@
+@link("m")
+extern fn cos(x: float) -> float
+
+extern fn fabs(x: float) -> float
+
+extern fn strlen(s: string) -> int
+
+extern fn atoi(s: string) -> int
+
+extern fn getenv(name: string) -> string
+
+fn main() {
+    assert(cos(0.0) == 1.0)
+    assert(fabs(-3.5) == 3.5)
+    assert(strlen("hello pace") == 10)
+    assert(atoi("42") == 42)
+    let missing = getenv("PACE_NONEXISTENT_FFI_ENV_VAR_12345")
+    assert(missing == "")
+}

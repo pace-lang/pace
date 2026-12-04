@@ -1374,5 +1374,74 @@ fn main() {}
             .is_ok()
         );
     }
+
+    #[test]
+    fn test_extern_fn_and_link_validation() {
+        let check = |src: &str| {
+            let lexer = Lexer::new(src, pace_span::FileId::DUMMY);
+            let mut parser = Parser::new(lexer);
+            let (ast, parse_diags, _) = parser.parse_program();
+            assert!(parse_diags.is_empty(), "Parse errors: {:?}", parse_diags);
+            let mut modules = std::collections::HashMap::new();
+            modules.insert(
+                pace_span::intern("main"),
+                pace_ast::Module {
+                    name: pace_span::intern("main"),
+                    file_id: pace_span::FileId::DUMMY,
+                    declarations: ast,
+                    comments: vec![],
+                },
+            );
+            let program = pace_ast::Program {
+                modules,
+                module_order: vec![pace_span::intern("main")],
+                span: pace_span::Span::DUMMY,
+            };
+            let mut lowerer = LoweringContext::new();
+            let hir = lowerer.lower_program(program).unwrap();
+            let mut tc = TypeChecker::new();
+            tc.check_program(&hir)
+        };
+
+        // Valid FFI types: int, float, bool, string, Ptr, FFI-safe struct, Unit return
+        assert!(
+            check(
+                r#"
+struct Point {
+    let x: float
+    let y: float
+}
+
+@link("m")
+extern fn c_hypot(p: Point) -> float
+
+@link("sqlite3")
+extern fn sqlite3_open(filename: string, db: Ptr) -> int
+
+extern fn c_log(msg: string, flag: bool)
+
+fn main() {
+    let p = Point(x: 3.0, y: 4.0)
+    let _d = c_hypot(p)
+    c_log("hi", true)
+}
+"#
+            )
+            .is_ok()
+        );
+
+        // Reject non-FFI-safe parameter/return types
+        assert!(check("extern fn bad_list(xs: List<int>) -> int\nfn main() {}").is_err());
+        assert!(check("extern fn bad_opt(x: int?) -> int\nfn main() {}").is_err());
+        assert!(check("class Obj { let a: int = 1 }\nextern fn bad_cls(o: Obj)\nfn main() {}").is_err());
+        assert!(check("extern fn bad_void_param(v: Unit)\nfn main() {}").is_err());
+        assert!(check("extern fn bad_generic<T>(x: T) -> T\nfn main() {}").is_err());
+
+        // Reject invalid @link annotations
+        assert!(check("@link\nextern fn bad_link1()\nfn main() {}").is_err());
+        assert!(check("@link(123)\nextern fn bad_link2()\nfn main() {}").is_err());
+        assert!(check("@link(\"\")\nextern fn bad_link3()\nfn main() {}").is_err());
+        assert!(check("@link(lib: \"m\")\nextern fn bad_link4()\nfn main() {}").is_err());
+    }
 }
 

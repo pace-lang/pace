@@ -1,0 +1,5 @@
+// expect-error: not FFI-safe
+extern fn bad_ffi(items: List<int>) -> int
+
+fn main() {
+}

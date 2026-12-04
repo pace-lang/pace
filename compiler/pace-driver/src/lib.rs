@@ -930,6 +930,7 @@ fn build_c_compile_command(
     runtime_dir: &Path,
     release: bool,
     is_windows: bool,
+    link_libs: &[String],
 ) -> Command {
     let mut cmd = Command::new(compiler);
     match kind {
@@ -950,6 +951,14 @@ fn build_c_compile_command(
                 .arg("kernel32.lib")
                 .arg("advapi32.lib")
                 .arg("bcrypt.lib");
+            for lib in link_libs {
+                let lib_arg = if lib.ends_with(".lib") {
+                    lib.clone()
+                } else {
+                    format!("{}.lib", lib)
+                };
+                cmd.arg(lib_arg);
+            }
         }
         CompilerKind::GnuLike => {
             if release {
@@ -971,6 +980,9 @@ fn build_c_compile_command(
                 .arg("-lpace_rt");
             if !is_windows {
                 cmd.arg("-lpthread").arg("-lm");
+            }
+            for lib in link_libs {
+                cmd.arg(format!("-l{}", lib));
             }
             cmd.arg("-o").arg(bin_file);
         }
@@ -1209,6 +1221,7 @@ pub fn compile_and_capture(opts: CompileOptions) -> Result<String, String> {
         runtime_dir,
         opts.release,
         cfg!(windows),
+        &mir.link_libs,
     );
     let status = c_cmd
         .status()
@@ -1626,6 +1639,7 @@ mod tests {
         let rt_dir = base.join("rt");
         let c_file = base.join("out/app.c");
         let msvc_bin = base.join("out/app.exe");
+        let msvc_links = vec!["sqlite3".to_string()];
         let msvc_cmd = build_c_compile_command(
             &msvc_path,
             CompilerKind::Msvc,
@@ -1634,6 +1648,7 @@ mod tests {
             &rt_dir,
             true,
             true,
+            &msvc_links,
         );
         let msvc_args: Vec<String> = msvc_cmd
             .get_args()
@@ -1643,9 +1658,11 @@ mod tests {
         assert!(msvc_args.contains(&"/O2".to_string()));
         assert!(msvc_args.iter().any(|a| a.starts_with("/Fo:") && a.ends_with("app.obj")));
         assert!(msvc_args.iter().any(|a| a.starts_with("/Fe:") && a.ends_with("app.exe")));
+        assert!(msvc_args.contains(&"sqlite3.lib".to_string()));
         assert!(!msvc_args.contains(&"-lpthread".to_string()));
 
         let unix_bin = base.join("out/app");
+        let gnu_links = vec!["sqlite3".to_string()];
         let gnu_cmd = build_c_compile_command(
             &cc_path,
             CompilerKind::GnuLike,
@@ -1654,6 +1671,7 @@ mod tests {
             &rt_dir,
             false,
             false,
+            &gnu_links,
         );
         let gnu_args: Vec<String> = gnu_cmd
             .get_args()
@@ -1663,6 +1681,7 @@ mod tests {
         assert!(gnu_args.contains(&"-pipe".to_string()));
         assert!(gnu_args.contains(&"-lpthread".to_string()));
         assert!(gnu_args.contains(&"-lm".to_string()));
+        assert!(gnu_args.contains(&"-lsqlite3".to_string()));
 
         let gnu_rel_cmd = build_c_compile_command(
             &cc_path,
@@ -1672,6 +1691,7 @@ mod tests {
             &rt_dir,
             true,
             false,
+            &[],
         );
         let gnu_rel_args: Vec<String> = gnu_rel_cmd
             .get_args()

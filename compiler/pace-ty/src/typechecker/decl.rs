@@ -22,7 +22,77 @@ impl TypeChecker {
                 .is_some_and(|m| self.display_names.contains_key(m))
     }
 
+    fn validate_link_annotations(&mut self, decl: &Decl) -> Result<(), String> {
+        for annot in decl.annotations() {
+            if annot.name.as_str() != "link" {
+                continue;
+            }
+            let Some(args) = &annot.args else {
+                let msg = "@link requires at least one library name string (e.g., @link(\"sqlite3\"))".to_string();
+                self.reporter.report(Diagnostic::error(msg.clone()).with_span(annot.span));
+                return Err(msg);
+            };
+            if args.is_empty() {
+                let msg = "@link requires at least one library name string (e.g., @link(\"sqlite3\"))".to_string();
+                self.reporter.report(Diagnostic::error(msg.clone()).with_span(annot.span));
+                return Err(msg);
+            }
+            for arg in args {
+                if arg.label.is_some() {
+                    let msg = "@link arguments cannot be labeled".to_string();
+                    self.reporter.report(Diagnostic::error(msg.clone()).with_span(annot.span));
+                    return Err(msg);
+                }
+                match &arg.expr {
+                    Expr::StringLiteral(s, _) if !s.trim_matches('"').trim().is_empty() => {}
+                    _ => {
+                        let msg = "@link arguments must be non-empty string literals".to_string();
+                        self.reporter.report(Diagnostic::error(msg.clone()).with_span(arg.expr.span()));
+                        return Err(msg);
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn validate_ffi_type(
+        &mut self,
+        ty: &Ty,
+        is_return: bool,
+        span: pace_span::Span,
+        visiting: &mut std::collections::HashSet<HirId>,
+    ) -> Result<(), String> {
+        match ty {
+            Ty::Int | Ty::Float | Ty::Bool | Ty::String | Ty::Ptr => Ok(()),
+            Ty::Void if is_return => Ok(()),
+            Ty::Struct(id) => {
+                if !visiting.insert(*id) {
+                    return Ok(());
+                }
+                let fields = self.struct_defs.get(id).cloned().unwrap_or_default();
+                for f in fields {
+                    self.validate_ffi_type(&f.ty, false, span, visiting)?;
+                }
+                visiting.remove(id);
+                Ok(())
+            }
+            other => {
+                let kind = if is_return { "return" } else { "parameter" };
+                let msg = format!(
+                    "Type '{}' is not FFI-safe as an extern fn {} type (allowed: int, float, bool, string, Ptr, FFI-safe struct{})",
+                    self.display_ty(other),
+                    kind,
+                    if is_return { ", Unit" } else { "" }
+                );
+                self.reporter.report(Diagnostic::error(msg.clone()).with_span(span));
+                Err(msg)
+            }
+        }
+    }
+
     pub fn check_decl(&mut self, decl: &Decl) -> Result<(), String> {
+        self.validate_link_annotations(decl)?;
         match decl {
             &pace_hir::Decl::Import { .. } => Ok(()),
             Decl::Let {
@@ -327,8 +397,37 @@ impl TypeChecker {
                 span,
                 is_static,
                 is_async,
+                is_extern,
                 ..
             } => {
+                if *is_extern {
+                    if generic_params.is_some() {
+                        let msg = format!("extern fn '{}' cannot have generic type parameters", name);
+                        self.reporter.report(Diagnostic::error(msg.clone()).with_span(*span));
+                        return Err(msg);
+                    }
+                    if *is_async {
+                        let msg = format!("extern fn '{}' cannot be async", name);
+                        self.reporter.report(Diagnostic::error(msg.clone()).with_span(*span));
+                        return Err(msg);
+                    }
+                    let mut visiting = std::collections::HashSet::new();
+                    for (_, _, pty) in params {
+                        let ty = self.resolve_type(pty)?;
+                        self.validate_ffi_type(&ty, false, *span, &mut visiting)?;
+                    }
+                    let ret_ty = if let Some(rty) = &return_type {
+                        self.resolve_type(rty)?
+                    } else {
+                        Ty::Void
+                    };
+                    self.validate_ffi_type(&ret_ty, true, *span, &mut visiting)?;
+                    let name_span = self.name_spans.get(id).copied().unwrap_or(*span);
+                    self.declared_bindings
+                        .push((*id, name.to_string(), name_span));
+                    self.initialized_bindings.insert(*id);
+                    return Ok(());
+                }
                 if generic_params.is_some() {
                     self.generic_templates
                         .insert(name.to_string(), decl.clone());

@@ -114,6 +114,7 @@ impl TypeChecker {
                 "Float" | "float" => Ok(Ty::Float),
                 "String" | "string" => Ok(Ty::String),
                 "StringBuilder" => Ok(Ty::StringBuilder),
+                "Ptr" => Ok(Ty::Ptr),
                 "Bool" | "bool" => Ok(Ty::Bool),
                 "Unit" | "Void" | "void" => Ok(Ty::Void),
                 "Never" => Ok(Ty::Never),
@@ -238,6 +239,7 @@ impl TypeChecker {
                     "Float" | "float" => Ok(Ty::Float),
                     "String" | "string" => Ok(Ty::String),
                 "StringBuilder" => Ok(Ty::StringBuilder),
+                    "Ptr" => Ok(Ty::Ptr),
                     "Bool" | "bool" => Ok(Ty::Bool),
                     "Unit" | "Void" | "void" => Ok(Ty::Void),
                     "Never" => Ok(Ty::Never),
@@ -358,6 +360,7 @@ impl TypeChecker {
             Ty::Map(k, v) => format!("Map<{}, {}>", self.display_ty(k), self.display_ty(v)),
             Ty::Set(inner) => format!("Set<{}>", self.display_ty(inner)),
             Ty::StringBuilder => "StringBuilder".to_string(),
+            Ty::Ptr => "Ptr".to_string(),
             Ty::Function(args, ret) => {
                 let args_str = args
                     .iter()

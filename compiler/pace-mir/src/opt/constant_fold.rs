@@ -499,6 +499,8 @@ mod tests {
     fn test_folds_use_unary_float_string_algebraic_and_cross_block() {
         use crate::mir::{BasicBlockId, MirFunction};
         let mut prog = MirProgram {
+            extern_functions: vec![],
+            link_libs: vec![],
             functions: vec![MirFunction {
                 name: "f".to_string(),
                 params: vec![Local(0), Local(1)],

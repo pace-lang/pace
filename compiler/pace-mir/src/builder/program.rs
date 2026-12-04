@@ -40,6 +40,54 @@ impl<'a> MirBuilder<'a> {
         }
 
         let mut functions = Vec::new();
+        let mut extern_functions = Vec::new();
+        let mut link_libs = Vec::new();
+        let mut seen_links = std::collections::HashSet::new();
+        for decl in declarations.iter().chain(tc.instantiated_generics.iter()) {
+            for annot in decl.annotations() {
+                if annot.name.as_str() == "link"
+                    && let Some(args) = &annot.args
+                {
+                    for arg in args {
+                        if let pace_hir::Expr::StringLiteral(s, _) = &arg.expr {
+                            let lib = s.trim_matches('"').trim().to_string();
+                            if !lib.is_empty() && seen_links.insert(lib.clone()) {
+                                link_libs.push(lib);
+                            }
+                        }
+                    }
+                }
+            }
+            if let pace_hir::Decl::Function {
+                id,
+                name,
+                params,
+                return_type,
+                is_extern: true,
+                ..
+            } = decl
+            {
+                let mangled_name = tc
+                    .resolved_global_names
+                    .get(id)
+                    .cloned()
+                    .unwrap_or_else(|| name.to_string());
+                let param_tys: Vec<Ty> = params
+                    .iter()
+                    .map(|(_, _, pty)| tc_get_type(tc, pty).unwrap_or(Ty::Int))
+                    .collect();
+                let ret_ty = return_type
+                    .as_ref()
+                    .and_then(|rty| tc_get_type(tc, rty))
+                    .unwrap_or(Ty::Void);
+                extern_functions.push(MirExternFunction {
+                    c_name: name.to_string(),
+                    mangled_name,
+                    params: param_tys,
+                    return_type: ret_ty,
+                });
+            }
+        }
         let mut global_vars = Vec::new();
         let mut main_builder = MirBuilder::new(
             global_fns.clone(),
@@ -246,10 +294,11 @@ impl<'a> MirBuilder<'a> {
                     body,
                     generic_params,
                     is_async,
+                    is_extern,
                     annotations,
                     ..
                 } => {
-                    if generic_params.is_some() {
+                    if generic_params.is_some() || *is_extern {
                         continue;
                     }
                     let fn_is_inline = annotations.iter().any(|a| a.name.as_str() == "inline");
@@ -426,6 +475,8 @@ impl<'a> MirBuilder<'a> {
 
         MirProgram {
             functions,
+            extern_functions,
+            link_libs,
             main_body: main_builder.finish(&[], &Ty::Void),
             struct_defs: tc.struct_defs.clone(),
             class_defs: tc.class_defs.clone(),

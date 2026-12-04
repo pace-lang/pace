@@ -1044,6 +1044,7 @@ fn ty_to_ast_type(
         Ty::Void => Some(named("Unit")),
         Ty::Never => Some(named("Never")),
         Ty::StringBuilder => Some(named("StringBuilder")),
+        Ty::Ptr => Some(named("Ptr")),
         Ty::Optional(inner) => Some(pace_ast::Type::Optional(
             Box::new(ty_to_ast_type(inner, named_types, span)?),
             span,

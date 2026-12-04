@@ -147,7 +147,7 @@ impl CGenerator {
                     inner_c
                 }
             }
-            Ty::Future(_) => "void*".to_string(),
+            Ty::Future(_) | Ty::Ptr => "void*".to_string(),
             Ty::Result(_, _) => "PaceResult".to_string(),
             Ty::List(_) => "struct PaceList*".to_string(),
             Ty::Map(_, _) => "struct PaceMap*".to_string(),
@@ -178,7 +178,7 @@ impl CGenerator {
                     default_val
                 }
             }
-            Ty::Future(_) => "NULL".to_string(),
+            Ty::Future(_) | Ty::Ptr => "NULL".to_string(),
             Ty::Result(_, _) => "{0, NULL, NULL}".to_string(),
             Ty::Void | Ty::Never => "".to_string(),
         }

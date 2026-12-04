@@ -369,4 +369,43 @@ fn main() {
         assert!(diags.is_empty(), "Unexpected parse errors: {:?}", diags);
         assert_eq!(decls.len(), 1);
     }
+
+    #[test]
+    fn test_parse_extern_fn_and_link() {
+        let source = r#"
+@link("sqlite3")
+extern fn sqlite3_open(filename: string, db: Ptr) -> int
+extern fn c_noop()
+"#;
+        let lexer = Lexer::new(source, pace_span::FileId::DUMMY);
+        let mut parser = Parser::new(lexer);
+        let (decls, diags, _) = parser.parse_program();
+        assert!(diags.is_empty(), "Unexpected parse errors: {:?}", diags);
+        assert_eq!(decls.len(), 2);
+
+        match &decls[0] {
+            Decl::Function {
+                name,
+                is_extern,
+                annotations,
+                params,
+                return_type,
+                ..
+            } => {
+                assert_eq!(name.name, "sqlite3_open");
+                assert!(*is_extern);
+                assert_eq!(annotations.len(), 1);
+                assert_eq!(annotations[0].name.name, "link");
+                assert_eq!(params.len(), 2);
+                assert!(return_type.is_some());
+            }
+            _ => panic!("Expected Function"),
+        }
+
+        // extern fn with a body must be rejected
+        let bad = "extern fn bad() -> int { return 0 }";
+        let mut bad_parser = Parser::new(Lexer::new(bad, pace_span::FileId::DUMMY));
+        let (_, bad_diags, _) = bad_parser.parse_program();
+        assert!(!bad_diags.is_empty());
+    }
 }

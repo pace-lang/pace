@@ -102,10 +102,20 @@ pub struct MirFunction {
     pub body: MirBody,
 }
 
+#[derive(Debug, Clone, PartialEq)]
+pub struct MirExternFunction {
+    pub c_name: String,
+    pub mangled_name: String,
+    pub params: Vec<Ty>,
+    pub return_type: Ty,
+}
+
 /// Represents the entire Middle Intermediate Representation (MIR) of the program, optimized for control-flow analysis and lowering.
 #[derive(Debug, Clone, PartialEq)]
 pub struct MirProgram {
     pub functions: Vec<MirFunction>,
+    pub extern_functions: Vec<MirExternFunction>,
+    pub link_libs: Vec<String>,
     pub main_body: MirBody,
     pub struct_defs: std::collections::HashMap<pace_hir::HirId, Vec<pace_ty::ResolvedField>>,
     pub class_defs: std::collections::HashMap<pace_hir::HirId, Vec<pace_ty::ResolvedField>>,

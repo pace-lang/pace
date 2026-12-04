@@ -17,6 +17,7 @@ pub(super) fn resolve_ast_type(
             "Float" | "float" => Some(Ty::Float),
             "String" | "string" => Some(Ty::String),
             "StringBuilder" => Some(Ty::StringBuilder),
+            "Ptr" => Some(Ty::Ptr),
             "Bool" | "bool" => Some(Ty::Bool),
             "Unit" | "Void" | "void" => Some(Ty::Void),
             "Never" => Some(Ty::Never),
