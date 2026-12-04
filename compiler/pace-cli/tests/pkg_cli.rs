@@ -176,12 +176,12 @@ fn test_cli_run_args_build_file_and_cc_override() {
 
     fs::write(
         app_dir.join("src/main.pace"),
-        "import process\nfn main() {\n    for a in args() {\n        println(a)\n    }\n}\n",
+        "import std.process\nfn main() {\n    for a in args() {\n        println(a)\n    }\n}\n",
     )
     .unwrap();
     fs::write(
         app_dir.join("src/extra.pace"),
-        "import my_lib\nimport process\nfn main() {\n    println(add(20, 22))\n    for a in args() {\n        println(a)\n    }\n}\n",
+        "import my_lib\nimport std.process\nfn main() {\n    println(add(20, 22))\n    for a in args() {\n        println(a)\n    }\n}\n",
     )
     .unwrap();
 

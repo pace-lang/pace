@@ -64,6 +64,9 @@ pub struct Package {
 }
 
 pub fn validate_package_name(name: &str) -> Result<(), String> {
+    if name == "std" {
+        return Err("Package name 'std' is reserved for the Pace standard library".into());
+    }
     if name.len() < 2 || name.len() > 64 {
         return Err("Package name must be between 2 and 64 characters long".into());
     }
@@ -360,6 +363,9 @@ mod tests {
         let path = dir.join("pace.toml");
 
         fs::write(&path, "[package]\nname = \"x\"\nversion = \"0.1.0\"\n\n[environment]\nsdk = \">=0.6.0\"\n").unwrap();
+        assert!(parse_manifest(&path).is_err());
+
+        fs::write(&path, "[package]\nname = \"std\"\nversion = \"0.1.0\"\n\n[environment]\nsdk = \">=0.6.0\"\n").unwrap();
         assert!(parse_manifest(&path).is_err());
 
         fs::write(&path, "[package]\nname = \"valid_pkg\"\nversion = \"not-semver\"\n\n[environment]\nsdk = \">=0.6.0\"\n").unwrap();

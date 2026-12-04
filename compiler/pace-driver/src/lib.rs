@@ -212,16 +212,27 @@ fn parse_file_and_imports(
     let mut injected_auto_test = false;
     if virtual_name.is_none() && is_in_test_dir(file_path) {
         let already_imports_test = ast.iter().any(|d| {
-            matches!(d, pace_ast::Decl::Import { path, .. } if path.len() == 1 && path[0].name == "test")
+            matches!(
+                d,
+                pace_ast::Decl::Import { path, .. }
+                    if (path.len() == 2 && path[0].name == "std" && path[1].name == "test")
+                        || (path.len() == 1 && path[0].name == "test")
+            )
         });
         if !already_imports_test {
             ast.insert(
                 0,
                 pace_ast::Decl::Import {
-                    path: vec![pace_ast::Ident {
-                        name: pace_span::intern("test"),
-                        span: pace_span::Span::DUMMY,
-                    }],
+                    path: vec![
+                        pace_ast::Ident {
+                            name: pace_span::intern("std"),
+                            span: pace_span::Span::DUMMY,
+                        },
+                        pace_ast::Ident {
+                            name: pace_span::intern("test"),
+                            span: pace_span::Span::DUMMY,
+                        },
+                    ],
                     alias: None,
                     filter: None,
                     is_export: false,
@@ -259,82 +270,99 @@ fn parse_file_and_imports(
         if let pace_ast::Decl::Import { path, .. } = &decl {
             let first_ident = &path[0].name;
 
-            // Try to resolve locally relative to current file
-            let parent_dir = file_path
-                .parent()
-                .ok_or_else(|| format!("Invalid file path: {:?}", file_path))?;
-            let mut import_path = parent_dir.to_path_buf();
-            for (i, ident) in path.iter().enumerate() {
-                if i == path.len() - 1 {
-                    import_path.push(format!("{}.pace", ident.name));
-                } else {
-                    import_path.push(ident.name);
-                }
-            }
-            let resolves_to_self = |candidate: &Path| {
-                candidate.canonicalize().ok().as_ref() == Some(&canonical)
-            };
-            let mut local_found =
-                !is_synthetic_auto_test && import_path.exists() && !resolves_to_self(&import_path);
-            if !is_synthetic_auto_test && !local_found {
-                let mut lib_fallback = parent_dir.to_path_buf();
-                for ident in path.iter() {
-                    lib_fallback.push(ident.name);
-                }
-                lib_fallback.push("lib.pace");
-                if lib_fallback.exists() && !resolves_to_self(&lib_fallback) {
-                    import_path = lib_fallback;
-                    local_found = true;
-                }
-            }
-
-            let mut resolved_path_exists = local_found;
-            let mut target_pkg: Option<String> = None;
-            if !is_synthetic_auto_test
-                && !resolved_path_exists
-                && let Some(pkg_path) = dependencies.get(&first_ident.to_string())
-            {
-                target_pkg = Some(first_ident.to_string());
-                let mut resolved_path = pkg_path.join("src");
-                for (i, ident) in path.iter().skip(1).enumerate() {
-                    if i == path.len() - 2 {
-                        resolved_path.push(format!("{}.pace", ident.name));
-                    } else {
-                        resolved_path.push(ident.name);
-                    }
-                }
-                if path.len() == 1 {
-                    resolved_path.push("lib.pace");
-                } else if !resolved_path.exists() {
-                    let mut sub_lib = pkg_path.join("src");
-                    for ident in path.iter().skip(1) {
-                        sub_lib.push(ident.name);
-                    }
-                    sub_lib.push("lib.pace");
-                    if sub_lib.exists() {
-                        resolved_path = sub_lib;
-                    }
-                }
-                import_path = resolved_path;
-                resolved_path_exists = import_path.exists();
-            }
-
             let mut is_stdlib_import = false;
-            if !resolved_path_exists
-                && path.len() == 1
-                && get_virtual_stdlib_module(first_ident.as_str()).is_some()
+            let mut import_path;
+            let mut target_pkg: Option<String> = None;
+
+            if path.len() == 2
+                && first_ident.as_str() == "std"
+                && get_virtual_stdlib_module(path[1].name.as_str()).is_some()
             {
-                import_path = PathBuf::from(format!("__pace_std__/{}.pace", first_ident));
+                import_path = PathBuf::from(format!("__pace_std__/{}.pace", path[1].name));
                 is_stdlib_import = true;
-            } else if !resolved_path_exists {
+            } else if path.len() == 2 && first_ident.as_str() == "std" {
                 return Err(format!(
-                    "Could not resolve import {:?} (tried {})",
-                    path.iter()
-                        .map(|i| i.name.as_str())
-                        .collect::<Vec<_>>()
-                        .join("."),
-                    import_path.display()
+                    "Unknown standard library module 'std.{}'",
+                    path[1].name
                 ));
+            } else {
+                // Try to resolve locally relative to current file
+                let parent_dir = file_path
+                    .parent()
+                    .ok_or_else(|| format!("Invalid file path: {:?}", file_path))?;
+                import_path = parent_dir.to_path_buf();
+                for (i, ident) in path.iter().enumerate() {
+                    if i == path.len() - 1 {
+                        import_path.push(format!("{}.pace", ident.name));
+                    } else {
+                        import_path.push(ident.name);
+                    }
+                }
+                let resolves_to_self = |candidate: &Path| {
+                    candidate.canonicalize().ok().as_ref() == Some(&canonical)
+                };
+                let mut local_found = !is_synthetic_auto_test
+                    && import_path.exists()
+                    && !resolves_to_self(&import_path);
+                if !is_synthetic_auto_test && !local_found {
+                    let mut lib_fallback = parent_dir.to_path_buf();
+                    for ident in path.iter() {
+                        lib_fallback.push(ident.name);
+                    }
+                    lib_fallback.push("lib.pace");
+                    if lib_fallback.exists() && !resolves_to_self(&lib_fallback) {
+                        import_path = lib_fallback;
+                        local_found = true;
+                    }
+                }
+
+                let mut resolved_path_exists = local_found;
+                if !is_synthetic_auto_test
+                    && !resolved_path_exists
+                    && let Some(pkg_path) = dependencies.get(&first_ident.to_string())
+                {
+                    target_pkg = Some(first_ident.to_string());
+                    let mut resolved_path = pkg_path.join("src");
+                    for (i, ident) in path.iter().skip(1).enumerate() {
+                        if i == path.len() - 2 {
+                            resolved_path.push(format!("{}.pace", ident.name));
+                        } else {
+                            resolved_path.push(ident.name);
+                        }
+                    }
+                    if path.len() == 1 {
+                        resolved_path.push("lib.pace");
+                    } else if !resolved_path.exists() {
+                        let mut sub_lib = pkg_path.join("src");
+                        for ident in path.iter().skip(1) {
+                            sub_lib.push(ident.name);
+                        }
+                        sub_lib.push("lib.pace");
+                        if sub_lib.exists() {
+                            resolved_path = sub_lib;
+                        }
+                    }
+                    import_path = resolved_path;
+                    resolved_path_exists = import_path.exists();
+                }
+
+                if !resolved_path_exists {
+                    if path.len() == 1 && get_virtual_stdlib_module(first_ident.as_str()).is_some()
+                    {
+                        return Err(format!(
+                            "Could not resolve import '{}'. Built-in standard library modules must use the 'std.' prefix (e.g., 'import std.{}').",
+                            first_ident, first_ident
+                        ));
+                    }
+                    return Err(format!(
+                        "Could not resolve import {:?} (tried {})",
+                        path.iter()
+                            .map(|i| i.name.as_str())
+                            .collect::<Vec<_>>()
+                            .join("."),
+                        import_path.display()
+                    ));
+                }
             }
 
             let base_imported_name = path
@@ -1706,6 +1734,46 @@ mod tests {
             assert!(gnu_rel_args.contains(&"-Wl,--gc-sections".to_string()));
             assert!(gnu_rel_args.contains(&"-s".to_string()));
         }
+
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn test_std_namespace_prefix_and_no_collision() {
+        let base = std::env::temp_dir().join(format!("pace_std_prefix_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(&base).unwrap();
+
+        let main_only_std = base.join("main_bare.pace");
+        fs::write(&main_only_std, "import io\nfn main() {}\n").unwrap();
+        let err = analyze_workspace(
+            &main_only_std,
+            &std::collections::HashMap::new(),
+            &std::collections::HashMap::new(),
+        )
+        .unwrap_err();
+        assert!(err.contains("import std.io"), "{}", err);
+
+        // Local `io.pace` coexists with `import std.io`
+        fs::write(base.join("io.pace"), "fn localIo() -> int { return 99 }\n").unwrap();
+        let main_both = base.join("main_both.pace");
+        fs::write(
+            &main_both,
+            "import io\nimport std.io as std_io\nfn main() {\n    let _x = localIo()\n    let _e = std_io.File.exists(\"nope\")\n}\n",
+        )
+        .unwrap();
+        let (ast, _sm, diags) = analyze_workspace(
+            &main_both,
+            &std::collections::HashMap::new(),
+            &std::collections::HashMap::new(),
+        )
+        .unwrap();
+        assert!(diags.is_empty(), "unexpected diags: {:?}", diags);
+        let mut lower = LoweringContext::new();
+        let mut hir = lower.lower_program(ast).unwrap();
+        let mut tc = TypeChecker::new();
+        hir.resolve_traits(&mut tc.reporter);
+        tc.check_program(&hir).unwrap();
 
         let _ = fs::remove_dir_all(&base);
     }

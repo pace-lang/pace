@@ -1,4 +1,4 @@
-import math as math
+import std.math as math
 
 trait Printable {
     fn label() -> string {

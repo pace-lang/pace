@@ -1,5 +1,5 @@
-import io
-import process as process
+import std.io
+import std.process as process
 
 enum Status {
     Todo
