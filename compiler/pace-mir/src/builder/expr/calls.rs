@@ -215,19 +215,17 @@ impl<'a> MirBuilder<'a> {
                             is_static_method = true;
                             is_global = true;
                             global_name = possible_global;
-                        } else {
-                            // Might be a generic instantiation from a module alias
-                            let mut found_type = false;
-                            for tname in self.named_types.keys() {
-                                if tname == &possible_global {
-                                    found_type = true;
-                                    break;
-                                }
-                            }
-                            if found_type {
-                                is_static_method = true;
-                                is_global = true;
-                                global_name = possible_global;
+                        } else if let Some(&(nid, kind)) = self.named_types.get(&possible_global) {
+                            if kind == 0 || kind == 1 || kind == 3 {
+                                is_instantiation = true;
+                                inst_ty = Some(if kind == 0 {
+                                    Ty::Struct(nid)
+                                } else if kind == 1 {
+                                    Ty::Class(nid)
+                                } else {
+                                    Ty::Actor(nid)
+                                });
+                                struct_name = possible_global;
                             }
                         }
                     }
@@ -305,7 +303,7 @@ impl<'a> MirBuilder<'a> {
                     }
                 }
 
-                if !is_static_method {
+                if !is_static_method && !is_instantiation {
                     // It's an instance method
                     let is_super = matches!(&**object, Expr::Super(_));
                     let obj_local = self.build_expr(object);

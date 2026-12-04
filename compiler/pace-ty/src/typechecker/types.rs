@@ -231,6 +231,60 @@ impl TypeChecker {
         }
     }
 
+    fn resolve_named_mangled(&self, name: &str) -> Result<String, String> {
+        if let Some((alias, member)) = name.split_once('.') {
+            let curr = self
+                .current_module
+                .as_ref()
+                .ok_or_else(|| format!("Unknown type: {}", name))?;
+            let scope = self
+                .module_scopes
+                .get(curr)
+                .ok_or_else(|| format!("Unknown type: {}", name))?;
+            let (target_module, alias_filter) = scope
+                .aliases
+                .get(alias)
+                .ok_or_else(|| format!("Unknown module alias '{}' in type '{}'", alias, name))?;
+            let allowed_by_filter = match alias_filter {
+                None => true,
+                Some(pace_hir::ImportFilter::Show(names)) => {
+                    names.iter().any(|n| n.as_str() == member)
+                }
+                Some(pace_hir::ImportFilter::Hide(names)) => {
+                    !names.iter().any(|n| n.as_str() == member)
+                }
+            };
+            if !allowed_by_filter {
+                return Err(format!(
+                    "Symbol '{}' is hidden by import filter on alias '{}'",
+                    member, alias
+                ));
+            }
+            let target_scope = self
+                .module_scopes
+                .get(target_module)
+                .ok_or_else(|| format!("Unknown type: {}", name))?;
+            if target_scope.private_symbols.contains(member) {
+                return Err(format!(
+                    "Symbol '{}' is private in module '{}'",
+                    member, target_module
+                ));
+            }
+            return target_scope
+                .exported_symbols
+                .get(member)
+                .cloned()
+                .ok_or_else(|| format!("Unknown type: {}", name));
+        }
+        if let Some(curr) = &self.current_module
+            && let Some(scope) = self.module_scopes.get(curr)
+            && let Some(mangled) = scope.visible_symbols.get(name)
+        {
+            return Ok(mangled.clone());
+        }
+        Ok(name.to_string())
+    }
+
     pub fn resolve_type(&mut self, ast_ty: &pace_ast::Type) -> Result<Ty, String> {
         match ast_ty {
             pace_ast::Type::Named(id) => {
@@ -244,19 +298,7 @@ impl TypeChecker {
                     "Unit" | "Void" | "void" => Ok(Ty::Void),
                     "Never" => Ok(Ty::Never),
                     other => {
-                        let mangled_name = if let Some(curr) = &self.current_module {
-                            if let Some(scope) = self.module_scopes.get(curr) {
-                                scope
-                                    .visible_symbols
-                                    .get(other)
-                                    .cloned()
-                                    .unwrap_or_else(|| other.to_string())
-                            } else {
-                                other.to_string()
-                            }
-                        } else {
-                            other.to_string()
-                        };
+                        let mangled_name = self.resolve_named_mangled(other)?;
 
                         if let Some(&(hir_id, kind)) = self.named_types.get(&mangled_name) {
                             if kind == 1 {
@@ -307,19 +349,7 @@ impl TypeChecker {
                         self.validate_hashable_collection_key(&inner, "Set")?;
                         return Ok(Ty::Set(Box::new(inner)));
                     }
-                    let mangled_name = if let Some(curr) = &self.current_module {
-                        if let Some(scope) = self.module_scopes.get(curr) {
-                            scope
-                                .visible_symbols
-                                .get(id.name.as_str())
-                                .cloned()
-                                .unwrap_or_else(|| id.name.to_string())
-                        } else {
-                            id.name.to_string()
-                        }
-                    } else {
-                        id.name.to_string()
-                    };
+                    let mangled_name = self.resolve_named_mangled(id.name.as_str())?;
                     let gname = if self.generic_templates.contains_key(&mangled_name) {
                         mangled_name
                     } else {

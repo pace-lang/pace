@@ -153,6 +153,28 @@ impl<'a> Parser<'a> {
         };
 
         self.advance();
+        let (ident_name, ident_span) = if self.check(&TokenKind::Dot) {
+            self.advance();
+            let (member_name, member_span) = match &self.current {
+                Some(Token {
+                    kind: TokenKind::Ident(name),
+                    span,
+                }) => (name.to_string(), *span),
+                _ => {
+                    return Err(
+                        Diagnostic::error("Expected type name after '.'")
+                            .with_span(self.current_span()),
+                    );
+                }
+            };
+            self.advance();
+            (
+                pace_span::intern(&format!("{}.{}", ident_name, member_name)),
+                ident_span.merge(member_span),
+            )
+        } else {
+            (ident_name, ident_span)
+        };
         let ident = Ident {
             name: ident_name,
             span: ident_span,

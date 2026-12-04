@@ -12,5 +12,10 @@ fn main() {
 
     let cfg = Config(port: 8080)
     assert(cfg.port == 8080, "imported struct")
+
+    let cfg2: h.Config = h.Config(port: 9090)
+    assert(cfg2.port == 9090, "alias.Type annotation on let")
+    let optCfg: h.Config? = cfg2
+    assert(optCfg?.port == 9090, "optional alias.Type annotation")
     finishTests()
 }
