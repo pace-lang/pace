@@ -119,7 +119,9 @@ fn remove_dep_from_doc(doc: &mut DocumentMut, table_name: &str, name: &str) -> b
     removed.0
 }
 
-fn print_lock_diff(old_lock: Option<&PaceLock>, new_lock: &PaceLock) {
+/// Prints added, updated, or removed packages between `old_lock` and `new_lock`.
+/// Returns `true` if any change was printed.
+pub fn print_lock_changes(old_lock: Option<&PaceLock>, new_lock: &PaceLock) -> bool {
     let mut changed = false;
     if let Some(old_lock) = old_lock {
         for (name, new_pkg) in &new_lock.packages {
@@ -148,8 +150,11 @@ fn print_lock_diff(old_lock: Option<&PaceLock>, new_lock: &PaceLock) {
             changed = true;
         }
     }
+    changed
+}
 
-    if !changed {
+fn print_lock_diff(old_lock: Option<&PaceLock>, new_lock: &PaceLock) {
+    if !print_lock_changes(old_lock, new_lock) {
         println!("Dependencies are up to date.");
     }
 }
@@ -242,6 +247,14 @@ pub async fn install_dependencies(locked: bool, frozen: bool, offline: bool) -> 
         None
     };
 
+    let cache = CacheManager::new();
+    if let Some(ref existing) = old_lock
+        && let Some(fast_lock) = crate::resolve::try_fast_path_lock(&toml, root, existing, &cache)
+    {
+        print_lock_diff(old_lock.as_ref(), &fast_lock);
+        return Ok(());
+    }
+
     let mut resolver = DependencyResolver::new();
     resolver.set_offline(is_offline);
     if let Some(ref lock) = old_lock {
@@ -259,7 +272,6 @@ pub async fn install_dependencies(locked: bool, frozen: bool, offline: bool) -> 
         );
     }
 
-    let cache = CacheManager::new();
     download_lock_packages_with_options(&cache, &lock, is_offline).await?;
 
     if !require_lock {

@@ -18,8 +18,16 @@ fn is_false(b: &bool) -> bool {
     !*b
 }
 
+pub const PACE_LOCK_VERSION: u32 = 1;
+
+fn default_lock_version() -> u32 {
+    PACE_LOCK_VERSION
+}
+
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
 pub struct PaceLock {
+    #[serde(default = "default_lock_version")]
+    pub version: u32,
     pub packages: BTreeMap<String, LockedPackage>,
 }
 
@@ -28,6 +36,8 @@ pub struct LockedPackage {
     pub version: String,
     pub source: Option<String>,
     pub checksum: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub dependencies: Vec<String>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub dev: bool,
 }
@@ -428,6 +438,12 @@ impl DependencyResolver {
         }
 
         for (name, dep) in root_deps {
+            if name == toml.package.name {
+                return Err(format!(
+                    "Package '{}' cannot depend on itself",
+                    toml.package.name
+                ));
+            }
             local_queue.push((
                 name,
                 dep.version().map(|s| s.to_string()),
@@ -511,6 +527,14 @@ impl DependencyResolver {
             }
 
             let local_toml = parse_manifest(&manifest_path)?;
+            if local_toml.package.name != name {
+                return Err(format!(
+                    "Local dependency '{}' points to package '{}' at {} (package name must match dependency key)",
+                    name,
+                    local_toml.package.name,
+                    local_root.display()
+                ));
+            }
             let local_ver = Version::parse(&local_toml.package.version).map_err(|e| {
                 format!(
                     "Local dependency '{}' has invalid version '{}': {}",
@@ -542,7 +566,19 @@ impl DependencyResolver {
                 &toml.environment.sdk,
             );
 
-            let sub_names: Vec<String> = local_toml.dependencies.keys().cloned().collect();
+            let mut sub_names: Vec<String> = local_toml.dependencies.keys().cloned().collect();
+            sub_names.sort();
+            for dname in &sub_names {
+                if dname == &toml.package.name {
+                    return Err(format!(
+                        "Circular local dependency detected: {} -> {} -> {}",
+                        toml.package.name, name, dname
+                    ));
+                }
+                if dname == &name {
+                    return Err(format!("Local dependency '{}' cannot depend on itself", name));
+                }
+            }
             local_packages.insert(
                 name.clone(),
                 (
@@ -550,6 +586,7 @@ impl DependencyResolver {
                         version: local_toml.package.version.clone(),
                         source: Some(format_local_source(root_dir, &local_canon, &raw_path)),
                         checksum: None,
+                        dependencies: sub_names.clone(),
                         dev: false,
                     },
                     sub_names,
@@ -566,6 +603,9 @@ impl DependencyResolver {
                 ));
             }
         }
+
+        // Detect circular dependencies among local path packages
+        detect_local_cycles(&local_packages)?;
 
         // Ensure `constraints` contains entries for all registry roots (even unconstrained)
         for name in expected_sources.keys() {
@@ -604,18 +644,24 @@ impl DependencyResolver {
                 v_info.sdk.as_deref(),
                 &toml.environment.sdk,
             );
+            let mut dep_names: Vec<String> = v_info.dependencies.keys().cloned().collect();
+            dep_names.sort();
             resolved.insert(
                 name.clone(),
                 LockedPackage {
                     version: v_info.version,
                     source: Some("registry".to_string()),
                     checksum: v_info.tarball_sha256,
+                    dependencies: dep_names,
                     dev: !prod_reachable.contains(&name),
                 },
             );
         }
 
-        Ok(PaceLock { packages: resolved })
+        Ok(PaceLock {
+            version: PACE_LOCK_VERSION,
+            packages: resolved,
+        })
     }
 
     async fn build_candidate_list(
@@ -910,6 +956,189 @@ impl DependencyResolver {
     }
 }
 
+fn detect_local_cycles(local_packages: &LocalResolvedMap) -> Result<(), String> {
+    fn dfs(
+        node: &str,
+        local_packages: &LocalResolvedMap,
+        state: &mut HashMap<String, u8>,
+        stack: &mut Vec<String>,
+    ) -> Result<(), String> {
+        state.insert(node.to_string(), 1);
+        stack.push(node.to_string());
+        if let Some((_, deps)) = local_packages.get(node) {
+            for dep in deps {
+                if !local_packages.contains_key(dep) {
+                    continue;
+                }
+                match state.get(dep).copied().unwrap_or(0) {
+                    1 => {
+                        let start = stack.iter().position(|n| n == dep).unwrap_or(0);
+                        let mut cycle = stack[start..].to_vec();
+                        cycle.push(dep.clone());
+                        return Err(format!(
+                            "Circular local dependency detected: {}",
+                            cycle.join(" -> ")
+                        ));
+                    }
+                    0 => dfs(dep, local_packages, state, stack)?,
+                    _ => {}
+                }
+            }
+        }
+        stack.pop();
+        state.insert(node.to_string(), 2);
+        Ok(())
+    }
+
+    let mut state: HashMap<String, u8> = HashMap::new();
+    let mut stack = Vec::new();
+    for name in local_packages.keys() {
+        if state.get(name).copied().unwrap_or(0) == 0 {
+            dfs(name, local_packages, &mut state, &mut stack)?;
+        }
+    }
+    Ok(())
+}
+
+/// Fast-path verification: returns `Some(old_lock.clone())` when `old_lock` is already
+/// up-to-date with `toml`, all `local+` manifests, and cached registry tarballs.
+pub fn try_fast_path_lock(
+    toml: &PaceToml,
+    root_dir: &Path,
+    old_lock: &PaceLock,
+    cache: &crate::cache::CacheManager,
+) -> Option<PaceLock> {
+    if old_lock.version != PACE_LOCK_VERSION {
+        return None;
+    }
+    let sdk_version = current_sdk_version();
+    if !is_sdk_compatible(Some(&toml.environment.sdk), &sdk_version) {
+        return None;
+    }
+
+    let mut prod_roots = Vec::new();
+    let mut root_deps: BTreeMap<String, crate::Dependency> = BTreeMap::new();
+    for (name, dep) in &toml.dependencies {
+        if name == &toml.package.name {
+            return None;
+        }
+        prod_roots.push(name.clone());
+        root_deps.insert(name.clone(), dep.clone());
+    }
+    for (name, dep) in &toml.dev_dependencies {
+        if name == &toml.package.name {
+            return None;
+        }
+        root_deps.entry(name.clone()).or_insert_with(|| dep.clone());
+    }
+
+    // Verify all direct root dependencies against old_lock
+    for (name, dep) in &root_deps {
+        let locked = old_lock.packages.get(name)?;
+        let ver = Version::parse(&locked.version).ok()?;
+        if let Some(req_str) = dep.version() {
+            let req = VersionConstraint::parse(req_str).ok()?;
+            if !req.matches(&ver) {
+                return None;
+            }
+        }
+        match dep.path() {
+            Some(raw_path) => {
+                let locked_rel = locked.source.as_deref()?.strip_prefix("local+")?;
+                let expected_canon = root_dir.join(raw_path).canonicalize().ok()?;
+                let locked_canon = root_dir.join(locked_rel).canonicalize().ok()?;
+                if expected_canon != locked_canon {
+                    return None;
+                }
+            }
+            None => {
+                if locked.source.as_deref() != Some("registry") {
+                    return None;
+                }
+            }
+        }
+    }
+
+    // Compute reachable production vs total packages from old_lock
+    let collect_reach = |roots: &[String]| -> Option<HashSet<String>> {
+        let mut seen = HashSet::new();
+        let mut stack = roots.to_vec();
+        while let Some(curr) = stack.pop() {
+            if !seen.insert(curr.clone()) {
+                continue;
+            }
+            let locked = old_lock.packages.get(&curr)?;
+            for dep in &locked.dependencies {
+                stack.push(dep.clone());
+            }
+        }
+        Some(seen)
+    };
+
+    let prod_reachable = collect_reach(&prod_roots)?;
+    let all_roots: Vec<String> = root_deps.keys().cloned().collect();
+    let all_reachable = collect_reach(&all_roots)?;
+    if all_reachable.len() != old_lock.packages.len() {
+        return None;
+    }
+
+    // Verify every locked package's dev flag, local manifest, or cached tarball
+    for (name, locked) in &old_lock.packages {
+        if locked.dev != !prod_reachable.contains(name) {
+            return None;
+        }
+        if let Some(local_rel) = locked.source.as_deref().and_then(|s| s.strip_prefix("local+")) {
+            let local_root = root_dir.join(local_rel);
+            let local_toml = parse_manifest(&local_root.join("pace.toml")).ok()?;
+            if local_toml.package.name != *name || local_toml.package.version != locked.version {
+                return None;
+            }
+            if !is_sdk_compatible(Some(&local_toml.environment.sdk), &sdk_version) {
+                return None;
+            }
+            let mut expected_subs: Vec<String> = local_toml.dependencies.keys().cloned().collect();
+            expected_subs.sort();
+            let mut locked_subs = locked.dependencies.clone();
+            locked_subs.sort();
+            if expected_subs != locked_subs {
+                return None;
+            }
+            for (dname, dspec) in &local_toml.dependencies {
+                let d_locked = old_lock.packages.get(dname)?;
+                let d_ver = Version::parse(&d_locked.version).ok()?;
+                if let Some(req_str) = dspec.version() {
+                    let req = VersionConstraint::parse(req_str).ok()?;
+                    if !req.matches(&d_ver) {
+                        return None;
+                    }
+                }
+                match dspec.path() {
+                    Some(sub_raw) => {
+                        let sub_rel = d_locked.source.as_deref()?.strip_prefix("local+")?;
+                        let expected_canon = local_root.join(sub_raw).canonicalize().ok()?;
+                        let locked_canon = root_dir.join(sub_rel).canonicalize().ok()?;
+                        if expected_canon != locked_canon {
+                            return None;
+                        }
+                    }
+                    None => {
+                        if d_locked.source.as_deref() != Some("registry") {
+                            return None;
+                        }
+                    }
+                }
+            }
+        } else {
+            let checksum = locked.checksum.as_deref().unwrap_or("");
+            if !cache.is_package_cached(name, &locked.version, checksum) {
+                return None;
+            }
+        }
+    }
+
+    Some(old_lock.clone())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -989,12 +1218,16 @@ mod tests {
                 version: "1.0.0".to_string(),
                 source: Some("registry".to_string()),
                 checksum: None,
+                dependencies: Vec::new(),
                 dev: false,
             },
         );
 
         let mut resolver = DependencyResolver::new();
-        resolver.load_lock(PaceLock { packages: stale });
+        resolver.load_lock(PaceLock {
+            version: PACE_LOCK_VERSION,
+            packages: stale,
+        });
         let lock = resolver.resolve_from_dir(&toml, &app_dir, true).await.unwrap();
         let _ = fs::remove_dir_all(&base);
 
@@ -1013,12 +1246,16 @@ mod tests {
                 version: "0.1.0".to_string(),
                 source: Some("registry".to_string()),
                 checksum: Some("oldsum".to_string()),
+                dependencies: Vec::new(),
                 dev: false,
             },
         );
 
         let mut resolver = DependencyResolver::new();
-        resolver.load_lock(PaceLock { packages: hints });
+        resolver.load_lock(PaceLock {
+            version: PACE_LOCK_VERSION,
+            packages: hints,
+        });
         resolver.info_cache.insert(
             "demo_pkg".to_string(),
             RegistryResponse {
@@ -1280,6 +1517,7 @@ mod tests {
                 version: "1.0.0".to_string(),
                 source: Some("registry".to_string()),
                 checksum: None,
+                dependencies: Vec::new(),
                 dev: false,
             },
         );
@@ -1289,12 +1527,16 @@ mod tests {
                 version: "1.0.0".to_string(),
                 source: Some("registry".to_string()),
                 checksum: None,
+                dependencies: Vec::new(),
                 dev: false,
             },
         );
 
         let mut resolver = DependencyResolver::new();
-        resolver.load_lock(PaceLock { packages: hints });
+        resolver.load_lock(PaceLock {
+            version: PACE_LOCK_VERSION,
+            packages: hints,
+        });
         for pkg in ["pkg_a", "pkg_b"] {
             resolver.info_cache.insert(
                 pkg.to_string(),
@@ -1346,29 +1588,96 @@ mod tests {
 
         fs::write(
             libs_b.join("pace.toml"),
-            "[package]\nname = \"b\"\nversion = \"0.1.0\"\n\n[environment]\nsdk = \">=0.6.0\"\n",
+            "[package]\nname = \"pkg_b\"\nversion = \"0.1.0\"\n\n[environment]\nsdk = \">=0.6.0\"\n",
         )
         .unwrap();
         fs::write(
             libs_a.join("pace.toml"),
-            "[package]\nname = \"a\"\nversion = \"0.1.0\"\n\n[environment]\nsdk = \">=0.6.0\"\n\n[dependencies]\nb = { path = \"../b\" }\n",
+            "[package]\nname = \"pkg_a\"\nversion = \"0.1.0\"\n\n[environment]\nsdk = \">=0.6.0\"\n\n[dependencies]\npkg_b = { path = \"../b\" }\n",
         )
         .unwrap();
         fs::write(
             app_dir.join("pace.toml"),
-            "[package]\nname = \"app\"\nversion = \"0.1.0\"\n\n[environment]\nsdk = \">=0.6.0\"\n\n[dependencies]\na = { path = \"../libs/a\" }\nb = { path = \"./../libs/b\" }\n",
+            "[package]\nname = \"app\"\nversion = \"0.1.0\"\n\n[environment]\nsdk = \">=0.6.0\"\n\n[dependencies]\npkg_a = { path = \"../libs/a\" }\npkg_b = { path = \"./../libs/b\" }\n",
         )
         .unwrap();
 
         let toml = parse_manifest(&app_dir.join("pace.toml")).unwrap();
         let mut resolver = DependencyResolver::new();
         let lock = resolver.resolve_from_dir(&toml, &app_dir, true).await.unwrap();
-        assert_eq!(lock.packages["b"].source.as_deref(), Some("local+../libs/b"));
-        assert!(lock.packages.contains_key("a"));
+        assert_eq!(lock.packages["pkg_b"].source.as_deref(), Some("local+../libs/b"));
+        assert!(lock.packages.contains_key("pkg_a"));
         assert_eq!(
             app_dir.join("../libs/b").canonicalize().unwrap(),
             libs_b.canonicalize().unwrap()
         );
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[tokio::test]
+    async fn test_local_cycle_name_mismatch_and_fast_path() {
+        let base = std::env::temp_dir().join(format!("pace_local_cycle_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let app_dir = base.join("app");
+        let lib_a = base.join("lib_a");
+        let lib_b = base.join("lib_b");
+        fs::create_dir_all(&app_dir).unwrap();
+        fs::create_dir_all(&lib_a).unwrap();
+        fs::create_dir_all(&lib_b).unwrap();
+
+        // 1. Cycle: app -> lib_a -> lib_b -> lib_a
+        fs::write(
+            lib_a.join("pace.toml"),
+            "[package]\nname = \"lib_a\"\nversion = \"0.1.0\"\n\n[environment]\nsdk = \">=0.6.0\"\n\n[dependencies]\nlib_b = { path = \"../lib_b\" }\n",
+        )
+        .unwrap();
+        fs::write(
+            lib_b.join("pace.toml"),
+            "[package]\nname = \"lib_b\"\nversion = \"0.1.0\"\n\n[environment]\nsdk = \">=0.6.0\"\n\n[dependencies]\nlib_a = { path = \"../lib_a\" }\n",
+        )
+        .unwrap();
+        fs::write(
+            app_dir.join("pace.toml"),
+            "[package]\nname = \"app\"\nversion = \"0.1.0\"\n\n[environment]\nsdk = \">=0.6.0\"\n\n[dependencies]\nlib_a = { path = \"../lib_a\" }\n",
+        )
+        .unwrap();
+
+        let toml = parse_manifest(&app_dir.join("pace.toml")).unwrap();
+        let mut resolver = DependencyResolver::new();
+        let cycle_err = resolver.resolve_from_dir(&toml, &app_dir, true).await.unwrap_err();
+        assert!(cycle_err.contains("Circular local dependency"), "{}", cycle_err);
+
+        // 2. Break cycle and test fast-path hit + invalidation on local manifest edit
+        fs::write(
+            lib_b.join("pace.toml"),
+            "[package]\nname = \"lib_b\"\nversion = \"0.1.0\"\n\n[environment]\nsdk = \">=0.6.0\"\n",
+        )
+        .unwrap();
+        let lock = resolver.resolve_from_dir(&toml, &app_dir, true).await.unwrap();
+        assert_eq!(lock.version, PACE_LOCK_VERSION);
+        assert_eq!(lock.packages["lib_a"].dependencies, vec!["lib_b".to_string()]);
+
+        let cache = crate::cache::CacheManager::new();
+        assert!(try_fast_path_lock(&toml, &app_dir, &lock, &cache).is_some());
+
+        // Bump lib_b version -> fast-path must invalidate
+        fs::write(
+            lib_b.join("pace.toml"),
+            "[package]\nname = \"lib_b\"\nversion = \"0.2.0\"\n\n[environment]\nsdk = \">=0.6.0\"\n",
+        )
+        .unwrap();
+        assert!(try_fast_path_lock(&toml, &app_dir, &lock, &cache).is_none());
+
+        // 3. Mismatched dep key vs package.name must fail
+        fs::write(
+            app_dir.join("pace.toml"),
+            "[package]\nname = \"app\"\nversion = \"0.1.0\"\n\n[environment]\nsdk = \">=0.6.0\"\n\n[dependencies]\nwrong_key = { path = \"../lib_b\" }\n",
+        )
+        .unwrap();
+        let bad_toml = parse_manifest(&app_dir.join("pace.toml")).unwrap();
+        let mismatch_err = resolver.resolve_from_dir(&bad_toml, &app_dir, true).await.unwrap_err();
+        assert!(mismatch_err.contains("package name must match dependency key"), "{}", mismatch_err);
+
         let _ = fs::remove_dir_all(&base);
     }
 }

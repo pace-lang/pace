@@ -206,13 +206,39 @@ pub(crate) fn analyze_uri_context(
     let mut dependencies = std::collections::HashMap::new();
     let mut workspace_root = None;
     if let Some(manifest_path) = pace_pkg::find_manifest(&file_path) {
-        if let Ok(toml) = pace_pkg::parse_manifest(&manifest_path)
-            && let Some(root) = manifest_path.parent()
-        {
-            dependencies.insert(toml.package.name.clone(), root.to_path_buf());
-        }
         if let Some(root) = manifest_path.parent() {
             workspace_root = Some(root.to_path_buf());
+            if let Ok(toml) = pace_pkg::parse_manifest(&manifest_path) {
+                dependencies.insert(toml.package.name.clone(), root.to_path_buf());
+
+                // Collect local path dependencies directly from pace.toml so IDE features
+                // work even before `pace.lock` is generated.
+                let mut local_queue: Vec<(std::path::PathBuf, pace_pkg::PaceToml)> = Vec::new();
+                let mut visited_roots = std::collections::HashSet::new();
+                visited_roots.insert(root.canonicalize().unwrap_or_else(|_| root.to_path_buf()));
+                local_queue.push((root.to_path_buf(), toml));
+                let mut idx = 0;
+                while idx < local_queue.len() {
+                    let (curr_root, curr_toml) = local_queue[idx].clone();
+                    idx += 1;
+                    for (dep_name, dep) in curr_toml
+                        .dependencies
+                        .iter()
+                        .chain(curr_toml.dev_dependencies.iter())
+                    {
+                        if let Some(rel_path) = dep.path() {
+                            let dep_root = curr_root.join(rel_path);
+                            let canon = dep_root.canonicalize().unwrap_or_else(|_| dep_root.clone());
+                            dependencies.entry(dep_name.clone()).or_insert_with(|| dep_root.clone());
+                            if visited_roots.insert(canon)
+                                && let Ok(dep_toml) = pace_pkg::parse_manifest(&dep_root.join("pace.toml"))
+                            {
+                                local_queue.push((dep_root, dep_toml));
+                            }
+                        }
+                    }
+                }
+            }
             let lockfile_path = root.join("pace.lock");
             if let Ok(lock) = pace_pkg::resolve::DependencyResolver::read_lockfile(&lockfile_path) {
                 let cache = pace_pkg::cache::CacheManager::new();

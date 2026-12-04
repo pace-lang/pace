@@ -47,6 +47,15 @@ enum Commands {
         /// Build with release optimizations enabled (default)
         #[arg(long, conflicts_with = "debug")]
         release: bool,
+        /// Fail if pace.lock is missing or out of sync with pace.toml
+        #[arg(long)]
+        locked: bool,
+        /// Do not update pace.lock and do not use network access
+        #[arg(long)]
+        frozen: bool,
+        /// Resolve and verify from local cache without network access
+        #[arg(long)]
+        offline: bool,
     },
     /// Typecheck the current package
     Check {
@@ -60,6 +69,15 @@ enum Commands {
         /// Run with release optimizations enabled
         #[arg(long)]
         release: bool,
+        /// Fail if pace.lock is missing or out of sync with pace.toml
+        #[arg(long)]
+        locked: bool,
+        /// Do not update pace.lock and do not use network access
+        #[arg(long)]
+        frozen: bool,
+        /// Resolve and verify from local cache without network access
+        #[arg(long)]
+        offline: bool,
         /// Arguments passed to the executed Pace program (after `--`)
         #[arg(last = true, allow_hyphen_values = true)]
         args: Vec<String>,
@@ -77,6 +95,15 @@ enum Commands {
         /// Compile tests with release optimizations (-O3)
         #[arg(long)]
         release: bool,
+        /// Fail if pace.lock is missing or out of sync with pace.toml
+        #[arg(long)]
+        locked: bool,
+        /// Do not update pace.lock and do not use network access
+        #[arg(long)]
+        frozen: bool,
+        /// Resolve and verify from local cache without network access
+        #[arg(long)]
+        offline: bool,
     },
     /// Print the toolchain version
     Version,
@@ -193,12 +220,20 @@ fn ensure_sdk_compatible(sdk_req: &str) -> Result<(), String> {
     Ok(())
 }
 
+#[derive(Default, Clone, Copy)]
+struct LockOptions {
+    locked: bool,
+    frozen: bool,
+    offline: bool,
+}
+
 async fn execute_build_or_run(
     file: Option<String>,
     run: bool,
     check: bool,
     release: bool,
     run_args: &[String],
+    lock_opts: LockOptions,
 ) -> Result<(), String> {
     if let Some(f) = file {
         let p = PathBuf::from(&f);
@@ -218,7 +253,8 @@ async fn execute_build_or_run(
         {
             let root = root.to_path_buf();
             let include_dev = check || pace_driver::is_in_test_dir(&abs_p);
-            let deps = resolve_package_deps_for_root(&root, !check, include_dev).await?;
+            let deps =
+                resolve_package_deps_for_root(&root, !check, include_dev, lock_opts).await?;
             (Some(root), deps)
         } else {
             (None, std::collections::HashMap::new())
@@ -267,7 +303,8 @@ async fn execute_build_or_run(
         let toml = pace_pkg::parse_manifest(&manifest_path)?;
 
         // Check never rewrites pace.lock; build/run skip dev-dependencies from production compilation.
-        let dependencies = resolve_package_deps_for_toml(&root, &toml, !check, check).await?;
+        let dependencies =
+            resolve_package_deps_for_toml(&root, &toml, !check, check, lock_opts).await?;
 
         let main_file = root.join("src/main.pace");
         let lib_file = root.join("src/lib.pace");
@@ -409,10 +446,11 @@ async fn resolve_package_deps_for_root(
     root: &Path,
     write_lock: bool,
     include_dev: bool,
+    lock_opts: LockOptions,
 ) -> Result<std::collections::HashMap<String, PathBuf>, String> {
     let toml_path = root.join("pace.toml");
     let toml = pace_pkg::parse_manifest(&toml_path)?;
-    resolve_package_deps_for_toml(root, &toml, write_lock, include_dev).await
+    resolve_package_deps_for_toml(root, &toml, write_lock, include_dev, lock_opts).await
 }
 
 async fn resolve_package_deps_for_toml(
@@ -420,25 +458,62 @@ async fn resolve_package_deps_for_toml(
     toml: &pace_pkg::PaceToml,
     write_lock: bool,
     include_dev: bool,
+    lock_opts: LockOptions,
 ) -> Result<std::collections::HashMap<String, PathBuf>, String> {
     ensure_sdk_compatible(&toml.environment.sdk)?;
 
     let mut deps = std::collections::HashMap::new();
     deps.insert(toml.package.name.clone(), root.to_path_buf());
 
-    let mut resolver = pace_pkg::resolve::DependencyResolver::new();
+    let require_lock = lock_opts.locked || lock_opts.frozen;
+    let is_offline = lock_opts.offline || lock_opts.frozen;
     let lockfile_path = root.join("pace.lock");
-    if lockfile_path.exists()
-        && let Ok(lock) = pace_pkg::resolve::DependencyResolver::read_lockfile(&lockfile_path)
+    let old_lock = if lockfile_path.exists() {
+        Some(pace_pkg::resolve::DependencyResolver::read_lockfile(
+            &lockfile_path,
+        )?)
+    } else if require_lock {
+        return Err(
+            "pace.lock not found; cannot run with --locked/--frozen until lockfile exists"
+                .to_string(),
+        );
+    } else {
+        None
+    };
+
+    let cache = pace_pkg::cache::CacheManager::new();
+    let lock = if let Some(ref existing) = old_lock
+        && let Some(fast_lock) =
+            pace_pkg::resolve::try_fast_path_lock(toml, root, existing, &cache)
     {
-        resolver.load_lock(lock);
-    }
-    let lock = resolver.resolve_from_dir(toml, root, true).await?;
-    if write_lock {
-        resolver.write_lockfile(&lockfile_path, &lock)?;
-    }
+        fast_lock
+    } else {
+        let mut resolver = pace_pkg::resolve::DependencyResolver::new();
+        resolver.set_offline(is_offline);
+        if let Some(ref existing) = old_lock {
+            resolver.load_lock(existing.clone());
+        }
+        let resolved = resolver.resolve_from_dir(toml, root, true).await?;
+        if require_lock
+            && let Some(ref existing) = old_lock
+            && existing != &resolved
+        {
+            return Err(
+                "pace.lock is out of date with pace.toml; run `pace install` or `pace update` without --locked/--frozen"
+                    .to_string(),
+            );
+        }
+        if write_lock && !require_lock {
+            if old_lock.as_ref() != Some(&resolved) {
+                pace_pkg::commands::print_lock_changes(old_lock.as_ref(), &resolved);
+            }
+            resolver.write_lockfile(&lockfile_path, &resolved)?;
+        }
+        resolved
+    };
 
     let download_lock = pace_pkg::resolve::PaceLock {
+        version: lock.version,
         packages: lock
             .packages
             .iter()
@@ -447,8 +522,13 @@ async fn resolve_package_deps_for_toml(
             .collect(),
     };
 
-    let cache = pace_pkg::cache::CacheManager::new();
-    if let Err(e) = pace_pkg::commands::download_lock_packages(&cache, &download_lock).await {
+    if let Err(e) =
+        pace_pkg::commands::download_lock_packages_with_options(&cache, &download_lock, is_offline)
+            .await
+    {
+        if is_offline {
+            return Err(e);
+        }
         let mut missing = Vec::new();
         for (name, info) in &download_lock.packages {
             if !info
@@ -571,6 +651,7 @@ async fn execute_test(
     fail_fast: bool,
     verbose: bool,
     release: bool,
+    lock_opts: LockOptions,
 ) -> Result<(), String> {
     let current_dir = env::current_dir().map_err(|_| "Failed to get current directory")?;
     let test_files = discover_test_files(&current_dir, filter.as_deref());
@@ -608,7 +689,8 @@ async fn execute_test(
             && let Some(manifest_root) = manifest_path.parent()
         {
             if !package_deps_cache.contains_key(manifest_root) {
-                let d = resolve_package_deps_for_root(manifest_root, true, true).await?;
+                let d =
+                    resolve_package_deps_for_root(manifest_root, true, true, lock_opts).await?;
                 package_deps_cache.insert(manifest_root.to_path_buf(), d);
             }
         }
@@ -804,22 +886,56 @@ async fn main() {
             file,
             debug,
             release: _,
+            locked,
+            frozen,
+            offline,
         } => {
-            if let Err(e) = execute_build_or_run(file, false, false, !debug, &[]).await {
+            if let Err(e) = execute_build_or_run(
+                file,
+                false,
+                false,
+                !debug,
+                &[],
+                LockOptions {
+                    locked,
+                    frozen,
+                    offline,
+                },
+            )
+            .await
+            {
                 fatal_exit(e);
             }
         }
         Commands::Check { file } => {
-            if let Err(e) = execute_build_or_run(file, false, true, false, &[]).await {
+            if let Err(e) =
+                execute_build_or_run(file, false, true, false, &[], LockOptions::default()).await
+            {
                 fatal_exit(e);
             }
         }
         Commands::Run {
             file,
             release,
+            locked,
+            frozen,
+            offline,
             args,
         } => {
-            if let Err(e) = execute_build_or_run(file, true, false, release, &args).await {
+            if let Err(e) = execute_build_or_run(
+                file,
+                true,
+                false,
+                release,
+                &args,
+                LockOptions {
+                    locked,
+                    frozen,
+                    offline,
+                },
+            )
+            .await
+            {
                 fatal_exit(e);
             }
         }
@@ -828,8 +944,23 @@ async fn main() {
             fail_fast,
             verbose,
             release,
+            locked,
+            frozen,
+            offline,
         } => {
-            if let Err(e) = execute_test(filter, fail_fast, verbose, release).await {
+            if let Err(e) = execute_test(
+                filter,
+                fail_fast,
+                verbose,
+                release,
+                LockOptions {
+                    locked,
+                    frozen,
+                    offline,
+                },
+            )
+            .await
+            {
                 fatal_exit(e);
             }
         }
@@ -893,7 +1024,9 @@ async fn main() {
         }
         Commands::Publish { dry_run } => {
             println!("Verifying package build and tests before publishing...");
-            if let Err(e) = execute_build_or_run(None, false, false, true, &[]).await {
+            if let Err(e) =
+                execute_build_or_run(None, false, false, true, &[], LockOptions::default()).await
+            {
                 fatal_exit(format!("Pre-publish build verification failed: {}", e));
             }
             if let Ok((root, _)) = get_project_info() {
@@ -904,6 +1037,7 @@ async fn main() {
                         true,
                         false,
                         false,
+                        LockOptions::default(),
                     )
                     .await
                 {
@@ -975,20 +1109,51 @@ mod tests {
         .unwrap();
 
         // Check mode (`write_lock = false`, `include_dev = true`) must not write pace.lock
-        let check_deps = resolve_package_deps_for_root(&app_dir, false, true)
+        let check_deps = resolve_package_deps_for_root(&app_dir, false, true, LockOptions::default())
             .await
             .unwrap();
         assert!(!app_dir.join("pace.lock").exists());
         assert!(check_deps.contains_key("runtime_lib"));
         assert!(check_deps.contains_key("dev_lib"));
 
+        // `--locked` fails when pace.lock does not exist yet
+        assert!(
+            resolve_package_deps_for_root(
+                &app_dir,
+                true,
+                false,
+                LockOptions {
+                    locked: true,
+                    frozen: false,
+                    offline: false,
+                },
+            )
+            .await
+            .is_err()
+        );
+
         // Build mode (`write_lock = true`, `include_dev = false`) omits dev_lib
-        let build_deps = resolve_package_deps_for_root(&app_dir, true, false)
+        let build_deps = resolve_package_deps_for_root(&app_dir, true, false, LockOptions::default())
             .await
             .unwrap();
         assert!(app_dir.join("pace.lock").exists());
         assert!(build_deps.contains_key("runtime_lib"));
         assert!(!build_deps.contains_key("dev_lib"));
+
+        // `--frozen` succeeds once pace.lock is up to date
+        let frozen_deps = resolve_package_deps_for_root(
+            &app_dir,
+            true,
+            false,
+            LockOptions {
+                locked: false,
+                frozen: true,
+                offline: false,
+            },
+        )
+        .await
+        .unwrap();
+        assert!(frozen_deps.contains_key("runtime_lib"));
 
         let _ = fs::remove_dir_all(&base);
     }
@@ -1044,6 +1209,7 @@ mod tests {
                 file,
                 release,
                 args,
+                ..
             } => {
                 assert_eq!(file, None);
                 assert!(!release);
@@ -1060,6 +1226,7 @@ mod tests {
                 file,
                 release,
                 args,
+                ..
             } => {
                 assert_eq!(file.as_deref(), Some("script.pace"));
                 assert!(release);

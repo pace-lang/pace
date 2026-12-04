@@ -9,7 +9,7 @@ pub mod semver_req;
 
 use std::collections::HashMap;
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct PaceToml {
     pub package: Package,
     pub environment: Environment,
@@ -19,7 +19,7 @@ pub struct PaceToml {
     pub dev_dependencies: HashMap<String, Dependency>,
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct Environment {
     pub sdk: String,
 }
@@ -49,7 +49,7 @@ impl Dependency {
     }
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct Package {
     pub name: String,
     pub version: String,
@@ -136,11 +136,12 @@ fn write_project_files(
     };
 
     write_if_missing(&project_dir.join("pace.toml"), &toml_content, overwrite)?;
-    write_if_missing(
-        &project_dir.join(".gitignore"),
-        "/build\n/target\n/pace.lock\n/.pace\n",
-        overwrite,
-    )?;
+    let gitignore_content = if is_lib {
+        "/build\n/target\n/pace.lock\n/.pace\n"
+    } else {
+        "/build\n/target\n/.pace\n"
+    };
+    write_if_missing(&project_dir.join(".gitignore"), gitignore_content, overwrite)?;
 
     let readme_content = if is_lib {
         format!(
@@ -246,10 +247,31 @@ pub fn find_manifest(current_dir: &Path) -> Option<PathBuf> {
     None
 }
 
+pub fn validate_manifest(toml: &PaceToml) -> Result<(), String> {
+    validate_package_name(&toml.package.name)
+        .map_err(|e| format!("Invalid [package].name in pace.toml: {}", e))?;
+    semver::Version::parse(&toml.package.version).map_err(|e| {
+        format!(
+            "Invalid [package].version '{}' in pace.toml: {}",
+            toml.package.version, e
+        )
+    })?;
+    semver_req::VersionConstraint::parse(&toml.environment.sdk).map_err(|e| {
+        format!(
+            "Invalid [environment].sdk '{}' in pace.toml: {}",
+            toml.environment.sdk, e
+        )
+    })?;
+    Ok(())
+}
+
 pub fn parse_manifest(path: &Path) -> Result<PaceToml, String> {
     let content =
         fs::read_to_string(path).map_err(|e| format!("Failed to read pace.toml: {}", e))?;
-    toml::from_str(&content).map_err(|e| format!("Failed to parse pace.toml: {}", e))
+    let toml: PaceToml =
+        toml::from_str(&content).map_err(|e| format!("Failed to parse pace.toml: {}", e))?;
+    validate_manifest(&toml)?;
+    Ok(toml)
 }
 
 #[cfg(test)]
@@ -271,6 +293,8 @@ mod tests {
 
         let parsed = parse_manifest(&temp_dir.join("pace.toml")).unwrap();
         assert_eq!(parsed.environment.sdk, resolve::default_sdk_constraint());
+        let gitignore = fs::read_to_string(temp_dir.join(".gitignore")).unwrap();
+        assert!(!gitignore.contains("/pace.lock"));
 
         let _ = fs::remove_dir_all(&temp_dir);
     }
@@ -291,6 +315,8 @@ mod tests {
 
         let parsed = parse_manifest(&temp_dir.join("pace.toml")).unwrap();
         assert_eq!(parsed.environment.sdk, resolve::default_sdk_constraint());
+        let gitignore = fs::read_to_string(temp_dir.join(".gitignore")).unwrap();
+        assert!(gitignore.contains("/pace.lock"));
 
         let _ = fs::remove_dir_all(&temp_dir);
     }
@@ -324,5 +350,24 @@ mod tests {
         assert!(init_project(&temp_dir, None, false).is_err());
 
         let _ = fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn test_parse_manifest_validates_name_version_and_sdk() {
+        let dir = std::env::temp_dir().join(format!("pace_manifest_val_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("pace.toml");
+
+        fs::write(&path, "[package]\nname = \"x\"\nversion = \"0.1.0\"\n\n[environment]\nsdk = \">=0.6.0\"\n").unwrap();
+        assert!(parse_manifest(&path).is_err());
+
+        fs::write(&path, "[package]\nname = \"valid_pkg\"\nversion = \"not-semver\"\n\n[environment]\nsdk = \">=0.6.0\"\n").unwrap();
+        assert!(parse_manifest(&path).is_err());
+
+        fs::write(&path, "[package]\nname = \"valid_pkg\"\nversion = \"0.1.0\"\n\n[environment]\nsdk = \"bad-sdk\"\n").unwrap();
+        assert!(parse_manifest(&path).is_err());
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }
