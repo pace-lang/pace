@@ -822,13 +822,16 @@ impl TypeChecker {
                 captured_vars: _,
                 span,
             } => {
-                let expected_closure_ty = self.current_expected_ty.clone();
-                let mut inferred_param_tys = None;
-                if let Some(Ty::Closure(p_tys, _)) = &expected_closure_ty {
-                    if p_tys.len() == params.len() {
-                        inferred_param_tys = Some(p_tys.clone());
+                let expected_sig = match &self.current_expected_ty {
+                    Some(Ty::Closure(p_tys, r_ty)) | Some(Ty::Function(p_tys, r_ty)) => {
+                        Some((p_tys.clone(), (**r_ty).clone()))
                     }
-                }
+                    _ => None,
+                };
+                let inferred_param_tys = expected_sig
+                    .as_ref()
+                    .filter(|(p_tys, _)| p_tys.len() == params.len())
+                    .map(|(p_tys, _)| p_tys.clone());
 
                 let mut param_tys = Vec::new();
                 let outer_env = self.push_env_scope();
@@ -855,8 +858,8 @@ impl TypeChecker {
                 let ret_ty = match body {
                     pace_hir::ClosureBody::Expr(e) => {
                         let prev_expected = self.current_expected_ty.take();
-                        if let Some(Ty::Closure(_, r_ty)) = &expected_closure_ty {
-                            self.current_expected_ty = Some((**r_ty).clone());
+                        if let Some((_, r_ty)) = &expected_sig {
+                            self.current_expected_ty = Some(r_ty.clone());
                         }
                         let t = self.check_expr(e)?;
                         self.current_expected_ty = prev_expected;
@@ -866,8 +869,8 @@ impl TypeChecker {
                         let prev_ret = self.current_return_ty.take();
                         let prev_inferring = self.is_inferring_return_ty;
                         let mut block_ret = Ty::Void;
-                        if let Some(Ty::Closure(_, r_ty)) = &expected_closure_ty {
-                            self.current_return_ty = Some((**r_ty).clone());
+                        if let Some((_, r_ty)) = &expected_sig {
+                            self.current_return_ty = Some(r_ty.clone());
                             self.is_inferring_return_ty = false;
                         } else if let Some(t) = return_type {
                             if let Ok(r) = self.resolve_type(t) {
@@ -891,11 +894,15 @@ impl TypeChecker {
 
                 let expected_ret = if let Some(t) = return_type {
                     self.resolve_type(t).unwrap_or(Ty::Void)
+                } else if let Some((_, exp_r)) = &expected_sig
+                    && self.is_assignable(exp_r, &ret_ty)
+                {
+                    exp_r.clone()
                 } else {
                     ret_ty.clone()
                 };
 
-                if ret_ty != expected_ret && expected_ret != Ty::Void {
+                if !self.is_assignable(&expected_ret, &ret_ty) && expected_ret != Ty::Void {
                     self.reporter.report(
                         pace_errors::Diagnostic::error(format!(
                             "Closure body returns {}, but is expected to return {}",

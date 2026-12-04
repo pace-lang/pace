@@ -201,4 +201,11 @@ fn main() {
     assert(cbs[0]() + cbs[1]() == 33, "List of closures")
     let holder = CallbackBox(cb: () => 55)
     assert(holder.cb() == 55, "closure in Class field")
+
+    // Closure parameter and return type inference from expected signature
+    assert(apply((x) => x + 1, 41) == 42, "closure param inferred from fn arg")
+    let optInferred: (int) -> int? = (x) => x + 1
+    assert((optInferred(9) ?? 0) == 10, "closure return promoted to expected optional")
+    let evens = [1, 2, 3, 4].filter((n) => n % 2 == 0)
+    assert(evens.len == 2 && evens[0] == 2 && evens[1] == 4, "closure param inferred in List.filter")
 }
