@@ -562,6 +562,13 @@ impl<'a> MirBuilder<'a> {
                 let else_bb = self.new_block();
                 let merge_bb = self.new_block();
 
+                let mut temp_ty = if else_block.is_some() {
+                    self.current_expected_ty.clone().unwrap_or(Ty::Void)
+                } else {
+                    Ty::Void
+                };
+                let temp = self.new_local(temp_ty.clone());
+
                 let current_bb = self.current_block;
                 self.blocks[current_bb.0 as usize].terminator = Some(Terminator::Branch {
                     cond: cond_local,
@@ -569,8 +576,52 @@ impl<'a> MirBuilder<'a> {
                     else_block: else_bb,
                 });
 
+                let assign_if_branch =
+                    |this: &mut Self, temp_ty: &mut Ty, branch_local: Local| {
+                        let branch_ty = this.locals[branch_local.0 as usize].clone();
+                        if branch_ty == Ty::Never || branch_ty == Ty::Void {
+                            return;
+                        }
+                        if *temp_ty == Ty::Void {
+                            *temp_ty = branch_ty;
+                            this.locals[temp.0 as usize] = temp_ty.clone();
+                            if Self::is_rc_ty(temp_ty)
+                                && this.scope_stack.len() > 1
+                                && !this.scope_managed_locals.contains(&temp)
+                            {
+                                this.scope_stack.last_mut().unwrap().push(temp);
+                                this.scope_managed_locals.insert(temp);
+                            }
+                        } else if matches!(branch_ty, Ty::Optional(ref inner) if **inner == Ty::Void)
+                            && !matches!(temp_ty, Ty::Optional(_))
+                        {
+                            *temp_ty = Ty::Optional(Box::new(temp_ty.clone()));
+                            this.locals[temp.0 as usize] = temp_ty.clone();
+                        } else if matches!(temp_ty, Ty::Optional(inner) if **inner == Ty::Void)
+                            && !matches!(branch_ty, Ty::Optional(_))
+                        {
+                            *temp_ty = Ty::Optional(Box::new(branch_ty));
+                            this.locals[temp.0 as usize] = temp_ty.clone();
+                        }
+                        let coerced = this.coerce_to_ty(branch_local, temp_ty);
+                        this.push_stmt(Statement::Assign(
+                            Lvalue::Local(temp),
+                            Rvalue::Use(coerced),
+                        ));
+                        this.retain_if_rc(temp);
+                    };
+
                 self.current_block = then_bb;
-                self.build_block(then_block);
+                let (then_tail, then_inner) =
+                    self.build_block_with_tail(then_block, else_block.is_some());
+                if let Some(tl) = then_tail
+                    && self.blocks[self.current_block.0 as usize]
+                        .terminator
+                        .is_none()
+                {
+                    assign_if_branch(self, &mut temp_ty, tl);
+                }
+                self.pop_and_release_scope(then_inner);
                 if self.blocks[self.current_block.0 as usize]
                     .terminator
                     .is_none()
@@ -581,7 +632,15 @@ impl<'a> MirBuilder<'a> {
 
                 self.current_block = else_bb;
                 if let Some(eb) = else_block {
-                    self.build_block(eb);
+                    let (else_tail, else_inner) = self.build_block_with_tail(eb, true);
+                    if let Some(el) = else_tail
+                        && self.blocks[self.current_block.0 as usize]
+                            .terminator
+                            .is_none()
+                    {
+                        assign_if_branch(self, &mut temp_ty, el);
+                    }
+                    self.pop_and_release_scope(else_inner);
                 }
                 if self.blocks[self.current_block.0 as usize]
                     .terminator
@@ -592,7 +651,7 @@ impl<'a> MirBuilder<'a> {
                 }
 
                 self.current_block = merge_bb;
-                self.new_local(Ty::Int)
+                temp
             }
             Expr::While { cond, body, .. } => {
                 let cond_bb = self.new_block();

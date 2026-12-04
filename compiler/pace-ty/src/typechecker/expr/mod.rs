@@ -606,22 +606,32 @@ impl TypeChecker {
                 }
                 let (true_ids, false_ids) = self.extract_null_facts(cond);
                 let pre_env = self.push_env_scope();
+                let prev_expected = self.current_expected_ty.take();
 
                 self.narrow_ids(&true_ids);
-                self.check_block(then_block, None)?;
+                let then_ty = if else_block.is_some() {
+                    self.check_block_value(then_block, None, prev_expected.clone())?
+                } else {
+                    self.check_block(then_block, None)?;
+                    Ty::Void
+                };
                 let then_diverges = self.block_always_diverges(then_block);
                 let mut mutated = HashSet::new();
                 self.collect_mutated_vars_in_block(then_block, &mut mutated);
 
                 self.pop_env_scope(pre_env);
                 let mut else_diverges = false;
-                if let Some(else_b) = else_block {
+                let else_ty = if let Some(else_b) = else_block {
                     self.narrow_ids(&false_ids);
-                    self.check_block(else_b, None)?;
+                    let ty = self.check_block_value(else_b, None, prev_expected.clone())?;
                     else_diverges = self.block_always_diverges(else_b);
                     self.collect_mutated_vars_in_block(else_b, &mut mutated);
-                }
+                    Some(ty)
+                } else {
+                    None
+                };
 
+                self.current_expected_ty = prev_expected;
                 self.pop_env_scope(pre_env);
                 if then_diverges && !else_diverges {
                     self.narrow_ids(&false_ids);
@@ -633,7 +643,21 @@ impl TypeChecker {
                         self.env_insert(mid, orig);
                     }
                 }
-                Ok(Ty::Void)
+                let result_ty = match else_ty {
+                    None => Ty::Void,
+                    Some(e_ty) => {
+                        if then_diverges && else_diverges {
+                            Ty::Never
+                        } else if then_diverges {
+                            e_ty
+                        } else if else_diverges {
+                            then_ty
+                        } else {
+                            self.unify_types(&then_ty, &e_ty).unwrap_or(Ty::Void)
+                        }
+                    }
+                };
+                Ok(result_ty)
             }
             Expr::While { cond, body, span } => {
                 let cond_ty = self.check_expr(cond)?;

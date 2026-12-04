@@ -59,4 +59,33 @@ fn main() {
     assert(pairs == 8, "inner break only breaks inner loop")
 
     assert(findFirstEvenGreaterThan(5) == 6, "early return from while loop")
+
+    // if/else expressions
+    let a: int = if 3 > 2 { 10 } else { 20 }
+    assert(a == 10, "typed if/else expression")
+
+    let b = if false { "yes" } else if true { "maybe" } else { "no" }
+    assert(b == "maybe", "inferred else-if string expression")
+
+    let c = if true { 42 } else { null }
+    assert(c == 42, "if/else optional promotion")
+
+    let e = if true {
+        let t = 7
+        t * 2
+    } else {
+        0
+    }
+    assert(e == 14, "if/else block with local + tail expression")
+
+    assert(earlyReturnInIf(false) == 99, "if/else with diverging branch")
+}
+
+fn earlyReturnInIf(flag: bool) -> int {
+    let d: int = if flag {
+        return -1
+    } else {
+        99
+    }
+    return d
 }

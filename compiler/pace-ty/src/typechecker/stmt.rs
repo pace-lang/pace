@@ -17,6 +17,42 @@ impl TypeChecker {
         Ok(())
     }
 
+    pub(super) fn check_block_value(
+        &mut self,
+        block: &pace_hir::Block,
+        expected_ret_ty: Option<&Ty>,
+        expected_val_ty: Option<Ty>,
+    ) -> Result<Ty, String> {
+        let outer_env = self.push_env_scope();
+        if block.statements.is_empty() {
+            self.pop_env_scope(outer_env);
+            return Ok(Ty::Void);
+        }
+        let last_idx = block.statements.len() - 1;
+        for stmt in &block.statements[..last_idx] {
+            self.check_stmt(stmt, expected_ret_ty)?;
+        }
+        let val_ty = match &block.statements[last_idx] {
+            pace_hir::Stmt::ExprStmt(expr, _) => {
+                let prev = self.current_expected_ty.take();
+                self.current_expected_ty = expected_val_ty;
+                let res = self.check_expr(expr);
+                self.current_expected_ty = prev;
+                res?
+            }
+            last_stmt => {
+                self.check_stmt(last_stmt, expected_ret_ty)?;
+                if self.block_always_diverges(block) {
+                    Ty::Never
+                } else {
+                    Ty::Void
+                }
+            }
+        };
+        self.pop_env_scope(outer_env);
+        Ok(val_ty)
+    }
+
     fn check_binding(
         &mut self,
         id: pace_hir::HirId,

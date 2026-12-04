@@ -5,14 +5,43 @@ use super::MirBuilder;
 
 impl<'a> MirBuilder<'a> {
     pub fn build_block(&mut self, block: &pace_hir::Block) {
+        let (_, is_inner_scope) = self.build_block_with_tail(block, false);
+        self.pop_and_release_scope(is_inner_scope);
+    }
+
+    pub(super) fn build_block_with_tail(
+        &mut self,
+        block: &pace_hir::Block,
+        capture_tail: bool,
+    ) -> (Option<Local>, bool) {
         self.scope_stack.push(Vec::new());
         let is_inner_scope = self.scope_stack.len() > 1;
-        for stmt in &block.statements {
+        if block.statements.is_empty() {
+            return (None, is_inner_scope);
+        }
+        let last_idx = block.statements.len() - 1;
+        let mut diverged = false;
+        for stmt in &block.statements[..last_idx] {
             if self.build_stmt(stmt) {
+                diverged = true;
                 break;
             }
         }
+        let mut tail_local = None;
+        if !diverged {
+            match &block.statements[last_idx] {
+                pace_hir::Stmt::ExprStmt(expr, _) if capture_tail => {
+                    tail_local = Some(self.build_expr(expr));
+                }
+                last_stmt => {
+                    self.build_stmt(last_stmt);
+                }
+            }
+        }
+        (tail_local, is_inner_scope)
+    }
 
+    pub(super) fn pop_and_release_scope(&mut self, is_inner_scope: bool) {
         let scope_locals = self.scope_stack.pop().unwrap();
         if is_inner_scope
             && self.blocks[self.current_block.0 as usize]
