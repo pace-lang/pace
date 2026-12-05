@@ -1560,8 +1560,14 @@ impl CGenerator {
             Ty::Float => ("PACE_ANY_FLOAT", 0),
             Ty::Bool => ("PACE_ANY_BOOL", 0),
             Ty::String => ("PACE_ANY_STRING", 0),
-            Ty::List(_) => ("PACE_ANY_LIST", 0),
-            Ty::Map(_, _) => ("PACE_ANY_MAP", 0),
+            Ty::List(inner) => ("PACE_ANY_LIST", Self::any_collection_elem_id(inner)),
+            Ty::Map(k, v) => {
+                if matches!(k.as_ref(), Ty::String) {
+                    ("PACE_ANY_MAP", Self::any_collection_elem_id(v))
+                } else {
+                    ("PACE_ANY_MAP", 0)
+                }
+            }
             Ty::Set(_) => ("PACE_ANY_SET", 0),
             Ty::StringBuilder => ("PACE_ANY_STRING_BUILDER", 0),
             Ty::Closure(_, _) | Ty::Function(_, _) => ("PACE_ANY_CLOSURE", 0),
@@ -1571,6 +1577,24 @@ impl CGenerator {
             Ty::Actor(id) => ("PACE_ANY_ACTOR", id.0),
             Ty::Ptr => ("PACE_ANY_PTR", 0),
             Ty::Any | Ty::Optional(_) | Ty::Future(_) | Ty::Result(_, _) => ("PACE_ANY_UNIT", 0),
+        }
+    }
+
+    fn any_collection_elem_id(ty: &Ty) -> u32 {
+        match ty {
+            Ty::Any => 1,
+            Ty::String => 2,
+            Ty::Int => 3,
+            Ty::Float => 4,
+            Ty::Bool => 5,
+            Ty::List(inner) => match inner.as_ref() {
+                Ty::Any => 6,
+                Ty::String => 7,
+                Ty::Int => 8,
+                _ => 0,
+            },
+            Ty::Map(k, v) if matches!(k.as_ref(), Ty::String) && matches!(v.as_ref(), Ty::Any) => 9,
+            _ => 0,
         }
     }
 }

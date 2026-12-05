@@ -371,10 +371,10 @@ class HttpServerResponse {
         return HttpServerResponse(status, h, body)
     }
 
-    static fn json(status: int, val: JsonValue) -> HttpServerResponse {
+    static fn json(status: int, val: Any) -> HttpServerResponse {
         var h: Map<string, string> = {}
         h["Content-Type"] = "application/json; charset=utf-8"
-        return HttpServerResponse(status, h, val.stringify())
+        return HttpServerResponse(status, h, json.encode(val))
     }
 
     fn withHeader(k: string, v: string) -> HttpServerResponse {

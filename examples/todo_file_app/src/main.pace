@@ -1,6 +1,5 @@
 import std.io
 import std.json as json
-import std.json show JsonValue
 import std.os
 
 class TodoItem {
@@ -16,24 +15,15 @@ class TodoItem {
         self.done = done
     }
 
-    fn toJson() -> JsonValue {
-        var fields: Map<string, JsonValue> = {}
-        fields["id"] = json.intVal(self.id)
-        fields["title"] = json.stringVal(self.title)
-        fields["priority"] = json.intVal(self.priority)
-        fields["done"] = json.boolVal(self.done)
-        return json.objectVal(fields)
+    fn toJson() -> Map<string, Any> {
+        return {"id": self.id, "title": self.title, "priority": self.priority, "done": self.done}
     }
 
-    static fn fromJson(node: JsonValue) -> Result<TodoItem, string> {
-        let idNode = node.get("id")
-        let titleNode = node.get("title")
-        let prioNode = node.get("priority")
-        let doneNode = node.get("done")
-        let id = idNode?.asInt() ?? -1
-        let title = titleNode?.asString() ?? ""
-        let priority = prioNode?.asInt() ?? 0
-        let done = doneNode?.asBool() ?? false
+    static fn fromJson(data: Map<string, Any>) -> Result<TodoItem, string> {
+        let id = data["id"] as? int ?? -1
+        let title = data["title"] as? string ?? ""
+        let priority = data["priority"] as? int ?? 0
+        let done = data["done"] as? bool ?? false
         if id < 0 || title.isEmpty {
             return error("Invalid todo item in JSON")
         }
@@ -79,29 +69,28 @@ class TodoStore {
     }
 
     fn saveJson(path: string) -> Result<Unit, string> {
-        var arr: List<JsonValue> = []
+        var arr: List<Any> = []
         for item in self.items {
             arr.push(item.toJson())
         }
-        var root: Map<string, JsonValue> = {}
-        root["host"] = json.stringVal(OS.hostname())
-        root["todos"] = json.arrayVal(arr)
-        let payload = json.stringifyPretty(json.objectVal(root))
+        let payload = json.encodePretty({"host": OS.hostname(), "todos": arr})
         return File.writeText(path, payload)
     }
 
     fn loadJson(path: string) -> Result<Unit, string> {
         let raw = File.readText(path)?
-        let root = json.parse(raw)?
-        let todosNode = root.get("todos")
-        if todosNode == null {
+        let root = json.decodeObject(raw)?
+        let arr = root["todos"] as? List<Any>
+        if arr == null {
             return error("Missing 'todos' array")
         }
-        let emptyArr: List<JsonValue> = []
-        let arr = todosNode?.asArray() ?? emptyArr
         self.items = []
         for entry in arr {
-            let item = TodoItem.fromJson(entry)?
+            let obj = entry as? Map<string, Any>
+            if obj == null {
+                return error("Invalid todo item in JSON")
+            }
+            let item = TodoItem.fromJson(obj)?
             self.items.push(item)
             if item.id >= self.nextId {
                 self.nextId = item.id + 1
@@ -115,7 +104,6 @@ fn runApp() -> Result<Unit, string> {
     let dir = Path.join(OS.tempDir(), "pace_todo_file_app_demo")
     Directory.makeAll(dir)?
     let storePath = Path.join(dir, "todos.json")
-
     var store = TodoStore()
     store.add("Ship std.json", 3)
     store.add("Write examples", 2)
@@ -123,7 +111,6 @@ fn runApp() -> Result<Unit, string> {
     let _ = store.markDone(2)
     store.sortByPriorityDesc()
     store.saveJson(storePath)?
-
     var reloaded = TodoStore()
     reloaded.loadJson(storePath)?
     println("Loaded ${reloaded.items.len} todo(s) from ${storePath}:")
@@ -134,10 +121,8 @@ fn runApp() -> Result<Unit, string> {
         }
         println("  ${mark} #${item.id} (p${item.priority}) ${item.title}")
     }
-
     reloaded.clearCompleted()
     println("Remaining open: ${reloaded.items.len}")
-
     let _ = File.remove(storePath)
     let _ = Directory.remove(dir)
     return ok()

@@ -1,6 +1,5 @@
 import std.http
 import std.json as json
-import std.json show JsonValue
 
 async fn serveRequests(server: HttpServer, count: int) -> Future<Result<Unit, string>> {
     return server.serveN(count)
@@ -9,67 +8,47 @@ async fn serveRequests(server: HttpServer, count: int) -> Future<Result<Unit, st
 async fn checkRestApi() -> Future<Result<Unit, string>> {
     var router = HttpRouter()
     var tasks: List<string> = ["first", "second"]
-
     router.get("/health", (_req: HttpRequest) -> HttpServerResponse => {
-        var obj: Map<string, JsonValue> = {}
-        obj["status"] = json.stringVal("ok")
-        return HttpServerResponse.json(200, json.objectVal(obj))
+        return HttpServerResponse.json(200, {"status": "ok"})
     })
     router.get("/tasks", (_req: HttpRequest) -> HttpServerResponse => {
-        var arr: List<JsonValue> = []
-        for t in tasks {
-            arr.push(json.stringVal(t))
-        }
-        var obj: Map<string, JsonValue> = {}
-        obj["tasks"] = json.arrayVal(arr)
-        return HttpServerResponse.json(200, json.objectVal(obj))
+        return HttpServerResponse.json(200, {"tasks": tasks})
     })
     router.post("/tasks", (req: HttpRequest) -> HttpServerResponse => {
-        let body = req.json() catch _ {
+        let body = json.decodeObject(req.body) catch _ {
             return HttpServerResponse.text(400, "bad json")
         }
-        let titleNode = body.get("title")
-        let title = titleNode?.asString() ?? ""
+        let title = body["title"] as? string ?? ""
         tasks.push(title)
-        var obj: Map<string, JsonValue> = {}
-        obj["title"] = json.stringVal(title)
-        return HttpServerResponse.json(201, json.objectVal(obj))
+        return HttpServerResponse.json(201, {"title": title})
     })
     router.delete("/tasks/:id", (req: HttpRequest) -> HttpServerResponse => {
         let id = req.param("id") ?? ""
-        var obj: Map<string, JsonValue> = {}
-        obj["deleted"] = json.stringVal(id)
-        return HttpServerResponse.json(200, json.objectVal(obj))
+        return HttpServerResponse.json(200, {"deleted": id})
     })
-
     let server = HttpServer.bind("127.0.0.1", 0, router)?
     let port = server.localPort()?
     let fut = serveRequests(server, 4)
-
     let r1 = Http.get("http://127.0.0.1:${port}/health")?
     assertEq<int>(r1.status, 200)
     let j1 = r1.json()?
     let s1 = j1.get("status")
     assertEq<string>(s1?.asString() ?? "", "ok")
-
     var h: Map<string, string> = {}
     h["Content-Type"] = "application/json"
     let r2 = Http.post("http://127.0.0.1:${port}/tasks", "{\"title\":\"third\"}", h)?
     assertEq<int>(r2.status, 201)
-
     let r3 = Http.get("http://127.0.0.1:${port}/tasks")?
     assertEq<int>(r3.status, 200)
     let j3 = r3.json()?
     let arrNode = j3.get("tasks")
     assertEq<int>(arrNode?.len() ?? 0, 3)
-
     let emptyHeaders: Map<string, string> = {}
     let r4 = Http.request("DELETE", "http://127.0.0.1:${port}/tasks/2", "", emptyHeaders)?
     assertEq<int>(r4.status, 200)
     let j4 = r4.json()?
     let delNode = j4.get("deleted")
     assertEq<string>(delNode?.asString() ?? "", "2")
-
     let srvRes = await fut
     server.close()
     return srvRes
