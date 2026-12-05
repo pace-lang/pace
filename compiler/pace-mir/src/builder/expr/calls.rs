@@ -558,11 +558,13 @@ impl<'a> MirBuilder<'a> {
                                     Lvalue::Local(elem_local),
                                     Rvalue::ListGet(obj_local, idx_local),
                                 ));
+                                self.retain_if_rc(elem_local);
                                 let dummy = self.new_local(Ty::Bool);
                                 self.push_stmt(Statement::Assign(
                                     Lvalue::Local(dummy),
                                     Rvalue::BuiltinCall(add_fn.to_string(), vec![res_set, elem_local]),
                                 ));
+                                self.release_and_zero_if_rc(elem_local);
                                 self.push_stmt(Statement::Assign(
                                     Lvalue::Local(idx_local),
                                     Rvalue::BinaryOp(pace_ast::BinaryOp::Add, idx_local, one_local),
@@ -900,6 +902,7 @@ impl<'a> MirBuilder<'a> {
                                             Lvalue::Local(l),
                                             Rvalue::Use(init_l),
                                         ));
+                                        self.retain_if_rc(l);
                                         l
                                     }
                                     _ => unreachable!(),
@@ -988,11 +991,13 @@ impl<'a> MirBuilder<'a> {
                                             Lvalue::Local(sub_elem),
                                             Rvalue::ListGet(call_res, sub_idx),
                                         ));
+                                        self.retain_if_rc(sub_elem);
                                         let dummy = self.new_local(Ty::Void);
                                         self.push_stmt(Statement::Assign(
                                             Lvalue::Local(dummy),
                                             Rvalue::BuiltinCall("pace_list_push".to_string(), vec![res_local, sub_elem]),
                                         ));
+                                        self.release_and_zero_if_rc(sub_elem);
                                         self.push_stmt(Statement::Assign(
                                             Lvalue::Local(sub_idx),
                                             Rvalue::BinaryOp(pace_ast::BinaryOp::Add, sub_idx, one_local),
@@ -1039,6 +1044,8 @@ impl<'a> MirBuilder<'a> {
                                             Lvalue::Local(res_local),
                                             Rvalue::Use(elem_local),
                                         ));
+                                        self.retain_if_rc(res_local);
+                                        self.release_and_zero_if_rc(elem_local);
                                         self.blocks[self.current_block.0 as usize].terminator =
                                             Some(Terminator::Goto(done_bb));
                                     }
@@ -1051,6 +1058,7 @@ impl<'a> MirBuilder<'a> {
                                                 else_block: step_bb,
                                             });
                                         self.current_block = hit_bb;
+                                        self.release_and_zero_if_rc(elem_local);
                                         self.push_stmt(Statement::Assign(
                                             Lvalue::Local(res_local),
                                             Rvalue::Constant(Constant::Bool(true)),
@@ -1067,6 +1075,7 @@ impl<'a> MirBuilder<'a> {
                                                 else_block: miss_bb,
                                             });
                                         self.current_block = miss_bb;
+                                        self.release_and_zero_if_rc(elem_local);
                                         self.push_stmt(Statement::Assign(
                                             Lvalue::Local(res_local),
                                             Rvalue::Constant(Constant::Bool(false)),
@@ -1075,10 +1084,12 @@ impl<'a> MirBuilder<'a> {
                                             Some(Terminator::Goto(done_bb));
                                     }
                                     "reduce" => {
+                                        self.release_and_zero_if_rc(res_local);
                                         self.push_stmt(Statement::Assign(
                                             Lvalue::Local(res_local),
                                             Rvalue::Use(call_res),
                                         ));
+                                        self.retain_if_rc(res_local);
                                         self.blocks[self.current_block.0 as usize].terminator =
                                             Some(Terminator::Goto(step_bb));
                                     }
@@ -1086,6 +1097,7 @@ impl<'a> MirBuilder<'a> {
                                 }
 
                                 self.current_block = step_bb;
+                                self.release_and_zero_if_rc(call_res);
                                 self.release_and_zero_if_rc(elem_local);
                                 self.push_stmt(Statement::Assign(
                                     Lvalue::Local(idx_local),
@@ -1817,6 +1829,7 @@ impl<'a> MirBuilder<'a> {
                                                 else_block: step_bb,
                                             });
                                         self.current_block = hit_bb;
+                                        self.release_and_zero_if_rc(elem_local);
                                         self.push_stmt(Statement::Assign(
                                             Lvalue::Local(res_local),
                                             Rvalue::Constant(Constant::Bool(true)),
@@ -1833,6 +1846,7 @@ impl<'a> MirBuilder<'a> {
                                                 else_block: miss_bb,
                                             });
                                         self.current_block = miss_bb;
+                                        self.release_and_zero_if_rc(elem_local);
                                         self.push_stmt(Statement::Assign(
                                             Lvalue::Local(res_local),
                                             Rvalue::Constant(Constant::Bool(false)),
