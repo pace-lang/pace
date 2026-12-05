@@ -271,6 +271,7 @@ mod tests {
             struct_defs: HashMap::new(),
             class_defs: HashMap::new(),
             actor_defs: Default::default(),
+            class_parents: Default::default(),
             class_vtables: HashMap::new(),
             enum_defs: HashMap::new(),
             global_vars: vec![],
@@ -334,6 +335,7 @@ mod tests {
             struct_defs,
             class_defs: HashMap::new(),
             actor_defs: Default::default(),
+            class_parents: Default::default(),
             class_vtables: HashMap::new(),
             enum_defs,
             global_vars: vec![

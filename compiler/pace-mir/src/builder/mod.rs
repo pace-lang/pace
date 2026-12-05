@@ -21,6 +21,7 @@ pub(super) fn resolve_ast_type(
             "Bool" | "bool" => Some(Ty::Bool),
             "Unit" | "Void" | "void" => Some(Ty::Void),
             "Never" => Some(Ty::Never),
+            "Any" => Some(Ty::Any),
             other => {
                 let suffix = format!("_{}", other);
                 if let Some(&(hir_id, kind)) = named_types.get(other) {
@@ -139,6 +140,8 @@ pub struct MirBuilder<'a> {
     pub boxed_cell_locals: std::collections::HashSet<Local>,
     pub closure_env_locals: std::collections::HashSet<Local>,
     pub narrowed_ident_spans: std::collections::HashSet<pace_span::Span>,
+    pub narrowed_ident_types: HashMap<pace_span::Span, Ty>,
+    pub resolved_type_casts: HashMap<pace_span::Span, Ty>,
 }
 
 impl<'a> MirBuilder<'a> {
@@ -197,6 +200,8 @@ impl<'a> MirBuilder<'a> {
             boxed_cell_locals: std::collections::HashSet::new(),
             closure_env_locals: std::collections::HashSet::new(),
             narrowed_ident_spans: std::collections::HashSet::new(),
+            narrowed_ident_types: HashMap::new(),
+            resolved_type_casts: HashMap::new(),
         }
     }
 
@@ -208,6 +213,7 @@ impl<'a> MirBuilder<'a> {
             | Ty::Map(_, _)
             | Ty::Set(_)
             | Ty::StringBuilder
+            | Ty::Any
             | Ty::Closure(_, _) => true,
             Ty::Optional(inner) => Self::is_rc_ty(inner),
             _ => false,
@@ -320,6 +326,11 @@ impl<'a> MirBuilder<'a> {
         // ARC: Release all Class, List, and Map locals at return points, except the returned local and params
         for block in &mut self.blocks {
             if let Some(Terminator::Return(ret_local)) = block.terminator {
+                if params.contains(&ret_local)
+                    && Self::is_rc_ty(&self.locals[ret_local.0 as usize])
+                {
+                    block.statements.push(Statement::Retain(Lvalue::Local(ret_local)));
+                }
                 for (i, ty) in self.locals.iter().enumerate() {
                     let local = Local(i as u32);
                     if (Self::is_rc_ty(ty) || self.boxed_cell_locals.contains(&local))

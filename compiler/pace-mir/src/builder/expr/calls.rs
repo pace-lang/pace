@@ -2277,9 +2277,27 @@ impl<'a> MirBuilder<'a> {
     }
 
     pub(super) fn build_builtin_call_expr(&mut self, name: &str, args: &[Expr]) -> Local {
-            let mut arg_locals = Vec::new();
+            let expected_res = if name == "ok" || name == "error" {
+                if let Some(Ty::Result(o, e)) = &self.current_expected_ty {
+                    Some((o.clone(), e.clone()))
+                } else {
+                    None
+                }
+            } else {
+                None
+            };
+            let mut arg_locals = Vec::with_capacity(args.len());
             for arg in args {
-                arg_locals.push(self.build_expr(arg));
+                if let Some((o, e)) = &expected_res {
+                    let target = if name == "ok" { o.as_ref() } else { e.as_ref() };
+                    let prev = self.current_expected_ty.take();
+                    self.current_expected_ty = Some(target.clone());
+                    let al = self.build_expr(arg);
+                    self.current_expected_ty = prev;
+                    arg_locals.push(self.coerce_to_ty(al, target));
+                } else {
+                    arg_locals.push(self.build_expr(arg));
+                }
             }
             let ret_ty = if name == "sleep" {
                 Ty::Future(Box::new(Ty::Void))

@@ -18,6 +18,7 @@ pub enum Ty {
     Set(Box<Ty>),
     StringBuilder,
     Ptr,
+    Any,
     Void,
     Never,
 }

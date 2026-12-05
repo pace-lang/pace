@@ -305,6 +305,16 @@ pub enum Expr {
     Await(Box<Expr>, Span),
     Try(Box<Expr>, Span),
     ForceUnwrap(Box<Expr>, Span),
+    Is {
+        expr: Box<Expr>,
+        ty: Type,
+        span: Span,
+    },
+    AsOpt {
+        expr: Box<Expr>,
+        ty: Type,
+        span: Span,
+    },
     Catch {
         expr: Box<Expr>,
         err_binding: Option<Ident>,
@@ -447,6 +457,7 @@ impl Expr {
             Expr::Await(_, span) => *span,
             Expr::Try(_, span) => *span,
             Expr::ForceUnwrap(_, span) => *span,
+            Expr::Is { span, .. } | Expr::AsOpt { span, .. } => *span,
             Expr::Catch { span, .. } => *span,
             Expr::ListLiteral(_, span) => *span,
             Expr::MapLiteral(_, span) => *span,

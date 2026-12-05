@@ -173,6 +173,10 @@ impl CopyPropagator {
             | Rvalue::UnaryOp(_, l)
             | Rvalue::ListNew(_, l)
             | Rvalue::BoxNew(l)
+            | Rvalue::BoxAny(l)
+            | Rvalue::UnboxAny(l, _)
+            | Rvalue::AnyIs(l, _)
+            | Rvalue::AnyAsOpt(l, _)
             | Rvalue::BoxGet(l, _) => sub(l),
             Rvalue::BinaryOp(_, a, b) | Rvalue::ListGet(a, b) | Rvalue::MapGet(a, b) => {
                 sub(a);

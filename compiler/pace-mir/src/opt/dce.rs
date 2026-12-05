@@ -252,6 +252,10 @@ impl Devirtualizer {
                                 | Rvalue::UnaryOp(_, l)
                                 | Rvalue::ListNew(_, l)
                                 | Rvalue::BoxNew(l)
+                                | Rvalue::BoxAny(l)
+                                | Rvalue::UnboxAny(l, _)
+                                | Rvalue::AnyIs(l, _)
+                                | Rvalue::AnyAsOpt(l, _)
                                 | Rvalue::BoxGet(l, _) => mark_bad(*l, &local_to_fn, eligible),
                                 Rvalue::BinaryOp(_, a, b)
                                 | Rvalue::ListGet(a, b)
@@ -500,6 +504,10 @@ impl DceOptimizer {
             | Rvalue::UnaryOp(_, l)
             | Rvalue::ListNew(_, l)
             | Rvalue::BoxNew(l)
+                                | Rvalue::BoxAny(l)
+                                | Rvalue::UnboxAny(l, _)
+                                | Rvalue::AnyIs(l, _)
+                                | Rvalue::AnyAsOpt(l, _)
             | Rvalue::BoxGet(l, _) => {
                 used.insert(*l);
             }
@@ -633,6 +641,7 @@ mod tests {
             struct_defs: HashMap::new(),
             class_defs: HashMap::new(),
             actor_defs: Default::default(),
+            class_parents: Default::default(),
             class_vtables,
             enum_defs: HashMap::new(),
             global_vars: vec![],

@@ -165,6 +165,12 @@ impl TypeChecker {
                     {
                         self.narrowed_ident_spans.insert(*span);
                     }
+                    if let Some(orig_ty) = self.local_types.get(id)
+                        && *orig_ty == Ty::Any
+                        && ty != Ty::Any
+                    {
+                        self.narrowed_ident_types.insert(*span, ty.clone());
+                    }
                     Ok(ty)
                 } else if let Some(ty) = self.global_functions.get(&mangled_name).cloned() {
                     self.used_bindings_by_name.insert(name.to_string());
@@ -605,10 +611,12 @@ impl TypeChecker {
                     return Err(msg);
                 }
                 let (true_ids, false_ids) = self.extract_null_facts(cond);
+                let (true_is, false_is) = self.extract_is_facts(cond);
                 let pre_env = self.push_env_scope();
                 let prev_expected = self.current_expected_ty.take();
 
                 self.narrow_ids(&true_ids);
+                self.narrow_is_facts(&true_is);
                 let then_ty = if else_block.is_some() {
                     self.check_block_value(then_block, None, prev_expected.clone())?
                 } else {
@@ -623,6 +631,7 @@ impl TypeChecker {
                 let mut else_diverges = false;
                 let else_ty = if let Some(else_b) = else_block {
                     self.narrow_ids(&false_ids);
+                    self.narrow_is_facts(&false_is);
                     let ty = self.check_block_value(else_b, None, prev_expected.clone())?;
                     else_diverges = self.block_always_diverges(else_b);
                     self.collect_mutated_vars_in_block(else_b, &mut mutated);
@@ -635,8 +644,10 @@ impl TypeChecker {
                 self.pop_env_scope(pre_env);
                 if then_diverges && !else_diverges {
                     self.narrow_ids(&false_ids);
+                    self.narrow_is_facts(&false_is);
                 } else if else_diverges && !then_diverges {
                     self.narrow_ids(&true_ids);
+                    self.narrow_is_facts(&true_is);
                 }
                 for mid in mutated {
                     if let Some(orig) = self.local_types.get(&mid).cloned() {
@@ -653,7 +664,13 @@ impl TypeChecker {
                         } else if else_diverges {
                             then_ty
                         } else {
-                            self.unify_types(&then_ty, &e_ty).unwrap_or(Ty::Void)
+                            self.unify_types(&then_ty, &e_ty).unwrap_or_else(|| {
+                                if matches!(&self.current_expected_ty, Some(Ty::Any)) {
+                                    Ty::Any
+                                } else {
+                                    Ty::Void
+                                }
+                            })
                         }
                     }
                 };
@@ -674,8 +691,10 @@ impl TypeChecker {
                     return Err(msg);
                 }
                 let (true_ids, _) = self.extract_null_facts(cond);
+                let (true_is, _) = self.extract_is_facts(cond);
                 let pre_env = self.push_env_scope();
                 self.narrow_ids(&true_ids);
+                self.narrow_is_facts(&true_is);
                 self.loop_depth += 1;
                 let res = self.check_block(body, None);
                 self.loop_depth -= 1;
@@ -1006,11 +1025,12 @@ impl TypeChecker {
                 }
             }
             Expr::ListLiteral(elements, _span) => {
-                let expected_elem = if let Some(Ty::List(inner)) = &self.current_expected_ty {
-                    Some((**inner).clone())
-                } else {
-                    None
+                let expected_elem = match &self.current_expected_ty {
+                    Some(Ty::List(inner)) => Some((**inner).clone()),
+                    _ => None,
                 };
+                let allow_any_unify = matches!(&self.current_expected_ty, Some(Ty::Any))
+                    || matches!(&expected_elem, Some(Ty::Any));
                 if elements.is_empty() {
                     if let Some(inner) = expected_elem {
                         return Ok(Ty::List(Box::new(inner)));
@@ -1019,17 +1039,23 @@ impl TypeChecker {
                 }
 
                 let prev_exp = self.current_expected_ty.take();
-                self.current_expected_ty = expected_elem.clone();
+                self.current_expected_ty =
+                    expected_elem.clone().or_else(|| allow_any_unify.then_some(Ty::Any));
                 let mut first_elem_ty = self.check_expr(&elements[0])?;
                 self.current_expected_ty = prev_exp;
 
                 for elem in &elements[1..] {
                     let prev_exp = self.current_expected_ty.take();
-                    self.current_expected_ty = expected_elem.clone().or_else(|| Some(first_elem_ty.clone()));
+                    self.current_expected_ty = expected_elem
+                        .clone()
+                        .or_else(|| allow_any_unify.then_some(Ty::Any))
+                        .or_else(|| Some(first_elem_ty.clone()));
                     let elem_ty = self.check_expr(elem)?;
                     self.current_expected_ty = prev_exp;
                     if let Some(unified) = self.unify_types(&first_elem_ty, &elem_ty) {
                         first_elem_ty = unified;
+                    } else if allow_any_unify {
+                        first_elem_ty = Ty::Any;
                     } else {
                         self.reporter.report(
                             Diagnostic::error(format!(
@@ -1049,11 +1075,12 @@ impl TypeChecker {
                 Ok(Ty::List(Box::new(first_elem_ty)))
             }
             Expr::MapLiteral(entries, _span) => {
-                let expected_kv = if let Some(Ty::Map(k, v)) = &self.current_expected_ty {
-                    Some(((**k).clone(), (**v).clone()))
-                } else {
-                    None
+                let expected_kv = match &self.current_expected_ty {
+                    Some(Ty::Map(k, v)) => Some(((**k).clone(), (**v).clone())),
+                    _ => None,
                 };
+                let allow_any_val_unify = matches!(&self.current_expected_ty, Some(Ty::Any))
+                    || matches!(&expected_kv, Some((_, Ty::Any)));
                 if entries.is_empty() {
                     if let Some(Ty::Set(elem)) = &self.current_expected_ty {
                         self.validate_hashable_collection_key(elem, "Set")?;
@@ -1065,10 +1092,14 @@ impl TypeChecker {
                     return Ok(Ty::Map(Box::new(Ty::String), Box::new(Ty::Int)));
                 }
 
+                let val_expected = expected_kv
+                    .as_ref()
+                    .map(|(_, v)| v.clone())
+                    .or_else(|| allow_any_val_unify.then_some(Ty::Any));
                 let prev_exp = self.current_expected_ty.take();
                 self.current_expected_ty = expected_kv.as_ref().map(|(k, _)| k.clone());
                 let first_k_ty = self.check_expr(&entries[0].0)?;
-                self.current_expected_ty = expected_kv.as_ref().map(|(_, v)| v.clone());
+                self.current_expected_ty = val_expected.clone();
                 let mut first_v_ty = self.check_expr(&entries[0].1)?;
                 self.current_expected_ty = prev_exp;
 
@@ -1076,7 +1107,7 @@ impl TypeChecker {
                     let prev_exp = self.current_expected_ty.take();
                     self.current_expected_ty = expected_kv.as_ref().map(|(ek, _)| ek.clone());
                     let k_ty = self.check_expr(k)?;
-                    self.current_expected_ty = expected_kv.as_ref().map(|(_, ev)| ev.clone());
+                    self.current_expected_ty = val_expected.clone();
                     let v_ty = self.check_expr(v)?;
                     self.current_expected_ty = prev_exp;
                     if k_ty != first_k_ty {
@@ -1091,6 +1122,8 @@ impl TypeChecker {
                     }
                     if let Some(unified) = self.unify_types(&first_v_ty, &v_ty) {
                         first_v_ty = unified;
+                    } else if allow_any_val_unify {
+                        first_v_ty = Ty::Any;
                     } else {
                         self.reporter.report(
                             Diagnostic::error(format!(
@@ -1157,6 +1190,14 @@ impl TypeChecker {
                 self.validate_hashable_collection_key(&final_elem, "Set")?;
                 Ok(Ty::Set(Box::new(final_elem)))
             }
+            Expr::Is { expr, ty, span } => {
+                self.resolve_cast_target(expr, ty, *span)?;
+                Ok(Ty::Bool)
+            }
+            Expr::AsOpt { expr, ty, span } => {
+                let target_ty = self.resolve_cast_target(expr, ty, *span)?;
+                Ok(Self::wrap_optional(&target_ty))
+            }
             Expr::ForceUnwrap(inner, span) => {
                 let inner_ty = self.check_expr_un_narrowed(inner)?;
                 match inner_ty {
@@ -1204,5 +1245,24 @@ impl TypeChecker {
                 }
             }
         }
+    }
+
+    fn resolve_cast_target(
+        &mut self,
+        expr: &Expr,
+        ty: &pace_ast::Type,
+        span: pace_span::Span,
+    ) -> Result<Ty, String> {
+        self.check_expr(expr)?;
+        let target_ty = self.resolve_type(ty).map_err(|e| {
+            self.reporter.report(
+                Diagnostic::error(e.clone())
+                    .with_span(ty.span())
+                    .with_code(ErrorCode::UndefinedType),
+            );
+            e
+        })?;
+        self.resolved_type_casts.insert(span, target_ty.clone());
+        Ok(target_ty)
     }
 }

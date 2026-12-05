@@ -226,6 +226,10 @@ impl MirInliner {
             | Rvalue::UnaryOp(_, l)
             | Rvalue::ListNew(_, l)
             | Rvalue::BoxNew(l)
+            | Rvalue::BoxAny(l)
+            | Rvalue::UnboxAny(l, _)
+            | Rvalue::AnyIs(l, _)
+            | Rvalue::AnyAsOpt(l, _)
             | Rvalue::BoxGet(l, _) => s(l),
             Rvalue::BinaryOp(_, a, b) | Rvalue::ListGet(a, b) | Rvalue::MapGet(a, b) => {
                 s(a);
@@ -323,6 +327,7 @@ mod tests {
             struct_defs: HashMap::new(),
             class_defs: HashMap::new(),
             actor_defs: Default::default(),
+            class_parents: Default::default(),
             class_vtables: HashMap::new(),
             enum_defs: HashMap::new(),
             global_vars: vec![],
@@ -414,6 +419,7 @@ mod tests {
             struct_defs: HashMap::new(),
             class_defs: HashMap::new(),
             actor_defs: Default::default(),
+            class_parents: Default::default(),
             class_vtables: HashMap::new(),
             enum_defs: HashMap::new(),
             global_vars: vec![],
@@ -502,6 +508,7 @@ mod tests {
             struct_defs: HashMap::new(),
             class_defs: HashMap::new(),
             actor_defs: Default::default(),
+            class_parents: Default::default(),
             class_vtables: HashMap::new(),
             enum_defs: HashMap::new(),
             global_vars: vec![],

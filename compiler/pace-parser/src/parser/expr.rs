@@ -256,6 +256,29 @@ impl<'a> Parser<'a> {
 
     fn parse_binary_rhs(&mut self, mut left: Expr, min_prec: u8) -> Result<Expr, Diagnostic> {
         loop {
+            if self.check(&TokenKind::Is) && 8 >= min_prec {
+                self.advance();
+                let ty = self.parse_type()?;
+                let span = left.span().merge(ty.span());
+                left = Expr::Is {
+                    expr: Box::new(left),
+                    ty,
+                    span,
+                };
+                continue;
+            }
+            if self.check(&TokenKind::As) && 8 >= min_prec {
+                self.advance();
+                self.expect(TokenKind::Question)?;
+                let ty = self.parse_type()?;
+                let span = left.span().merge(ty.span());
+                left = Expr::AsOpt {
+                    expr: Box::new(left),
+                    ty,
+                    span,
+                };
+                continue;
+            }
             if self.check(&TokenKind::Catch) && 3 >= min_prec {
                 self.advance();
                 let err_binding = if let Some(tok) = self.current.as_ref() {
@@ -300,7 +323,7 @@ impl<'a> Parser<'a> {
             }
             self.advance();
             let mut right = self.parse_unary_expr()?;
-            while let Some((_, next_prec)) = self.peek_binary_op() {
+            while let Some(next_prec) = self.peek_rhs_prec() {
                 if next_prec > prec {
                     right = self.parse_binary_rhs(right, prec + 1)?;
                 } else {
@@ -315,6 +338,16 @@ impl<'a> Parser<'a> {
             };
         }
         Ok(left)
+    }
+
+    fn peek_rhs_prec(&self) -> Option<u8> {
+        if self.check(&TokenKind::Is) || self.check(&TokenKind::As) {
+            Some(8)
+        } else if self.check(&TokenKind::Catch) {
+            Some(3)
+        } else {
+            self.peek_binary_op().map(|(_, p)| p)
+        }
     }
 
     fn try_parse_generic_args_expr(&mut self) -> Option<Vec<Type>> {

@@ -78,6 +78,8 @@ impl<'a> MirBuilder<'a> {
                 fn_builder.fn_param_names = self.fn_param_names.clone();
                 fn_builder.fn_param_defaults = self.fn_param_defaults.clone();
                 fn_builder.narrowed_ident_spans = self.narrowed_ident_spans.clone();
+                fn_builder.narrowed_ident_types = self.narrowed_ident_types.clone();
+                fn_builder.resolved_type_casts = self.resolved_type_casts.clone();
 
                 let mut mir_params = Vec::new();
                 let mut param_tys = Vec::new();
@@ -221,7 +223,13 @@ impl<'a> MirBuilder<'a> {
                         Lvalue::Local(unwrapped),
                         Rvalue::Use(resolved_local),
                     ));
+                    self.retain_if_rc(unwrapped);
                     return unwrapped;
+                }
+                if let Some(narrowed_ty) = self.narrowed_ident_types.get(span).cloned()
+                    && self.locals[resolved_local.0 as usize] == Ty::Any
+                {
+                    return self.coerce_to_ty(resolved_local, &narrowed_ty);
                 }
                 resolved_local
             }
@@ -859,6 +867,7 @@ impl<'a> MirBuilder<'a> {
                     self.current_expected_ty = Some(var_ty.clone());
                     let rval = self.build_expr(value);
                     self.current_expected_ty = prev;
+                    let rval = self.coerce_if_any(rval, &var_ty);
                     let store_local = if self.locals[rval.0 as usize] != var_ty {
                         let coerced = self.new_local(var_ty.clone());
                         self.push_stmt(Statement::Assign(
@@ -1003,6 +1012,7 @@ impl<'a> MirBuilder<'a> {
                     self.current_expected_ty = Some(static_ty.clone());
                     let rval = self.build_expr(value);
                     self.current_expected_ty = prev;
+                    let rval = self.coerce_if_any(rval, &static_ty);
                     return self.emit_global_write(static_name, &static_ty, rval);
                 }
 
@@ -1043,6 +1053,7 @@ impl<'a> MirBuilder<'a> {
                 self.current_expected_ty = Some(lval_ty.clone());
                 let rval = self.build_expr(value);
                 self.current_expected_ty = prev;
+                let rval = self.coerce_if_any(rval, &lval_ty);
                 let retain_field_store = matches!(
                     &lvalue,
                     Lvalue::FieldAccess(obj, _)
@@ -1216,6 +1227,41 @@ impl<'a> MirBuilder<'a> {
                 self.current_block = merge_bb;
                 out_local
             }
+            Expr::Is { expr, span, .. } => {
+                let val_local = self.build_expr(expr);
+                let val_local = self.coerce_to_ty(val_local, &Ty::Any);
+                let target_ty = self
+                    .resolved_type_casts
+                    .get(span)
+                    .cloned()
+                    .unwrap_or(Ty::Any);
+                let temp = self.new_local(Ty::Bool);
+                self.push_stmt(Statement::Assign(
+                    Lvalue::Local(temp),
+                    Rvalue::AnyIs(val_local, target_ty),
+                ));
+                temp
+            }
+            Expr::AsOpt { expr, span, .. } => {
+                let val_local = self.build_expr(expr);
+                let val_local = self.coerce_to_ty(val_local, &Ty::Any);
+                let target_ty = self
+                    .resolved_type_casts
+                    .get(span)
+                    .cloned()
+                    .unwrap_or(Ty::Any);
+                let opt_ty = if matches!(target_ty, Ty::Optional(_)) {
+                    target_ty.clone()
+                } else {
+                    Ty::Optional(Box::new(target_ty.clone()))
+                };
+                let temp = self.new_local(opt_ty);
+                self.push_stmt(Statement::Assign(
+                    Lvalue::Local(temp),
+                    Rvalue::AnyAsOpt(val_local, target_ty),
+                ));
+                temp
+            }
             Expr::Catch {
                 expr,
                 err_binding,
@@ -1370,6 +1416,7 @@ impl<'a> MirBuilder<'a> {
                 res
             }
             Expr::ListLiteral(elements, _) => {
+                let outer_is_any = matches!(&self.current_expected_ty, Some(Ty::Any));
                 let (has_expected, elem_ty) =
                     if let Some(Ty::List(inner)) = &self.current_expected_ty {
                         (true, *inner.clone())
@@ -1385,7 +1432,11 @@ impl<'a> MirBuilder<'a> {
                 let mut elem_locals = Vec::new();
                 for elem in elements {
                     let prev = self.current_expected_ty.take();
-                    self.current_expected_ty = Some(elem_ty.clone());
+                    if has_expected {
+                        self.current_expected_ty = Some(elem_ty.clone());
+                    } else if outer_is_any {
+                        self.current_expected_ty = Some(Ty::Any);
+                    }
                     let el = self.build_expr(elem);
                     self.current_expected_ty = prev;
                     elem_locals.push(el);
@@ -1395,19 +1446,8 @@ impl<'a> MirBuilder<'a> {
                 } else if !elem_locals.is_empty() {
                     let mut inferred = self.locals[elem_locals[0].0 as usize].clone();
                     for &el in &elem_locals[1..] {
-                        let t = &self.locals[el.0 as usize];
-                        if matches!(&inferred, Ty::Optional(inner) if **inner == Ty::Void)
-                            && !matches!(t, Ty::Optional(inner) if **inner == Ty::Void)
-                        {
-                            inferred = match t {
-                                Ty::Optional(_) => t.clone(),
-                                other => Ty::Optional(Box::new(other.clone())),
-                            };
-                        } else if matches!(t, Ty::Optional(inner) if **inner == Ty::Void)
-                            && !matches!(&inferred, Ty::Optional(_))
-                        {
-                            inferred = Ty::Optional(Box::new(inferred));
-                        }
+                        let t = self.locals[el.0 as usize].clone();
+                        inferred = Self::unify_mir_literal_types(inferred, &t);
                     }
                     inferred
                 } else {
@@ -1441,6 +1481,7 @@ impl<'a> MirBuilder<'a> {
                     ));
                     return set_local;
                 }
+                let outer_is_any = matches!(&self.current_expected_ty, Some(Ty::Any));
                 let (has_expected, mut k_ty, mut v_ty) =
                     if let Some(Ty::Map(k, v)) = &self.current_expected_ty {
                         (true, *k.clone(), *v.clone())
@@ -1450,9 +1491,15 @@ impl<'a> MirBuilder<'a> {
                 let mut evaluated_entries = Vec::new();
                 for (k, v) in entries {
                     let prev = self.current_expected_ty.take();
-                    self.current_expected_ty = Some(k_ty.clone());
+                    if has_expected {
+                        self.current_expected_ty = Some(k_ty.clone());
+                    }
                     let k_local = self.build_expr(k);
-                    self.current_expected_ty = Some(v_ty.clone());
+                    if has_expected {
+                        self.current_expected_ty = Some(v_ty.clone());
+                    } else if outer_is_any {
+                        self.current_expected_ty = Some(Ty::Any);
+                    }
                     let v_local = self.build_expr(v);
                     self.current_expected_ty = prev;
                     evaluated_entries.push((k_local, v_local));
@@ -1460,20 +1507,11 @@ impl<'a> MirBuilder<'a> {
                 if !has_expected && !evaluated_entries.is_empty() {
                     k_ty = self.locals[evaluated_entries[0].0.0 as usize].clone();
                     v_ty = self.locals[evaluated_entries[0].1.0 as usize].clone();
-                    for &(_, vl) in &evaluated_entries[1..] {
-                        let t = &self.locals[vl.0 as usize];
-                        if matches!(&v_ty, Ty::Optional(inner) if **inner == Ty::Void)
-                            && !matches!(t, Ty::Optional(inner) if **inner == Ty::Void)
-                        {
-                            v_ty = match t {
-                                Ty::Optional(_) => t.clone(),
-                                other => Ty::Optional(Box::new(other.clone())),
-                            };
-                        } else if matches!(t, Ty::Optional(inner) if **inner == Ty::Void)
-                            && !matches!(&v_ty, Ty::Optional(_))
-                        {
-                            v_ty = Ty::Optional(Box::new(v_ty));
-                        }
+                    for &(kl, vl) in &evaluated_entries[1..] {
+                        let kt = self.locals[kl.0 as usize].clone();
+                        k_ty = Self::unify_mir_literal_types(k_ty, &kt);
+                        let vt = self.locals[vl.0 as usize].clone();
+                        v_ty = Self::unify_mir_literal_types(v_ty, &vt);
                     }
                 }
                 let map_ty = Ty::Map(Box::new(k_ty.clone()), Box::new(v_ty.clone()));
@@ -1595,32 +1633,95 @@ impl<'a> MirBuilder<'a> {
         }
     }
 
-    fn coerce_to_ty(&mut self, local: Local, target_ty: &Ty) -> Local {
-        if &self.locals[local.0 as usize] != target_ty {
-            let coerced = self.new_local(target_ty.clone());
-            self.push_stmt(Statement::Assign(
-                Lvalue::Local(coerced),
-                Rvalue::Use(local),
-            ));
-            self.retain_if_rc(coerced);
-            coerced
+    pub(super) fn coerce_if_any(&mut self, local: Local, target_ty: &Ty) -> Local {
+        if *target_ty == Ty::Any
+            || matches!(target_ty, Ty::Optional(inner) if **inner == Ty::Any)
+        {
+            self.coerce_to_ty(local, target_ty)
         } else {
             local
         }
     }
 
+    pub(super) fn coerce_to_ty(&mut self, local: Local, target_ty: &Ty) -> Local {
+        let src_ty = self.locals[local.0 as usize].clone();
+        if &src_ty == target_ty {
+            return local;
+        }
+        let target_is_any = *target_ty == Ty::Any
+            || matches!(target_ty, Ty::Optional(inner) if **inner == Ty::Any);
+        let src_is_any = src_ty == Ty::Any
+            || matches!(&src_ty, Ty::Optional(inner) if **inner == Ty::Any);
+        let src_is_null = matches!(&src_ty, Ty::Optional(inner) if **inner == Ty::Void);
+
+        if target_is_any && !src_is_any && !src_is_null {
+            let coerced = self.new_local(target_ty.clone());
+            self.push_stmt(Statement::Assign(
+                Lvalue::Local(coerced),
+                Rvalue::BoxAny(local),
+            ));
+            return coerced;
+        }
+        if src_ty == Ty::Any && !target_is_any {
+            let coerced = self.new_local(target_ty.clone());
+            self.push_stmt(Statement::Assign(
+                Lvalue::Local(coerced),
+                Rvalue::UnboxAny(local, target_ty.clone()),
+            ));
+            return coerced;
+        }
+        let coerced = self.new_local(target_ty.clone());
+        self.push_stmt(Statement::Assign(
+            Lvalue::Local(coerced),
+            Rvalue::Use(local),
+        ));
+        self.retain_if_rc(coerced);
+        coerced
+    }
+
+    fn unify_mir_literal_types(a: Ty, b: &Ty) -> Ty {
+        if &a == b {
+            return a;
+        }
+        if matches!(&a, Ty::Optional(inner) if **inner == Ty::Void)
+            && !matches!(b, Ty::Optional(inner) if **inner == Ty::Void)
+        {
+            return match b {
+                Ty::Optional(_) => b.clone(),
+                other => Ty::Optional(Box::new(other.clone())),
+            };
+        }
+        if matches!(b, Ty::Optional(inner) if **inner == Ty::Void)
+            && !matches!(&a, Ty::Optional(_))
+        {
+            return Ty::Optional(Box::new(a));
+        }
+        if let Ty::Optional(inner) = &a
+            && **inner == *b
+        {
+            return a;
+        }
+        if let Ty::Optional(inner) = b
+            && **inner == a
+        {
+            return b.clone();
+        }
+        Ty::Any
+    }
+
     fn coerce_optional_args(&mut self, param_tys: &[Ty], arg_locals: &mut [Local]) {
         for (i, pty) in param_tys.iter().enumerate() {
-            if i < arg_locals.len()
-                && matches!(pty, Ty::Optional(_))
-                && self.locals[arg_locals[i].0 as usize] != *pty
-            {
-                let coerced = self.new_local(pty.clone());
-                self.push_stmt(Statement::Assign(
-                    Lvalue::Local(coerced),
-                    Rvalue::Use(arg_locals[i]),
-                ));
-                arg_locals[i] = coerced;
+            if i < arg_locals.len() && self.locals[arg_locals[i].0 as usize] != *pty {
+                if *pty == Ty::Any || matches!(pty, Ty::Optional(inner) if **inner == Ty::Any) {
+                    arg_locals[i] = self.coerce_to_ty(arg_locals[i], pty);
+                } else if matches!(pty, Ty::Optional(_)) {
+                    let coerced = self.new_local(pty.clone());
+                    self.push_stmt(Statement::Assign(
+                        Lvalue::Local(coerced),
+                        Rvalue::Use(arg_locals[i]),
+                    ));
+                    arg_locals[i] = coerced;
+                }
             }
         }
     }

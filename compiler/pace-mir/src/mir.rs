@@ -68,6 +68,10 @@ pub enum Rvalue {
     ResultOk(Local),
     ResultErr(Local),
     ResultPropagateErr(Local),
+    BoxAny(Local),
+    UnboxAny(Local, pace_ty::Ty),
+    AnyIs(Local, pace_ty::Ty),
+    AnyAsOpt(Local, pace_ty::Ty),
     OptionIsSome(Local),
     BoxNew(Local),
     BoxGet(Local, pace_ty::Ty),
@@ -119,6 +123,7 @@ pub struct MirProgram {
     pub main_body: MirBody,
     pub struct_defs: std::collections::HashMap<pace_hir::HirId, Vec<pace_ty::ResolvedField>>,
     pub class_defs: std::collections::HashMap<pace_hir::HirId, Vec<pace_ty::ResolvedField>>,
+    pub class_parents: std::collections::HashMap<pace_hir::HirId, pace_hir::HirId>,
     pub actor_defs: std::collections::HashSet<pace_hir::HirId>,
     pub class_vtables: std::collections::HashMap<pace_hir::HirId, Vec<pace_ty::VTableEntry>>,
     #[allow(clippy::type_complexity)]

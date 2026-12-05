@@ -242,7 +242,25 @@ impl CGenerator {
         self.output.push_str("static inline struct PaceString* pace_ffi_cstr_to_pace(const char* s) { return pace_string_new(s ? s : \"\"); }\n");
         self.output.push_str("static inline const char* pace_ffi_pace_to_cstr(struct PaceString* s) { return (s && s->data) ? s->data : \"\"; }\n");
         self.output.push_str("static inline long long pace_int_div(long long a, long long b) { if (b == 0) pace_panic(\"Division by zero\"); if (a == LLONG_MIN && b == -1) pace_panic(\"Integer overflow in division\"); return a / b; }\n");
-        self.output.push_str("static inline long long pace_int_mod(long long a, long long b) { if (b == 0) pace_panic(\"Modulo by zero\"); if (a == LLONG_MIN && b == -1) return 0; return a % b; }\n\n");
+        self.output.push_str("static inline long long pace_int_mod(long long a, long long b) { if (b == 0) pace_panic(\"Modulo by zero\"); if (a == LLONG_MIN && b == -1) return 0; return a % b; }\n");
+        self.output.push_str("static inline PaceOptInt pace_any_as_opt_int(struct PaceAny* a) { long long v = 0; return pace_any_try_int(a, &v) ? (PaceOptInt){1, v} : (PaceOptInt){0, 0}; }\n");
+        self.output.push_str("static inline PaceOptFloat pace_any_as_opt_float(struct PaceAny* a) { double v = 0.0; return pace_any_try_float(a, &v) ? (PaceOptFloat){1, v} : (PaceOptFloat){0, 0}; }\n");
+        self.output.push_str("static inline PaceOptBool pace_any_as_opt_bool(struct PaceAny* a) { long long v = 0; return pace_any_try_bool(a, &v) ? (PaceOptBool){1, v} : (PaceOptBool){0, 0}; }\n\n");
+
+        self.output.push_str("static int pace_class_is_subclass(uint32_t child_id, uint32_t target_id) {\n");
+        self.output.push_str("    uint32_t curr = child_id;\n");
+        self.output.push_str("    while (1) {\n");
+        self.output.push_str("        if (curr == target_id) return 1;\n");
+        self.output.push_str("        switch (curr) {\n");
+        let mut parent_pairs: Vec<_> = program.class_parents.iter().collect();
+        parent_pairs.sort_by_key(|(c, _)| c.0);
+        for (child, parent) in parent_pairs {
+            self.output.push_str(&format!("            case {}: curr = {}; break;\n", child.0, parent.0));
+        }
+        self.output.push_str("            default: return 0;\n");
+        self.output.push_str("        }\n");
+        self.output.push_str("    }\n");
+        self.output.push_str("}\n\n");
 
         self.enum_defs = program.enum_defs.clone();
         self.class_defs = program.class_defs.clone();
@@ -260,6 +278,33 @@ impl CGenerator {
                         .push_str(&format!("    {} {};\n", self.emit_c_type(fty), fname));
                 }
                 self.output.push_str("};\n\n");
+                if fields.iter().any(|f| Self::is_class_deinit_release_ty(&f.ty)) {
+                    self.output.push_str(&format!(
+                        "static inline void pace_struct_{}_box_deinit(void* ptr) {{\n    struct pace_{}* s = (struct pace_{}*)ptr;\n",
+                        id.0, id.0, id.0
+                    ));
+                    for f in fields {
+                        if Self::is_class_deinit_release_ty(&f.ty) {
+                            self.output.push_str(&format!("    pace_release(s->{});\n", f.name));
+                        }
+                    }
+                    self.output.push_str("}\n");
+                    self.output.push_str(&format!(
+                        "static inline void* pace_struct_{}_box_alloc(struct pace_{} val) {{\n    struct pace_{}* s = (struct pace_{}*)pace_alloc(sizeof(struct pace_{}), pace_struct_{}_box_deinit);\n    *s = val;\n",
+                        id.0, id.0, id.0, id.0, id.0, id.0
+                    ));
+                    for f in fields {
+                        if Self::is_class_deinit_release_ty(&f.ty) {
+                            self.output.push_str(&format!("    pace_retain(s->{});\n", f.name));
+                        }
+                    }
+                    self.output.push_str("    return s;\n}\n\n");
+                } else {
+                    self.output.push_str(&format!(
+                        "static inline void* pace_struct_{}_box_alloc(struct pace_{} val) {{\n    struct pace_{}* s = (struct pace_{}*)pace_alloc(sizeof(struct pace_{}), NULL);\n    *s = val;\n    return s;\n}}\n\n",
+                        id.0, id.0, id.0, id.0, id.0
+                    ));
+                }
             } else if let Some(variants) = program.enum_defs.get(&id) {
                 self.output.push_str(&format!("struct pace_{} {{\n", id.0));
                 self.output.push_str("    long long tag;\n");
@@ -279,6 +324,58 @@ impl CGenerator {
                 }
                 self.output.push_str("    } payload;\n");
                 self.output.push_str("};\n\n");
+                let has_rc = variants.iter().any(|(_, fs)| {
+                    fs.as_ref().is_some_and(|v| v.iter().any(|(_, fty)| Self::is_class_deinit_release_ty(fty)))
+                });
+                if has_rc {
+                    self.output.push_str(&format!(
+                        "static inline void pace_enum_{}_box_deinit(void* ptr) {{\n    struct pace_{}* e = (struct pace_{}*)ptr;\n    switch (e->tag) {{\n",
+                        id.0, id.0, id.0
+                    ));
+                    for (tag_idx, (v_name, v_fields)) in variants.iter().enumerate() {
+                        if let Some(fields) = v_fields
+                            && fields.iter().any(|(_, fty)| Self::is_class_deinit_release_ty(fty))
+                        {
+                            self.output.push_str(&format!("        case {}:\n", tag_idx));
+                            for (fname, fty) in fields {
+                                if Self::is_class_deinit_release_ty(fty) {
+                                    self.output.push_str(&format!(
+                                        "            pace_release(e->payload.{}.{});\n",
+                                        v_name, fname
+                                    ));
+                                }
+                            }
+                            self.output.push_str("            break;\n");
+                        }
+                    }
+                    self.output.push_str("        default: break;\n    }\n}\n");
+                    self.output.push_str(&format!(
+                        "static inline void* pace_enum_{}_box_alloc(struct pace_{} val) {{\n    struct pace_{}* e = (struct pace_{}*)pace_alloc(sizeof(struct pace_{}), pace_enum_{}_box_deinit);\n    *e = val;\n    switch (e->tag) {{\n",
+                        id.0, id.0, id.0, id.0, id.0, id.0
+                    ));
+                    for (tag_idx, (v_name, v_fields)) in variants.iter().enumerate() {
+                        if let Some(fields) = v_fields
+                            && fields.iter().any(|(_, fty)| Self::is_class_deinit_release_ty(fty))
+                        {
+                            self.output.push_str(&format!("        case {}:\n", tag_idx));
+                            for (fname, fty) in fields {
+                                if Self::is_class_deinit_release_ty(fty) {
+                                    self.output.push_str(&format!(
+                                        "            pace_retain(e->payload.{}.{});\n",
+                                        v_name, fname
+                                    ));
+                                }
+                            }
+                            self.output.push_str("            break;\n");
+                        }
+                    }
+                    self.output.push_str("        default: break;\n    }\n    return e;\n}\n\n");
+                } else {
+                    self.output.push_str(&format!(
+                        "static inline void* pace_enum_{}_box_alloc(struct pace_{} val) {{\n    struct pace_{}* e = (struct pace_{}*)pace_alloc(sizeof(struct pace_{}), NULL);\n    *e = val;\n    return e;\n}}\n\n",
+                        id.0, id.0, id.0, id.0, id.0
+                    ));
+                }
             }
         }
 

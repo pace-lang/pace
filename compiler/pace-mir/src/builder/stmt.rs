@@ -67,6 +67,7 @@ impl<'a> MirBuilder<'a> {
                         self.current_expected_ty = Some(var_ty.clone());
                         let rval_local = self.build_expr(val);
                         self.current_expected_ty = prev;
+                        let rval_local = self.coerce_if_any(rval_local, &var_ty);
                         let moved = self.try_elide_move_retain(rval_local, &var_ty);
                         let var_local = self.new_local(var_ty.clone());
                         self.hir_to_local.insert(*id, var_local);
@@ -94,6 +95,7 @@ impl<'a> MirBuilder<'a> {
                         self.current_expected_ty = Some(var_ty.clone());
                         let rval_local = self.build_expr(val);
                         self.current_expected_ty = prev;
+                        let rval_local = self.coerce_if_any(rval_local, &var_ty);
                         if is_boxed {
                             let store_local = if self.locals[rval_local.0 as usize] != var_ty {
                                 let coerced = self.new_local(var_ty.clone());
@@ -155,7 +157,11 @@ impl<'a> MirBuilder<'a> {
                             }
                             let res = self.build_expr(e);
                             self.current_expected_ty = prev;
-                            res
+                            if let Some(ret_ty) = self.current_return_ty.clone() {
+                                self.coerce_if_any(res, &ret_ty)
+                            } else {
+                                res
+                            }
                         }
                         None => {
                             let temp = self.new_local(Ty::Int);

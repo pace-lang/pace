@@ -82,6 +82,58 @@ impl TypeChecker {
         }
     }
 
+    pub(super) fn extract_is_facts(
+        &mut self,
+        expr: &Expr,
+    ) -> (Vec<(pace_hir::HirId, Ty)>, Vec<(pace_hir::HirId, Ty)>) {
+        match expr {
+            Expr::Unary {
+                op: pace_ast::UnaryOp::Not,
+                expr: inner,
+                ..
+            } => {
+                let (t, f) = self.extract_is_facts(inner);
+                (f, t)
+            }
+            Expr::Is {
+                expr: inner,
+                ty,
+                ..
+            } => {
+                if let Expr::Ident(id, _, _, _) = &**inner
+                    && let Ok(resolved) = self.resolve_type(ty)
+                {
+                    (vec![(*id, resolved)], vec![])
+                } else {
+                    (vec![], vec![])
+                }
+            }
+            Expr::Binary {
+                left,
+                op: pace_ast::BinaryOp::And,
+                right,
+                ..
+            } => {
+                let (mut lt, _) = self.extract_is_facts(left);
+                let (rt, _) = self.extract_is_facts(right);
+                lt.extend(rt);
+                (lt, vec![])
+            }
+            _ => (vec![], vec![]),
+        }
+    }
+
+    pub(super) fn narrow_is_facts(&mut self, facts: &[(pace_hir::HirId, Ty)]) {
+        for (id, ty) in facts {
+            if let Some(curr) = self.env.get(id).cloned()
+                && curr == Ty::Any
+                && *ty != Ty::Any
+            {
+                self.env_insert(*id, ty.clone());
+            }
+        }
+    }
+
     fn null_cmp_ident(&self, a: &Expr, b: &Expr) -> Option<pace_hir::HirId> {
         let candidate = match (a, b) {
             (Expr::Ident(id, _, _, _), Expr::Null(_))

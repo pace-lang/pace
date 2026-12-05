@@ -248,6 +248,22 @@ impl LoweringContext {
                 let lowered_inner = self.lower_expr(*inner)?;
                 Ok(Expr::ForceUnwrap(Box::new(lowered_inner), span))
             }
+            ast::Expr::Is { expr, ty, span } => {
+                let lowered = self.lower_expr(*expr)?;
+                Ok(Expr::Is {
+                    expr: Box::new(lowered),
+                    ty,
+                    span,
+                })
+            }
+            ast::Expr::AsOpt { expr, ty, span } => {
+                let lowered = self.lower_expr(*expr)?;
+                Ok(Expr::AsOpt {
+                    expr: Box::new(lowered),
+                    ty,
+                    span,
+                })
+            }
             ast::Expr::Catch {
                 expr,
                 err_binding,

@@ -108,6 +108,8 @@ impl<'a> MirBuilder<'a> {
         main_builder.fn_param_names = tc.fn_param_names.clone();
         main_builder.fn_param_defaults = tc.fn_param_defaults.clone();
         main_builder.narrowed_ident_spans = tc.narrowed_ident_spans.clone();
+        main_builder.narrowed_ident_types = tc.narrowed_ident_types.clone();
+        main_builder.resolved_type_casts = tc.resolved_type_casts.clone();
         let mut _main_last_local = Local(0);
 
         for decl in declarations.iter().chain(tc.instantiated_generics.iter()) {
@@ -249,6 +251,8 @@ impl<'a> MirBuilder<'a> {
                             fn_builder.fn_param_names = tc.fn_param_names.clone();
                     fn_builder.fn_param_defaults = tc.fn_param_defaults.clone();
                             fn_builder.narrowed_ident_spans = tc.narrowed_ident_spans.clone();
+                            fn_builder.narrowed_ident_types = tc.narrowed_ident_types.clone();
+                            fn_builder.resolved_type_casts = tc.resolved_type_casts.clone();
                             let mut mir_params = Vec::new();
                             for (param_id, param_name, _pty) in params {
                                 let ty = tc.local_types.get(param_id).cloned().unwrap_or(Ty::Int);
@@ -323,6 +327,8 @@ impl<'a> MirBuilder<'a> {
                     fn_builder.fn_param_names = tc.fn_param_names.clone();
                     fn_builder.fn_param_defaults = tc.fn_param_defaults.clone();
                     fn_builder.narrowed_ident_spans = tc.narrowed_ident_spans.clone();
+                            fn_builder.narrowed_ident_types = tc.narrowed_ident_types.clone();
+                            fn_builder.resolved_type_casts = tc.resolved_type_casts.clone();
                     let mut mir_params = Vec::new();
                     for (param_id, param_name, _pty) in params {
                         let ty = tc.local_types.get(param_id).cloned().unwrap_or(Ty::Int);
@@ -408,6 +414,8 @@ impl<'a> MirBuilder<'a> {
                             builder.fn_param_names = tc.fn_param_names.clone();
                             builder.fn_param_defaults = tc.fn_param_defaults.clone();
                             builder.narrowed_ident_spans = tc.narrowed_ident_spans.clone();
+                            builder.narrowed_ident_types = tc.narrowed_ident_types.clone();
+                            builder.resolved_type_casts = tc.resolved_type_casts.clone();
                             
                             let mut mir_params = Vec::new();
                             for (p_id, param_name, _pty) in params {
@@ -484,6 +492,7 @@ impl<'a> MirBuilder<'a> {
             main_body: main_builder.finish(&[], &Ty::Void),
             struct_defs: tc.struct_defs.clone(),
             class_defs: tc.class_defs.clone(),
+            class_parents: tc.class_parents.clone(),
             actor_defs,
             class_vtables: tc.class_vtables.clone(),
             enum_defs: resolved_enum_defs,
@@ -652,6 +661,9 @@ fn collect_captures_and_mutations_in_expr(
                     collect_captures_and_mutations_in_block(b, out, mutated)
                 }
             }
+        }
+        pace_hir::Expr::Is { expr, .. } | pace_hir::Expr::AsOpt { expr, .. } => {
+            collect_captures_and_mutations_in_expr(expr, out, mutated)
         }
         pace_hir::Expr::IntLiteral(_, _)
         | pace_hir::Expr::FloatLiteral(_, _)

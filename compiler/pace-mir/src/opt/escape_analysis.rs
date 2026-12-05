@@ -287,7 +287,12 @@ impl EscapeAnalyzer {
             | Rvalue::StackInstantiate(_, args)
             | Rvalue::InstantiateEnum(_, _, args)
             | Rvalue::MakeClosure(_, args) => args.iter().any(|a| set.contains(a)),
-            Rvalue::BoxNew(l) | Rvalue::BoxGet(l, _) => set.contains(l),
+            Rvalue::BoxNew(l)
+            | Rvalue::BoxGet(l, _)
+            | Rvalue::BoxAny(l)
+            | Rvalue::UnboxAny(l, _)
+            | Rvalue::AnyIs(l, _)
+            | Rvalue::AnyAsOpt(l, _) => set.contains(l),
             Rvalue::Constant(_) | Rvalue::GlobalRead(_) | Rvalue::MapNew(_, _) | Rvalue::SetNew(_) => false,
         }
     }
@@ -775,6 +780,7 @@ mod tests {
             class_vtables: HashMap::new(),
             enum_defs: HashMap::new(),
             actor_defs: HashSet::new(),
+            class_parents: HashMap::new(),
         }
     }
 
@@ -1042,6 +1048,7 @@ mod tests {
             struct_defs: HashMap::new(),
             class_defs: HashMap::new(),
             actor_defs: Default::default(),
+            class_parents: Default::default(),
             class_vtables: HashMap::new(),
             enum_defs: HashMap::new(),
             global_vars: vec![],

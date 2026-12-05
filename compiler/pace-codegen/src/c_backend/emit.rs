@@ -355,6 +355,19 @@ impl CGenerator {
                                             }
                                         }
                                     }
+                                } else if matches!(raw_ty, Ty::Any)
+                                    || matches!(raw_ty, Ty::Optional(inner) if **inner == Ty::Any)
+                                {
+                                    if !has_opt_buf {
+                                        self.output.push_str("    {\n");
+                                        has_opt_buf = true;
+                                    }
+                                    writeln!(
+                                        &mut self.output,
+                                        "    struct PaceString* __any_str_{} = pace_any_to_string(_{});",
+                                        arg.0, arg.0
+                                    )
+                                    .unwrap();
                                 }
                             }
                         }
@@ -572,6 +585,19 @@ impl CGenerator {
                     self.generate_rvalue(rval, locals, dest_ty);
                     self.output.push_str(";\n");
                     if has_opt_buf {
+                        if let Rvalue::BuiltinCall(name, args) = rval
+                            && name == "interpolate_string"
+                        {
+                            let mut seen = std::collections::HashSet::new();
+                            for arg in args {
+                                if seen.insert(arg.0)
+                                    && (matches!(&locals[arg.0 as usize], Ty::Any)
+                                        || matches!(&locals[arg.0 as usize], Ty::Optional(inner) if **inner == Ty::Any))
+                                {
+                                    writeln!(&mut self.output, "    pace_release(__any_str_{});", arg.0).unwrap();
+                                }
+                            }
+                        }
                         self.output.push_str("    }\n");
                     }
                 }
@@ -699,8 +725,19 @@ impl CGenerator {
                     let rhs_opt = Self::is_primitive_opt(&locals[rhs.0 as usize]).is_some();
                     let lhs_null = matches!(&locals[lhs.0 as usize], Ty::Optional(inner) if **inner == Ty::Void);
                     let rhs_null = matches!(&locals[rhs.0 as usize], Ty::Optional(inner) if **inner == Ty::Void);
+                    let is_any_eq = matches!(op, BinaryOp::EqEq | BinaryOp::NotEq)
+                        && (matches!(locals[lhs.0 as usize], Ty::Any)
+                            || matches!(locals[rhs.0 as usize], Ty::Any)
+                            || matches!(&locals[lhs.0 as usize], Ty::Optional(inner) if **inner == Ty::Any)
+                            || matches!(&locals[rhs.0 as usize], Ty::Optional(inner) if **inner == Ty::Any));
 
-                    if matches!(op, BinaryOp::EqEq | BinaryOp::NotEq) && (lhs_opt || rhs_opt) {
+                    if is_any_eq {
+                        if matches!(op, BinaryOp::NotEq) {
+                            write!(&mut self.output, "!pace_any_eq(_{}, _{})", lhs.0, rhs.0).unwrap();
+                        } else {
+                            write!(&mut self.output, "pace_any_eq(_{}, _{})", lhs.0, rhs.0).unwrap();
+                        }
+                    } else if matches!(op, BinaryOp::EqEq | BinaryOp::NotEq) && (lhs_opt || rhs_opt) {
                         let is_eq = matches!(op, BinaryOp::EqEq);
                         if lhs_opt && rhs_null {
                             write!(&mut self.output, "(_{}.has_value {} 0)", lhs.0, if is_eq { "==" } else { "!=" }).unwrap();
@@ -922,6 +959,11 @@ impl CGenerator {
                             } else {
                                 type_args.push(format!("\"{}\"", label));
                             }
+                        } else if matches!(ty, Ty::Any)
+                            || matches!(ty, Ty::Optional(inner) if **inner == Ty::Any)
+                        {
+                            format_str.push_str("%s");
+                            type_args.push(format!("(__any_str_{} && __any_str_{}->data ? __any_str_{}->data : \"null\")", arg.0, arg.0, arg.0));
                         } else {
                             format_str.push_str("%p");
                             type_args.push(format!("(void*)_{}", arg.0));
@@ -1225,7 +1267,7 @@ impl CGenerator {
                 }
             }
             Rvalue::ListNew(elem_ty, cap_local) => {
-                let is_ref = matches!(elem_ty, Ty::Class(_) | Ty::String | Ty::List(_) | Ty::Map(_, _) | Ty::Set(_) | Ty::StringBuilder | Ty::Closure(_, _))
+                let is_ref = matches!(elem_ty, Ty::Class(_) | Ty::String | Ty::List(_) | Ty::Map(_, _) | Ty::Set(_) | Ty::StringBuilder | Ty::Any | Ty::Closure(_, _))
                     || Self::is_freshly_boxed_in_collection(elem_ty)
                     || matches!(elem_ty, Ty::Optional(inner) if Self::is_boxed_collection_ty(inner));
                 let dtor = if is_ref { "(void (*)(void*))pace_release" } else { "NULL" };
@@ -1250,7 +1292,7 @@ impl CGenerator {
                     Ty::Float => "2",
                     _ => "0",
                 };
-                let is_ref = matches!(v_ty, Ty::Class(_) | Ty::String | Ty::List(_) | Ty::Map(_, _) | Ty::Set(_) | Ty::StringBuilder | Ty::Closure(_, _))
+                let is_ref = matches!(v_ty, Ty::Class(_) | Ty::String | Ty::List(_) | Ty::Map(_, _) | Ty::Set(_) | Ty::StringBuilder | Ty::Any | Ty::Closure(_, _))
                     || Self::is_freshly_boxed_in_collection(v_ty)
                     || matches!(v_ty, Ty::Optional(inner) if Self::is_boxed_collection_ty(inner));
                 let dtor = if is_ref { "(void (*)(void*))pace_release" } else { "NULL" };
@@ -1331,6 +1373,204 @@ impl CGenerator {
                 let c_ty = self.emit_c_type(ty);
                 write!(&mut self.output, "*({}*)_{}", c_ty, cell.0).unwrap();
             }
+            Rvalue::BoxAny(src) => {
+                let src_ty = &locals[src.0 as usize];
+                match src_ty {
+                    Ty::Void | Ty::Never => write!(&mut self.output, "pace_any_from_unit()").unwrap(),
+                    Ty::Int => write!(&mut self.output, "pace_any_from_int(_{})", src.0).unwrap(),
+                    Ty::Float => write!(&mut self.output, "pace_any_from_float(_{})", src.0).unwrap(),
+                    Ty::Bool => write!(&mut self.output, "pace_any_from_bool(_{})", src.0).unwrap(),
+                    Ty::Struct(id) => {
+                        write!(
+                            &mut self.output,
+                            "pace_any_from_boxed(PACE_ANY_STRUCT, {}, pace_struct_{}_box_alloc(_{}))",
+                            id.0, id.0, src.0
+                        )
+                        .unwrap();
+                    }
+                    Ty::Enum(id) => {
+                        write!(
+                            &mut self.output,
+                            "pace_any_from_boxed(PACE_ANY_ENUM, {}, pace_enum_{}_box_alloc(_{}))",
+                            id.0, id.0, src.0
+                        )
+                        .unwrap();
+                    }
+                    Ty::Optional(inner) => match inner.as_ref() {
+                        Ty::Void | Ty::Any => {
+                            write!(&mut self.output, "((struct PaceAny*)NULL)").unwrap();
+                        }
+                        Ty::Int => {
+                            write!(
+                                &mut self.output,
+                                "(_{}.has_value ? pace_any_from_int(_{}.value) : NULL)",
+                                src.0, src.0
+                            )
+                            .unwrap();
+                        }
+                        Ty::Float => {
+                            write!(
+                                &mut self.output,
+                                "(_{}.has_value ? pace_any_from_float(_{}.value) : NULL)",
+                                src.0, src.0
+                            )
+                            .unwrap();
+                        }
+                        Ty::Bool => {
+                            write!(
+                                &mut self.output,
+                                "(_{}.has_value ? pace_any_from_bool(_{}.value) : NULL)",
+                                src.0, src.0
+                            )
+                            .unwrap();
+                        }
+                        Ty::Struct(id) => {
+                            write!(
+                                &mut self.output,
+                                "(_{} ? pace_any_from_boxed(PACE_ANY_STRUCT, {}, pace_struct_{}_box_alloc(*_{})) : NULL)",
+                                src.0, id.0, id.0, src.0
+                            )
+                            .unwrap();
+                        }
+                        Ty::Enum(id) => {
+                            write!(
+                                &mut self.output,
+                                "(_{} ? pace_any_from_boxed(PACE_ANY_ENUM, {}, pace_enum_{}_box_alloc(*_{})) : NULL)",
+                                src.0, id.0, id.0, src.0
+                            )
+                            .unwrap();
+                        }
+                        other => {
+                            let (tag, type_id) = Self::any_tag_and_id(other);
+                            write!(
+                                &mut self.output,
+                                "(_{} ? pace_any_from_rc({}, {}, (void*)_{}) : NULL)",
+                                src.0, tag, type_id, src.0
+                            )
+                            .unwrap();
+                        }
+                    },
+                    _ => {
+                        let (tag, type_id) = Self::any_tag_and_id(src_ty);
+                        write!(
+                            &mut self.output,
+                            "pace_any_from_rc({}, {}, (void*)_{})",
+                            tag, type_id, src.0
+                        )
+                        .unwrap();
+                    }
+                }
+            }
+            Rvalue::AnyIs(src, target_ty) => {
+                let inner_ty = match target_ty {
+                    Ty::Optional(inner) => inner.as_ref(),
+                    other => other,
+                };
+                if *inner_ty == Ty::Any {
+                    write!(&mut self.output, "(_{} != NULL)", src.0).unwrap();
+                } else {
+                    let (tag, type_id) = Self::any_tag_and_id(inner_ty);
+                    write!(
+                        &mut self.output,
+                        "pace_any_is(_{}, {}, {}, pace_class_is_subclass)",
+                        src.0, tag, type_id
+                    )
+                    .unwrap();
+                }
+            }
+            Rvalue::AnyAsOpt(src, target_ty) => {
+                let inner_ty = match target_ty {
+                    Ty::Optional(inner) => inner.as_ref(),
+                    other => other,
+                };
+                match inner_ty {
+                    Ty::Int => write!(&mut self.output, "pace_any_as_opt_int(_{})", src.0).unwrap(),
+                    Ty::Float => write!(&mut self.output, "pace_any_as_opt_float(_{})", src.0).unwrap(),
+                    Ty::Bool => write!(&mut self.output, "pace_any_as_opt_bool(_{})", src.0).unwrap(),
+                    Ty::Any => write!(&mut self.output, "(struct PaceAny*)pace_retain_ptr((void*)_{})", src.0).unwrap(),
+                    _ => {
+                        let (tag, type_id) = Self::any_tag_and_id(inner_ty);
+                        let opt_c_ty = self.emit_c_type(&Ty::Optional(Box::new(inner_ty.clone())));
+                        write!(
+                            &mut self.output,
+                            "({})pace_any_as_rc(_{}, {}, {}, pace_class_is_subclass)",
+                            opt_c_ty, src.0, tag, type_id
+                        )
+                        .unwrap();
+                    }
+                }
+            }
+            Rvalue::UnboxAny(src, target_ty) => {
+                match target_ty {
+                    Ty::Int => write!(&mut self.output, "pace_any_unbox_int(_{})", src.0).unwrap(),
+                    Ty::Float => write!(&mut self.output, "pace_any_unbox_float(_{})", src.0).unwrap(),
+                    Ty::Bool => write!(&mut self.output, "pace_any_unbox_bool(_{})", src.0).unwrap(),
+                    Ty::Struct(id) => {
+                        write!(
+                            &mut self.output,
+                            "*(struct pace_{}*)pace_any_unbox_boxed_ptr(_{}, PACE_ANY_STRUCT, {})",
+                            id.0, src.0, id.0
+                        )
+                        .unwrap();
+                    }
+                    Ty::Enum(id) => {
+                        write!(
+                            &mut self.output,
+                            "*(struct pace_{}*)pace_any_unbox_boxed_ptr(_{}, PACE_ANY_ENUM, {})",
+                            id.0, src.0, id.0
+                        )
+                        .unwrap();
+                    }
+                    Ty::Optional(inner) => {
+                        match inner.as_ref() {
+                            Ty::Int => write!(&mut self.output, "pace_any_as_opt_int(_{})", src.0).unwrap(),
+                            Ty::Float => write!(&mut self.output, "pace_any_as_opt_float(_{})", src.0).unwrap(),
+                            Ty::Bool => write!(&mut self.output, "pace_any_as_opt_bool(_{})", src.0).unwrap(),
+                            other => {
+                                let (tag, type_id) = Self::any_tag_and_id(other);
+                                let opt_c_ty = self.emit_c_type(target_ty);
+                                write!(
+                                    &mut self.output,
+                                    "({})pace_any_as_rc(_{}, {}, {}, pace_class_is_subclass)",
+                                    opt_c_ty, src.0, tag, type_id
+                                )
+                                .unwrap();
+                            }
+                        }
+                    }
+                    _ => {
+                        let (tag, type_id) = Self::any_tag_and_id(target_ty);
+                        let c_ty = self.emit_c_type(target_ty);
+                        write!(
+                            &mut self.output,
+                            "({})pace_any_unbox_rc(_{}, {}, {}, pace_class_is_subclass)",
+                            c_ty, src.0, tag, type_id
+                        )
+                        .unwrap();
+                    }
+                }
+            }
+        }
+    }
+
+    fn any_tag_and_id(ty: &Ty) -> (&'static str, u32) {
+        match ty {
+            Ty::Void | Ty::Never => ("PACE_ANY_UNIT", 0),
+            Ty::Int => ("PACE_ANY_INT", 0),
+            Ty::Float => ("PACE_ANY_FLOAT", 0),
+            Ty::Bool => ("PACE_ANY_BOOL", 0),
+            Ty::String => ("PACE_ANY_STRING", 0),
+            Ty::List(_) => ("PACE_ANY_LIST", 0),
+            Ty::Map(_, _) => ("PACE_ANY_MAP", 0),
+            Ty::Set(_) => ("PACE_ANY_SET", 0),
+            Ty::StringBuilder => ("PACE_ANY_STRING_BUILDER", 0),
+            Ty::Closure(_, _) | Ty::Function(_, _) => ("PACE_ANY_CLOSURE", 0),
+            Ty::Class(id) => ("PACE_ANY_CLASS", id.0),
+            Ty::Struct(id) => ("PACE_ANY_STRUCT", id.0),
+            Ty::Enum(id) => ("PACE_ANY_ENUM", id.0),
+            Ty::Actor(id) => ("PACE_ANY_ACTOR", id.0),
+            Ty::Ptr => ("PACE_ANY_PTR", 0),
+            Ty::Any | Ty::Optional(_) | Ty::Future(_) | Ty::Result(_, _) => ("PACE_ANY_UNIT", 0),
         }
     }
 }

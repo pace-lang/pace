@@ -81,6 +81,7 @@ impl TypeChecker {
         let subject_ty = self.check_expr(subject)?;
         self.current_expected_ty = prev_exp;
 
+        let expected_is_any = matches!(&self.current_expected_ty, Some(Ty::Any));
         let mut ret_ty: Option<Ty> = None;
         let mut has_catch_all = false;
         let mut covered_variants = HashSet::new();
@@ -142,6 +143,8 @@ impl TypeChecker {
                 if *expected != arm_ty {
                     if let Some(unified) = self.unify_types(expected, &arm_ty) {
                         ret_ty = Some(unified);
+                    } else if expected_is_any {
+                        ret_ty = Some(Ty::Any);
                     } else {
                         self.reporter.report(
                             Diagnostic::error(format!(

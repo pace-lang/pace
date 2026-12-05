@@ -41,6 +41,7 @@ mod tests {
             class_vtables: Default::default(),
             enum_defs: Default::default(),
             actor_defs: Default::default(),
+            class_parents: Default::default(),
             global_vars: vec![],
         };
 
@@ -141,6 +142,7 @@ mod tests {
             class_vtables,
             enum_defs: Default::default(),
             actor_defs: Default::default(),
+            class_parents: Default::default(),
             global_vars: vec![],
         };
 
@@ -237,6 +239,7 @@ mod tests {
             class_vtables: Default::default(),
             enum_defs: Default::default(),
             actor_defs: Default::default(),
+            class_parents: Default::default(),
             global_vars: vec![],
         };
 
@@ -287,6 +290,7 @@ mod tests {
             class_vtables: Default::default(),
             enum_defs: Default::default(),
             actor_defs: Default::default(),
+            class_parents: Default::default(),
             global_vars: vec![
                 ("g_cfg".to_string(), Ty::Class(HirId(10))),
                 ("g_count".to_string(), Ty::Int),
@@ -356,6 +360,7 @@ mod tests {
             class_vtables: Default::default(),
             enum_defs: Default::default(),
             actor_defs: Default::default(),
+            class_parents: Default::default(),
             global_vars: vec![],
         };
 
@@ -411,6 +416,7 @@ mod tests {
             class_vtables: Default::default(),
             enum_defs: Default::default(),
             actor_defs: Default::default(),
+            class_parents: Default::default(),
             global_vars: vec![],
         };
 
@@ -511,6 +517,7 @@ mod tests {
             class_vtables: Default::default(),
             enum_defs: Default::default(),
             actor_defs: Default::default(),
+            class_parents: Default::default(),
             global_vars: vec![],
         };
 
@@ -584,6 +591,7 @@ mod tests {
             class_vtables,
             enum_defs: Default::default(),
             actor_defs: Default::default(),
+            class_parents: Default::default(),
             global_vars: vec![],
         };
 
@@ -634,6 +642,7 @@ mod tests {
             class_vtables: Default::default(),
             enum_defs: Default::default(),
             actor_defs: Default::default(),
+            class_parents: Default::default(),
             global_vars: vec![],
         };
 
@@ -683,6 +692,7 @@ mod tests {
             class_vtables: Default::default(),
             enum_defs: Default::default(),
             actor_defs: Default::default(),
+            class_parents: Default::default(),
             global_vars: vec![],
         };
 
@@ -747,6 +757,7 @@ mod tests {
             class_vtables: Default::default(),
             enum_defs: Default::default(),
             actor_defs: Default::default(),
+            class_parents: Default::default(),
             global_vars: vec![],
         };
 
@@ -842,6 +853,7 @@ mod tests {
             class_vtables: Default::default(),
             enum_defs,
             actor_defs: Default::default(),
+            class_parents: Default::default(),
             global_vars: vec![],
         };
 
@@ -888,6 +900,7 @@ mod tests {
             class_vtables: Default::default(),
             enum_defs: Default::default(),
             actor_defs: Default::default(),
+            class_parents: Default::default(),
             global_vars: vec![],
         };
 

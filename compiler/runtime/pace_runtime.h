@@ -315,6 +315,54 @@ PaceResult pace_net_udp_bind(struct PaceString* host, int64_t port);
 PaceResult pace_net_udp_send_to(int64_t fd, struct PaceString* data, struct PaceString* host, int64_t port);
 PaceResult pace_net_udp_recv_from(int64_t fd, int64_t max_bytes, int64_t timeout_ms);
 
+typedef enum PaceAnyTag {
+    PACE_ANY_UNIT = 0,
+    PACE_ANY_INT = 1,
+    PACE_ANY_FLOAT = 2,
+    PACE_ANY_BOOL = 3,
+    PACE_ANY_STRING = 4,
+    PACE_ANY_LIST = 5,
+    PACE_ANY_MAP = 6,
+    PACE_ANY_SET = 7,
+    PACE_ANY_STRING_BUILDER = 8,
+    PACE_ANY_CLOSURE = 9,
+    PACE_ANY_CLASS = 10,
+    PACE_ANY_STRUCT = 11,
+    PACE_ANY_ENUM = 12,
+    PACE_ANY_ACTOR = 13,
+    PACE_ANY_PTR = 14
+} PaceAnyTag;
+
+typedef struct PaceAny {
+    uint32_t tag;
+    uint32_t type_id;
+    union {
+        long long i;
+        double f;
+        void* ptr;
+    } data;
+} PaceAny;
+
+void pace_any_deinit(void* ptr);
+PaceAny* pace_any_from_unit(void);
+PaceAny* pace_any_from_int(long long v);
+PaceAny* pace_any_from_float(double v);
+PaceAny* pace_any_from_bool(long long v);
+PaceAny* pace_any_from_rc(uint32_t tag, uint32_t type_id, void* ptr);
+PaceAny* pace_any_from_boxed(uint32_t tag, uint32_t type_id, void* boxed_ptr);
+long long pace_any_is(PaceAny* a, uint32_t tag, uint32_t type_id, int (*is_sub)(uint32_t, uint32_t));
+int pace_any_try_int(PaceAny* a, long long* out);
+int pace_any_try_float(PaceAny* a, double* out);
+int pace_any_try_bool(PaceAny* a, long long* out);
+void* pace_any_as_rc(PaceAny* a, uint32_t tag, uint32_t type_id, int (*is_sub)(uint32_t, uint32_t));
+long long pace_any_unbox_int(PaceAny* a);
+double pace_any_unbox_float(PaceAny* a);
+long long pace_any_unbox_bool(PaceAny* a);
+void* pace_any_unbox_rc(PaceAny* a, uint32_t tag, uint32_t type_id, int (*is_sub)(uint32_t, uint32_t));
+void* pace_any_unbox_boxed_ptr(PaceAny* a, uint32_t tag, uint32_t type_id);
+long long pace_any_eq(PaceAny* a, PaceAny* b);
+struct PaceString* pace_any_to_string(PaceAny* a);
+
 #ifdef __cplusplus
 }
 #endif

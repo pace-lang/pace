@@ -1186,6 +1186,7 @@ fn ty_to_ast_type(
         Ty::Never => Some(named("Never")),
         Ty::StringBuilder => Some(named("StringBuilder")),
         Ty::Ptr => Some(named("Ptr")),
+        Ty::Any => Some(named("Any")),
         Ty::Optional(inner) => Some(pace_ast::Type::Optional(
             Box::new(ty_to_ast_type(inner, named_types, span)?),
             span,

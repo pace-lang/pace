@@ -686,6 +686,10 @@ fn substitute_types_in_expr(
                 pace_hir::CatchBody::Block(b) => substitute_types_in_block(b, mapping),
             }
         }
+        pace_hir::Expr::Is { expr, ty, .. } | pace_hir::Expr::AsOpt { expr, ty, .. } => {
+            *ty = substitute_type(ty, mapping);
+            substitute_types_in_expr(expr, mapping);
+        }
         pace_hir::Expr::IntLiteral(_, _)
         | pace_hir::Expr::FloatLiteral(_, _)
         | pace_hir::Expr::BoolLiteral(_, _)

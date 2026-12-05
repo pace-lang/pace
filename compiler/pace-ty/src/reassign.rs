@@ -263,6 +263,9 @@ pub fn reassign_expr_ids(
             reassign_expr_ids(tc, target, id_map);
             reassign_expr_ids(tc, index, id_map);
         }
+        Expr::Is { expr, .. } | Expr::AsOpt { expr, .. } => {
+            reassign_expr_ids(tc, expr, id_map);
+        }
     }
 }
 

@@ -44,6 +44,8 @@ impl Formatter {
                 let prec = Self::binary_precedence(*op);
                 let left_paren = match left.as_ref() {
                     Expr::Binary { op: lop, .. } => Self::binary_precedence(*lop) < prec,
+                    Expr::Is { .. } | Expr::AsOpt { .. } => 8 < prec,
+                    Expr::Catch { .. } => 3 < prec,
                     Expr::Assign { .. } | Expr::Closure { .. } => true,
                     _ => false,
                 };
@@ -57,6 +59,8 @@ impl Formatter {
                                     BinaryOp::Add | BinaryOp::Mul | BinaryOp::And | BinaryOp::Or
                                 ))
                     }
+                    Expr::Is { .. } | Expr::AsOpt { .. } => 8 <= prec,
+                    Expr::Catch { .. } => 3 <= prec,
                     Expr::Assign { .. } | Expr::Closure { .. } => true,
                     _ => false,
                 };
@@ -93,7 +97,12 @@ impl Formatter {
                 });
                 let needs_paren = matches!(
                     expr.as_ref(),
-                    Expr::Binary { .. } | Expr::Assign { .. } | Expr::Closure { .. }
+                    Expr::Binary { .. }
+                        | Expr::Assign { .. }
+                        | Expr::Closure { .. }
+                        | Expr::Is { .. }
+                        | Expr::AsOpt { .. }
+                        | Expr::Catch { .. }
                 );
                 self.format_expr_paren(expr, needs_paren);
             }
@@ -241,6 +250,8 @@ impl Formatter {
                 self.format_expr_paren(inner, Self::is_low_prec_expr(inner));
                 self.write("!");
             }
+            Expr::Is { expr, ty, .. } => self.format_type_op(expr, " is ", ty),
+            Expr::AsOpt { expr, ty, .. } => self.format_type_op(expr, " as? ", ty),
             Expr::Catch {
                 expr,
                 err_binding,
@@ -346,7 +357,21 @@ impl Formatter {
                 | Expr::Assign { .. }
                 | Expr::Closure { .. }
                 | Expr::Await(_, _)
+                | Expr::Is { .. }
+                | Expr::AsOpt { .. }
+                | Expr::Catch { .. }
         )
+    }
+
+    fn format_type_op(&mut self, expr: &Expr, op: &str, ty: &pace_ast::Type) {
+        let needs_paren = match expr {
+            Expr::Binary { op: bop, .. } => Self::binary_precedence(*bop) < 8,
+            Expr::Catch { .. } | Expr::Assign { .. } | Expr::Closure { .. } => true,
+            _ => false,
+        };
+        self.format_expr_paren(expr, needs_paren);
+        self.write(op);
+        self.format_type(ty);
     }
 
     fn format_expr_paren(&mut self, expr: &Expr, needs_paren: bool) {

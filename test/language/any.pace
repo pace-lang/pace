@@ -1,0 +1,262 @@
+var trackDeinits = 0
+
+class Track {
+    var id: int
+
+    fn init(id: int) {
+        self.id = id
+    }
+
+    fn deinit() {
+        trackDeinits = trackDeinits + 1
+    }
+}
+
+class AnyHolder {
+    var value: Any
+
+    fn init(value: Any) {
+        self.value = value
+    }
+}
+
+struct Point {
+    var x: int
+    var y: int
+}
+
+struct Bag {
+    var label: string
+    var items: List<int>
+}
+
+enum Status {
+    Ok
+    Err(code: int, msg: string)
+}
+
+class Animal {
+    var name: string
+
+    fn init(name: string) {
+        self.name = name
+    }
+}
+
+class Dog extends Animal {
+    var breed: string
+
+    fn init(name: string, breed: string) {
+        super.init(name)
+        self.breed = breed
+    }
+}
+
+fn describeAny(v: Any) -> string {
+    if v is int {
+        let n = v + 1
+        return "int:${n}"
+    }
+    if v is string {
+        return "str:${v.len}"
+    }
+    if v is bool {
+        return "bool:${v}"
+    }
+    return "other"
+}
+
+fn requireIntAddTen(v: Any) -> int {
+    if !(v is int) {
+        return -1
+    }
+    return v + 10
+}
+
+async fn main() -> Future<Unit> {
+    let ai: Any = 41
+    let af: Any = 2.5
+    let ab: Any = true
+    let astr: Any = "hello"
+    assert(ai is int, "Any holds int")
+    assert(!(ai is string), "int Any is not string")
+    assert(af is float, "Any holds float")
+    assert(ab is bool, "Any holds bool")
+    assert(astr is string, "Any holds string")
+    assert(ai as? int == 41, "as? int succeeds")
+    assert(ai as? string == null, "as? string on int returns null")
+    assert(astr as? string == "hello", "as? string succeeds")
+    assert(astr as? int == null, "as? int on string returns null")
+    assert(describeAny(41) == "int:42", "is smart narrowing for int")
+    assert(describeAny("pace") == "str:4", "is smart narrowing for string")
+    assert(describeAny(true) == "bool:true", "is smart narrowing for bool")
+    assert(requireIntAddTen(5) == 15, "negated is early-return narrowing")
+    assert(requireIntAddTen("no") == -1, "negated is early-return fallback")
+    // Mixed List<Any> and Map<string, Any>
+    let list: List<Any> = [1, "two", true, Point(x: 3, y: 4)]
+    assert(list.len == 4, "List<Any> length")
+    assert(list[0] as? int == 1, "List<Any>[0] as? int")
+    assert(list[1] as? string == "two", "List<Any>[1] as? string")
+    assert(list[2] as? bool == true, "List<Any>[2] as? bool")
+    let pt = list[3] as? Point
+    assert(pt != null && pt.x == 3 && pt.y == 4, "List<Any>[3] as? Point")
+    let obj: Map<string, Any> = {"name": "pace", "version": 7, "bag": Bag(label: "rc_test_label", items: [10, 20]), "status": Status.Err(code: 404, msg: "not found")}
+    assert(obj["name"] as? string == "pace", "Map<string, Any> string")
+    assert(obj["version"] as? int == 7, "Map<string, Any> int")
+    let b = obj["bag"] as? Bag
+    assert(b != null && b.label == "rc_test_label" && b.items.len == 2, "Map<string, Any> struct with RC fields")
+    let st = obj["status"] as? Status
+    assert(st != null, "Map<string, Any> enum")
+    // Class inheritance with Any
+    let dogAny: Any = Dog("Rex", "Beagle")
+    assert(dogAny is Dog, "Dog Any is Dog")
+    assert(dogAny is Animal, "Dog Any is Animal")
+    let animalCast = dogAny as? Animal
+    assert(animalCast != null && animalCast.name == "Rex", "Dog Any as? Animal")
+    // Equality, interpolation, and Any?
+    let a1: Any = 99
+    let a2: Any = 99
+    let a3: Any = "99"
+    assert(a1 == a2 && a1 != a3, "Any equality")
+    assert("v=${a1}" == "v=99", "Any interpolation")
+    let optAny: Any? = null
+    assert(optAny == null, "Any? null")
+    assert("opt=${optAny}" == "opt=null", "Any? null interpolation")
+    // Operators, non-Any casts, Optionals boxed to Any, and match returning Any
+    assert(42 is int && !(42 is string), "is on non-Any literal")
+    assert("ok" as? string == "ok", "as? on non-Any literal")
+    let optInt: int? = 55
+    let boxedOptInt: Any = optInt
+    assert(boxedOptInt as? int == 55, "Optional<int> Some boxed into Any")
+    let optIntNone: int? = null
+    let boxedOptNone: Any = optIntNone
+    assert(!(boxedOptNone is int), "Optional<int> null boxed into Any")
+    let optPt: Point? = Point(x: 9, y: 10)
+    let boxedOptPt: Any = optPt
+    let unboxedOptPt = boxedOptPt as? Point
+    assert(unboxedOptPt != null && unboxedOptPt.x == 9, "Optional<Point> boxed into Any")
+    let matchTag = 2
+    let matchAny: Any = match matchTag {
+        1 => 100
+        2 => "matched_two"
+        _ => false
+    }
+    assert(matchAny as? string == "matched_two", "match expression returning Any")
+    assert((ai as? int ?? 0) == 41, "as? with ?? hit")
+    assert((astr as? int ?? -1) == -1, "as? with ?? miss")
+    assert(pairSumIfInts(10, 20) == 30, "compound && is narrowing")
+    assert(pairSumIfInts(10, "x") == -1, "compound && is narrowing mismatch")
+    // Narrowed struct with RC fields
+    let directBag: Any = Bag(label: "direct_bag", items: [1, 2, 3])
+    if directBag is Bag {
+        assert(directBag.label == "direct_bag" && directBag.items.len == 3, "is Bag narrowing with RC fields")
+    } else {
+        assert(false, "expected directBag to be Bag")
+    }
+    // Conditional if/else expression returning Any
+    let condAny: Any = if 2 > 1 {
+        "picked_str"
+    } else {
+        0
+    }
+    assert(condAny as? string == "picked_str", "if/else expression returning Any")
+    // Functions, default params, closures, async fn, Result<Any, string>, and class fields with Any
+    assert(echoOrDefault() as? string == "def", "fn default Any param")
+    assert(echoOrDefault(v: 123) as? int == 123, "fn named Any param")
+    assert(pickBranchAny(true) as? int == 42, "multi-branch fn returning Any (true)")
+    assert(pickBranchAny(false) as? string == "fallback", "multi-branch fn returning Any (false)")
+    let resAny = tryWrapAny(true)
+    if resAny.isOk() {
+        assert(resAny! as? string == "wrapped_ok", "Result<Any, string> ok")
+    } else {
+        assert(false, "expected Result<Any, string> ok")
+    }
+    let resAnyErr = tryWrapAny(false)
+    assert(resAnyErr.isError(), "Result<Any, string> err")
+    let asyncRes = await asyncAnyEcho("async_any")
+    assert(asyncRes as? string == "async_any", "async fn returning Any")
+    let wrapFn: (Any) -> Any = (x: Any) -> Any => x
+    assert(wrapFn("closure_ok") as? string == "closure_ok", "closure taking/returning Any")
+    var holder = AnyHolder("initial")
+    assert(holder.value as? string == "initial", "class field Any read")
+    holder.value = 777
+    assert(holder.value as? int == 777, "class field Any overwrite")
+    let beforeHolderOverwriteDeinit = trackDeinits
+    exerciseHolderOverwriteDeinit()
+    assert(trackDeinits == beforeHolderOverwriteDeinit + 1, "Track in AnyHolder field released on overwrite")
+    let beforeHolderDropDeinit = trackDeinits
+    exerciseHolderDropDeinit()
+    assert(trackDeinits == beforeHolderDropDeinit + 1, "Track in AnyHolder field released on holder deinit")
+    // Loops (for-in + while with continue/break) with Any and ARC deinit verification
+    var intSum = 0
+    for item in list {
+        if item is bool {
+            continue
+        }
+        if item is int {
+            intSum = intSum + item
+        }
+    }
+    assert(intSum == 1, "for-in loop over List<Any> with is narrowing and continue")
+    let beforeDeinit = trackDeinits
+    var loopIdx = 0
+    while loopIdx < 5 {
+        var boxVal: Any = Track(loopIdx)
+        assert(boxVal is Track, "Track inside Any in while loop")
+        if loopIdx == 2 {
+            loopIdx = loopIdx + 1
+            break
+        }
+        boxVal = loopIdx * 2
+        assert(boxVal as? int == loopIdx * 2, "Any var overwritten in while loop")
+        loopIdx = loopIdx + 1
+    }
+    assert(trackDeinits == beforeDeinit + 3, "Track instances in Any released on overwrite and break")
+    // Nested Map<string, Any> containing List<Any> and typed Map<string, int>
+    let nested: Map<string, Any> = {"arr": [10, "twenty", false], "meta": {"k": 1}}
+    let innerList = nested["arr"] as? List<Any>
+    assert(innerList != null && innerList.len == 3 && innerList[1] as? string == "twenty", "nested List<Any> in Map<string, Any>")
+    let metaMap = nested["meta"] as? Map<string, int>
+    assert(metaMap != null && metaMap["k"] == 1, "nested homogeneous Map<string, int> in Map<string, Any>")
+}
+
+fn pairSumIfInts(a: Any, b: Any) -> int {
+    if a is int && b is int {
+        return a + b
+    }
+    return -1
+}
+
+fn echoOrDefault(v: Any = "def") -> Any {
+    return v
+}
+
+fn pickBranchAny(flag: bool) -> Any {
+    if flag {
+        return 42
+    }
+    return "fallback"
+}
+
+fn tryWrapAny(okFlag: bool) -> Result<Any, string> {
+    if okFlag {
+        return ok("wrapped_ok")
+    }
+    return error("bad")
+}
+
+async fn asyncAnyEcho(v: Any) -> Future<Any> {
+    return v
+}
+
+fn exerciseHolderOverwriteDeinit() {
+    var h = AnyHolder("initial")
+    h.value = Track(99)
+    assert(h.value is Track, "class field holding Track Any")
+    h.value = 777
+}
+
+fn exerciseHolderDropDeinit() {
+    let h = AnyHolder(Track(100))
+    assert(h.value is Track, "AnyHolder init with Track Any")
+}

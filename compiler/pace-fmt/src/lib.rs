@@ -64,14 +64,15 @@ return a + x }";
 
     #[test]
     fn test_format_precedence_parens() {
-        let source = "fn calc(o1: int?, a: int, b: int, c: int) -> bool {
+        let source = "fn calc(o1: int?, a: int, b: int, c: int, v: Any) -> bool {
     let x = (o1 ?? 99) == 1
     let y = (a + b) * c
     let z = a - (b + c)
-    let w = !(a == b)
-    return x && w
+    let w = !(a == b) && !(v is int)
+    let n = (v as? int ?? 0) + 1
+    return x && w && n > 0
 }";
-        let expected = "fn calc(o1: int?, a: int, b: int, c: int) -> bool {\n    let x = (o1 ?? 99) == 1\n    let y = (a + b) * c\n    let z = a - (b + c)\n    let w = !(a == b)\n    return x && w\n}\n";
+        let expected = "fn calc(o1: int?, a: int, b: int, c: int, v: Any) -> bool {\n    let x = (o1 ?? 99) == 1\n    let y = (a + b) * c\n    let z = a - (b + c)\n    let w = !(a == b) && !(v is int)\n    let n = (v as? int ?? 0) + 1\n    return x && w && n > 0\n}\n";
         assert_eq!(format_source(source), expected);
     }
 

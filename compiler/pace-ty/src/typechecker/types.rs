@@ -7,11 +7,14 @@ impl TypeChecker {
         if target == source || *source == Ty::Never {
             return true;
         }
+        if *target == Ty::Any {
+            return true;
+        }
         if let (Ty::Result(ok_t, err_t), Ty::Result(ok_s, err_s)) = (target, source) {
             return self.is_assignable(ok_t, ok_s) && self.is_assignable(err_t, err_s);
         }
         if let Ty::Optional(inner) = target {
-            if **inner == *source {
+            if self.is_assignable(inner, source) {
                 return true;
             }
             if matches!(source, Ty::Optional(s_inner) if **s_inner == Ty::Void) {
@@ -39,6 +42,9 @@ impl TypeChecker {
         }
         if *b == Ty::Never {
             return Some(a.clone());
+        }
+        if *a == Ty::Any || *b == Ty::Any {
+            return Some(Ty::Any);
         }
         if matches!(a, Ty::Optional(inner) if **inner == Ty::Void) {
             return Some(match b {
@@ -118,6 +124,7 @@ impl TypeChecker {
                 "Bool" | "bool" => Ok(Ty::Bool),
                 "Unit" | "Void" | "void" => Ok(Ty::Void),
                 "Never" => Ok(Ty::Never),
+                "Any" => Ok(Ty::Any),
                 other => {
                     if let Some(&(hir_id, kind)) = self.named_types.get(other) {
                         if kind == 1 {
@@ -294,6 +301,7 @@ impl TypeChecker {
                     "String" | "string" => Ok(Ty::String),
                 "StringBuilder" => Ok(Ty::StringBuilder),
                     "Ptr" => Ok(Ty::Ptr),
+                    "Any" => Ok(Ty::Any),
                     "Bool" | "bool" => Ok(Ty::Bool),
                     "Unit" | "Void" | "void" => Ok(Ty::Void),
                     "Never" => Ok(Ty::Never),
@@ -391,6 +399,7 @@ impl TypeChecker {
             Ty::Set(inner) => format!("Set<{}>", self.display_ty(inner)),
             Ty::StringBuilder => "StringBuilder".to_string(),
             Ty::Ptr => "Ptr".to_string(),
+            Ty::Any => "Any".to_string(),
             Ty::Function(args, ret) => {
                 let args_str = args
                     .iter()
