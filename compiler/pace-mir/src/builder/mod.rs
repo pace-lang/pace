@@ -283,6 +283,15 @@ impl<'a> MirBuilder<'a> {
         }
     }
 
+    pub(super) fn register_scope_managed_local_at(&mut self, l: Local, scope_idx: usize) {
+        if scope_idx > 0
+            && scope_idx < self.scope_stack.len()
+            && self.scope_managed_locals.insert(l)
+        {
+            self.scope_stack[scope_idx].push(l);
+        }
+    }
+
     pub(super) fn new_box_cell_local(&mut self) -> Local {
         let l = Local(self.locals.len() as u32);
         self.locals.push(Ty::Optional(Box::new(Ty::Void)));

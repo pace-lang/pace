@@ -1,0 +1,102 @@
+struct NamedBox {
+    label: string,
+    count: int,
+}
+
+enum Packet {
+    Text(msg: string),
+    Empty,
+}
+
+fn takeOptionalString(s: string?) -> string {
+    return s ?? "fallback"
+}
+
+fn maybeError(fail: bool) -> Result<string, string> {
+    if fail {
+        return error("boom")
+    }
+    return ok("ok-value")
+}
+
+fn nonEmpty(s: string) -> bool {
+    return s.trim().len > 0
+}
+
+fn main() {
+    group("ARC control-flow regression", () => {
+        test("short-circuit &&, ||, ?? in loops", () => {
+            var hits = 0
+            for i in 0..20 {
+                let s = "item-${i}"
+                if i % 2 == 0 && nonEmpty("  ${s}  ") {
+                    hits += 1
+                }
+                if i % 2 != 0 || nonEmpty("  ${s}  ") {
+                    hits += 1
+                }
+                let opt: string? = if i % 3 == 0 { null } else { "val-${i}" }
+                let resolved = opt ?? "default-${i}"
+                assertTrue(resolved.len > 0)
+            }
+            assertEq<int>(hits, 30)
+        })
+
+        test("while condition RC temporaries", () => {
+            var i = 0
+            while i < 15 && nonEmpty("  iter-${i}  ") {
+                i += 1
+            }
+            assertEq<int>(i, 15)
+        })
+
+        test("catch fallback returning null on RC Result", () => {
+            for i in 0..10 {
+                let v = maybeError(i % 2 == 0) catch _ => null
+                if i % 2 == 0 {
+                    assertTrue(v == null)
+                } else {
+                    assertEq<string>(v ?? "", "ok-value")
+                }
+            }
+        })
+
+        test("match pattern bindings with failing guards", () => {
+            var matched = 0
+            for i in 0..10 {
+                let pkt = if i % 2 == 0 { Packet.Text(msg: "msg-${i}") } else { Packet.Empty }
+                let out = match pkt {
+                    Text(t) if t == "msg-4" => "four",
+                    Text(t) => t,
+                    Empty => "empty"
+                }
+                if out == "four" {
+                    matched += 1
+                }
+            }
+            assertEq<int>(matched, 1)
+        })
+
+        test("optional argument coercion retains caller RC string", () => {
+            let prefix = "hello-"
+            let original = "${prefix}world"
+            let res = takeOptionalString(original)
+            assertEq<string>(res, "hello-world")
+            assertEq<string>(original, "hello-world")
+        })
+
+        test("boxed struct and enum with RC fields in List", () => {
+            var boxes: List<NamedBox> = []
+            var packets: List<Packet> = []
+            for i in 0..10 {
+                boxes.push(NamedBox(label: "box-${i}", count: i))
+                packets.push(Packet.Text(msg: "pkt-${i}"))
+            }
+            assertEq<int>(boxes.len(), 10)
+            assertEq<int>(packets.len(), 10)
+            assertEq<string>(boxes[3].label, "box-3")
+        })
+    })
+
+    finishTests()
+}

@@ -29,6 +29,10 @@ impl CGenerator {
             format!("(void*)_{}", local.0)
         } else if matches!(ty, Ty::Float) {
             format!("pace_float_to_ptr(_{})", local.0)
+        } else if let Ty::Struct(id) = ty {
+            format!("pace_struct_{}_box_alloc(_{})", id.0, local.0)
+        } else if let Ty::Enum(id) = ty {
+            format!("pace_enum_{}_box_alloc(_{})", id.0, local.0)
         } else if Self::is_boxed_collection_ty(ty) {
             format!(
                 "memcpy(pace_alloc(sizeof({}), NULL), &_{}, sizeof({}))",
@@ -111,6 +115,10 @@ impl CGenerator {
             "NULL".to_string()
         } else if c_ty.contains('*') {
             format!("(void*)_{}", local.0)
+        } else if let Ty::Struct(id) = ty {
+            format!("pace_struct_{}_box_alloc(_{})", id.0, local.0)
+        } else if let Ty::Enum(id) = ty {
+            format!("pace_enum_{}_box_alloc(_{})", id.0, local.0)
         } else if Self::is_boxed_collection_ty(ty)
             || Self::is_primitive_opt(ty).is_some()
             || matches!(ty, Ty::Float | Ty::Result(_, _))
