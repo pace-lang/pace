@@ -198,7 +198,7 @@ class _HttpClientConn {
     }
 }
 
-fn _readHttpMessage(stream: _HttpClientConn, timeoutMs: int, skipBody: bool = false, drainEof: bool = false) -> Result<List<string>, string> {
+fn _readHttpMessage(stream: _HttpClientConn, timeoutMs: int, skipBody: bool = false, drainEof: bool = false, sendContinue: bool = false) -> Result<List<string>, string> {
     var buf = StringBuilder()
     var headerEnd = -1
     var bodyStart = 0
@@ -225,6 +225,12 @@ fn _readHttpMessage(stream: _HttpClientConn, timeoutMs: int, skipBody: bool = fa
     }
     let headLines = headStr.split("\r\n")
     let headers = _parseHeaders(headLines, 1)
+    if sendContinue {
+        let expectHdr = headers.get("expect") ?? ""
+        if expectHdr.toLower().contains("100-continue") {
+            let _ = stream.sendAll("HTTP/1.1 100 Continue\r\n\r\n")
+        }
+    }
     let te = headers.get("transfer-encoding") ?? ""
     if te.toLower().contains("chunked") {
         var bodyBuf = StringBuilder()
@@ -625,20 +631,117 @@ class _HttpRoute {
     }
 }
 
+fn _hexVal(b: int) -> int {
+    if b >= 48 && b <= 57 {
+        return b - 48
+    }
+    if b >= 65 && b <= 70 {
+        return b - 55
+    }
+    if b >= 97 && b <= 102 {
+        return b - 87
+    }
+    return -1
+}
+
+fn _urlDecode(raw: string, plusAsSpace: bool = false) -> string {
+    var sb = StringBuilder()
+    var i = 0
+    let n = raw.byteLen
+    while i < n {
+        let b = raw.byteAt(i)
+        if plusAsSpace && b == 43 {
+            sb.appendByte(32)
+            i = i + 1
+        } else {
+            if b == 37 && i + 2 < n {
+                let hi = _hexVal(raw.byteAt(i + 1))
+                let lo = _hexVal(raw.byteAt(i + 2))
+                if hi >= 0 && lo >= 0 {
+                    sb.appendByte(hi * 16 + lo)
+                    i = i + 3
+                } else {
+                    sb.appendByte(b)
+                    i = i + 1
+                }
+            } else {
+                sb.appendByte(b)
+                i = i + 1
+            }
+        }
+    }
+    return sb.toString()
+}
+
+fn _normalizePath(path: string) -> string {
+    if path.isEmpty || path == "/" {
+        return "/"
+    }
+    var p = path
+    while p.byteLen > 1 && p.endsWith("/") {
+        p = p.slice(0, p.byteLen - 1)
+    }
+    return p
+}
+
+fn _joinPaths(prefix: string, subPath: string) -> string {
+    let p = _normalizePath(prefix)
+    let s = _normalizePath(subPath)
+    if p == "/" {
+        return s
+    }
+    if s == "/" {
+        return p
+    }
+    return "${p}${s}"
+}
+
 fn _matchRoutePath(pattern: string, path: string) -> Map<string, string>? {
-    let pSegs = pattern.split("/")
-    let aSegs = path.split("/")
+    let np = _normalizePath(pattern)
+    let na = _normalizePath(path)
+    let pSegs = np.split("/")
+    let aSegs = na.split("/")
+    var params: Map<string, string> = {}
+    if pSegs.len > 0 && pSegs[pSegs.len - 1] == "*" {
+        let prefixLen = pSegs.len - 1
+        if aSegs.len < prefixLen {
+            return null
+        }
+        var i = 0
+        while i < prefixLen {
+            let p = pSegs[i]
+            let a = aSegs[i]
+            if p.startsWith(":") {
+                params[p.slice(1, p.byteLen)] = _urlDecode(a)
+            } else {
+                if p != a {
+                    return null
+                }
+            }
+            i = i + 1
+        }
+        var restSb = StringBuilder()
+        var j = prefixLen
+        while j < aSegs.len {
+            if j > prefixLen {
+                restSb.append("/")
+            }
+            restSb.append(_urlDecode(aSegs[j]))
+            j = j + 1
+        }
+        params["*"] = restSb.toString()
+        return params
+    }
     if pSegs.len != aSegs.len {
         return null
     }
-    var params: Map<string, string> = {}
     var i = 0
     while i < pSegs.len {
         let p = pSegs[i]
         let a = aSegs[i]
         if p.startsWith(":") {
             let key = p.slice(1, p.byteLen)
-            params[key] = a
+            params[key] = _urlDecode(a)
         } else {
             if p != a {
                 return null
@@ -649,15 +752,31 @@ fn _matchRoutePath(pattern: string, path: string) -> Map<string, string>? {
     return params
 }
 
+fn _runMiddlewares(mws: List<(HttpRequest, (HttpRequest) -> HttpServerResponse) -> HttpServerResponse>, idx: int, req: HttpRequest, finalHandler: (HttpRequest) -> HttpServerResponse) -> HttpServerResponse {
+    if idx >= mws.len {
+        return finalHandler(req)
+    }
+    let mw = mws[idx]
+    return mw(req, (r: HttpRequest) -> HttpServerResponse => {
+        return _runMiddlewares(mws, idx + 1, r, finalHandler)
+    })
+}
+
 class HttpRouter {
     var routes: List<_HttpRoute>
+    var middlewares: List<(HttpRequest, (HttpRequest) -> HttpServerResponse) -> HttpServerResponse>
 
     fn init() {
         self.routes = []
+        self.middlewares = []
+    }
+
+    fn use(mw: (HttpRequest, (HttpRequest) -> HttpServerResponse) -> HttpServerResponse) -> Unit {
+        self.middlewares.push(mw)
     }
 
     fn route(method: string, pattern: string, handler: (HttpRequest) -> HttpServerResponse) -> Unit {
-        self.routes.push(_HttpRoute(method.toUpper(), pattern, handler))
+        self.routes.push(_HttpRoute(method.toUpper(), _normalizePath(pattern), handler))
     }
 
     fn get(pattern: string, handler: (HttpRequest) -> HttpServerResponse) -> Unit {
@@ -672,23 +791,65 @@ class HttpRouter {
         self.route("PUT", pattern, handler)
     }
 
+    fn patch(pattern: string, handler: (HttpRequest) -> HttpServerResponse) -> Unit {
+        self.route("PATCH", pattern, handler)
+    }
+
     fn delete(pattern: string, handler: (HttpRequest) -> HttpServerResponse) -> Unit {
         self.route("DELETE", pattern, handler)
     }
 
-    fn handle(req: HttpRequest) -> HttpServerResponse {
+    fn options(pattern: string, handler: (HttpRequest) -> HttpServerResponse) -> Unit {
+        self.route("OPTIONS", pattern, handler)
+    }
+
+    fn any(pattern: string, handler: (HttpRequest) -> HttpServerResponse) -> Unit {
+        self.route("*", pattern, handler)
+    }
+
+    fn mount(prefix: string, sub: HttpRouter) -> Unit {
+        let subMws = sub.middlewares
+        for r in sub.routes {
+            let fullPattern = _joinPaths(prefix, r.pattern)
+            if subMws.len == 0 {
+                self.routes.push(_HttpRoute(r.method, fullPattern, r.handler))
+            } else {
+                let orig = r.handler
+                self.routes.push(_HttpRoute(r.method, fullPattern, (req: HttpRequest) -> HttpServerResponse => {
+                    return _runMiddlewares(subMws, 0, req, orig)
+                }))
+            }
+        }
+    }
+
+    fn _dispatch(req: HttpRequest) -> HttpServerResponse {
         for r in self.routes {
+            var methodOk = false
+            if r.method == "*" {
+                methodOk = true
+            }
             if r.method == req.method {
+                methodOk = true
+            }
+            if methodOk {
                 let matched = _matchRoutePath(r.pattern, req.path)
                 if matched != null {
                     req.params = matched ?? {}
                     let h = r.handler
-                    let resp = h(req)
-                    return resp
+                    return h(req)
                 }
             }
         }
         return HttpServerResponse.notFound("Not Found")
+    }
+
+    fn handle(req: HttpRequest) -> HttpServerResponse {
+        if self.middlewares.len == 0 {
+            return self._dispatch(req)
+        }
+        return _runMiddlewares(self.middlewares, 0, req, (r: HttpRequest) -> HttpServerResponse => {
+            return self._dispatch(r)
+        })
     }
 }
 
@@ -702,13 +863,87 @@ fn _parseQuery(queryStr: string) -> Map<string, string> {
         if !pair.isEmpty {
             let eq = pair.indexOf("=")
             if eq >= 0 {
-                q[pair.slice(0, eq)] = pair.slice(eq + 1, pair.byteLen)
+                let k = _urlDecode(pair.slice(0, eq), true)
+                let v = _urlDecode(pair.slice(eq + 1, pair.byteLen), true)
+                q[k] = v
             } else {
-                q[pair] = ""
+                q[_urlDecode(pair, true)] = ""
             }
         }
     }
     return q
+}
+
+fn _handleClientConnection(client: TcpStream, router: HttpRouter) -> Unit {
+    let conn = _HttpClientConn(client, null)
+    while true {
+        let msgRes = _readHttpMessage(conn, 5000, false, false, true)
+        if msgRes.isError() {
+            let _ = client.sendAll("HTTP/1.1 400 Bad Request\r\nContent-Length: 11\r\nConnection: close\r\n\r\nBad Request")
+            break
+        }
+        let msg = msgRes catch _ {
+            ["", ""]
+        }
+        if msg[0].isEmpty {
+            break
+        }
+        let headLines = msg[0].split("\r\n")
+        let reqLine = headLines[0]
+        let parts = reqLine.split(" ")
+        var method = "GET"
+        var target = "/"
+        var version = "HTTP/1.1"
+        if parts.len >= 2 {
+            method = parts[0].toUpper()
+            target = parts[1]
+        }
+        if parts.len >= 3 {
+            version = parts[2].toUpper()
+        }
+        var rawPath = target
+        var queryStr = ""
+        let qIdx = target.indexOf("?")
+        if qIdx >= 0 {
+            rawPath = target.slice(0, qIdx)
+            queryStr = target.slice(qIdx + 1, target.byteLen)
+        }
+        let path = _normalizePath(_urlDecode(rawPath))
+        let query = _parseQuery(queryStr)
+        let headers = _parseHeaders(headLines, 1)
+        let connHdr = (headers.get("connection") ?? "").toLower()
+        let keepAlive = if version == "HTTP/1.0" {
+            connHdr == "keep-alive"
+        } else {
+            connHdr != "close"
+        }
+        let emptyParams: Map<string, string> = {}
+        let req = HttpRequest(method, path, target, query, emptyParams, headers, msg[1])
+        let resp = router.handle(req)
+        var sb = StringBuilder()
+        sb.append("HTTP/1.1 ${resp.status} ${_statusReason(resp.status)}\r\n")
+        let rKeys = resp.headers.keys()
+        for k in rKeys {
+            let v = resp.headers.get(k) ?? ""
+            sb.append("${k}: ${v}\r\n")
+        }
+        sb.append("Content-Length: ${resp.body.byteLen}\r\n")
+        if keepAlive {
+            sb.append("Connection: keep-alive\r\n\r\n")
+        } else {
+            sb.append("Connection: close\r\n\r\n")
+        }
+        sb.append(resp.body)
+        let sendRes = client.sendAll(sb.toString())
+        if sendRes.isError() || !keepAlive {
+            break
+        }
+    }
+    client.close()
+}
+
+async fn _serveClientFiber(client: TcpStream, router: HttpRouter) -> Future<Unit> {
+    _handleClientConnection(client, router)
 }
 
 class HttpServer {
@@ -720,9 +955,60 @@ class HttpServer {
         self.router = router
     }
 
-    static fn bind(host: string, port: int, router: HttpRouter) -> Result<HttpServer, string> {
+    static fn bind(host: string = "127.0.0.1", port: int = 8080, router: HttpRouter? = null) -> Result<HttpServer, string> {
         let listener = TcpListener.bind(host, port)?
-        return ok(HttpServer(listener, router))
+        let r = router ?? HttpRouter()
+        return ok(HttpServer(listener, r))
+    }
+
+    fn use(mw: (HttpRequest, (HttpRequest) -> HttpServerResponse) -> HttpServerResponse) -> HttpServer {
+        self.router.use(mw)
+        return self
+    }
+
+    fn mount(prefix: string, sub: HttpRouter) -> HttpServer {
+        self.router.mount(prefix, sub)
+        return self
+    }
+
+    fn route(method: string, pattern: string, handler: (HttpRequest) -> HttpServerResponse) -> HttpServer {
+        self.router.route(method, pattern, handler)
+        return self
+    }
+
+    fn get(pattern: string, handler: (HttpRequest) -> HttpServerResponse) -> HttpServer {
+        self.router.get(pattern, handler)
+        return self
+    }
+
+    fn post(pattern: string, handler: (HttpRequest) -> HttpServerResponse) -> HttpServer {
+        self.router.post(pattern, handler)
+        return self
+    }
+
+    fn put(pattern: string, handler: (HttpRequest) -> HttpServerResponse) -> HttpServer {
+        self.router.put(pattern, handler)
+        return self
+    }
+
+    fn patch(pattern: string, handler: (HttpRequest) -> HttpServerResponse) -> HttpServer {
+        self.router.patch(pattern, handler)
+        return self
+    }
+
+    fn delete(pattern: string, handler: (HttpRequest) -> HttpServerResponse) -> HttpServer {
+        self.router.delete(pattern, handler)
+        return self
+    }
+
+    fn options(pattern: string, handler: (HttpRequest) -> HttpServerResponse) -> HttpServer {
+        self.router.options(pattern, handler)
+        return self
+    }
+
+    fn any(pattern: string, handler: (HttpRequest) -> HttpServerResponse) -> HttpServer {
+        self.router.any(pattern, handler)
+        return self
     }
 
     fn localPort() -> Result<int, string> {
@@ -733,49 +1019,7 @@ class HttpServer {
     fn serveOne(timeoutMs: int) -> Result<Unit, string> {
         let l = self.listener
         let client = l.acceptTimeout(timeoutMs)?
-        let msgRes = _readHttpMessage(_HttpClientConn(client, null), 5000)
-        if msgRes.isError() {
-            let _ = client.sendAll("HTTP/1.1 400 Bad Request\r\nContent-Length: 11\r\nConnection: close\r\n\r\nBad Request")
-            client.close()
-            return ok()
-        }
-        let msg = msgRes catch _ {
-            ["", ""]
-        }
-        let headLines = msg[0].split("\r\n")
-        let reqLine = headLines[0]
-        let parts = reqLine.split(" ")
-        var method = "GET"
-        var target = "/"
-        if parts.len >= 2 {
-            method = parts[0].toUpper()
-            target = parts[1]
-        }
-        var path = target
-        var queryStr = ""
-        let qIdx = target.indexOf("?")
-        if qIdx >= 0 {
-            path = target.slice(0, qIdx)
-            queryStr = target.slice(qIdx + 1, target.byteLen)
-        }
-        let query = _parseQuery(queryStr)
-        let headers = _parseHeaders(headLines, 1)
-        let emptyParams: Map<string, string> = {}
-        let req = HttpRequest(method, path, target, query, emptyParams, headers, msg[1])
-        let router = self.router
-        let resp = router.handle(req)
-        var sb = StringBuilder()
-        sb.append("HTTP/1.1 ${resp.status} ${_statusReason(resp.status)}\r\n")
-        let rKeys = resp.headers.keys()
-        for k in rKeys {
-            let v = resp.headers.get(k) ?? ""
-            sb.append("${k}: ${v}\r\n")
-        }
-        sb.append("Content-Length: ${resp.body.byteLen}\r\n")
-        sb.append("Connection: close\r\n\r\n")
-        sb.append(resp.body)
-        let _ = client.sendAll(sb.toString())
-        client.close()
+        _handleClientConnection(client, self.router)
         return ok()
     }
 
@@ -791,7 +1035,8 @@ class HttpServer {
     fn serve() -> Result<Unit, string> {
         let l = self.listener
         while !l.closed {
-            self.serveOne(-1)?
+            let client = l.acceptTimeout(-1)?
+            let _ = _serveClientFiber(client, self.router)
         }
         return ok()
     }

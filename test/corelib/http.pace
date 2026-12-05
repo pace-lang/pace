@@ -134,10 +134,102 @@ async fn checkEofDrain() -> Future<Result<Unit, string>> {
     return srvRes
 }
 
+async fn runServerV2(server: HttpServer) -> Future<Result<Unit, string>> {
+    return server.serveN(7)
+}
+
+async fn checkServerRoutingAndKeepAlive() -> Future<Result<Unit, string>> {
+    var api = HttpRouter()
+    api.use((req: HttpRequest, next: (HttpRequest) -> HttpServerResponse) -> HttpServerResponse => {
+        return next(req).withHeader("X-Sub", "1")
+    })
+    api.get("/ping", (req: HttpRequest) -> HttpServerResponse => {
+        return HttpServerResponse.ok("pong")
+    })
+    api.get("/items/:name", (req: HttpRequest) -> HttpServerResponse => {
+        let name = req.param("name") ?? ""
+        let q = req.queryParam("q") ?? ""
+        return HttpServerResponse.ok("${name}|${q}")
+    })
+    let server = HttpServer.bind(host: "127.0.0.1", port: 0)?
+    let _ = server.use((req: HttpRequest, next: (HttpRequest) -> HttpServerResponse) -> HttpServerResponse => {
+        return next(req).withHeader("X-Global", "yes")
+    }).mount("/api", api).patch("/p", (req: HttpRequest) -> HttpServerResponse => {
+        return HttpServerResponse.ok("patched:${req.body}")
+    }).options("/opt", (req: HttpRequest) -> HttpServerResponse => {
+        return HttpServerResponse.text(204, "")
+    }).any("/static/*", (req: HttpRequest) -> HttpServerResponse => {
+        return HttpServerResponse.ok(req.param("*") ?? "")
+    })
+    let port = server.localPort()?
+    let serverFut = runServerV2(server)
+    let base = "http://127.0.0.1:${port}"
+    let rPing = Http.get("${base}/api/ping/")?
+    assertEq<int>(rPing.status, 200)
+    assertEq<string>(rPing.body, "pong")
+    assertEq<string>(rPing.header("x-global") ?? "", "yes")
+    assertEq<string>(rPing.header("x-sub") ?? "", "1")
+    let rDec = Http.get("${base}/api/items/hello%20world?q=a+b%21")?
+    assertEq<string>(rDec.body, "hello world|a b!")
+    let rWild = Http.get("${base}/static/css/app.css")?
+    assertEq<string>(rWild.body, "css/app.css")
+    let rPatch = Http.client("PATCH", "${base}/p").body("delta").send()?
+    assertEq<string>(rPatch.body, "patched:delta")
+    let rOpt = Http.client("OPTIONS", "${base}/opt").send()?
+    assertEq<int>(rOpt.status, 204)
+    // Keep-Alive: 2 requests over 1 TcpStream
+    let ka = TcpStream.connect("127.0.0.1", port, 2000)?
+    ka.sendAll("GET /api/ping HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")?
+    let ka1 = ka.recv(1024, 2000)?
+    assertTrue(ka1.contains("pong"))
+    assertTrue(ka1.toLower().contains("connection: keep-alive"))
+    ka.sendAll("GET /static/ok.txt HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n")?
+    let ka2 = ka.recv(1024, 2000)?
+    assertTrue(ka2.contains("ok.txt"))
+    ka.close()
+    // Expect: 100-continue
+    let exp = TcpStream.connect("127.0.0.1", port, 2000)?
+    exp.sendAll("PATCH /p HTTP/1.1\r\nHost: 127.0.0.1\r\nExpect: 100-continue\r\nContent-Length: 5\r\nConnection: close\r\n\r\n")?
+    let cont = exp.recv(1024, 2000)?
+    assertTrue(cont.startsWith("HTTP/1.1 100 Continue"))
+    exp.sendAll("hello")?
+    let expResp = exp.recv(1024, 2000)?
+    assertTrue(expResp.contains("patched:hello"))
+    exp.close()
+    let srvRes = await serverFut
+    server.close()
+    return srvRes
+}
+
+async fn runConcurrentServe(server: HttpServer) -> Future<Unit> {
+    let _ = server.serve()
+}
+
+async fn checkConcurrentServe() -> Future<Result<Unit, string>> {
+    let server = HttpServer.bind(host: "127.0.0.1", port: 0)?
+    let _ = server.get("/fast", (req: HttpRequest) -> HttpServerResponse => {
+        return HttpServerResponse.ok("fast-ok")
+    })
+    let port = server.localPort()?
+    let _srvFut = runConcurrentServe(server)
+    // Client 1 opens a connection and stalls before sending full headers
+    let slow = TcpStream.connect("127.0.0.1", port, 2000)?
+    slow.sendAll("GET /fast HTTP/1.1\r\n")?
+    // Client 2 must still be served concurrently without waiting for Client 1
+    let r2 = Http.get("http://127.0.0.1:${port}/fast", timeoutMs: 2000)?
+    assertEq<int>(r2.status, 200)
+    assertEq<string>(r2.body, "fast-ok")
+    slow.close()
+    server.close()
+    return ok()
+}
+
 async fn main() -> Future<Unit> {
     let e2eRes = await checkHttpClientAndServer()
     let refRes = await checkClientRefinements()
     let eofRes = await checkEofDrain()
+    let srvV2Res = await checkServerRoutingAndKeepAlive()
+    let concRes = await checkConcurrentServe()
     group("std.http", () => {
         test("HttpClient and HttpServer REST router", () => {
             assertOk<Unit, string>(e2eRes)
@@ -147,6 +239,12 @@ async fn main() -> Future<Unit> {
         })
         test("Http EOF body draining without Content-Length", () => {
             assertOk<Unit, string>(eofRes)
+        })
+        test("HttpServer middleware, mount, wildcard, percent-decode, keep-alive, and 100-continue", () => {
+            assertOk<Unit, string>(srvV2Res)
+        })
+        test("HttpServer.serve() handles concurrent connections on fibers", () => {
+            assertOk<Unit, string>(concRes)
         })
         test("invalid URLs return errors", () => {
             assertErr<HttpResponse, string>(Http.get("ftp://example.com"))
