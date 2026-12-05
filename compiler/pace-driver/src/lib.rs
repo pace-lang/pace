@@ -707,6 +707,19 @@ fn toolchain_cache_prefix() -> &'static str {
     TC_HASH.get_or_init(|| {
         let mut h = Sha256::new();
         h.update(runtime_hash_prefix().as_bytes());
+        if let Ok(exe) = std::env::current_exe()
+            && let Ok(meta) = fs::metadata(&exe)
+        {
+            h.update(meta.len().to_le_bytes());
+            if let Ok(mtime) = meta.modified()
+                && let Ok(dur) = mtime.duration_since(std::time::UNIX_EPOCH)
+            {
+                h.update(dur.as_nanos().to_le_bytes());
+            }
+        }
+        if let Some(cc) = std::env::var_os("CC") {
+            h.update(cc.to_string_lossy().as_bytes());
+        }
         for name in ["io", "math", "os", "env", "process", "time", "test", "json", "datetime", "net", "http"] {
             if let Some(src) = get_virtual_stdlib_module(name) {
                 h.update(name.as_bytes());
