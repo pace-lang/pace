@@ -314,6 +314,13 @@ void pace_net_close(int64_t fd);
 PaceResult pace_net_udp_bind(struct PaceString* host, int64_t port);
 PaceResult pace_net_udp_send_to(int64_t fd, struct PaceString* data, struct PaceString* host, int64_t port);
 PaceResult pace_net_udp_recv_from(int64_t fd, int64_t max_bytes, int64_t timeout_ms);
+PaceResult pace_net_resolve(struct PaceString* host);
+PaceResult pace_net_tcp_set_nodelay(int64_t fd, int64_t enabled);
+PaceResult pace_net_peer_addr(int64_t fd);
+PaceResult pace_net_tcp_shutdown(int64_t fd, int64_t mode);
+PaceResult pace_net_udp_set_broadcast(int64_t fd, int64_t enabled);
+PaceResult pace_net_udp_join_multicast(int64_t fd, struct PaceString* group, struct PaceString* iface);
+PaceResult pace_net_udp_leave_multicast(int64_t fd, struct PaceString* group, struct PaceString* iface);
 
 typedef enum PaceAnyTag {
     PACE_ANY_UNIT = 0,

@@ -752,7 +752,7 @@ impl TypeChecker {
                     "pace_datetime_utc_parts" | "pace_datetime_local_parts" => {
                         Ok(Ty::List(Box::new(Ty::Int)))
                     }
-                    "pace_read_line" | "pace_file_read_text" | "pace_net_recv" => {
+                    "pace_read_line" | "pace_file_read_text" | "pace_net_recv" | "pace_net_peer_addr" => {
                         Ok(Ty::Result(Box::new(Ty::String), Box::new(Ty::String)))
                     }
                     "pace_file_read_bytes" | "pace_net_recv_bytes" => {
@@ -766,12 +766,15 @@ impl TypeChecker {
                         Ok(Ty::Result(Box::new(Ty::Int), Box::new(Ty::String)))
                     }
                     "pace_dir_list" | "pace_process_run_raw" | "pace_process_run_args"
-                    | "pace_net_udp_recv_from" => {
+                    | "pace_net_udp_recv_from" | "pace_net_resolve" => {
                         Ok(Ty::Result(Box::new(Ty::List(Box::new(Ty::String))), Box::new(Ty::String)))
                     }
                     "pace_file_write_text" | "pace_file_append_text" | "pace_file_write_bytes"
                     | "pace_file_remove" | "pace_file_copy" | "pace_file_move"
-                    | "pace_dir_make" | "pace_dir_make_all" | "pace_dir_remove" => {
+                    | "pace_dir_make" | "pace_dir_make_all" | "pace_dir_remove"
+                    | "pace_net_tcp_set_nodelay" | "pace_net_tcp_shutdown"
+                    | "pace_net_udp_set_broadcast" | "pace_net_udp_join_multicast"
+                    | "pace_net_udp_leave_multicast" => {
                         Ok(Ty::Result(Box::new(Ty::Void), Box::new(Ty::String)))
                     }
                     "pace_math_sqrt" | "pace_math_pow" | "pace_math_abs"

@@ -12,14 +12,12 @@ async fn checkTcpFiberEcho() -> Future<Result<Unit, string>> {
     let listener = TcpListener.bind("127.0.0.1", 0)?
     let port = listener.localPort()?
     assertTrue(port > 0)
-
     let serverFut = tcpEchoServer(listener)
     let conn = TcpStream.connectTimeout("127.0.0.1", port, 2000)?
     conn.sendAll("hello net")?
     let reply = conn.recvTimeout(1024, 2000)?
     assertEq<string>(reply, "echo:hello net")
     conn.close()
-
     let serverRes = await serverFut
     assertOk<string, string>(serverRes)
     let got = serverRes catch err {
@@ -34,19 +32,15 @@ fn checkUdpLoopback() -> Result<Unit, string> {
     let server = UdpSocket.bind("127.0.0.1", 0)?
     let port = server.localPort()?
     assertTrue(port > 0)
-
     let client = UdpSocket.bind("127.0.0.1", 0)?
     let sent = client.sendTo("ping udp", "127.0.0.1", port)?
     assertEq<int>(sent, 8)
-
     let pkt = server.recvFromTimeout(1024, 2000)?
     assertEq<string>(pkt.data, "ping udp")
     assertTrue(pkt.port > 0)
-
     let _ = server.sendTo("pong udp", pkt.host, pkt.port)?
     let reply = client.recvFromTimeout(1024, 2000)?
     assertEq<string>(reply.data, "pong udp")
-
     client.close()
     server.close()
     return ok()
@@ -57,16 +51,72 @@ fn checkTimeouts() -> Result<Unit, string> {
     let res = listener.acceptTimeout(25)
     assertErr<TcpStream, string>(res)
     listener.close()
-
     let udp = UdpSocket.bind("127.0.0.1", 0)?
     let ures = udp.recvFromTimeout(128, 25)
     assertErr<UdpPacket, string>(ures)
+    let ures2 = udp.recvFrom(128, 25)
+    assertErr<UdpPacket, string>(ures2)
+    let lres = listener.accept(25)
+    assertErr<TcpStream, string>(lres)
+    udp.close()
+    return ok()
+}
+
+fn checkDnsResolve() -> Result<Unit, string> {
+    let addrs = resolve("localhost")?
+    assertTrue(addrs.len() > 0)
+    var hasLoopback = false
+    for addr in addrs {
+        if addr == "127.0.0.1" || addr == "::1" {
+            hasLoopback = true
+        }
+    }
+    assertTrue(hasLoopback)
+    return ok()
+}
+
+async fn tcpOptionServer(listener: TcpListener) -> Future<Result<Unit, string>> {
+    let srv = listener.accept(2000)?
+    let paddr = srv.peerAddr()?
+    assertTrue(paddr.startsWith("127.0.0.1:"))
+    let eof = srv.recv(64, 2000)?
+    assertEq<string>(eof, "")
+    srv.close()
+    return ok()
+}
+
+async fn checkTcpOptions() -> Future<Result<Unit, string>> {
+    let listener = TcpListener.bind("127.0.0.1", 0)?
+    let port = listener.localPort()?
+    let serverTask = tcpOptionServer(listener)
+    let client = TcpStream.connect("127.0.0.1", port, 2000)?
+    client.setNoDelay(true)?
+    client.setNoDelay(false)?
+    let paddr = client.peerAddr()?
+    assertEq<string>(paddr, "127.0.0.1:${port}")
+    assertErr<Unit, string>(client.shutdown("invalid"))
+    client.shutdown("write")?
+    let srvRes = await serverTask
+    srvRes?
+    client.close()
+    listener.close()
+    return ok()
+}
+
+fn checkUdpOptions() -> Result<Unit, string> {
+    let udp = UdpSocket.bind("0.0.0.0", 0)?
+    udp.setBroadcast(true)?
+    udp.setBroadcast(false)?
+    udp.joinMulticast("224.0.0.251")?
+    udp.leaveMulticast("224.0.0.251")?
+    assertErr<Unit, string>(udp.joinMulticast("not-an-ip"))
     udp.close()
     return ok()
 }
 
 async fn main() -> Future<Unit> {
     let tcpRes = await checkTcpFiberEcho()
+    let tcpOptRes = await checkTcpOptions()
     group("std.net", () => {
         test("non-blocking TCP echo across fibers", () => {
             assertOk<Unit, string>(tcpRes)
@@ -76,6 +126,15 @@ async fn main() -> Future<Unit> {
         })
         test("TCP and UDP timeouts", () => {
             assertOk<Unit, string>(checkTimeouts())
+        })
+        test("DNS resolve localhost", () => {
+            assertOk<Unit, string>(checkDnsResolve())
+        })
+        test("TCP socket options, peerAddr, and shutdown", () => {
+            assertOk<Unit, string>(tcpOptRes)
+        })
+        test("UDP broadcast and multicast options", () => {
+            assertOk<Unit, string>(checkUdpOptions())
         })
     })
     finishTests()

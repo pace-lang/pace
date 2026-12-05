@@ -1,5 +1,6 @@
 #if !defined(_WIN32) && !defined(__APPLE__)
 #define _POSIX_C_SOURCE 200809L
+#define _DEFAULT_SOURCE
 #endif
 
 #include <errno.h>
@@ -523,4 +524,147 @@ PaceResult pace_net_udp_recv_from(int64_t fd, int64_t max_bytes, int64_t timeout
             return pace_net_err_str("UDP recvFrom poll failed", pace_net_last_err());
         }
     }
+}
+
+PaceResult pace_net_resolve(struct PaceString* host) {
+    pace_net_init_once();
+    if (!host || !host->data || host->data[0] == '\0') {
+        return (PaceResult){0, NULL, pace_string_new("Invalid host for DNS resolution")};
+    }
+    struct addrinfo hints;
+    memset(&hints, 0, sizeof(hints));
+    hints.ai_family = AF_UNSPEC;
+    hints.ai_socktype = SOCK_STREAM;
+    struct addrinfo* res = NULL;
+    int gai = getaddrinfo(host->data, NULL, &hints, &res);
+    if (gai != 0 || !res) {
+        return (PaceResult){0, NULL, pace_string_new(gai_strerror(gai))};
+    }
+    PaceList* out = pace_list_new(4, pace_release);
+    for (struct addrinfo* p = res; p != NULL; p = p->ai_next) {
+        char addr_buf[1025] = {0};
+        if (getnameinfo(
+                p->ai_addr,
+                (socklen_t)p->ai_addrlen,
+                addr_buf,
+                sizeof(addr_buf),
+                NULL,
+                0,
+                NI_NUMERICHOST
+            ) == 0) {
+            struct PaceString* s = pace_string_new(addr_buf);
+            if (pace_list_contains_str(out, s)) {
+                pace_release(s);
+            } else {
+                pace_list_push(out, s);
+            }
+        }
+    }
+    freeaddrinfo(res);
+    return (PaceResult){1, out, NULL};
+}
+
+PaceResult pace_net_tcp_set_nodelay(int64_t fd, int64_t enabled) {
+    int flag = enabled ? 1 : 0;
+    if (setsockopt((pace_sock_t)fd, IPPROTO_TCP, TCP_NODELAY, (const char*)&flag, sizeof(flag)) != 0) {
+        return pace_net_err_str("setsockopt TCP_NODELAY failed", pace_net_last_err());
+    }
+    return (PaceResult){1, NULL, NULL};
+}
+
+PaceResult pace_net_peer_addr(int64_t fd) {
+    struct sockaddr_storage addr;
+    socklen_t len = sizeof(addr);
+    if (getpeername((pace_sock_t)fd, (struct sockaddr*)&addr, &len) != 0) {
+        return pace_net_err_str("getpeername failed", pace_net_last_err());
+    }
+    char host_buf[1025] = {0};
+    char port_buf[32] = {0};
+    if (getnameinfo(
+            (struct sockaddr*)&addr,
+            len,
+            host_buf,
+            sizeof(host_buf),
+            port_buf,
+            sizeof(port_buf),
+            NI_NUMERICHOST | NI_NUMERICSERV
+        ) != 0) {
+        return pace_net_err_str("getnameinfo failed", pace_net_last_err());
+    }
+    char out[1088];
+    if (addr.ss_family == AF_INET6) {
+        snprintf(out, sizeof(out), "[%s]:%s", host_buf, port_buf);
+    } else {
+        snprintf(out, sizeof(out), "%s:%s", host_buf, port_buf);
+    }
+    return (PaceResult){1, pace_string_new(out), NULL};
+}
+
+PaceResult pace_net_tcp_shutdown(int64_t fd, int64_t mode) {
+#ifdef _WIN32
+    int how = (mode == 0) ? SD_RECEIVE : (mode == 1) ? SD_SEND : (mode == 2) ? SD_BOTH : -1;
+#else
+    int how = (mode == 0) ? SHUT_RD : (mode == 1) ? SHUT_WR : (mode == 2) ? SHUT_RDWR : -1;
+#endif
+    if (how < 0) {
+        return (PaceResult){0, NULL, pace_string_new("Invalid shutdown mode (expected 'read', 'write', or 'both')")};
+    }
+    if (shutdown((pace_sock_t)fd, how) != 0) {
+        return pace_net_err_str("shutdown failed", pace_net_last_err());
+    }
+    return (PaceResult){1, NULL, NULL};
+}
+
+PaceResult pace_net_udp_set_broadcast(int64_t fd, int64_t enabled) {
+    int flag = enabled ? 1 : 0;
+    if (setsockopt((pace_sock_t)fd, SOL_SOCKET, SO_BROADCAST, (const char*)&flag, sizeof(flag)) != 0) {
+        return pace_net_err_str("setsockopt SO_BROADCAST failed", pace_net_last_err());
+    }
+    return (PaceResult){1, NULL, NULL};
+}
+
+static PaceResult pace_net_udp_multicast_op(
+    int64_t fd,
+    struct PaceString* group,
+    struct PaceString* iface,
+    int join
+) {
+    if (!group || !group->data || group->data[0] == '\0') {
+        return (PaceResult){0, NULL, pace_string_new("Invalid multicast group address")};
+    }
+    struct ip_mreq mreq;
+    memset(&mreq, 0, sizeof(mreq));
+    if (inet_pton(AF_INET, group->data, &mreq.imr_multiaddr) == 1) {
+        if (iface && iface->data && iface->data[0] != '\0') {
+            if (inet_pton(AF_INET, iface->data, &mreq.imr_interface) != 1) {
+                return (PaceResult){0, NULL, pace_string_new("Invalid IPv4 multicast interface address")};
+            }
+        } else {
+            mreq.imr_interface.s_addr = htonl(INADDR_ANY);
+        }
+        int opt = join ? IP_ADD_MEMBERSHIP : IP_DROP_MEMBERSHIP;
+        if (setsockopt((pace_sock_t)fd, IPPROTO_IP, opt, (const char*)&mreq, sizeof(mreq)) != 0) {
+            return pace_net_err_str(join ? "joinMulticast failed" : "leaveMulticast failed", pace_net_last_err());
+        }
+        return (PaceResult){1, NULL, NULL};
+    }
+    struct ipv6_mreq mreq6;
+    memset(&mreq6, 0, sizeof(mreq6));
+    if (inet_pton(AF_INET6, group->data, &mreq6.ipv6mr_multiaddr) == 1) {
+        mreq6.ipv6mr_interface = 0;
+        int opt = join ? IPV6_JOIN_GROUP : IPV6_LEAVE_GROUP;
+        if (setsockopt((pace_sock_t)fd, IPPROTO_IPV6, opt, (const char*)&mreq6, sizeof(mreq6)) != 0) {
+            return pace_net_err_str(join ? "joinMulticast failed" : "leaveMulticast failed", pace_net_last_err());
+        }
+        return (PaceResult){1, NULL, NULL};
+    }
+    return (PaceResult){0, NULL, pace_string_new("Invalid multicast group address")};
+}
+
+PaceResult pace_net_udp_join_multicast(int64_t fd, struct PaceString* group, struct PaceString* iface) {
+    return pace_net_udp_multicast_op(fd, group, iface, 1);
+}
+
+PaceResult pace_net_udp_leave_multicast(int64_t fd, struct PaceString* group, struct PaceString* iface) {
+    return pace_net_udp_multicast_op(fd, group, iface, 0);
 }
