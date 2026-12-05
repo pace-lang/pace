@@ -841,6 +841,7 @@ impl TypeChecker {
                 captured_vars: _,
                 span,
             } => {
+                let param_hints = self.closure_param_hints.take();
                 let expected_sig = match &self.current_expected_ty {
                     Some(Ty::Closure(p_tys, r_ty)) | Some(Ty::Function(p_tys, r_ty)) => {
                         Some((p_tys.clone(), (**r_ty).clone()))
@@ -850,7 +851,8 @@ impl TypeChecker {
                 let inferred_param_tys = expected_sig
                     .as_ref()
                     .filter(|(p_tys, _)| p_tys.len() == params.len())
-                    .map(|(p_tys, _)| p_tys.clone());
+                    .map(|(p_tys, _)| p_tys.clone())
+                    .or_else(|| param_hints.filter(|p_tys| p_tys.len() == params.len()));
 
                 let mut param_tys = Vec::new();
                 let outer_env = self.push_env_scope();

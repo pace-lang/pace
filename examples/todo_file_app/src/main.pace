@@ -61,18 +61,15 @@ class TodoStore {
     }
 
     fn clearCompleted() -> Unit {
-        self.items.removeWhere((item: TodoItem) -> bool => item.done)
+        self.items.removeWhere((item) => item.done)
     }
 
     fn sortByPriorityDesc() -> Unit {
-        self.items.sortBy((a: TodoItem, b: TodoItem) -> int => b.priority - a.priority)
+        self.items.sortBy((a, b) => b.priority - a.priority)
     }
 
     fn saveJson(path: string) -> Result<Unit, string> {
-        var arr: List<Any> = []
-        for item in self.items {
-            arr.push(item.toJson())
-        }
+        let arr = self.items.map((item) => item.toJson())
         let payload = json.encodePretty({"host": OS.hostname(), "todos": arr})
         return File.writeText(path, payload)
     }

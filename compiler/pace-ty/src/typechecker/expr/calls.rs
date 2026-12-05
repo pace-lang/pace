@@ -133,7 +133,10 @@ impl TypeChecker {
                                 args.len()
                             ));
                         }
-                        let fn_ty = self.check_expr(&args[0].expr)?;
+                        let fn_ty = self.check_expr_with_param_hints(
+                            &args[0].expr,
+                            vec![*elem_ty.clone()],
+                        )?;
                         let (params, ret) = match fn_ty {
                             Ty::Function(params, ret) | Ty::Closure(params, ret) => (params, ret),
                             other => {
@@ -177,7 +180,10 @@ impl TypeChecker {
                             ));
                         }
                         let init_ty = self.check_expr(&args[0].expr)?;
-                        let fn_ty = self.check_expr(&args[1].expr)?;
+                        let fn_ty = self.check_expr_with_param_hints(
+                            &args[1].expr,
+                            vec![init_ty.clone(), *elem_ty.clone()],
+                        )?;
                         let (params, ret) = match fn_ty {
                             Ty::Function(params, ret) | Ty::Closure(params, ret) => (params, ret),
                             other => {
@@ -225,7 +231,10 @@ impl TypeChecker {
                             args.len()
                         ));
                     }
-                    let fn_ty = self.check_expr(&args[0].expr)?;
+                    let fn_ty = self.check_expr_with_param_hints(
+                        &args[0].expr,
+                        vec![*elem_ty.clone()],
+                    )?;
                     let (params, ret) = match fn_ty {
                         Ty::Function(params, ret) | Ty::Closure(params, ret) => (params, ret),
                         other => {
@@ -258,7 +267,10 @@ impl TypeChecker {
                             args.len()
                         ));
                     }
-                    let fn_ty = self.check_expr(&args[0].expr)?;
+                    let fn_ty = self.check_expr_with_param_hints(
+                        &args[0].expr,
+                        vec![*k_ty.clone(), *v_ty.clone()],
+                    )?;
                     let (params, ret) = match fn_ty {
                         Ty::Function(params, ret) | Ty::Closure(params, ret) => (params, ret),
                         other => {
@@ -850,6 +862,17 @@ impl TypeChecker {
             } else {
                 Err(format!("Unknown builtin: {}", name))
             }
+    }
+
+    fn check_expr_with_param_hints(
+        &mut self,
+        expr: &Expr,
+        hints: Vec<Ty>,
+    ) -> Result<Ty, String> {
+        let prev = self.closure_param_hints.replace(hints);
+        let res = self.check_expr(expr);
+        self.closure_param_hints = prev;
+        res
     }
 
     pub(super) fn resolve_callee_param_names(&self, callee: &Expr) -> (String, Option<Vec<String>>) {

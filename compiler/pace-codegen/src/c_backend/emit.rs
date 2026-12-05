@@ -1560,15 +1560,9 @@ impl CGenerator {
             Ty::Float => ("PACE_ANY_FLOAT", 0),
             Ty::Bool => ("PACE_ANY_BOOL", 0),
             Ty::String => ("PACE_ANY_STRING", 0),
-            Ty::List(inner) => ("PACE_ANY_LIST", Self::any_collection_elem_id(inner)),
-            Ty::Map(k, v) => {
-                if matches!(k.as_ref(), Ty::String) {
-                    ("PACE_ANY_MAP", Self::any_collection_elem_id(v))
-                } else {
-                    ("PACE_ANY_MAP", 0)
-                }
-            }
-            Ty::Set(_) => ("PACE_ANY_SET", 0),
+            Ty::List(_) => ("PACE_ANY_LIST", Self::any_collection_type_id(ty)),
+            Ty::Map(_, _) => ("PACE_ANY_MAP", Self::any_collection_type_id(ty)),
+            Ty::Set(_) => ("PACE_ANY_SET", Self::any_collection_type_id(ty)),
             Ty::StringBuilder => ("PACE_ANY_STRING_BUILDER", 0),
             Ty::Closure(_, _) | Ty::Function(_, _) => ("PACE_ANY_CLOSURE", 0),
             Ty::Class(id) => ("PACE_ANY_CLASS", id.0),
@@ -1580,21 +1574,81 @@ impl CGenerator {
         }
     }
 
-    fn any_collection_elem_id(ty: &Ty) -> u32 {
-        match ty {
-            Ty::Any => 1,
-            Ty::String => 2,
-            Ty::Int => 3,
-            Ty::Float => 4,
-            Ty::Bool => 5,
-            Ty::List(inner) => match inner.as_ref() {
-                Ty::Any => 6,
-                Ty::String => 7,
-                Ty::Int => 8,
-                _ => 0,
-            },
-            Ty::Map(k, v) if matches!(k.as_ref(), Ty::String) && matches!(v.as_ref(), Ty::Any) => 9,
-            _ => 0,
+    fn any_collection_type_id(ty: &Ty) -> u32 {
+        fn mix(h: &mut u32, byte: u8) {
+            *h ^= byte as u32;
+            *h = h.wrapping_mul(16777619);
         }
+        fn mix_u32(h: &mut u32, val: u32) {
+            for b in val.to_le_bytes() {
+                mix(h, b);
+            }
+        }
+        fn hash_ty(h: &mut u32, t: &Ty) {
+            match t {
+                Ty::Void => mix(h, 1),
+                Ty::Never => mix(h, 2),
+                Ty::Int => mix(h, 3),
+                Ty::Float => mix(h, 4),
+                Ty::Bool => mix(h, 5),
+                Ty::String => mix(h, 6),
+                Ty::StringBuilder => mix(h, 7),
+                Ty::Ptr => mix(h, 8),
+                Ty::Any => mix(h, 9),
+                Ty::List(inner) => {
+                    mix(h, 10);
+                    hash_ty(h, inner);
+                }
+                Ty::Map(k, v) => {
+                    mix(h, 11);
+                    hash_ty(h, k);
+                    hash_ty(h, v);
+                }
+                Ty::Set(inner) => {
+                    mix(h, 12);
+                    hash_ty(h, inner);
+                }
+                Ty::Optional(inner) => {
+                    mix(h, 13);
+                    hash_ty(h, inner);
+                }
+                Ty::Result(ok, err) => {
+                    mix(h, 14);
+                    hash_ty(h, ok);
+                    hash_ty(h, err);
+                }
+                Ty::Future(inner) => {
+                    mix(h, 15);
+                    hash_ty(h, inner);
+                }
+                Ty::Class(id) => {
+                    mix(h, 16);
+                    mix_u32(h, id.0);
+                }
+                Ty::Struct(id) => {
+                    mix(h, 17);
+                    mix_u32(h, id.0);
+                }
+                Ty::Enum(id) => {
+                    mix(h, 18);
+                    mix_u32(h, id.0);
+                }
+                Ty::Actor(id) => {
+                    mix(h, 19);
+                    mix_u32(h, id.0);
+                }
+                Ty::Function(ps, r) | Ty::Closure(ps, r) => {
+                    mix(h, 20);
+                    mix_u32(h, ps.len() as u32);
+                    for p in ps {
+                        hash_ty(h, p);
+                    }
+                    hash_ty(h, r);
+                }
+            }
+        }
+        let mut h = 2166136261u32;
+        hash_ty(&mut h, ty);
+        if h == 0 { 1 } else { h }
     }
 }

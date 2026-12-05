@@ -29,11 +29,7 @@ class TaskStore {
     }
 
     fn listJson() -> Map<string, Any> {
-        var arr: List<Any> = []
-        for item in self.items {
-            arr.push(item.toJson())
-        }
-        return {"tasks": arr, "count": self.items.len}
+        return {"tasks": self.items.map((t) => t.toJson()), "count": self.items.len}
     }
 
     fn find(id: int) -> ApiTask? {
@@ -54,7 +50,7 @@ class TaskStore {
 
     fn delete(id: int) -> bool {
         let before = self.items.len
-        self.items.removeWhere((t: ApiTask) -> bool => t.id == id)
+        self.items.removeWhere((t) => t.id == id)
         return self.items.len < before
     }
 }
@@ -66,27 +62,18 @@ fn jsonError(status: int, message: string) -> HttpServerResponse {
 fn buildRouter() -> HttpRouter {
     let store = TaskStore()
     var router = HttpRouter()
-    router.get("/", (_req: HttpRequest) -> HttpServerResponse => {
-        return HttpServerResponse.json(200, {"name": "pace-rest-api", "endpoints": ["GET /health", "GET /tasks", "GET /tasks/:id", "POST /tasks", "DELETE /tasks/:id"]})
-    })
-    router.get("/health", (_req: HttpRequest) -> HttpServerResponse => {
-        return HttpServerResponse.json(200, {"status": "ok"})
-    })
-    router.get("/tasks", (_req: HttpRequest) -> HttpServerResponse => {
-        return HttpServerResponse.json(200, store.listJson())
-    })
-    router.get("/tasks/:id", (req: HttpRequest) -> HttpServerResponse => {
-        let idStr = req.param("id") ?? ""
-        let id = idStr.toInt() catch _ {
-            -1
-        }
+    router.get("/", (_req) => HttpServerResponse.json(200, {"name": "pace-rest-api", "endpoints": ["GET /health", "GET /tasks", "GET /tasks/:id", "POST /tasks", "DELETE /tasks/:id"]}))
+    router.get("/health", (_req) => HttpServerResponse.json(200, {"status": "ok"}))
+    router.get("/tasks", (_req) => HttpServerResponse.json(200, store.listJson()))
+    router.get("/tasks/:id", (req) => {
+        let id = (req.param("id") ?? "").toInt() catch => -1
         let found = store.find(id)
         if found == null {
             return jsonError(404, "Task not found")
         }
         return HttpServerResponse.json(200, found.toJson())
     })
-    router.post("/tasks", (req: HttpRequest) -> HttpServerResponse => {
+    router.post("/tasks", (req) => {
         let body = json.decodeObject(req.body) catch err {
             return jsonError(400, "Invalid JSON: ${err}")
         }
@@ -97,11 +84,8 @@ fn buildRouter() -> HttpRouter {
         let created = store.add(title)
         return HttpServerResponse.json(201, created.toJson())
     })
-    router.delete("/tasks/:id", (req: HttpRequest) -> HttpServerResponse => {
-        let idStr = req.param("id") ?? ""
-        let id = idStr.toInt() catch _ {
-            -1
-        }
+    router.delete("/tasks/:id", (req) => {
+        let id = (req.param("id") ?? "").toInt() catch => -1
         if !store.delete(id) {
             return jsonError(404, "Task not found")
         }

@@ -81,7 +81,7 @@ long long pace_any_is(PaceAny* a, uint32_t tag, uint32_t type_id, int (*is_sub)(
         if (a->type_id == type_id) return 1;
         return is_sub ? (long long)is_sub(a->type_id, type_id) : 0;
     }
-    if (tag == PACE_ANY_STRUCT || tag == PACE_ANY_ENUM || tag == PACE_ANY_ACTOR || tag == PACE_ANY_LIST || tag == PACE_ANY_MAP) {
+    if (tag == PACE_ANY_STRUCT || tag == PACE_ANY_ENUM || tag == PACE_ANY_ACTOR || tag == PACE_ANY_LIST || tag == PACE_ANY_MAP || tag == PACE_ANY_SET) {
         return a->type_id == type_id ? 1 : 0;
     }
     return 1;

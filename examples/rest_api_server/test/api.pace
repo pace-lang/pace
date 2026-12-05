@@ -8,13 +8,9 @@ async fn serveRequests(server: HttpServer, count: int) -> Future<Result<Unit, st
 async fn checkRestApi() -> Future<Result<Unit, string>> {
     var router = HttpRouter()
     var tasks: List<string> = ["first", "second"]
-    router.get("/health", (_req: HttpRequest) -> HttpServerResponse => {
-        return HttpServerResponse.json(200, {"status": "ok"})
-    })
-    router.get("/tasks", (_req: HttpRequest) -> HttpServerResponse => {
-        return HttpServerResponse.json(200, {"tasks": tasks})
-    })
-    router.post("/tasks", (req: HttpRequest) -> HttpServerResponse => {
+    router.get("/health", (_req) => HttpServerResponse.json(200, {"status": "ok"}))
+    router.get("/tasks", (_req) => HttpServerResponse.json(200, {"tasks": tasks}))
+    router.post("/tasks", (req) => {
         let body = json.decodeObject(req.body) catch _ {
             return HttpServerResponse.text(400, "bad json")
         }
@@ -22,7 +18,7 @@ async fn checkRestApi() -> Future<Result<Unit, string>> {
         tasks.push(title)
         return HttpServerResponse.json(201, {"title": title})
     })
-    router.delete("/tasks/:id", (req: HttpRequest) -> HttpServerResponse => {
+    router.delete("/tasks/:id", (req) => {
         let id = req.param("id") ?? ""
         return HttpServerResponse.json(200, {"deleted": id})
     })
