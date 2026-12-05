@@ -1,16 +1,16 @@
 import std.http
 import std.json as json
+import std.ws
 
-async fn serveRequests(server: HttpServer, count: int) -> Future<Result<Unit, string>> {
-    return server.serveN(count)
+async fn runServer(server: HttpServer) -> Future<Unit> {
+    let _ = server.serve()
 }
 
 async fn checkRestApi() -> Future<Result<Unit, string>> {
-    var router = HttpRouter()
     var tasks: List<string> = ["first", "second"]
-    router.get("/health", (_req) => HttpServerResponse.json(200, {"status": "ok"}))
-    router.get("/tasks", (_req) => HttpServerResponse.json(200, {"tasks": tasks}))
-    router.post("/tasks", (req) => {
+    var api = HttpRouter()
+    api.get("/tasks", (_req) => HttpServerResponse.json(200, {"tasks": tasks}))
+    api.post("/tasks", (req) => {
         let body = json.decodeObject(req.body) catch _ {
             return HttpServerResponse.text(400, "bad json")
         }
@@ -18,42 +18,64 @@ async fn checkRestApi() -> Future<Result<Unit, string>> {
         tasks.push(title)
         return HttpServerResponse.json(201, {"title": title})
     })
-    router.delete("/tasks/:id", (req) => {
+    api.patch("/tasks/:id", (req) => {
+        let id = req.param("id") ?? ""
+        return HttpServerResponse.json(200, {"toggled": id})
+    })
+    api.delete("/tasks/:id", (req) => {
         let id = req.param("id") ?? ""
         return HttpServerResponse.json(200, {"deleted": id})
     })
-    let server = HttpServer.bind("127.0.0.1", 0, router)?
+    let server = HttpServer.bind(host: "127.0.0.1", port: 0)?
+    let _ = server.use((req, next) => next(req).withHeader("X-Powered-By", "Pace")).get("/health", (_req) => HttpServerResponse.json(200, {"status": "ok"})).mount("/api", api).ws("/ws", (_req, ws) => {
+        while true {
+            let msg = ws.recv(5000) catch _ {
+                break
+            }
+            if msg.isClose() {
+                break
+            }
+            let _ = ws.send("ack:${msg.text}")
+        }
+    })
     let port = server.localPort()?
-    let fut = serveRequests(server, 4)
-    let r1 = Http.get("http://127.0.0.1:${port}/health")?
+    let fut = runServer(server)
+    let base = "http://127.0.0.1:${port}"
+    let r1 = Http.get("${base}/health")?
     assertEq<int>(r1.status, 200)
-    let j1 = r1.json()?
-    let s1 = j1.get("status")
-    assertEq<string>(s1?.asString() ?? "", "ok")
-    var h: Map<string, string> = {}
-    h["Content-Type"] = "application/json"
-    let r2 = Http.post("http://127.0.0.1:${port}/tasks", "{\"title\":\"third\"}", h)?
+    assertEq<string>(r1.header("x-powered-by") ?? "", "Pace")
+    let j1 = json.decodeObject(r1.body)?
+    assertEq<string>(j1["status"] as? string ?? "", "ok")
+    let r2 = Http.postJson("${base}/api/tasks", {"title": "third"})?
     assertEq<int>(r2.status, 201)
-    let r3 = Http.get("http://127.0.0.1:${port}/tasks")?
+    let r3 = Http.get("${base}/api/tasks")?
     assertEq<int>(r3.status, 200)
-    let j3 = r3.json()?
-    let arrNode = j3.get("tasks")
-    assertEq<int>(arrNode?.len() ?? 0, 3)
-    let emptyHeaders: Map<string, string> = {}
-    let r4 = Http.request("DELETE", "http://127.0.0.1:${port}/tasks/2", "", emptyHeaders)?
+    let j3 = json.decodeObject(r3.body)?
+    let emptyAny: List<Any> = []
+    let listAny = j3["tasks"] as? List<Any> ?? emptyAny
+    assertEq<int>(listAny.len, 3)
+    let rPatch = Http.client("PATCH", "${base}/api/tasks/2").send()?
+    assertEq<int>(rPatch.status, 200)
+    let jPatch = json.decodeObject(rPatch.body)?
+    assertEq<string>(jPatch["toggled"] as? string ?? "", "2")
+    let r4 = Http.delete("${base}/api/tasks/2")?
     assertEq<int>(r4.status, 200)
-    let j4 = r4.json()?
-    let delNode = j4.get("deleted")
-    assertEq<string>(delNode?.asString() ?? "", "2")
-    let srvRes = await fut
+    let j4 = json.decodeObject(r4.body)?
+    assertEq<string>(j4["deleted"] as? string ?? "", "2")
+    let ws = WebSocket.connect("ws://127.0.0.1:${port}/ws", timeoutMs: 3000)?
+    ws.send("ping")?
+    let wsReply = ws.recv(3000)?
+    assertEq<string>(wsReply.text, "ack:ping")
+    ws.close()
     server.close()
-    return srvRes
+    await fut
+    return ok()
 }
 
 async fn main() -> Future<Unit> {
     let res = await checkRestApi()
     group("rest_api_server", () => {
-        test("GET, POST, DELETE REST endpoints", () => {
+        test("GET, POST, PATCH, DELETE, middleware, and WebSocket", () => {
             assertOk<Unit, string>(res)
         })
     })

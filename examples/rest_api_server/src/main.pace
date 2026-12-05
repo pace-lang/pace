@@ -2,6 +2,7 @@ import std.env as env
 import std.http
 import std.io
 import std.json as json
+import std.ws
 
 class ApiTask {
     var id: int
@@ -24,7 +25,7 @@ class TaskStore {
     var nextId: int
 
     fn init() {
-        self.items = [ApiTask(1, "Try Pace std.http", false), ApiTask(2, "Test with Postman", false)]
+        self.items = [ApiTask(1, "Try Pace std.http", false), ApiTask(2, "Test WebSockets", false)]
         self.nextId = 3
     }
 
@@ -48,6 +49,15 @@ class TaskStore {
         return t
     }
 
+    fn toggle(id: int) -> ApiTask? {
+        var found = self.find(id)
+        if found == null {
+            return null
+        }
+        found.done = !found.done
+        return found
+    }
+
     fn delete(id: int) -> bool {
         let before = self.items.len
         self.items.removeWhere((t) => t.id == id)
@@ -59,11 +69,8 @@ fn jsonError(status: int, message: string) -> HttpServerResponse {
     return HttpServerResponse.json(status, {"error": message})
 }
 
-fn buildRouter() -> HttpRouter {
-    let store = TaskStore()
+fn buildApiRouter(store: TaskStore) -> HttpRouter {
     var router = HttpRouter()
-    router.get("/", (_req) => HttpServerResponse.json(200, {"name": "pace-rest-api", "endpoints": ["GET /health", "GET /tasks", "GET /tasks/:id", "POST /tasks", "DELETE /tasks/:id"]}))
-    router.get("/health", (_req) => HttpServerResponse.json(200, {"status": "ok"}))
     router.get("/tasks", (_req) => HttpServerResponse.json(200, store.listJson()))
     router.get("/tasks/:id", (req) => {
         let id = (req.param("id") ?? "").toInt() catch => -1
@@ -81,8 +88,15 @@ fn buildRouter() -> HttpRouter {
         if title.isEmpty {
             return jsonError(400, "Missing 'title' field")
         }
-        let created = store.add(title)
-        return HttpServerResponse.json(201, created.toJson())
+        return HttpServerResponse.json(201, store.add(title).toJson())
+    })
+    router.patch("/tasks/:id", (req) => {
+        let id = (req.param("id") ?? "").toInt() catch => -1
+        let updated = store.toggle(id)
+        if updated == null {
+            return jsonError(404, "Task not found")
+        }
+        return HttpServerResponse.json(200, updated.toJson())
     })
     router.delete("/tasks/:id", (req) => {
         let id = (req.param("id") ?? "").toInt() catch => -1
@@ -94,18 +108,37 @@ fn buildRouter() -> HttpRouter {
     return router
 }
 
-fn main() {
+fn configureServer(server: HttpServer, store: TaskStore) -> HttpServer {
+    return server.use((req, next) => next(req).withHeader("X-Powered-By", "Pace")).get("/", (_req) => HttpServerResponse.json(200, {"name": "pace-rest-api", "endpoints": ["GET /health", "GET /api/tasks", "POST /api/tasks", "PATCH /api/tasks/:id", "DELETE /api/tasks/:id", "WS /ws"]})).get("/health", (_req) => HttpServerResponse.json(200, {"status": "ok"})).mount("/api", buildApiRouter(store)).ws("/ws", (_req, ws) => {
+        while true {
+            let msg = ws.recv(30000) catch _ {
+                break
+            }
+            if msg.isClose() {
+                break
+            }
+            if msg.text == "count" {
+                let _ = ws.send(json.encode({"count": store.items.len}))
+            } else {
+                let _ = ws.send("echo:${msg.text}")
+            }
+        }
+    })
+}
+
+async fn main() -> Future<Unit> {
     let portStr = env.get("PORT") ?? "8080"
     let port = portStr.toInt() catch _ {
         8080
     }
-    let router = buildRouter()
-    let server = HttpServer.bind("127.0.0.1", port, router) catch err {
+    let store = TaskStore()
+    let server = HttpServer.bind(host: "127.0.0.1", port: port) catch err {
         eprintln("Failed to bind port ${port}: ${err}")
         return
     }
+    let _ = configureServer(server, store)
     println("Pace REST API listening on http://127.0.0.1:${port}")
-    println("Try in Postman or curl: GET http://127.0.0.1:${port}/tasks")
+    println("Try: GET http://127.0.0.1:${port}/api/tasks  |  WS ws://127.0.0.1:${port}/ws")
     server.serve() catch err {
         eprintln("Server error: ${err}")
     }
