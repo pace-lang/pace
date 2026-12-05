@@ -137,6 +137,10 @@ static int pace_net_wait_ready(pace_sock_t fd, int for_write, int64_t timeout_ms
     }
 }
 
+int pace_net_wait_fd(int64_t fd, int write_ready, int64_t timeout_ms) {
+    return pace_net_wait_ready((pace_sock_t)fd, write_ready, timeout_ms);
+}
+
 PaceResult pace_net_tcp_connect(struct PaceString* host, int64_t port, int64_t timeout_ms) {
     pace_net_init_once();
     if (!host || !host->data || port < 0 || port > 65535) {

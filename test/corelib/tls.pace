@@ -1,0 +1,58 @@
+import std.http
+import std.net
+import std.tls
+
+async fn acceptAndClose(listener: TcpListener) -> Future<Result<Unit, string>> {
+    let conn = listener.accept(2000)?
+    conn.close()
+    return ok()
+}
+
+async fn checkTlsHandshakeError() -> Future<Result<Unit, string>> {
+    let listener = TcpListener.bind("127.0.0.1", 0)?
+    let port = listener.localPort()?
+    let serverFut = acceptAndClose(listener)
+    let res = TlsStream.connect("127.0.0.1", port, 2000)
+    assertErr<TlsStream, string>(res)
+    let srvRes = await serverFut
+    srvRes?
+    listener.close()
+    return ok()
+}
+
+async fn checkHttpsRoutingError() -> Future<Result<Unit, string>> {
+    let listener = TcpListener.bind("127.0.0.1", 0)?
+    let port = listener.localPort()?
+    let serverFut = acceptAndClose(listener)
+    let res = Http.get("https://127.0.0.1:${port}/ping")
+    assertErr<HttpResponse, string>(res)
+    let errMsg = match res {
+        ok(_) => ""
+        error(e) => e
+    }
+    assertTrue(!errMsg.contains("without TLS"))
+    let srvRes = await serverFut
+    srvRes?
+    listener.close()
+    return ok()
+}
+
+async fn main() -> Future<Unit> {
+    let tlsErrRes = await checkTlsHandshakeError()
+    let httpsErrRes = await checkHttpsRoutingError()
+    group("std.tls & https", () => {
+        test("invalid host rejected", () => {
+            assertErr<TlsStream, string>(TlsStream.connect("", 443, 500))
+        })
+        test("TLS handshake against non-TLS peer returns error", () => {
+            assertOk<Unit, string>(tlsErrRes)
+        })
+        test("https:// URL routes through TlsStream", () => {
+            assertOk<Unit, string>(httpsErrRes)
+        })
+        test("unsupported URL scheme rejected", () => {
+            assertErr<HttpResponse, string>(Http.get("ftp://example.com"))
+        })
+    })
+    finishTests()
+}

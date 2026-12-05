@@ -1,14 +1,15 @@
 import std.json as json
 import std.json show JsonValue
 import std.net
+import std.tls
 
 class HttpResponse {
-    status: int
-    statusText: string
-    headers: Map<string, string>
-    body: string
+    var status: int
+    var statusText: string
+    var headers: Map<string, string>
+    var body: string
 
-    init(status: int, statusText: string, headers: Map<string, string>, body: string) {
+    fn init(status: int, statusText: string, headers: Map<string, string>, body: string) {
         self.status = status
         self.statusText = statusText
         self.headers = headers
@@ -29,11 +30,13 @@ class HttpResponse {
 }
 
 class _ParsedUrl {
-    host: string
-    port: int
-    path: string
+    var scheme: string
+    var host: string
+    var port: int
+    var path: string
 
-    init(host: string, port: int, path: string) {
+    fn init(scheme: string, host: string, port: int, path: string) {
+        self.scheme = scheme
         self.host = host
         self.port = port
         self.path = path
@@ -41,13 +44,22 @@ class _ParsedUrl {
 }
 
 fn _parseHttpUrl(url: string) -> Result<_ParsedUrl, string> {
+    var scheme = ""
+    var defaultPort = 80
+    var rest = ""
     if url.startsWith("https://") {
-        return error("HTTPS is not supported without TLS")
+        scheme = "https"
+        defaultPort = 443
+        rest = url.slice(8, url.byteLen)
+    } else {
+        if url.startsWith("http://") {
+            scheme = "http"
+            defaultPort = 80
+            rest = url.slice(7, url.byteLen)
+        } else {
+            return error("URL must start with http:// or https://")
+        }
     }
-    if !url.startsWith("http://") {
-        return error("URL must start with http://")
-    }
-    let rest = url.slice(7, url.byteLen)
     var slashIdx = rest.indexOf("/")
     var queryIdx = rest.indexOf("?")
     var authEnd = rest.byteLen
@@ -78,9 +90,9 @@ fn _parseHttpUrl(url: string) -> Result<_ParsedUrl, string> {
         if host.isEmpty || port <= 0 || port > 65535 {
             return error("Invalid host or port in URL: '${url}'")
         }
-        return ok(_ParsedUrl(host, port, path))
+        return ok(_ParsedUrl(scheme, host, port, path))
     }
-    return ok(_ParsedUrl(authority, 80, path))
+    return ok(_ParsedUrl(scheme, authority, defaultPort, path))
 }
 
 fn _parseHeaders(lines: List<string>, startIdx: int) -> Map<string, string> {
@@ -122,10 +134,14 @@ fn _decodeChunkedBody(raw: string) -> string {
             var d = -1
             if b >= 48 && b <= 57 {
                 d = b - 48
-            } else if b >= 97 && b <= 102 {
-                d = b - 87
-            } else if b >= 65 && b <= 70 {
-                d = b - 55
+            } else {
+                if b >= 97 && b <= 102 {
+                    d = b - 87
+                } else {
+                    if b >= 65 && b <= 70 {
+                        d = b - 55
+                    }
+                }
             }
             if d < 0 {
                 break
@@ -149,7 +165,40 @@ fn _decodeChunkedBody(raw: string) -> string {
     return sb.toString()
 }
 
-fn _readHttpMessage(stream: TcpStream, timeoutMs: int) -> Result<List<string>, string> {
+class _HttpClientConn {
+    var tcp: TcpStream?
+    var tls: TlsStream?
+
+    fn init(tcp: TcpStream?, tls: TlsStream?) {
+        self.tcp = tcp
+        self.tls = tls
+    }
+
+    fn sendAll(data: string) -> Result<Unit, string> {
+        if self.tls != null {
+            return self.tls!.sendAll(data)
+        }
+        return self.tcp!.sendAll(data)
+    }
+
+    fn recvTimeout(maxBytes: int, timeoutMs: int) -> Result<string, string> {
+        if self.tls != null {
+            return self.tls!.recv(maxBytes, timeoutMs)
+        }
+        return self.tcp!.recvTimeout(maxBytes, timeoutMs)
+    }
+
+    fn close() -> Unit {
+        if self.tls != null {
+            self.tls!.close()
+        }
+        if self.tcp != null {
+            self.tcp!.close()
+        }
+    }
+}
+
+fn _readHttpMessage(stream: _HttpClientConn, timeoutMs: int) -> Result<List<string>, string> {
     var buf = StringBuilder()
     var headerEnd = -1
     var bodyStart = 0
@@ -178,7 +227,9 @@ fn _readHttpMessage(stream: TcpStream, timeoutMs: int) -> Result<List<string>, s
         var bodyBuf = StringBuilder()
         bodyBuf.append(initial.slice(bodyStart, initial.byteLen))
         while !bodyBuf.toString().contains("0\r\n\r\n") {
-            let more = stream.recvTimeout(4096, timeoutMs) catch _ { "" }
+            let more = stream.recvTimeout(4096, timeoutMs) catch _ {
+                ""
+            }
             if more.byteLen == 0 {
                 break
             }
@@ -190,7 +241,9 @@ fn _readHttpMessage(stream: TcpStream, timeoutMs: int) -> Result<List<string>, s
     let clOpt = headers.get("content-length")
     if clOpt != null {
         let clStr = clOpt ?? "0"
-        let cl = clStr.toInt() catch _ { 0 }
+        let cl = clStr.toInt() catch _ {
+            0
+        }
         var bodyBuf = StringBuilder()
         bodyBuf.append(initial.slice(bodyStart, initial.byteLen))
         while bodyBuf.toString().byteLen < cl {
@@ -210,6 +263,7 @@ fn _readHttpMessage(stream: TcpStream, timeoutMs: int) -> Result<List<string>, s
 }
 
 class Http {
+
     static fn get(url: string) -> Result<HttpResponse, string> {
         let empty: Map<string, string> = {}
         return Http.request("GET", url, "", empty)
@@ -223,15 +277,16 @@ class Http {
         return Http.request("POST", url, body, headers)
     }
 
-    static fn request(
-        method: string,
-        url: string,
-        body: string,
-        headers: Map<string, string>
-    ) -> Result<HttpResponse, string> {
+    static fn request(method: string, url: string, body: string, headers: Map<string, string>) -> Result<HttpResponse, string> {
         let parsed = _parseHttpUrl(url)?
-        let stream = TcpStream.connectTimeout(parsed.host, parsed.port, 10000)?
-
+        var stream = _HttpClientConn(null, null)
+        if parsed.scheme == "https" {
+            let tls = TlsStream.connect(parsed.host, parsed.port, 10000)?
+            stream = _HttpClientConn(null, tls)
+        } else {
+            let tcp = TcpStream.connectTimeout(parsed.host, parsed.port, 10000)?
+            stream = _HttpClientConn(tcp, null)
+        }
         var reqSb = StringBuilder()
         reqSb.append("${method} ${parsed.path} HTTP/1.1\r\n")
         var hasHost = false
@@ -253,7 +308,7 @@ class Http {
             reqSb.append("${k}: ${v}\r\n")
         }
         if !hasHost {
-            if parsed.port == 80 {
+            if parsed.scheme == "http" && parsed.port == 80 || parsed.scheme == "https" && parsed.port == 443 {
                 reqSb.append("Host: ${parsed.host}\r\n")
             } else {
                 reqSb.append("Host: ${parsed.host}:${parsed.port}\r\n")
@@ -269,13 +324,11 @@ class Http {
         if body.byteLen > 0 {
             reqSb.append(body)
         }
-
         let sendRes = stream.sendAll(reqSb.toString())
         if sendRes.isError() {
             stream.close()
             let _ = sendRes?
         }
-
         let msgRes = _readHttpMessage(stream, 10000)
         stream.close()
         let msg = msgRes?
@@ -303,23 +356,15 @@ class Http {
 }
 
 class HttpRequest {
-    method: string
-    path: string
-    rawTarget: string
-    query: Map<string, string>
+    var method: string
+    var path: string
+    var rawTarget: string
+    var query: Map<string, string>
     var params: Map<string, string>
-    headers: Map<string, string>
-    body: string
+    var headers: Map<string, string>
+    var body: string
 
-    init(
-        method: string,
-        path: string,
-        rawTarget: string,
-        query: Map<string, string>,
-        params: Map<string, string>,
-        headers: Map<string, string>,
-        body: string
-    ) {
+    fn init(method: string, path: string, rawTarget: string, query: Map<string, string>, params: Map<string, string>, headers: Map<string, string>, body: string) {
         self.method = method
         self.path = path
         self.rawTarget = rawTarget
@@ -351,7 +396,7 @@ class HttpServerResponse {
     var headers: Map<string, string>
     var body: string
 
-    init(status: int, headers: Map<string, string>, body: string) {
+    fn init(status: int, headers: Map<string, string>, body: string) {
         self.status = status
         self.headers = headers
         self.body = body
@@ -406,11 +451,11 @@ fn _statusReason(status: int) -> string {
 }
 
 class _HttpRoute {
-    method: string
-    pattern: string
-    handler: (HttpRequest) -> HttpServerResponse
+    var method: string
+    var pattern: string
+    var handler: (HttpRequest) -> HttpServerResponse
 
-    init(method: string, pattern: string, handler: (HttpRequest) -> HttpServerResponse) {
+    fn init(method: string, pattern: string, handler: (HttpRequest) -> HttpServerResponse) {
         self.method = method
         self.pattern = pattern
         self.handler = handler
@@ -431,8 +476,10 @@ fn _matchRoutePath(pattern: string, path: string) -> Map<string, string>? {
         if p.startsWith(":") {
             let key = p.slice(1, p.byteLen)
             params[key] = a
-        } else if p != a {
-            return null
+        } else {
+            if p != a {
+                return null
+            }
         }
         i = i + 1
     }
@@ -442,7 +489,7 @@ fn _matchRoutePath(pattern: string, path: string) -> Map<string, string>? {
 class HttpRouter {
     var routes: List<_HttpRoute>
 
-    init() {
+    fn init() {
         self.routes = []
     }
 
@@ -502,10 +549,10 @@ fn _parseQuery(queryStr: string) -> Map<string, string> {
 }
 
 class HttpServer {
-    listener: TcpListener
-    router: HttpRouter
+    var listener: TcpListener
+    var router: HttpRouter
 
-    init(listener: TcpListener, router: HttpRouter) {
+    fn init(listener: TcpListener, router: HttpRouter) {
         self.listener = listener
         self.router = router
     }
@@ -523,13 +570,15 @@ class HttpServer {
     fn serveOne(timeoutMs: int) -> Result<Unit, string> {
         let l = self.listener
         let client = l.acceptTimeout(timeoutMs)?
-        let msgRes = _readHttpMessage(client, 5000)
+        let msgRes = _readHttpMessage(_HttpClientConn(client, null), 5000)
         if msgRes.isError() {
             let _ = client.sendAll("HTTP/1.1 400 Bad Request\r\nContent-Length: 11\r\nConnection: close\r\n\r\nBad Request")
             client.close()
             return ok()
         }
-        let msg = msgRes catch _ { ["", ""] }
+        let msg = msgRes catch _ {
+            ["", ""]
+        }
         let headLines = msg[0].split("\r\n")
         let reqLine = headLines[0]
         let parts = reqLine.split(" ")
@@ -552,7 +601,6 @@ class HttpServer {
         let req = HttpRequest(method, path, target, query, emptyParams, headers, msg[1])
         let router = self.router
         let resp = router.handle(req)
-
         var sb = StringBuilder()
         sb.append("HTTP/1.1 ${resp.status} ${_statusReason(resp.status)}\r\n")
         let rKeys = resp.headers.keys()

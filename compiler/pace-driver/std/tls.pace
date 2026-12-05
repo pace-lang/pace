@@ -1,0 +1,44 @@
+class TlsStream {
+    var handle: int
+    var closed: bool
+
+    fn init(handle: int) {
+        self.handle = handle
+        self.closed = false
+    }
+
+    fn deinit() {
+        self.close()
+    }
+
+    static fn connect(host: string, port: int = 443, timeoutMs: int = 10000) -> Result<TlsStream, string> {
+        let handle = pace_tls_connect(host, port, timeoutMs)?
+        return ok(TlsStream(handle))
+    }
+
+    fn send(data: string) -> Result<int, string> {
+        if self.closed {
+            return error("TlsStream is closed")
+        }
+        return pace_tls_send(self.handle, data)
+    }
+
+    fn sendAll(data: string) -> Result<Unit, string> {
+        let _ = self.send(data)?
+        return ok()
+    }
+
+    fn recv(maxBytes: int, timeoutMs: int = 10000) -> Result<string, string> {
+        if self.closed {
+            return error("TlsStream is closed")
+        }
+        return pace_tls_recv(self.handle, maxBytes, timeoutMs)
+    }
+
+    fn close() -> Unit {
+        if !self.closed {
+            self.closed = true
+            pace_tls_close(self.handle)
+        }
+    }
+}

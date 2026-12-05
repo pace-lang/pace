@@ -8,6 +8,7 @@ fn main() {
     println!("cargo:rerun-if-changed=src/strings.c");
     println!("cargo:rerun-if-changed=src/stdlib.c");
     println!("cargo:rerun-if-changed=src/net.c");
+    println!("cargo:rerun-if-changed=src/tls.c");
     println!("cargo:rerun-if-changed=src/any.c");
     println!("cargo:rerun-if-changed=pace_runtime.h");
     
@@ -22,6 +23,7 @@ fn main() {
         .file("src/strings.c")
         .file("src/stdlib.c")
         .file("src/net.c")
+        .file("src/tls.c")
         .file("src/any.c")
         .compile("c_utils");
 }

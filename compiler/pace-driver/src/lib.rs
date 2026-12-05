@@ -115,6 +115,7 @@ fn get_virtual_stdlib_module(name: &str) -> Option<&'static str> {
         "json" => Some(include_str!("../std/json.pace")),
         "datetime" => Some(include_str!("../std/datetime.pace")),
         "net" => Some(include_str!("../std/net.pace")),
+        "tls" => Some(include_str!("../std/tls.pace")),
         "http" => Some(include_str!("../std/http.pace")),
         _ => None,
     }
@@ -1234,6 +1235,7 @@ pub fn compile_and_capture(opts: CompileOptions) -> Result<String, String> {
     // 5. Generate C Code
     let mut codegen = CGenerator::new();
     let c_code = codegen.generate(&mir);
+    let uses_tls = c_code.contains("pace_tls_");
 
     fs::create_dir_all(opts.output_dir)
         .map_err(|e| format!("Failed to create output dir: {}", e))?;
@@ -1257,6 +1259,19 @@ pub fn compile_and_capture(opts: CompileOptions) -> Result<String, String> {
 
     let runtime_dir = shared_runtime_dir()?;
     let (compiler, compiler_kind) = resolve_c_compiler()?;
+    let mut link_libs = mir.link_libs.clone();
+    if uses_tls {
+        let tls_libs: [&str; 2] = if cfg!(windows) && matches!(compiler_kind, CompilerKind::Msvc) {
+            ["libssl", "libcrypto"]
+        } else {
+            ["ssl", "crypto"]
+        };
+        for lib in tls_libs {
+            if !link_libs.iter().any(|l| l == lib) {
+                link_libs.push(lib.to_string());
+            }
+        }
+    }
 
     let mut c_cmd = build_c_compile_command(
         &compiler,
@@ -1266,7 +1281,7 @@ pub fn compile_and_capture(opts: CompileOptions) -> Result<String, String> {
         runtime_dir,
         opts.release,
         cfg!(windows),
-        &mir.link_libs,
+        &link_libs,
     );
     let status = c_cmd
         .status()

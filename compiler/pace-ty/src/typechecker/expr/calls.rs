@@ -740,7 +740,8 @@ impl TypeChecker {
             } else if name.starts_with("pace_") {
                 match name {
                     "pace_eprintln" | "pace_env_set" | "pace_env_remove" | "pace_time_sleep_ms"
-                    | "pace_test_mark_used" | "pace_test_mark_finished" | "pace_net_close" => Ok(Ty::Void),
+                    | "pace_test_mark_used" | "pace_test_mark_finished" | "pace_net_close"
+                    | "pace_tls_close" => Ok(Ty::Void),
                     "pace_process_exit" => Ok(Ty::Never),
                     "pace_file_exists" | "pace_dir_exists" | "pace_env_has" | "pace_math_is_nan" => Ok(Ty::Bool),
                     "pace_time_now_ms" | "pace_time_monotonic_ms" | "pace_os_cpus" | "pace_os_pid" => Ok(Ty::Int),
@@ -752,7 +753,8 @@ impl TypeChecker {
                     "pace_datetime_utc_parts" | "pace_datetime_local_parts" => {
                         Ok(Ty::List(Box::new(Ty::Int)))
                     }
-                    "pace_read_line" | "pace_file_read_text" | "pace_net_recv" | "pace_net_peer_addr" => {
+                    "pace_read_line" | "pace_file_read_text" | "pace_net_recv" | "pace_net_peer_addr"
+                    | "pace_tls_recv" => {
                         Ok(Ty::Result(Box::new(Ty::String), Box::new(Ty::String)))
                     }
                     "pace_file_read_bytes" | "pace_net_recv_bytes" => {
@@ -762,7 +764,8 @@ impl TypeChecker {
                     | "pace_datetime_from_utc_parts" | "pace_datetime_from_local_parts"
                     | "pace_net_tcp_connect" | "pace_net_tcp_listen" | "pace_net_tcp_accept"
                     | "pace_net_local_port" | "pace_net_send" | "pace_net_send_bytes"
-                    | "pace_net_udp_bind" | "pace_net_udp_send_to" => {
+                    | "pace_net_udp_bind" | "pace_net_udp_send_to"
+                    | "pace_tls_connect" | "pace_tls_send" => {
                         Ok(Ty::Result(Box::new(Ty::Int), Box::new(Ty::String)))
                     }
                     "pace_dir_list" | "pace_process_run_raw" | "pace_process_run_args"
