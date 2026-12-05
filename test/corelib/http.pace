@@ -1,7 +1,9 @@
 import std.http
+import std.io
 import std.json as json
 import std.json show JsonValue
 import std.net
+import std.os
 import std.time
 
 async fn runServer(server: HttpServer) -> Future<Result<Unit, string>> {
@@ -221,7 +223,77 @@ async fn checkConcurrentServe() -> Future<Result<Unit, string>> {
     assertEq<string>(r2.body, "fast-ok")
     slow.close()
     server.close()
+    await _srvFut
     return ok()
+}
+
+async fn runCookiesFormsServer(server: HttpServer) -> Future<Result<Unit, string>> {
+    return server.serveN(5)
+}
+
+async fn checkCookiesFormsAndFiles() -> Future<Result<Unit, string>> {
+    let tmpDir = OS.tempDir()
+    let htmlPath = Path.join(tmpDir, "pace_http_static_test.html")
+    let missingPath = Path.join(tmpDir, "pace_http_missing_test.html")
+    File.writeText(htmlPath, "<h1>Hello Pace</h1>")?
+    let server = HttpServer.bind(host: "127.0.0.1", port: 0)?
+    let _ = server.get("/cookies", (req: HttpRequest) -> HttpServerResponse => {
+        let sid = req.cookie("session") ?? ""
+        let theme = req.cookie("theme") ?? ""
+        let c1 = Cookie("sid", sid).withPath("/").withMaxAge(3600).withHttpOnly().withSecure().withSameSite("Lax")
+        return HttpServerResponse.ok("${sid}|${theme}").withCookie(c1).setCookie("prefs", "1", httpOnly: true)
+    }).post("/form", (req: HttpRequest) -> HttpServerResponse => {
+        let f = req.form()
+        let u = f.get("user") ?? ""
+        let msg = f.get("msg") ?? ""
+        return HttpServerResponse.ok("${u}:${msg}")
+    }).post("/upload", (req: HttpRequest) -> HttpServerResponse => {
+        let parts = req.multipart() catch err {
+            return HttpServerResponse.text(400, err)
+        }
+        var sb = StringBuilder()
+        for p in parts {
+            let fnStr = p.filename ?? ""
+            sb.append("${p.name}[${fnStr}]=${p.body};")
+        }
+        return HttpServerResponse.ok(sb.toString())
+    }).get("/static-file", (req: HttpRequest) -> HttpServerResponse => {
+        return HttpServerResponse.file(htmlPath)
+    }).get("/missing-file", (req: HttpRequest) -> HttpServerResponse => {
+        return HttpServerResponse.file(missingPath)
+    })
+    let port = server.localPort()?
+    let serverFut = runCookiesFormsServer(server)
+    let base = "http://127.0.0.1:${port}"
+    // Cookies: request Cookie header + Set-Cookie builder
+    let cSock = TcpStream.connect("127.0.0.1", port, 2000)?
+    cSock.sendAll("GET /cookies HTTP/1.1\r\nHost: 127.0.0.1\r\nCookie: session=abc123; theme=\"dark\"\r\nConnection: close\r\n\r\n")?
+    let cRaw = cSock.recv(4096, 2000)?
+    cSock.close()
+    assertTrue(cRaw.contains("abc123|dark"))
+    assertTrue(cRaw.contains("Set-Cookie: sid=abc123; Path=/; Max-Age=3600; HttpOnly; Secure; SameSite=Lax"))
+    assertTrue(cRaw.contains("Set-Cookie: prefs=1; Path=/; HttpOnly"))
+    // application/x-www-form-urlencoded
+    let formResp = Http.client("POST", "${base}/form").header("Content-Type", "application/x-www-form-urlencoded").body("user=alice+smith&msg=hi%21").send()?
+    assertEq<int>(formResp.status, 200)
+    assertEq<string>(formResp.body, "alice smith:hi!")
+    // multipart/form-data
+    let boundary = "----PaceBoundary123"
+    let mpBody = "--${boundary}\r\nContent-Disposition: form-data; name=\"title\"\r\n\r\nhello\r\n--${boundary}\r\nContent-Disposition: form-data; name=\"doc\"; filename=\"note.txt\"\r\nContent-Type: text/plain\r\n\r\nfile-data\r\n--${boundary}--\r\n"
+    let mpResp = Http.client("POST", "${base}/upload").header("Content-Type", "multipart/form-data; boundary=${boundary}").body(mpBody).send()?
+    assertEq<int>(mpResp.status, 200)
+    assertEq<string>(mpResp.body, "title[]=hello;doc[note.txt]=file-data;")
+    // Static file serving & 404
+    let fResp = Http.get("${base}/static-file")?
+    assertEq<int>(fResp.status, 200)
+    assertEq<string>(fResp.body, "<h1>Hello Pace</h1>")
+    assertTrue((fResp.header("content-type") ?? "").startsWith("text/html"))
+    let mResp = Http.get("${base}/missing-file")?
+    assertEq<int>(mResp.status, 404)
+    let srvRes = await serverFut
+    server.close()
+    let _ = File.remove(htmlPath)
+    return srvRes
 }
 
 async fn main() -> Future<Unit> {
@@ -230,6 +302,7 @@ async fn main() -> Future<Unit> {
     let eofRes = await checkEofDrain()
     let srvV2Res = await checkServerRoutingAndKeepAlive()
     let concRes = await checkConcurrentServe()
+    let cfRes = await checkCookiesFormsAndFiles()
     group("std.http", () => {
         test("HttpClient and HttpServer REST router", () => {
             assertOk<Unit, string>(e2eRes)
@@ -245,6 +318,9 @@ async fn main() -> Future<Unit> {
         })
         test("HttpServer.serve() handles concurrent connections on fibers", () => {
             assertOk<Unit, string>(concRes)
+        })
+        test("Cookies, form/multipart parsing, and static file serving", () => {
+            assertOk<Unit, string>(cfRes)
         })
         test("invalid URLs return errors", () => {
             assertErr<HttpResponse, string>(Http.get("ftp://example.com"))
