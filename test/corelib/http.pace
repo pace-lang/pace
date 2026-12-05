@@ -1,6 +1,8 @@
 import std.http
 import std.json as json
 import std.json show JsonValue
+import std.net
+import std.time
 
 async fn runServer(server: HttpServer) -> Future<Result<Unit, string>> {
     return server.serveN(3)
@@ -53,11 +55,98 @@ async fn checkHttpClientAndServer() -> Future<Result<Unit, string>> {
     return srvRes
 }
 
+async fn runClientRefinementsServer(server: HttpServer) -> Future<Result<Unit, string>> {
+    return server.serveN(9)
+}
+
+async fn checkClientRefinements() -> Future<Result<Unit, string>> {
+    var router = HttpRouter()
+    router.get("/hello", (req: HttpRequest) -> HttpServerResponse => {
+        let lang = req.queryParam("lang") ?? "world"
+        return HttpServerResponse.ok("hello ${lang}")
+    })
+    router.post("/echo", (req: HttpRequest) -> HttpServerResponse => {
+        return HttpServerResponse.json(200, {"body": req.body, "hdr": req.header("x-req") ?? ""})
+    })
+    router.put("/item", (req: HttpRequest) -> HttpServerResponse => {
+        return HttpServerResponse.json(200, {"updated": req.body})
+    })
+    router.delete("/item", (req: HttpRequest) -> HttpServerResponse => {
+        return HttpServerResponse.text(200, "deleted")
+    })
+    router.route("HEAD", "/head", (req: HttpRequest) -> HttpServerResponse => {
+        return HttpServerResponse.ok("ignored-body")
+    })
+    router.get("/redir", (req: HttpRequest) -> HttpServerResponse => {
+        return HttpServerResponse.text(302, "redirecting").withHeader("Location", "/hello?lang=redir")
+    })
+    router.post("/redir307", (req: HttpRequest) -> HttpServerResponse => {
+        return HttpServerResponse.text(307, "").withHeader("Location", "/echo")
+    })
+    let server = HttpServer.bind("127.0.0.1", 0, router)?
+    let port = server.localPort()?
+    let serverFut = runClientRefinementsServer(server)
+    let base = "http://127.0.0.1:${port}"
+    let pj = Http.postJson("${base}/echo", {"k": "v"})?
+    assertEq<int>(pj.status, 200)
+    assertTrue(pj.body.contains("v"))
+    let putR = Http.putJson("${base}/item", {"id": 9})?
+    assertEq<int>(putR.status, 200)
+    assertTrue(putR.body.contains("9"))
+    let delR = Http.delete("${base}/item", timeoutMs: 2000)?
+    assertEq<string>(delR.body, "deleted")
+    let headR = Http.head("${base}/head")?
+    assertEq<int>(headR.status, 200)
+    assertEq<string>(headR.body, "")
+    let redirR = Http.get("${base}/redir")?
+    assertEq<int>(redirR.status, 200)
+    assertEq<string>(redirR.body, "hello redir")
+    let noRedirR = Http.client("GET", "${base}/redir").redirects(false).send()?
+    assertEq<int>(noRedirR.status, 302)
+    let r307 = Http.client("POST", "${base}/redir307").header("X-Req", "99").json({"msg": "keep"}).timeout(2000).send()?
+    assertEq<int>(r307.status, 200)
+    assertTrue(r307.body.contains("keep"))
+    assertTrue(r307.body.contains("99"))
+    let srvRes = await serverFut
+    server.close()
+    return srvRes
+}
+
+async fn eofChunkedServer(listener: TcpListener) -> Future<Result<Unit, string>> {
+    let conn = listener.accept(2000)?
+    let _ = conn.recv(1024, 2000)?
+    conn.sendAll("HTTP/1.1 200 OK\r\nConnection: close\r\n\r\npart1-")?
+    await sleep(20)
+    conn.sendAll("part2")?
+    conn.close()
+    return ok()
+}
+
+async fn checkEofDrain() -> Future<Result<Unit, string>> {
+    let listener = TcpListener.bind("127.0.0.1", 0)?
+    let port = listener.localPort()?
+    let serverFut = eofChunkedServer(listener)
+    let res = Http.get("http://127.0.0.1:${port}/eof", timeoutMs: 2000)?
+    assertEq<int>(res.status, 200)
+    assertEq<string>(res.body, "part1-part2")
+    let srvRes = await serverFut
+    listener.close()
+    return srvRes
+}
+
 async fn main() -> Future<Unit> {
     let e2eRes = await checkHttpClientAndServer()
+    let refRes = await checkClientRefinements()
+    let eofRes = await checkEofDrain()
     group("std.http", () => {
         test("HttpClient and HttpServer REST router", () => {
             assertOk<Unit, string>(e2eRes)
+        })
+        test("Http client helpers, fluent builder, and redirects", () => {
+            assertOk<Unit, string>(refRes)
+        })
+        test("Http EOF body draining without Content-Length", () => {
+            assertOk<Unit, string>(eofRes)
         })
         test("invalid URLs return errors", () => {
             assertErr<HttpResponse, string>(Http.get("ftp://example.com"))

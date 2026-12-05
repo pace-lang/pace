@@ -198,7 +198,7 @@ class _HttpClientConn {
     }
 }
 
-fn _readHttpMessage(stream: _HttpClientConn, timeoutMs: int) -> Result<List<string>, string> {
+fn _readHttpMessage(stream: _HttpClientConn, timeoutMs: int, skipBody: bool = false, drainEof: bool = false) -> Result<List<string>, string> {
     var buf = StringBuilder()
     var headerEnd = -1
     var bodyStart = 0
@@ -220,6 +220,9 @@ fn _readHttpMessage(stream: _HttpClientConn, timeoutMs: int) -> Result<List<stri
         return error("Malformed HTTP message: missing header terminator")
     }
     let headStr = initial.slice(0, headerEnd)
+    if skipBody {
+        return ok([headStr, ""])
+    }
     let headLines = headStr.split("\r\n")
     let headers = _parseHeaders(headLines, 1)
     let te = headers.get("transfer-encoding") ?? ""
@@ -259,32 +262,155 @@ fn _readHttpMessage(stream: _HttpClientConn, timeoutMs: int) -> Result<List<stri
         }
         return ok([headStr, fullBody])
     }
+    if drainEof {
+        var bodyBuf = StringBuilder()
+        bodyBuf.append(initial.slice(bodyStart, initial.byteLen))
+        while true {
+            let more = stream.recvTimeout(4096, timeoutMs) catch _ {
+                ""
+            }
+            if more.byteLen == 0 {
+                break
+            }
+            bodyBuf.append(more)
+        }
+        return ok([headStr, bodyBuf.toString()])
+    }
     return ok([headStr, initial.slice(bodyStart, initial.byteLen)])
+}
+
+fn _resolveRedirectUrl(baseUrl: string, parsed: _ParsedUrl, location: string) -> string {
+    if location.startsWith("http://") || location.startsWith("https://") {
+        return location
+    }
+    let isDefaultPort = parsed.scheme == "http" && parsed.port == 80 || parsed.scheme == "https" && parsed.port == 443
+    let origin = if isDefaultPort {
+        "${parsed.scheme}://${parsed.host}"
+    } else {
+        "${parsed.scheme}://${parsed.host}:${parsed.port}"
+    }
+    if location.startsWith("/") {
+        return "${origin}${location}"
+    }
+    let basePath = parsed.path
+    let lastSlash = basePath.lastIndexOf("/")
+    let dir = if lastSlash >= 0 {
+        basePath.slice(0, lastSlash + 1)
+    } else {
+        "/"
+    }
+    return "${origin}${dir}${location}"
+}
+
+class HttpClientBuilder {
+    var method: string
+    var url: string
+    var reqHeaders: Map<string, string>
+    var reqBody: string
+    var timeoutMs: int
+    var followRedirects: bool
+    var maxRedirects: int
+
+    fn init(method: string, url: string) {
+        self.method = method
+        self.url = url
+        self.reqHeaders = {}
+        self.reqBody = ""
+        self.timeoutMs = 10000
+        self.followRedirects = true
+        self.maxRedirects = 10
+    }
+
+    fn header(name: string, value: string) -> HttpClientBuilder {
+        self.reqHeaders[name] = value
+        return self
+    }
+
+    fn headers(h: Map<string, string>) -> HttpClientBuilder {
+        for k in h.keys() {
+            self.reqHeaders[k] = h.get(k) ?? ""
+        }
+        return self
+    }
+
+    fn body(text: string) -> HttpClientBuilder {
+        self.reqBody = text
+        return self
+    }
+
+    fn json(data: Any) -> HttpClientBuilder {
+        self.reqBody = json.encode(data)
+        self.reqHeaders["Content-Type"] = "application/json"
+        return self
+    }
+
+    fn timeout(ms: int) -> HttpClientBuilder {
+        self.timeoutMs = ms
+        return self
+    }
+
+    fn redirects(follow: bool, maxHops: int = 10) -> HttpClientBuilder {
+        self.followRedirects = follow
+        self.maxRedirects = maxHops
+        return self
+    }
+
+    fn send() -> Result<HttpResponse, string> {
+        return Http.request(self.method, self.url, self.reqBody, self.reqHeaders, self.timeoutMs, self.followRedirects, self.maxRedirects)
+    }
 }
 
 class Http {
 
-    static fn get(url: string) -> Result<HttpResponse, string> {
-        let empty: Map<string, string> = {}
-        return Http.request("GET", url, "", empty)
+    static fn client(method: string, url: string) -> HttpClientBuilder {
+        return HttpClientBuilder(method, url)
+    }
+
+    static fn get(url: string, headers: Map<string, string> = {}, timeoutMs: int = 10000) -> Result<HttpResponse, string> {
+        return Http.request("GET", url, "", headers, timeoutMs)
     }
 
     static fn getWithHeaders(url: string, headers: Map<string, string>) -> Result<HttpResponse, string> {
         return Http.request("GET", url, "", headers)
     }
 
-    static fn post(url: string, body: string, headers: Map<string, string>) -> Result<HttpResponse, string> {
-        return Http.request("POST", url, body, headers)
+    static fn post(url: string, body: string = "", headers: Map<string, string> = {}, timeoutMs: int = 10000) -> Result<HttpResponse, string> {
+        return Http.request("POST", url, body, headers, timeoutMs)
     }
 
-    static fn request(method: string, url: string, body: string, headers: Map<string, string>) -> Result<HttpResponse, string> {
-        let parsed = _parseHttpUrl(url)?
+    static fn postJson(url: string, data: Any, headers: Map<string, string> = {}, timeoutMs: int = 10000) -> Result<HttpResponse, string> {
+        var hdrs: Map<string, string> = {}
+        for k in headers.keys() {
+            hdrs[k] = headers.get(k) ?? ""
+        }
+        hdrs["Content-Type"] = "application/json"
+        return Http.request("POST", url, json.encode(data), hdrs, timeoutMs)
+    }
+
+    static fn putJson(url: string, data: Any, headers: Map<string, string> = {}, timeoutMs: int = 10000) -> Result<HttpResponse, string> {
+        var hdrs: Map<string, string> = {}
+        for k in headers.keys() {
+            hdrs[k] = headers.get(k) ?? ""
+        }
+        hdrs["Content-Type"] = "application/json"
+        return Http.request("PUT", url, json.encode(data), hdrs, timeoutMs)
+    }
+
+    static fn delete(url: string, headers: Map<string, string> = {}, timeoutMs: int = 10000) -> Result<HttpResponse, string> {
+        return Http.request("DELETE", url, "", headers, timeoutMs)
+    }
+
+    static fn head(url: string, headers: Map<string, string> = {}, timeoutMs: int = 10000) -> Result<HttpResponse, string> {
+        return Http.request("HEAD", url, "", headers, timeoutMs)
+    }
+
+    static fn _sendOnce(method: string, parsed: _ParsedUrl, body: string, headers: Map<string, string>, timeoutMs: int) -> Result<HttpResponse, string> {
         var stream = _HttpClientConn(null, null)
         if parsed.scheme == "https" {
-            let tls = TlsStream.connect(parsed.host, parsed.port, 10000)?
+            let tls = TlsStream.connect(parsed.host, parsed.port, timeoutMs)?
             stream = _HttpClientConn(null, tls)
         } else {
-            let tcp = TcpStream.connectTimeout(parsed.host, parsed.port, 10000)?
+            let tcp = TcpStream.connectTimeout(parsed.host, parsed.port, timeoutMs)?
             stream = _HttpClientConn(tcp, null)
         }
         var reqSb = StringBuilder()
@@ -329,7 +455,8 @@ class Http {
             stream.close()
             let _ = sendRes?
         }
-        let msgRes = _readHttpMessage(stream, 10000)
+        let isHead = method.toUpper() == "HEAD"
+        let msgRes = _readHttpMessage(stream, timeoutMs, isHead, !isHead)
         stream.close()
         let msg = msgRes?
         let headLines = msg[0].split("\r\n")
@@ -352,6 +479,42 @@ class Http {
         let status = codeStr.toInt()?
         let respHeaders = _parseHeaders(headLines, 1)
         return ok(HttpResponse(status, statusText, respHeaders, msg[1]))
+    }
+
+    static fn request(method: string, url: string, body: string = "", headers: Map<string, string> = {}, timeoutMs: int = 10000, followRedirects: bool = true, maxRedirects: int = 10) -> Result<HttpResponse, string> {
+        var curMethod = method
+        var curUrl = url
+        var curBody = body
+        var hops = 0
+        while true {
+            let parsed = _parseHttpUrl(curUrl)?
+            let resp = Http._sendOnce(curMethod, parsed, curBody, headers, timeoutMs)?
+            if !followRedirects {
+                return ok(resp)
+            }
+            let s = resp.status
+            if s != 301 && s != 302 && s != 303 && s != 307 && s != 308 {
+                return ok(resp)
+            }
+            let locOpt = resp.header("location")
+            if locOpt == null {
+                return ok(resp)
+            }
+            let loc = (locOpt ?? "").trim()
+            if loc.isEmpty {
+                return ok(resp)
+            }
+            hops = hops + 1
+            if hops > maxRedirects {
+                return error("Too many HTTP redirects (max ${maxRedirects})")
+            }
+            curUrl = _resolveRedirectUrl(curUrl, parsed, loc)
+            if s == 303 || (s == 301 || s == 302) && curMethod.toUpper() == "POST" {
+                curMethod = "GET"
+                curBody = ""
+            }
+        }
+        return error("Unreachable redirect loop")
     }
 }
 
