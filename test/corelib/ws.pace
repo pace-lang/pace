@@ -1,0 +1,69 @@
+import std.http
+import std.ws
+
+async fn runWsServer(server: HttpServer) -> Future<Unit> {
+    let _ = server.serve()
+}
+
+async fn checkWsEcho() -> Future<Result<Unit, string>> {
+    let server = HttpServer.bind(host: "127.0.0.1", port: 0)?
+    let _ = server.ws("/chat/:room", (req: HttpRequest, ws: WebSocket) -> Unit => {
+        let room = req.param("room") ?? ""
+        while true {
+            let msg = ws.recv(5000) catch _ {
+                break
+            }
+            if msg.isClose() {
+                break
+            }
+            if msg.isBinary() {
+                let _ = ws.sendBinary("bin:${msg.text}")
+            } else {
+                let _ = ws.send("${room}:${msg.text}")
+            }
+        }
+    })
+    let port = server.localPort()?
+    let srvFut = runWsServer(server)
+    let client = WebSocket.connect("ws://127.0.0.1:${port}/chat/general", timeoutMs: 3000)?
+    client.send("hello ws")?
+    let r1 = client.recv(3000)?
+    assertTrue(r1.isText())
+    assertEq<string>(r1.text, "general:hello ws")
+    // Extended >126-byte payload
+    let big = "a".repeat(200)
+    client.send(big)?
+    let r2 = client.recv(3000)?
+    assertTrue(r2.isText())
+    assertEq<string>(r2.text, "general:${big}")
+    // Binary frame
+    client.sendBinary("raw-bytes")?
+    let r3 = client.recv(3000)?
+    assertTrue(r3.isBinary())
+    assertEq<string>(r3.text, "bin:raw-bytes")
+    // Ping -> auto-Pong handled by server's recv()
+    client.ping("hb")?
+    let rPong = client.recvFrame(3000)?
+    assertTrue(rPong.isPong())
+    assertEq<string>(rPong.text, "hb")
+    client.close()
+    server.close()
+    await srvFut
+    return ok()
+}
+
+async fn main() -> Future<Unit> {
+    let wsRes = await checkWsEcho()
+    group("std.ws", () => {
+        test("RFC 6455 Sec-WebSocket-Accept vector", () => {
+            assertEq<string>(wsAcceptKey("dGhlIHNhbXBsZSBub25jZQ=="), "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=")
+        })
+        test("WebSocket connect, text/binary/ping-pong/extended frames, and close", () => {
+            assertOk<Unit, string>(wsRes)
+        })
+        test("invalid WebSocket URL returns error", () => {
+            assertErr<WebSocket, string>(WebSocket.connect("http://127.0.0.1:1"))
+        })
+    })
+    finishTests()
+}

@@ -3,6 +3,7 @@ import std.json as json
 import std.json show JsonValue
 import std.net
 import std.tls
+import std.ws
 
 class HttpResponse {
     var status: int
@@ -1074,13 +1075,29 @@ fn _runMiddlewares(mws: List<(HttpRequest, (HttpRequest) -> HttpServerResponse) 
     })
 }
 
+class _WsRoute {
+    var pattern: string
+    var handler: (HttpRequest, WebSocket) -> Unit
+
+    fn init(pattern: string, handler: (HttpRequest, WebSocket) -> Unit) {
+        self.pattern = pattern
+        self.handler = handler
+    }
+}
+
 class HttpRouter {
     var routes: List<_HttpRoute>
+    var wsRoutes: List<_WsRoute>
     var middlewares: List<(HttpRequest, (HttpRequest) -> HttpServerResponse) -> HttpServerResponse>
 
     fn init() {
         self.routes = []
+        self.wsRoutes = []
         self.middlewares = []
+    }
+
+    fn ws(pattern: string, handler: (HttpRequest, WebSocket) -> Unit) -> Unit {
+        self.wsRoutes.push(_WsRoute(_normalizePath(pattern), handler))
     }
 
     fn use(mw: (HttpRequest, (HttpRequest) -> HttpServerResponse) -> HttpServerResponse) -> Unit {
@@ -1132,6 +1149,20 @@ class HttpRouter {
                 }))
             }
         }
+        for wr in sub.wsRoutes {
+            self.wsRoutes.push(_WsRoute(_joinPaths(prefix, wr.pattern), wr.handler))
+        }
+    }
+
+    fn _matchWs(req: HttpRequest) -> _WsRoute? {
+        for wr in self.wsRoutes {
+            let matched = _matchRoutePath(wr.pattern, req.path)
+            if matched != null {
+                req.params = matched ?? {}
+                return wr
+            }
+        }
+        return null
     }
 
     fn _dispatch(req: HttpRequest) -> HttpServerResponse {
@@ -1231,6 +1262,23 @@ fn _handleClientConnection(client: TcpStream, router: HttpRouter) -> Unit {
         }
         let emptyParams: Map<string, string> = {}
         let req = HttpRequest(method, path, target, query, emptyParams, headers, msg[1])
+        let upgradeHdr = (req.header("upgrade") ?? "").toLower()
+        if upgradeHdr == "websocket" {
+            let wsKey = req.header("sec-websocket-key") ?? ""
+            let wsRoute = router._matchWs(req)
+            if wsRoute != null && !wsKey.isEmpty {
+                let accept = wsAcceptKey(wsKey)
+                let hs = "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n"
+                if client.sendAll(hs).isOk() {
+                    let ws = WebSocket(client, null, false, "")
+                    let h = wsRoute!.handler
+                    h(req, ws)
+                    ws.close()
+                    return
+                }
+                break
+            }
+        }
         let resp = router.handle(req)
         var sb = StringBuilder()
         sb.append("HTTP/1.1 ${resp.status} ${_statusReason(resp.status)}\r\n")
@@ -1323,6 +1371,11 @@ class HttpServer {
 
     fn any(pattern: string, handler: (HttpRequest) -> HttpServerResponse) -> HttpServer {
         self.router.any(pattern, handler)
+        return self
+    }
+
+    fn ws(pattern: string, handler: (HttpRequest, WebSocket) -> Unit) -> HttpServer {
+        self.router.ws(pattern, handler)
         return self
     }
 

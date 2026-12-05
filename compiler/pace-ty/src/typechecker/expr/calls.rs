@@ -746,7 +746,8 @@ impl TypeChecker {
                     "pace_file_exists" | "pace_dir_exists" | "pace_env_has" | "pace_math_is_nan" => Ok(Ty::Bool),
                     "pace_time_now_ms" | "pace_time_monotonic_ms" | "pace_os_cpus" | "pace_os_pid" => Ok(Ty::Int),
                     "pace_os_name" | "pace_os_arch" | "pace_os_temp_dir" | "pace_os_hostname" | "pace_process_cwd"
-                    | "pace_path_join" | "pace_path_dirname" | "pace_path_basename" | "pace_path_ext" => Ok(Ty::String),
+                    | "pace_path_join" | "pace_path_dirname" | "pace_path_basename" | "pace_path_ext"
+                    | "pace_ws_accept_key" => Ok(Ty::String),
                     "pace_env_get" | "pace_os_home_dir" => Ok(Ty::Optional(Box::new(Ty::String))),
                     "pace_env_vars" => Ok(Ty::Map(Box::new(Ty::String), Box::new(Ty::String))),
                     "pace_process_args" => Ok(Ty::List(Box::new(Ty::String))),

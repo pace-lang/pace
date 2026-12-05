@@ -116,6 +116,7 @@ fn get_virtual_stdlib_module(name: &str) -> Option<&'static str> {
         "datetime" => Some(include_str!("../std/datetime.pace")),
         "net" => Some(include_str!("../std/net.pace")),
         "tls" => Some(include_str!("../std/tls.pace")),
+        "ws" => Some(include_str!("../std/ws.pace")),
         "http" => Some(include_str!("../std/http.pace")),
         _ => None,
     }

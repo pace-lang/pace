@@ -326,6 +326,7 @@ PaceResult pace_tls_connect(struct PaceString* host, int64_t port, int64_t timeo
 PaceResult pace_tls_send(int64_t handle, struct PaceString* data);
 PaceResult pace_tls_recv(int64_t handle, int64_t max_bytes, int64_t timeout_ms);
 void pace_tls_close(int64_t handle);
+struct PaceString* pace_ws_accept_key(struct PaceString* key);
 
 typedef enum PaceAnyTag {
     PACE_ANY_UNIT = 0,

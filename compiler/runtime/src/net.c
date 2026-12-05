@@ -672,3 +672,103 @@ PaceResult pace_net_udp_join_multicast(int64_t fd, struct PaceString* group, str
 PaceResult pace_net_udp_leave_multicast(int64_t fd, struct PaceString* group, struct PaceString* iface) {
     return pace_net_udp_multicast_op(fd, group, iface, 0);
 }
+
+static uint32_t pace_sha1_rotl(uint32_t x, int n) {
+    return (x << n) | (x >> (32 - n));
+}
+
+static void pace_sha1_raw(const uint8_t* data, size_t len, uint8_t out[20]) {
+    uint32_t h0 = 0x67452301u;
+    uint32_t h1 = 0xEFCDAB89u;
+    uint32_t h2 = 0x98BADCFEu;
+    uint32_t h3 = 0x10325476u;
+    uint32_t h4 = 0xC3D2E1F0u;
+
+    size_t padded_len = ((len + 8) / 64 + 1) * 64;
+    uint8_t* msg = (uint8_t*)mi_calloc(1, padded_len);
+    if (!msg) return;
+    if (len > 0) memcpy(msg, data, len);
+    msg[len] = 0x80;
+    uint64_t bit_len = (uint64_t)len * 8u;
+    for (int i = 0; i < 8; i++) {
+        msg[padded_len - 1 - i] = (uint8_t)((bit_len >> (i * 8)) & 0xFFu);
+    }
+
+    for (size_t offset = 0; offset < padded_len; offset += 64) {
+        uint32_t w[80];
+        for (int i = 0; i < 16; i++) {
+            const uint8_t* p = msg + offset + i * 4;
+            w[i] = ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | (uint32_t)p[3];
+        }
+        for (int i = 16; i < 80; i++) {
+            w[i] = pace_sha1_rotl(w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16], 1);
+        }
+        uint32_t a = h0, b = h1, c = h2, d = h3, e = h4;
+        for (int i = 0; i < 80; i++) {
+            uint32_t f, k;
+            if (i < 20) {
+                f = (b & c) | ((~b) & d);
+                k = 0x5A827999u;
+            } else if (i < 40) {
+                f = b ^ c ^ d;
+                k = 0x6ED9EBA1u;
+            } else if (i < 60) {
+                f = (b & c) | (b & d) | (c & d);
+                k = 0x8F1BBCDCu;
+            } else {
+                f = b ^ c ^ d;
+                k = 0xCA62C1D6u;
+            }
+            uint32_t temp = pace_sha1_rotl(a, 5) + f + e + k + w[i];
+            e = d;
+            d = c;
+            c = pace_sha1_rotl(b, 30);
+            b = a;
+            a = temp;
+        }
+        h0 += a;
+        h1 += b;
+        h2 += c;
+        h3 += d;
+        h4 += e;
+    }
+    mi_free(msg);
+    uint32_t hs[5] = {h0, h1, h2, h3, h4};
+    for (int i = 0; i < 5; i++) {
+        out[i * 4 + 0] = (uint8_t)((hs[i] >> 24) & 0xFFu);
+        out[i * 4 + 1] = (uint8_t)((hs[i] >> 16) & 0xFFu);
+        out[i * 4 + 2] = (uint8_t)((hs[i] >> 8) & 0xFFu);
+        out[i * 4 + 3] = (uint8_t)(hs[i] & 0xFFu);
+    }
+}
+
+struct PaceString* pace_ws_accept_key(struct PaceString* key) {
+    static const char* guid = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
+    static const char* b64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    size_t klen = (key && key->data) ? key->length : 0;
+    size_t glen = 36;
+    size_t total = klen + glen;
+    uint8_t* combined = (uint8_t*)mi_malloc(total);
+    if (!combined) return pace_string_new("");
+    if (klen > 0) memcpy(combined, key->data, klen);
+    memcpy(combined + klen, guid, glen);
+
+    uint8_t digest[20] = {0};
+    pace_sha1_raw(combined, total, digest);
+    mi_free(combined);
+
+    char out[32];
+    size_t oi = 0;
+    for (size_t i = 0; i < 20; i += 3) {
+        uint32_t b0 = digest[i];
+        uint32_t b1 = (i + 1 < 20) ? digest[i + 1] : 0;
+        uint32_t b2 = (i + 2 < 20) ? digest[i + 2] : 0;
+        uint32_t triple = (b0 << 16) | (b1 << 8) | b2;
+        out[oi++] = b64[(triple >> 18) & 0x3Fu];
+        out[oi++] = b64[(triple >> 12) & 0x3Fu];
+        out[oi++] = (i + 1 < 20) ? b64[(triple >> 6) & 0x3Fu] : '=';
+        out[oi++] = (i + 2 < 20) ? b64[triple & 0x3Fu] : '=';
+    }
+    out[oi] = '\0';
+    return pace_string_new(out);
+}
