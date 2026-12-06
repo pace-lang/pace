@@ -51,6 +51,12 @@ impl TreeShaker {
         if fn_map.contains_key("main") {
             enqueue_fn("main", &mut reachable_fns, &mut fn_queue);
         }
+        for ext in &program.extern_functions {
+            for param_ty in &ext.params {
+                Self::collect_ty_ids(param_ty, &mut reachable_types, &mut type_queue);
+            }
+            Self::collect_ty_ids(&ext.return_type, &mut reachable_types, &mut type_queue);
+        }
 
         while !fn_queue.is_empty() || !type_queue.is_empty() {
             while let Some(fn_name) = fn_queue.pop_front() {
@@ -350,5 +356,51 @@ mod tests {
         assert!(prog.enum_defs.contains_key(&used_enum));
         assert!(!prog.enum_defs.contains_key(&unused_enum));
         assert_eq!(prog.global_vars, vec![("used_global".to_string(), Ty::Int)]);
+    }
+
+    #[test]
+    fn test_tree_shaker_preserves_structs_referenced_by_extern_functions() {
+        let ext_struct = HirId(10);
+        let unused_struct = HirId(11);
+        let mut struct_defs = HashMap::new();
+        struct_defs.insert(ext_struct, vec![]);
+        struct_defs.insert(unused_struct, vec![]);
+
+        let mut prog = MirProgram {
+            extern_functions: vec![crate::mir::MirExternFunction {
+                c_name: "c_take".to_string(),
+                mangled_name: "c_take".to_string(),
+                params: vec![Ty::Struct(ext_struct)],
+                return_type: Ty::Void,
+            }],
+            link_libs: vec![],
+            functions: vec![MirFunction {
+                name: "main".to_string(),
+                params: vec![],
+                return_type: Ty::Int,
+                is_async: false,
+                is_inline: false,
+                env_layout: None,
+                body: MirBody {
+                    blocks: vec![],
+                    locals: vec![],
+                },
+            }],
+            main_body: MirBody {
+                blocks: vec![],
+                locals: vec![],
+            },
+            struct_defs,
+            class_defs: HashMap::new(),
+            actor_defs: Default::default(),
+            class_parents: Default::default(),
+            class_vtables: HashMap::new(),
+            enum_defs: HashMap::new(),
+            global_vars: vec![],
+        };
+
+        assert!(TreeShaker::new().optimize_program(&mut prog));
+        assert!(prog.struct_defs.contains_key(&ext_struct));
+        assert!(!prog.struct_defs.contains_key(&unused_struct));
     }
 }

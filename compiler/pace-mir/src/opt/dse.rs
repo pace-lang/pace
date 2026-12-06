@@ -131,11 +131,11 @@ impl DseOptimizer {
     fn compute_live_outs(
         body: &MirBody,
         non_escaping: &HashSet<Local>,
-    ) -> Vec<(HashSet<Local>, HashSet<(Local, String)>)> {
+    ) -> Vec<(HashSet<Local>, HashSet<(Local, Option<String>)>)> {
         let n = body.blocks.len();
-        let mut live_ins: Vec<(HashSet<Local>, HashSet<(Local, String)>)> =
+        let mut live_ins: Vec<(HashSet<Local>, HashSet<(Local, Option<String>)>)> =
             vec![(HashSet::new(), HashSet::new()); n];
-        let mut live_outs: Vec<(HashSet<Local>, HashSet<(Local, String)>)> =
+        let mut live_outs: Vec<(HashSet<Local>, HashSet<(Local, Option<String>)>)> =
             vec![(HashSet::new(), HashSet::new()); n];
 
         let successors = |term: &Option<Terminator>| -> [Option<BasicBlockId>; 2] {
@@ -192,7 +192,7 @@ impl DseOptimizer {
         stmt: &Statement,
         non_escaping: &HashSet<Local>,
         live_locals: &mut HashSet<Local>,
-        live_fields: &mut HashSet<(Local, String)>,
+        live_fields: &mut HashSet<(Local, Option<String>)>,
     ) -> bool {
         match stmt {
             Statement::Assign(Lvalue::Local(dst), rval) => {
@@ -206,14 +206,16 @@ impl DseOptimizer {
             }
             Statement::Assign(Lvalue::FieldAccess(obj, field), rval) => {
                 let is_non_escaping = non_escaping.contains(obj);
+                let is_field_live = live_fields.contains(&(*obj, Some(field.clone())))
+                    || live_fields.contains(&(*obj, None));
                 if is_non_escaping
-                    && !live_fields.contains(&(*obj, field.clone()))
+                    && !is_field_live
                     && DceOptimizer::is_pure_rvalue(rval)
                 {
                     return true;
                 }
                 if is_non_escaping {
-                    live_fields.remove(&(*obj, field.clone()));
+                    live_fields.remove(&(*obj, Some(field.clone())));
                 }
                 live_locals.insert(*obj);
                 Self::add_rvalue_uses(rval, non_escaping, live_locals, live_fields);
@@ -225,14 +227,22 @@ impl DseOptimizer {
                 false
             }
             Statement::Retain(lval) | Statement::Release(lval) => {
+                let is_release = matches!(stmt, Statement::Release(_));
                 match lval {
-                    Lvalue::Local(l) | Lvalue::EnumFieldAccess(l, _, _) => {
+                    Lvalue::Local(l) => {
+                        live_locals.insert(*l);
+                        if is_release && non_escaping.contains(l) {
+                            // `Release(l)` may invoke `deinit` / destructor, which can read any field of `l`.
+                            live_fields.insert((*l, None));
+                        }
+                    }
+                    Lvalue::EnumFieldAccess(l, _, _) => {
                         live_locals.insert(*l);
                     }
                     Lvalue::FieldAccess(obj, field) => {
                         live_locals.insert(*obj);
                         if non_escaping.contains(obj) {
-                            live_fields.insert((*obj, field.clone()));
+                            live_fields.insert((*obj, Some(field.clone())));
                         }
                     }
                 }
@@ -266,13 +276,13 @@ impl DseOptimizer {
         rval: &Rvalue,
         non_escaping: &HashSet<Local>,
         live_locals: &mut HashSet<Local>,
-        live_fields: &mut HashSet<(Local, String)>,
+        live_fields: &mut HashSet<(Local, Option<String>)>,
     ) {
         match rval {
             Rvalue::FieldAccess(obj, field) | Rvalue::OptionalFieldAccess(obj, field) => {
                 live_locals.insert(*obj);
                 if non_escaping.contains(obj) {
-                    live_fields.insert((*obj, field.clone()));
+                    live_fields.insert((*obj, Some(field.clone())));
                 }
             }
             _ => DceOptimizer::collect_rvalue_uses(rval, live_locals),
@@ -468,6 +478,34 @@ mod tests {
                     ),
                 ],
                 terminator: Some(Terminator::Return(Local(2))),
+            }],
+        };
+
+        assert!(!DseOptimizer::optimize_body(&mut body));
+        assert_eq!(body.blocks[0].statements.len(), 4);
+    }
+
+    #[test]
+    fn test_dse_keeps_field_stores_before_release_for_deinit() {
+        let mut body = MirBody {
+            locals: vec![Ty::Class(HirId(1)), Ty::Int],
+            blocks: vec![BasicBlock {
+                statements: vec![
+                    Statement::Assign(
+                        Lvalue::Local(Local(0)),
+                        Rvalue::Instantiate(Ty::Class(HirId(1)), vec![]),
+                    ),
+                    Statement::Assign(
+                        Lvalue::Local(Local(1)),
+                        Rvalue::Constant(Constant::Int("42".to_string())),
+                    ),
+                    Statement::Assign(
+                        Lvalue::FieldAccess(Local(0), "fd".to_string()),
+                        Rvalue::Use(Local(1)),
+                    ),
+                    Statement::Release(Lvalue::Local(Local(0))),
+                ],
+                terminator: Some(Terminator::Return(Local(1))),
             }],
         };
 

@@ -3,8 +3,8 @@ use std::collections::HashMap;
 use pace_ty::Ty;
 
 use crate::mir::{
-    BasicBlock, BasicBlockId, Local, Lvalue, MirBody, MirFunction, MirProgram, Rvalue, Statement,
-    Terminator,
+    BasicBlock, BasicBlockId, Constant, Local, Lvalue, MirBody, MirFunction, MirProgram, Rvalue,
+    Statement, Terminator,
 };
 
 /// Inlines `@inline`-annotated small helper functions into callers at direct `GlobalCall` sites.
@@ -142,6 +142,18 @@ impl MirInliner {
                     Rvalue::Use(*arg_local),
                 ));
             }
+            // Zero-initialize non-param pointer/RC locals at the inlined entry so
+            // loop-inlined functions don't read or double-free stale pointers from
+            // a previous iteration.
+            for (idx, ty) in callee.body.locals.iter().enumerate() {
+                let orig_local = Local(idx as u32);
+                if !callee.params.contains(&orig_local) && Self::is_nullable_rc_ty(ty) {
+                    body.blocks[bb_idx].statements.push(Statement::Assign(
+                        Lvalue::Local(Local(idx as u32 + local_offset)),
+                        Rvalue::Constant(Constant::Int("0".to_string())),
+                    ));
+                }
+            }
             body.blocks[bb_idx].terminator = Some(Terminator::Goto(BasicBlockId(block_offset)));
 
             for callee_block in &callee.body.blocks {
@@ -168,6 +180,27 @@ impl MirInliner {
             bb_idx += 1;
         }
         changed
+    }
+
+    fn is_nullable_rc_ty(ty: &Ty) -> bool {
+        match ty {
+            Ty::String
+            | Ty::Class(_)
+            | Ty::Actor(_)
+            | Ty::Function(_, _)
+            | Ty::Closure(_, _)
+            | Ty::List(_)
+            | Ty::Map(_, _)
+            | Ty::Set(_)
+            | Ty::StringBuilder
+            | Ty::Any
+            | Ty::Future(_)
+            | Ty::Ptr => true,
+            Ty::Optional(inner) => {
+                matches!(**inner, Ty::Void) || Self::is_nullable_rc_ty(inner)
+            }
+            _ => false,
+        }
     }
 
     fn shift_block(block: &mut BasicBlock, local_offset: u32, block_offset: u32) {
@@ -528,5 +561,72 @@ mod tests {
         });
         assert!(!has_small, "small non-@inline helper should be inlined");
         assert!(has_loopy, "looping non-@inline function should not be inlined");
+    }
+
+    #[test]
+    fn test_inliner_zero_initializes_rc_locals_for_loop_safety() {
+        let helper = MirFunction {
+            name: "make_opt".to_string(),
+            params: vec![Local(0)],
+            return_type: Ty::Void,
+            is_async: false,
+            is_inline: true,
+            env_layout: None,
+            body: MirBody {
+                locals: vec![Ty::Bool, Ty::String],
+                blocks: vec![BasicBlock {
+                    statements: vec![Statement::Release(Lvalue::Local(Local(1)))],
+                    terminator: Some(Terminator::Return(Local(0))),
+                }],
+            },
+        };
+        let main_fn = MirFunction {
+            name: "main".to_string(),
+            params: vec![Local(0)],
+            return_type: Ty::Int,
+            is_async: false,
+            is_inline: false,
+            env_layout: None,
+            body: MirBody {
+                locals: vec![Ty::Bool, Ty::Int, Ty::Int],
+                blocks: vec![BasicBlock {
+                    statements: vec![
+                        Statement::Assign(
+                            Lvalue::Local(Local(1)),
+                            Rvalue::GlobalCall("make_opt".to_string(), vec![Local(0)]),
+                        ),
+                        Statement::Assign(
+                            Lvalue::Local(Local(2)),
+                            Rvalue::Constant(Constant::Int("0".to_string())),
+                        ),
+                    ],
+                    terminator: Some(Terminator::Return(Local(2))),
+                }],
+            },
+        };
+        let mut prog = MirProgram {
+            extern_functions: vec![],
+            link_libs: vec![],
+            functions: vec![helper, main_fn],
+            main_body: MirBody {
+                blocks: vec![],
+                locals: vec![],
+            },
+            struct_defs: HashMap::new(),
+            class_defs: HashMap::new(),
+            actor_defs: Default::default(),
+            class_parents: Default::default(),
+            class_vtables: HashMap::new(),
+            enum_defs: HashMap::new(),
+            global_vars: vec![],
+        };
+
+        assert!(MirInliner::new().optimize_program(&mut prog));
+        let main_after = prog.functions.iter().find(|f| f.name == "main").unwrap();
+        // The inlined non-param Ty::String local (Local(4)) must be zero-initialized before jumping to the inlined body.
+        assert!(main_after.body.blocks[0].statements.iter().any(|s| matches!(
+            s,
+            Statement::Assign(Lvalue::Local(Local(4)), Rvalue::Constant(Constant::Int(v))) if v == "0"
+        )));
     }
 }

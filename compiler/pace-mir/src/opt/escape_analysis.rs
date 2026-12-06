@@ -601,6 +601,58 @@ impl EscapeAnalyzer {
         false
     }
 
+    fn collect_use_aliases(blocks: &[crate::mir::BasicBlock], root: Local) -> HashSet<Local> {
+        let mut aliases = HashSet::from([root]);
+        loop {
+            let mut added = false;
+            for block in blocks {
+                for stmt in &block.statements {
+                    if let Statement::Assign(Lvalue::Local(dst), Rvalue::Use(src)) = stmt {
+                        if aliases.contains(src) && aliases.insert(*dst) {
+                            added = true;
+                        } else if aliases.contains(dst) && aliases.insert(*src) {
+                            added = true;
+                        }
+                    }
+                }
+            }
+            if !added {
+                break;
+            }
+        }
+        aliases
+    }
+
+    fn is_readonly_list_builtin(name: &str) -> bool {
+        matches!(
+            name,
+            "pace_list_len"
+                | "pace_list_get"
+                | "pace_list_is_empty"
+                | "pace_list_contains"
+                | "pace_list_index_of"
+                | "pace_list_last_index_of"
+        )
+    }
+
+    fn is_readonly_elem_builtin(name: &str) -> bool {
+        matches!(
+            name,
+            "pace_list_len"
+                | "pace_string_len"
+                | "pace_map_len"
+                | "pace_set_len"
+                | "pace_print_int"
+                | "pace_print_float"
+                | "pace_print_bool"
+                | "pace_print_string"
+                | "pace_println_int"
+                | "pace_println_float"
+                | "pace_println_bool"
+                | "pace_println_string"
+        )
+    }
+
     /// Elides `Retain` + `Release` pairs on borrowed `ListGet` elements within a basic block
     /// when the element does not escape and the list is not mutated between `Retain` and `Release`.
     fn elide_borrowed_list_reads(
@@ -616,8 +668,8 @@ impl EscapeAnalyzer {
             }
         }
 
-        let mut changed = false;
-        for block in &mut body.blocks {
+        let mut all_to_remove: Vec<(usize, HashSet<usize>)> = Vec::new();
+        for (bi, block) in body.blocks.iter().enumerate() {
             let mut to_remove: HashSet<usize> = HashSet::new();
             let stmts = &block.statements;
             for i in 0..stmts.len() {
@@ -636,6 +688,9 @@ impl EscapeAnalyzer {
                     continue;
                 }
 
+                let list_aliases = Self::collect_use_aliases(&body.blocks, list_local);
+                let elem_set = HashSet::from([elem]);
+
                 // Find matching Release(elem) in the same block.
                 let mut rel_idx = None;
                 let mut safe = true;
@@ -644,32 +699,38 @@ impl EscapeAnalyzer {
                         rel_idx = Some(j);
                         break;
                     }
-                    // Ensure list_local is not mutated and elem does not escape before Release.
+                    // Ensure list_local (and its aliases) is not mutated or released,
+                    // and elem does not escape before Release.
                     match s {
                         Statement::Assign(lval, rval) => {
                             if matches!(
                                 lval,
                                 Lvalue::FieldAccess(_, _) | Lvalue::EnumFieldAccess(_, _, _)
-                            ) && Self::rvalue_uses_any(rval, &HashSet::from([elem]))
+                            ) && Self::rvalue_uses_any(rval, &elem_set)
                             {
                                 safe = false;
                                 break;
                             }
-                            if matches!(rval, Rvalue::ListSet(l, _, _) if *l == list_local) {
+                            if matches!(rval, Rvalue::ListSet(l, _, _) if list_aliases.contains(l)) {
                                 safe = false;
                                 break;
                             }
-                            let uses_elem = Self::rvalue_uses_any(rval, &HashSet::from([elem]));
-                            let uses_list =
-                                Self::rvalue_uses_any(rval, &HashSet::from([list_local]));
+                            let uses_elem = Self::rvalue_uses_any(rval, &elem_set);
+                            let uses_list = Self::rvalue_uses_any(rval, &list_aliases);
                             match rval {
                                 Rvalue::FieldAccess(_, _)
                                 | Rvalue::OptionalFieldAccess(_, _)
                                 | Rvalue::OptionIsSome(_)
                                 | Rvalue::ResultIsOk(_)
                                 | Rvalue::UnaryOp(_, _)
-                                | Rvalue::BinaryOp(_, _, _)
-                                | Rvalue::BuiltinCall(_, _) => {}
+                                | Rvalue::BinaryOp(_, _, _) => {}
+                                Rvalue::BuiltinCall(name, _) => {
+                                    if (uses_list && !Self::is_readonly_list_builtin(name))
+                                        || (uses_elem && !Self::is_readonly_elem_builtin(name))
+                                    {
+                                        safe = false;
+                                    }
+                                }
                                 Rvalue::GlobalCall(name, args) if !uses_list => {
                                     if let Some(ps) = summaries.get(name) {
                                         for (idx, a) in args.iter().enumerate() {
@@ -692,11 +753,17 @@ impl EscapeAnalyzer {
                                 break;
                             }
                         }
-                        Statement::GlobalWrite(_, l) if *l == elem || *l == list_local => {
+                        Statement::GlobalWrite(_, l)
+                            if *l == elem || list_aliases.contains(l) =>
+                        {
                             safe = false;
                             break;
                         }
                         Statement::BoxSet(c, v) if *c == elem || *v == elem => {
+                            safe = false;
+                            break;
+                        }
+                        Statement::Release(Lvalue::Local(l)) if list_aliases.contains(l) => {
                             safe = false;
                             break;
                         }
@@ -710,7 +777,6 @@ impl EscapeAnalyzer {
                 }
 
                 // Ensure elem is not used after rel_i in this block or its terminator.
-                let elem_set = HashSet::from([elem]);
                 let used_after = stmts.iter().skip(rel_i + 1).any(|s| match s {
                     Statement::Assign(lval, rval) => {
                         let lh = match lval {
@@ -739,14 +805,19 @@ impl EscapeAnalyzer {
                 }
             }
             if !to_remove.is_empty() {
-                let mut idx = 0usize;
-                block.statements.retain(|_| {
-                    let keep = !to_remove.contains(&idx);
-                    idx += 1;
-                    keep
-                });
-                changed = true;
+                all_to_remove.push((bi, to_remove));
             }
+        }
+
+        let mut changed = false;
+        for (bi, to_remove) in all_to_remove {
+            let mut idx = 0usize;
+            body.blocks[bi].statements.retain(|_| {
+                let keep = !to_remove.contains(&idx);
+                idx += 1;
+                keep
+            });
+            changed = true;
         }
         changed
     }
@@ -1058,5 +1129,56 @@ mod tests {
         let stmts = &prog.main_body.blocks[0].statements;
         assert!(!stmts.iter().any(|s| matches!(s, Statement::Retain(_))));
         assert!(!stmts.iter().any(|s| matches!(s, Statement::Release(_))));
+    }
+
+    #[test]
+    fn test_does_not_elide_across_mutating_list_builtin_or_alias() {
+        let mut prog = MirProgram {
+            extern_functions: vec![],
+            link_libs: vec![],
+            functions: vec![],
+            main_body: MirBody {
+                locals: vec![
+                    Ty::List(Box::new(Ty::String)),
+                    Ty::List(Box::new(Ty::String)),
+                    Ty::Int,
+                    Ty::String,
+                    Ty::Void,
+                    Ty::Int,
+                ],
+                blocks: vec![BasicBlock {
+                    statements: vec![
+                        Statement::Assign(Lvalue::Local(Local(1)), Rvalue::Use(Local(0))),
+                        Statement::Assign(
+                            Lvalue::Local(Local(3)),
+                            Rvalue::ListGet(Local(0), Local(2)),
+                        ),
+                        Statement::Retain(Lvalue::Local(Local(3))),
+                        Statement::Assign(
+                            Lvalue::Local(Local(4)),
+                            Rvalue::BuiltinCall("pace_list_clear".to_string(), vec![Local(1)]),
+                        ),
+                        Statement::Assign(
+                            Lvalue::Local(Local(5)),
+                            Rvalue::FieldAccess(Local(3), "len".to_string()),
+                        ),
+                        Statement::Release(Lvalue::Local(Local(3))),
+                    ],
+                    terminator: Some(Terminator::Return(Local(5))),
+                }],
+            },
+            struct_defs: HashMap::new(),
+            class_defs: HashMap::new(),
+            actor_defs: Default::default(),
+            class_parents: Default::default(),
+            class_vtables: HashMap::new(),
+            enum_defs: HashMap::new(),
+            global_vars: vec![],
+        };
+
+        assert!(!EscapeAnalyzer::new().optimize_program(&mut prog));
+        let stmts = &prog.main_body.blocks[0].statements;
+        assert!(stmts.iter().any(|s| matches!(s, Statement::Retain(_))));
+        assert!(stmts.iter().any(|s| matches!(s, Statement::Release(_))));
     }
 }

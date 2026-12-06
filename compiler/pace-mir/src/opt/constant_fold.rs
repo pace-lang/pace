@@ -364,14 +364,28 @@ impl ConstantFolder {
                 BinaryOp::NotEq => Some(Constant::Bool(*b1 != *b2)),
                 _ => None,
             },
-            (Constant::String(s1), Constant::String(s2)) => match op {
-                BinaryOp::EqEq => Some(Constant::Bool(s1 == s2)),
-                BinaryOp::NotEq => Some(Constant::Bool(s1 != s2)),
-                BinaryOp::Add if s1.len() + s2.len() <= 256 => {
-                    Some(Constant::String(format!("{}{}", s1, s2)))
+            (Constant::String(s1), Constant::String(s2)) => {
+                fn unquote(s: &str) -> (&str, bool) {
+                    s.strip_prefix('"')
+                        .and_then(|inner| inner.strip_suffix('"'))
+                        .map(|inner| (inner, true))
+                        .unwrap_or((s, false))
                 }
-                _ => None,
-            },
+                let (u1, q1) = unquote(s1);
+                let (u2, q2) = unquote(s2);
+                match op {
+                    BinaryOp::EqEq => Some(Constant::Bool(u1 == u2)),
+                    BinaryOp::NotEq => Some(Constant::Bool(u1 != u2)),
+                    BinaryOp::Add if u1.len() + u2.len() <= 256 => {
+                        if q1 || q2 {
+                            Some(Constant::String(format!("\"{}{}\"", u1, u2)))
+                        } else {
+                            Some(Constant::String(format!("{}{}", u1, u2)))
+                        }
+                    }
+                    _ => None,
+                }
+            }
             _ => None,
         }
     }
@@ -620,5 +634,26 @@ mod tests {
             &b3.statements[0],
             Statement::Assign(_, Rvalue::Constant(Constant::Int(s))) if s == "42"
         ));
+    }
+
+    #[test]
+    fn test_constant_folding_quoted_strings() {
+        let folder = ConstantFolder::new();
+        let hi = Constant::String("\"hi\"".to_string());
+        let bang = Constant::String("\"!\"".to_string());
+        let hi2 = Constant::String("\"hi\"".to_string());
+
+        assert_eq!(
+            folder.eval_binary_op(&BinaryOp::Add, &hi, &bang),
+            Some(Constant::String("\"hi!\"".to_string()))
+        );
+        assert_eq!(
+            folder.eval_binary_op(&BinaryOp::EqEq, &hi, &hi2),
+            Some(Constant::Bool(true))
+        );
+        assert_eq!(
+            folder.eval_binary_op(&BinaryOp::NotEq, &hi, &bang),
+            Some(Constant::Bool(true))
+        );
     }
 }

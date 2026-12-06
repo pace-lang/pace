@@ -245,6 +245,25 @@ impl LicmOptimizer {
             }
         }
 
+        // Propagate mutated collections across `Use` aliases in the body.
+        loop {
+            let mut added = false;
+            for block in &body.blocks {
+                for stmt in &block.statements {
+                    if let Statement::Assign(Lvalue::Local(dst), Rvalue::Use(src)) = stmt {
+                        if mutated_colls.contains(src) && mutated_colls.insert(*dst) {
+                            added = true;
+                        } else if mutated_colls.contains(dst) && mutated_colls.insert(*src) {
+                            added = true;
+                        }
+                    }
+                }
+            }
+            if !added {
+                break;
+            }
+        }
+
         // Also ensure we never hoist a local defined more than once across the whole body
         // (or used as a phi-like variable across loop iterations).
         let mut total_defs: HashMap<Local, usize> = HashMap::new();
@@ -373,7 +392,10 @@ impl LicmOptimizer {
                     && !arc_locals.contains(b)
             }
             Rvalue::BuiltinCall(name, args) if Self::is_readonly_len_builtin(name) => {
-                args.len() == 1 && inv(args[0]) && !mutated_colls.contains(&args[0])
+                !has_call_or_field_write
+                    && args.len() == 1
+                    && inv(args[0])
+                    && !mutated_colls.contains(&args[0])
             }
             Rvalue::FieldAccess(obj, _) | Rvalue::OptionalFieldAccess(obj, _) => {
                 !has_call_or_field_write && inv(*obj) && !mutated_colls.contains(obj)
@@ -494,6 +516,62 @@ mod tests {
                 BasicBlock {
                     statements: vec![],
                     terminator: Some(Terminator::Return(Local(1))),
+                },
+            ],
+        };
+
+        assert!(!LicmOptimizer::optimize_body(&mut body));
+    }
+
+    #[test]
+    fn test_licm_does_not_hoist_len_when_loop_has_call_or_mutated_alias() {
+        let mut body = MirBody {
+            locals: vec![
+                Ty::List(Box::new(Ty::Int)),
+                Ty::List(Box::new(Ty::Int)),
+                Ty::Int,
+                Ty::Int,
+                Ty::Bool,
+                Ty::Void,
+            ],
+            blocks: vec![
+                BasicBlock {
+                    statements: vec![
+                        Statement::Assign(Lvalue::Local(Local(1)), Rvalue::Use(Local(0))),
+                        Statement::Assign(
+                            Lvalue::Local(Local(2)),
+                            Rvalue::Constant(Constant::Int("0".to_string())),
+                        ),
+                    ],
+                    terminator: Some(Terminator::Goto(BasicBlockId(1))),
+                },
+                BasicBlock {
+                    statements: vec![
+                        Statement::Assign(
+                            Lvalue::Local(Local(3)),
+                            Rvalue::BuiltinCall("pace_list_len".to_string(), vec![Local(0)]),
+                        ),
+                        Statement::Assign(
+                            Lvalue::Local(Local(4)),
+                            Rvalue::BinaryOp(BinaryOp::Lt, Local(2), Local(3)),
+                        ),
+                    ],
+                    terminator: Some(Terminator::Branch {
+                        cond: Local(4),
+                        then_block: BasicBlockId(2),
+                        else_block: BasicBlockId(3),
+                    }),
+                },
+                BasicBlock {
+                    statements: vec![Statement::Assign(
+                        Lvalue::Local(Local(5)),
+                        Rvalue::GlobalCall("maybe_mutate".to_string(), vec![]),
+                    )],
+                    terminator: Some(Terminator::Goto(BasicBlockId(1))),
+                },
+                BasicBlock {
+                    statements: vec![],
+                    terminator: Some(Terminator::Return(Local(2))),
                 },
             ],
         };
