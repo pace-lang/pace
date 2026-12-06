@@ -387,6 +387,12 @@ void* pace_any_unbox_boxed_ptr(PaceAny* a, uint32_t tag, uint32_t type_id);
 long long pace_any_eq(PaceAny* a, PaceAny* b);
 struct PaceString* pace_any_to_string(PaceAny* a);
 
+// Fast C JSON API
+PaceResult pace_json_decode(struct PaceString* raw, int64_t max_depth);
+PaceResult pace_json_decode_object(struct PaceString* raw, int64_t max_depth);
+PaceResult pace_json_decode_array(struct PaceString* raw, int64_t max_depth);
+struct PaceString* pace_json_encode(PaceAny* val, int64_t pretty);
+
 #ifdef __cplusplus
 }
 #endif

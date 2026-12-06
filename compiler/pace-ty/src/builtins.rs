@@ -8,6 +8,7 @@ pub enum BuiltinTy {
     Int,
     Float,
     String,
+    Any,
     OptString,
     ListInt,
     ListString,
@@ -15,8 +16,11 @@ pub enum BuiltinTy {
     ResVoidString,
     ResIntString,
     ResStringString,
+    ResAnyString,
     ResListIntString,
     ResListStringString,
+    ResListAnyString,
+    ResMapStrAnyString,
 }
 
 impl BuiltinTy {
@@ -28,6 +32,7 @@ impl BuiltinTy {
             BuiltinTy::Int => Ty::Int,
             BuiltinTy::Float => Ty::Float,
             BuiltinTy::String => Ty::String,
+            BuiltinTy::Any => Ty::Any,
             BuiltinTy::OptString => Ty::Optional(Box::new(Ty::String)),
             BuiltinTy::ListInt => Ty::List(Box::new(Ty::Int)),
             BuiltinTy::ListString => Ty::List(Box::new(Ty::String)),
@@ -35,12 +40,20 @@ impl BuiltinTy {
             BuiltinTy::ResVoidString => Ty::Result(Box::new(Ty::Void), Box::new(Ty::String)),
             BuiltinTy::ResIntString => Ty::Result(Box::new(Ty::Int), Box::new(Ty::String)),
             BuiltinTy::ResStringString => Ty::Result(Box::new(Ty::String), Box::new(Ty::String)),
+            BuiltinTy::ResAnyString => Ty::Result(Box::new(Ty::Any), Box::new(Ty::String)),
             BuiltinTy::ResListIntString => {
                 Ty::Result(Box::new(Ty::List(Box::new(Ty::Int))), Box::new(Ty::String))
             }
             BuiltinTy::ResListStringString => {
                 Ty::Result(Box::new(Ty::List(Box::new(Ty::String))), Box::new(Ty::String))
             }
+            BuiltinTy::ResListAnyString => {
+                Ty::Result(Box::new(Ty::List(Box::new(Ty::Any))), Box::new(Ty::String))
+            }
+            BuiltinTy::ResMapStrAnyString => Ty::Result(
+                Box::new(Ty::Map(Box::new(Ty::String), Box::new(Ty::Any))),
+                Box::new(Ty::String),
+            ),
         }
     }
 }
@@ -62,6 +75,7 @@ pub fn lookup_pace_builtin(name: &str) -> Option<(&'static [BuiltinTy], BuiltinT
     const P_STR: &[BuiltinTy] = &[String];
     const P_STR_STR: &[BuiltinTy] = &[String, String];
     const P_STR_INT: &[BuiltinTy] = &[String, Int];
+    const P_ANY_INT: &[BuiltinTy] = &[Any, Int];
     const P_STR_INT_INT: &[BuiltinTy] = &[String, Int, Int];
     const P_STR_LIST_INT: &[BuiltinTy] = &[String, ListInt];
     const P_LIST_STR: &[BuiltinTy] = &[ListString];
@@ -153,6 +167,12 @@ pub fn lookup_pace_builtin(name: &str) -> Option<(&'static [BuiltinTy], BuiltinT
         }
         "pace_net_resolve" => Some((P_STR, ResListStringString)),
         "pace_ws_accept_key" => Some((P_STR, String)),
+
+        // Fast C JSON
+        "pace_json_decode" => Some((P_STR_INT, ResAnyString)),
+        "pace_json_decode_object" => Some((P_STR_INT, ResMapStrAnyString)),
+        "pace_json_decode_array" => Some((P_STR_INT, ResListAnyString)),
+        "pace_json_encode" => Some((P_ANY_INT, String)),
 
         _ => None,
     }

@@ -470,15 +470,17 @@ fn fromAny(val: Any) -> JsonValue {
 }
 
 fn encode(val: Any) -> string {
-    var sb = StringBuilder()
-    _appendAnyJsonTo(val, sb, false, 0)
-    return sb.toString()
+    if val is JsonValue {
+        return val.stringify()
+    }
+    return pace_json_encode(val, 0)
 }
 
 fn encodePretty(val: Any) -> string {
-    var sb = StringBuilder()
-    _appendAnyJsonTo(val, sb, true, 0)
-    return sb.toString()
+    if val is JsonValue {
+        return val.stringifyPretty()
+    }
+    return pace_json_encode(val, 1)
 }
 
 fn stringify(val: JsonValue) -> string {
@@ -1390,38 +1392,13 @@ fn parse(raw: string, maxDepth: int = 512) -> Result<JsonValue, string> {
 }
 
 fn decode(raw: string, maxDepth: int = 512) -> Result<Any, string> {
-    let val = parse(raw, maxDepth)?
-    return ok(val.toAny())
+    return pace_json_decode(raw, maxDepth)
 }
 
 fn decodeObject(raw: string, maxDepth: int = 512) -> Result<Map<string, Any>, string> {
-    let val = parse(raw, maxDepth)?
-    let obj = val.asObject()
-    if obj == null {
-        return error("Expected JSON object")
-    }
-    var out: Map<string, Any> = {}
-    for k in obj.keys() {
-        let v = obj.get(k)
-        if v != null {
-            out[k] = v.toAny()
-        } else {
-            let n: Any? = null
-            out[k] = n
-        }
-    }
-    return ok(out)
+    return pace_json_decode_object(raw, maxDepth)
 }
 
 fn decodeArray(raw: string, maxDepth: int = 512) -> Result<List<Any>, string> {
-    let val = parse(raw, maxDepth)?
-    let arr = val.asArray()
-    if arr == null {
-        return error("Expected JSON array")
-    }
-    var out: List<Any> = []
-    for item in arr {
-        out.push(item.toAny())
-    }
-    return ok(out)
+    return pace_json_decode_array(raw, maxDepth)
 }
