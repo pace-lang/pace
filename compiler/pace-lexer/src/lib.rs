@@ -77,4 +77,25 @@ mod tests {
         assert!(tokens.iter().any(|t| matches!(t.kind, TokenKind::DocComment("/// doc"))));
         assert!(tokens.iter().any(|t| matches!(t.kind, TokenKind::Comment("// cmt"))));
     }
+
+    #[test]
+    fn test_radix_literals_digit_separators_and_block_comments() {
+        let source = "0xFF_00 0b1010_0101 0o755 1_000_000 1_000.5_0 /* outer /* inner */ end */ 42";
+        let tokens: Vec<_> = Lexer::new(source, pace_span::FileId::DUMMY)
+            .collect::<Result<Vec<_>, _>>()
+            .expect("should lex radix literals, separators, and block comments");
+        let kinds: Vec<_> = tokens.into_iter().map(|t| t.kind).collect();
+        assert_eq!(
+            kinds,
+            vec![
+                TokenKind::Int("0xFF_00"),
+                TokenKind::Int("0b1010_0101"),
+                TokenKind::Int("0o755"),
+                TokenKind::Int("1_000_000"),
+                TokenKind::Float("1_000.5_0"),
+                TokenKind::Comment("/* outer /* inner */ end */"),
+                TokenKind::Int("42"),
+            ]
+        );
+    }
 }

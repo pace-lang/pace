@@ -817,8 +817,12 @@ impl CGenerator {
                 pace_ast::UnaryOp::Neg => write!(&mut self.output, "-_{}", local.0).unwrap(),
                 pace_ast::UnaryOp::Not => write!(&mut self.output, "!_{}", local.0).unwrap(),
             },
-            Rvalue::Constant(Constant::Int(val)) => write!(&mut self.output, "{}", val).unwrap(),
-            Rvalue::Constant(Constant::Float(val)) => write!(&mut self.output, "{}", val).unwrap(),
+            Rvalue::Constant(Constant::Int(val)) => {
+                write!(&mut self.output, "{}", format_c_int_literal(val)).unwrap()
+            }
+            Rvalue::Constant(Constant::Float(val)) => {
+                write!(&mut self.output, "{}", val.replace('_', "")).unwrap()
+            }
             Rvalue::Constant(Constant::Bool(val)) => {
                 write!(&mut self.output, "{}", if *val { "1" } else { "0" }).unwrap()
             }
@@ -1771,5 +1775,39 @@ impl CGenerator {
         let mut h = 2166136261u32;
         hash_ty(&mut h, ty);
         if h == 0 { 1 } else { h }
+    }
+}
+
+fn format_c_int_literal(raw: &str) -> String {
+    let clean = raw.replace('_', "");
+    let (sign, rest) = if let Some(stripped) = clean.strip_prefix('-') {
+        ("-", stripped)
+    } else {
+        ("", clean.as_str())
+    };
+    if let Some(bin) = rest.strip_prefix("0b").or_else(|| rest.strip_prefix("0B")) {
+        if let Ok(v) = i128::from_str_radix(bin, 2) {
+            return format!("{}{}", sign, v);
+        }
+    } else if let Some(oct) = rest.strip_prefix("0o").or_else(|| rest.strip_prefix("0O")) {
+        if let Ok(v) = i128::from_str_radix(oct, 8) {
+            return format!("{}{}", sign, v);
+        }
+    }
+    clean
+}
+
+#[cfg(test)]
+mod literal_tests {
+    use super::format_c_int_literal;
+
+    #[test]
+    fn test_format_c_int_literal() {
+        assert_eq!(format_c_int_literal("1_000_000"), "1000000");
+        assert_eq!(format_c_int_literal("0xFF_00"), "0xFF00");
+        assert_eq!(format_c_int_literal("0b1010_0101"), "165");
+        assert_eq!(format_c_int_literal("-0b1010"), "-10");
+        assert_eq!(format_c_int_literal("0o755"), "493");
+        assert_eq!(format_c_int_literal("-0o10"), "-8");
     }
 }

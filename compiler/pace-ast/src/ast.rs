@@ -57,7 +57,7 @@ pub struct Module {
     pub comments: Vec<(Span, String)>,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Ident {
     pub name: Symbol,
     pub span: Span,
@@ -441,7 +441,14 @@ impl Expr {
             Expr::StringLiteral(_, span) => *span,
             Expr::InterpolatedString(_, span) => *span,
             Expr::Null(span) => *span,
-            Expr::Ident(ident, _) => ident.span,
+            Expr::Ident(ident, type_args) => {
+                if let Some(args) = type_args {
+                    if let Some(last) = args.last() {
+                        return ident.span.merge(last.span());
+                    }
+                }
+                ident.span
+            }
             Expr::Super(span) => *span,
             Expr::Binary { span, .. } => *span,
             Expr::MemberAccess { span, .. } => *span,
@@ -497,5 +504,116 @@ impl Stmt {
             Stmt::Break(span) | Stmt::Continue(span) => *span,
             Stmt::For { span, .. } => *span,
         }
+    }
+}
+
+impl Ident {
+    pub fn span(&self) -> Span {
+        self.span
+    }
+}
+
+impl Annotation {
+    pub fn span(&self) -> Span {
+        self.span
+    }
+}
+
+impl FieldDef {
+    pub fn span(&self) -> Span {
+        let end = self
+            .default_value
+            .as_ref()
+            .map(|e| e.span())
+            .unwrap_or_else(|| self.ty.span());
+        self.name.span.merge(end)
+    }
+}
+
+impl StaticFieldDef {
+    pub fn span(&self) -> Span {
+        self.name.span.merge(self.value.span())
+    }
+}
+
+impl ConstFieldDef {
+    pub fn span(&self) -> Span {
+        self.name.span.merge(self.value.span())
+    }
+}
+
+impl CallArg {
+    pub fn span(&self) -> Span {
+        match &self.label {
+            Some(label) => label.span.merge(self.expr.span()),
+            None => self.expr.span(),
+        }
+    }
+}
+
+impl GenericParam {
+    pub fn span(&self) -> Span {
+        let mut span = self.name.span;
+        if let Some(last_bound) = self.trait_bounds.last() {
+            span = span.merge(last_bound.span());
+        }
+        if let Some(default) = &self.default {
+            span = span.merge(default.span());
+        }
+        span
+    }
+}
+
+impl EnumVariant {
+    pub fn span(&self) -> Span {
+        self.span
+    }
+}
+
+impl Block {
+    pub fn span(&self) -> Span {
+        self.span
+    }
+}
+
+impl CatchBody {
+    pub fn span(&self) -> Span {
+        match self {
+            CatchBody::Block(b) => b.span,
+            CatchBody::Expr(e) => e.span(),
+        }
+    }
+}
+
+impl ClosureBody {
+    pub fn span(&self) -> Span {
+        match self {
+            ClosureBody::Block(b) => b.span,
+            ClosureBody::Expr(e) => e.span(),
+        }
+    }
+}
+
+impl ClosureParam {
+    pub fn span(&self) -> Span {
+        match &self.ty {
+            Some(ty) => self.name.span.merge(ty.span()),
+            None => self.name.span,
+        }
+    }
+}
+
+impl MatchBody {
+    pub fn span(&self) -> Span {
+        match self {
+            MatchBody::Block(b) => b.span,
+            MatchBody::Expr(e) => e.span(),
+        }
+    }
+}
+
+impl MatchArm {
+    pub fn span(&self) -> Span {
+        self.span
     }
 }

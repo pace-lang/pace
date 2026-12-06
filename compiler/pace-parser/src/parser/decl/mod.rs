@@ -226,7 +226,7 @@ impl<'a> Parser<'a> {
                     )
                     .with_span(self.current_span()));
                 }
-                start_tok.span
+                ty.as_ref().map(|t| t.span()).unwrap_or(name_tok.span)
             };
 
             Ok(Decl::Let {
@@ -282,7 +282,7 @@ impl<'a> Parser<'a> {
                     )
                     .with_span(self.current_span()));
                 }
-                start_tok.span
+                ty.as_ref().map(|t| t.span()).unwrap_or(name_tok.span)
             };
 
             Ok(Decl::Var {

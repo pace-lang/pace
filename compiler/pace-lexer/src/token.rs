@@ -53,11 +53,34 @@ fn lex_string<'a>(lex: &mut logos::Lexer<'a, TokenKind<'a>>) -> Option<&'a str> 
     }
 }
 
+fn lex_block_comment<'a>(lex: &mut logos::Lexer<'a, TokenKind<'a>>) -> Option<&'a str> {
+    let rem = lex.remainder().as_bytes();
+    let mut pos = 0;
+    let mut depth = 1usize;
+    while pos < rem.len() {
+        if rem[pos] == b'/' && pos + 1 < rem.len() && rem[pos + 1] == b'*' {
+            depth += 1;
+            pos += 2;
+        } else if rem[pos] == b'*' && pos + 1 < rem.len() && rem[pos + 1] == b'/' {
+            depth -= 1;
+            pos += 2;
+            if depth == 0 {
+                lex.bump(pos);
+                return Some(lex.slice());
+            }
+        } else {
+            pos += 1;
+        }
+    }
+    None
+}
+
 #[derive(Logos, Debug, PartialEq, Clone)]
 #[logos(skip r"[ \t\r\n\f]+")] // Skip whitespace
 pub enum TokenKind<'a> {
     // Comments
     #[regex(r"//[^\r\n]*", |lex| lex.slice(), allow_greedy = true)]
+    #[token("/*", lex_block_comment)]
     Comment(&'a str),
     // Declarations
     #[token("let")]
@@ -153,10 +176,10 @@ pub enum TokenKind<'a> {
     Ident(&'a str),
 
     // Literals
-    #[regex(r"[0-9]+\.[0-9]+", |lex| lex.slice())]
+    #[regex(r"[0-9][0-9_]*\.[0-9][0-9_]*", |lex| lex.slice())]
     Float(&'a str),
 
-    #[regex(r"[0-9]+", |lex| lex.slice())]
+    #[regex(r"0[xX][0-9a-fA-F][0-9a-fA-F_]*|0[bB][01][01_]*|0[oO][0-7][0-7_]*|[0-9][0-9_]*", |lex| lex.slice())]
     Int(&'a str),
 
     #[token("\"", lex_string)]

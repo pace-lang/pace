@@ -77,7 +77,7 @@ impl Span {
     }
 
     /// Merges two spans into a single span that encompasses both.
-    /// Panics if the spans belong to different files.
+    /// If the spans belong to different files, returns `self`.
     pub fn merge(self, other: Self) -> Self {
         if self.file_id == FileId::DUMMY {
             return other;
@@ -85,10 +85,9 @@ impl Span {
         if other.file_id == FileId::DUMMY {
             return self;
         }
-        assert_eq!(
-            self.file_id, other.file_id,
-            "Cannot merge spans from different files"
-        );
+        if self.file_id != other.file_id {
+            return self;
+        }
         Self {
             file_id: self.file_id,
             start: self.start.min(other.start),
@@ -143,11 +142,10 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "Cannot merge spans from different files")]
-    fn test_span_merge_panic() {
+    fn test_span_merge_cross_file_returns_self() {
         let span1 = Span::new(FileId(1), 5, 10);
         let span2 = Span::new(FileId(2), 15, 20);
-        span1.merge(span2);
+        assert_eq!(span1.merge(span2), span1);
     }
 
     #[test]

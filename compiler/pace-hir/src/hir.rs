@@ -176,7 +176,11 @@ impl Program {
                                                         });
                                                 }
                                             }
-                                            Self::remap_decl_ids(&mut new_method, &mut next_id);
+                                            Self::remap_decl_ids(
+                                                &mut new_method,
+                                                &mut next_id,
+                                                &mut self.name_spans,
+                                            );
                                             methods.push(new_method);
                                         }
                                     }
@@ -216,7 +220,11 @@ impl Program {
         }
     }
 
-    fn remap_decl_ids(decl: &mut Decl, next_id: &mut u32) {
+    fn remap_decl_ids(
+        decl: &mut Decl,
+        next_id: &mut u32,
+        name_spans: &mut std::collections::HashMap<HirId, Span>,
+    ) {
         let mut id_map = std::collections::HashMap::new();
         if let Decl::Function {
             id, params, body, ..
@@ -235,6 +243,11 @@ impl Program {
             }
 
             Self::remap_block_ids(body, &mut id_map, next_id);
+        }
+        for (old_id, new_id) in id_map {
+            if let Some(span) = name_spans.get(&old_id).copied() {
+                name_spans.insert(new_id, span);
+            }
         }
     }
 
