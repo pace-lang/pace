@@ -115,62 +115,138 @@ impl TypeChecker {
     }
 
     pub fn get_type(&self, ast_ty: &pace_ast::Type) -> Result<Ty, String> {
+        self.get_type_with_context(
+            ast_ty,
+            self.current_module.as_deref(),
+            &std::collections::HashMap::new(),
+            &mut Vec::new(),
+        )
+    }
+
+    fn get_type_with_context(
+        &self,
+        ast_ty: &pace_ast::Type,
+        curr_mod: Option<&str>,
+        subst: &std::collections::HashMap<String, Ty>,
+        visited: &mut Vec<String>,
+    ) -> Result<Ty, String> {
         match ast_ty {
-            pace_ast::Type::Named(id) => match id.name.as_str() {
-                "Int" | "int" => Ok(Ty::Int),
-                "Float" | "float" => Ok(Ty::Float),
-                "String" | "string" => Ok(Ty::String),
-                "StringBuilder" => Ok(Ty::StringBuilder),
-                "Ptr" => Ok(Ty::Ptr),
-                "Bool" | "bool" => Ok(Ty::Bool),
-                "Unit" | "Void" | "void" => Ok(Ty::Void),
-                "Never" => Ok(Ty::Never),
-                "Any" => Ok(Ty::Any),
-                other => {
-                    if let Some(&(hir_id, kind)) = self.named_types.get(other) {
-                        if kind == 1 {
-                            return Ok(Ty::Class(hir_id));
-                        } else if kind == 0 {
-                            return Ok(Ty::Struct(hir_id));
-                        } else {
-                            return Ok(Ty::Enum(hir_id));
-                        }
-                    }
-                    Err(format!("Unknown type: {}", other))
+            pace_ast::Type::Named(id) => {
+                if let Some(param_ty) = subst.get(id.name.as_str()) {
+                    return Ok(param_ty.clone());
                 }
-            },
+                match id.name.as_str() {
+                    "Int" | "int" => Ok(Ty::Int),
+                    "Float" | "float" => Ok(Ty::Float),
+                    "String" | "string" => Ok(Ty::String),
+                    "StringBuilder" => Ok(Ty::StringBuilder),
+                    "Ptr" => Ok(Ty::Ptr),
+                    "Bool" | "bool" => Ok(Ty::Bool),
+                    "Unit" | "Void" | "void" => Ok(Ty::Void),
+                    "Never" => Ok(Ty::Never),
+                    "Any" => Ok(Ty::Any),
+                    other => {
+                        let mangled = self
+                            .resolve_named_mangled_in(other, curr_mod)
+                            .unwrap_or_else(|_| other.to_string());
+                        if let Some((generic_params, target_ty, def_mod)) =
+                            self.type_aliases.get(&mangled).or_else(|| {
+                                self.type_aliases
+                                    .iter()
+                                    .find(|(k, _)| k.ends_with(&format!("_{}", other)))
+                                    .map(|(_, v)| v)
+                            })
+                        {
+                            return self.expand_type_alias_readonly(
+                                other,
+                                &mangled,
+                                generic_params.as_deref(),
+                                target_ty,
+                                def_mod,
+                                &[],
+                                curr_mod,
+                                subst,
+                                visited,
+                            );
+                        }
+                        if let Some(&(hir_id, kind)) = self
+                            .named_types
+                            .get(&mangled)
+                            .or_else(|| self.named_types.get(other))
+                        {
+                            if kind == 1 {
+                                return Ok(Ty::Class(hir_id));
+                            } else if kind == 0 {
+                                return Ok(Ty::Struct(hir_id));
+                            } else if kind == 3 {
+                                return Ok(Ty::Actor(hir_id));
+                            } else {
+                                return Ok(Ty::Enum(hir_id));
+                            }
+                        }
+                        Err(format!("Unknown type: {}", other))
+                    }
+                }
+            }
             pace_ast::Type::Generic(base, args, _) => {
                 if let pace_ast::Type::Named(id) = &**base {
                     if id.name.as_str() == "Future" && args.len() == 1 {
-                        let inner = self.get_type(&args[0])?;
+                        let inner = self.get_type_with_context(&args[0], curr_mod, subst, visited)?;
                         return Ok(Ty::Future(Box::new(inner)));
                     }
                     if id.name.as_str() == "Option" && args.len() == 1 {
-                        let inner = self.get_type(&args[0])?;
+                        let inner = self.get_type_with_context(&args[0], curr_mod, subst, visited)?;
                         return Ok(Ty::Optional(Box::new(inner)));
                     }
                     if id.name.as_str() == "Result" && args.len() == 2 {
-                        let ok = self.get_type(&args[0])?;
-                        let err = self.get_type(&args[1])?;
+                        let ok = self.get_type_with_context(&args[0], curr_mod, subst, visited)?;
+                        let err = self.get_type_with_context(&args[1], curr_mod, subst, visited)?;
                         return Ok(Ty::Result(Box::new(ok), Box::new(err)));
                     }
                     if id.name.as_str() == "List" && args.len() == 1 {
-                        let inner = self.get_type(&args[0])?;
+                        let inner = self.get_type_with_context(&args[0], curr_mod, subst, visited)?;
                         return Ok(Ty::List(Box::new(inner)));
                     }
                     if id.name.as_str() == "Map" && args.len() == 2 {
-                        let k = self.get_type(&args[0])?;
-                        let v = self.get_type(&args[1])?;
+                        let k = self.get_type_with_context(&args[0], curr_mod, subst, visited)?;
+                        let v = self.get_type_with_context(&args[1], curr_mod, subst, visited)?;
                         self.validate_hashable_collection_key(&k, "Map")?;
                         return Ok(Ty::Map(Box::new(k), Box::new(v)));
                     }
                     if id.name.as_str() == "Set" && args.len() == 1 {
-                        let inner = self.get_type(&args[0])?;
+                        let inner = self.get_type_with_context(&args[0], curr_mod, subst, visited)?;
                         self.validate_hashable_collection_key(&inner, "Set")?;
                         return Ok(Ty::Set(Box::new(inner)));
                     }
+                    let mangled = self
+                        .resolve_named_mangled_in(id.name.as_str(), curr_mod)
+                        .unwrap_or_else(|_| id.name.to_string());
+                    if let Some((generic_params, target_ty, def_mod)) =
+                        self.type_aliases.get(&mangled).or_else(|| {
+                            self.type_aliases
+                                .iter()
+                                .find(|(k, _)| k.ends_with(&format!("_{}", id.name)))
+                                .map(|(_, v)| v)
+                        })
+                    {
+                        return self.expand_type_alias_readonly(
+                            id.name.as_str(),
+                            &mangled,
+                            generic_params.as_deref(),
+                            target_ty,
+                            def_mod,
+                            args,
+                            curr_mod,
+                            subst,
+                            visited,
+                        );
+                    }
                     let mut final_args = Vec::new();
-                    if let Some(template) = self.generic_templates.get(&id.name.to_string()) {
+                    if let Some(template) = self
+                        .generic_templates
+                        .get(&mangled)
+                        .or_else(|| self.generic_templates.get(&id.name.to_string()))
+                    {
                         let generic_params = match template {
                             pace_hir::Decl::Struct { generic_params, .. } => {
                                 generic_params.clone().unwrap_or_default()
@@ -198,9 +274,13 @@ impl TypeChecker {
                         final_args = args.clone();
                     }
 
-                    let mut mono_name = id.name.to_string();
+                    let mut mono_name = if self.generic_templates.contains_key(&mangled) {
+                        mangled
+                    } else {
+                        id.name.to_string()
+                    };
                     for arg in final_args {
-                        let arg_ty = self.get_type(&arg)?;
+                        let arg_ty = self.get_type_with_context(&arg, curr_mod, subst, visited)?;
                         mono_name.push_str(
                             &format!("_{:?}", arg_ty)
                                 .replace(" ", "")
@@ -215,6 +295,8 @@ impl TypeChecker {
                             return Ok(Ty::Class(hir_id));
                         } else if kind == 0 {
                             return Ok(Ty::Struct(hir_id));
+                        } else if kind == 3 {
+                            return Ok(Ty::Actor(hir_id));
                         } else {
                             return Ok(Ty::Enum(hir_id));
                         }
@@ -225,26 +307,91 @@ impl TypeChecker {
                 }
             }
             pace_ast::Type::Optional(inner_ty, _) => {
-                let inner = self.get_type(inner_ty)?;
+                let inner = self.get_type_with_context(inner_ty, curr_mod, subst, visited)?;
                 Ok(Ty::Optional(Box::new(inner)))
             }
             pace_ast::Type::Closure(params, ret, _) => {
                 let mut param_tys = Vec::new();
                 for p in params {
-                    param_tys.push(self.get_type(p)?);
+                    param_tys.push(self.get_type_with_context(p, curr_mod, subst, visited)?);
                 }
-                let ret_ty = self.get_type(ret)?;
+                let ret_ty = self.get_type_with_context(ret, curr_mod, subst, visited)?;
                 Ok(Ty::Closure(param_tys, Box::new(ret_ty)))
             }
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
+    fn expand_type_alias_readonly(
+        &self,
+        display_name: &str,
+        mangled_name: &str,
+        generic_params: Option<&[(pace_span::Symbol, Vec<pace_ast::Type>, Option<pace_ast::Type>)]>,
+        target_ty: &pace_ast::Type,
+        def_mod: &str,
+        args: &[pace_ast::Type],
+        curr_mod: Option<&str>,
+        subst: &std::collections::HashMap<String, Ty>,
+        visited: &mut Vec<String>,
+    ) -> Result<Ty, String> {
+        if visited.iter().any(|a| a == mangled_name) {
+            return Err(format!("Cyclic type alias '{}'", display_name));
+        }
+
+        let resolved_args: Vec<Ty> = args
+            .iter()
+            .map(|arg| self.get_type_with_context(arg, curr_mod, subst, visited))
+            .collect::<Result<_, _>>()?;
+
+        let params = generic_params.unwrap_or(&[]);
+        if params.is_empty() && !resolved_args.is_empty() {
+            return Err(format!(
+                "Type alias '{}' does not take generic arguments",
+                display_name
+            ));
+        }
+        if resolved_args.len() > params.len() {
+            return Err(format!(
+                "Type alias '{}' expects at most {} generic argument(s), got {}",
+                display_name,
+                params.len(),
+                resolved_args.len()
+            ));
+        }
+
+        visited.push(mangled_name.to_string());
+        let mut new_subst = std::collections::HashMap::new();
+        let res = (|| {
+            for (i, (param_sym, _, default_ty)) in params.iter().enumerate() {
+                let arg_ty = if i < resolved_args.len() {
+                    resolved_args[i].clone()
+                } else if let Some(def) = default_ty {
+                    self.get_type_with_context(def, Some(def_mod), &new_subst, visited)?
+                } else {
+                    return Err(format!(
+                        "Type alias '{}' requires generic argument for '{}'",
+                        display_name, param_sym
+                    ));
+                };
+                new_subst.insert(param_sym.to_string(), arg_ty);
+            }
+            self.get_type_with_context(target_ty, Some(def_mod), &new_subst, visited)
+        })();
+        visited.pop();
+        res
+    }
+
     fn resolve_named_mangled(&self, name: &str) -> Result<String, String> {
+        self.resolve_named_mangled_in(name, self.current_module.as_deref())
+    }
+
+    fn resolve_named_mangled_in(
+        &self,
+        name: &str,
+        curr_mod: Option<&str>,
+    ) -> Result<String, String> {
         if let Some((alias, member)) = name.split_once('.') {
-            let curr = self
-                .current_module
-                .as_ref()
-                .ok_or_else(|| format!("Unknown type: {}", name))?;
+            let curr = curr_mod.ok_or_else(|| format!("Unknown type: {}", name))?;
             let scope = self
                 .module_scopes
                 .get(curr)
@@ -284,7 +431,7 @@ impl TypeChecker {
                 .cloned()
                 .ok_or_else(|| format!("Unknown type: {}", name));
         }
-        if let Some(curr) = &self.current_module
+        if let Some(curr) = curr_mod
             && let Some(scope) = self.module_scopes.get(curr)
             && let Some(mangled) = scope.visible_symbols.get(name)
         {
@@ -296,6 +443,9 @@ impl TypeChecker {
     pub fn resolve_type(&mut self, ast_ty: &pace_ast::Type) -> Result<Ty, String> {
         match ast_ty {
             pace_ast::Type::Named(id) => {
+                if let Some(param_ty) = self.alias_type_params.get(id.name.as_str()).cloned() {
+                    return Ok(param_ty);
+                }
                 match id.name.as_str() {
                     "Int" | "int" => Ok(Ty::Int),
                     "Float" | "float" => Ok(Ty::Float),
@@ -319,6 +469,18 @@ impl TypeChecker {
                             } else {
                                 return Ok(Ty::Enum(hir_id));
                             }
+                        }
+                        if let Some((generic_params, target_ty, def_mod)) =
+                            self.type_aliases.get(&mangled_name).cloned()
+                        {
+                            return self.expand_type_alias(
+                                other,
+                                &mangled_name,
+                                generic_params.as_deref(),
+                                &target_ty,
+                                &def_mod,
+                                &[],
+                            );
                         }
                         // Check if it's a generic template being used without arguments
                         if self.generic_templates.contains_key(&mangled_name) {
@@ -359,6 +521,18 @@ impl TypeChecker {
                         return Ok(Ty::Set(Box::new(inner)));
                     }
                     let mangled_name = self.resolve_named_mangled(id.name.as_str())?;
+                    if let Some((generic_params, target_ty, def_mod)) =
+                        self.type_aliases.get(&mangled_name).cloned()
+                    {
+                        return self.expand_type_alias(
+                            id.name.as_str(),
+                            &mangled_name,
+                            generic_params.as_deref(),
+                            &target_ty,
+                            &def_mod,
+                            args,
+                        );
+                    }
                     let gname = if self.generic_templates.contains_key(&mangled_name) {
                         mangled_name
                     } else {
@@ -382,6 +556,68 @@ impl TypeChecker {
                 Ok(Ty::Closure(param_tys, Box::new(ret_ty)))
             }
         }
+    }
+
+    fn expand_type_alias(
+        &mut self,
+        display_name: &str,
+        mangled_name: &str,
+        generic_params: Option<&[(pace_span::Symbol, Vec<pace_ast::Type>, Option<pace_ast::Type>)]>,
+        target_ty: &pace_ast::Type,
+        def_mod: &str,
+        args: &[pace_ast::Type],
+    ) -> Result<Ty, String> {
+        if self.expanding_aliases.iter().any(|a| a == mangled_name) {
+            return Err(format!("Cyclic type alias '{}'", display_name));
+        }
+
+        let resolved_args: Vec<Ty> = args
+            .iter()
+            .map(|arg| self.resolve_type(arg))
+            .collect::<Result<_, _>>()?;
+
+        let params = generic_params.unwrap_or(&[]);
+        if params.is_empty() && !resolved_args.is_empty() {
+            return Err(format!(
+                "Type alias '{}' does not take generic arguments",
+                display_name
+            ));
+        }
+        if resolved_args.len() > params.len() {
+            return Err(format!(
+                "Type alias '{}' expects at most {} generic argument(s), got {}",
+                display_name,
+                params.len(),
+                resolved_args.len()
+            ));
+        }
+
+        let prev_module = self.current_module.clone();
+        let prev_subst = std::mem::take(&mut self.alias_type_params);
+        self.current_module = Some(def_mod.to_string());
+        self.expanding_aliases.push(mangled_name.to_string());
+
+        let result = (|| {
+            for (i, (param_sym, _, default_ty)) in params.iter().enumerate() {
+                let arg_ty = if i < resolved_args.len() {
+                    resolved_args[i].clone()
+                } else if let Some(def) = default_ty {
+                    self.resolve_type(def)?
+                } else {
+                    return Err(format!(
+                        "Type alias '{}' requires generic argument for '{}'",
+                        display_name, param_sym
+                    ));
+                };
+                self.alias_type_params.insert(param_sym.to_string(), arg_ty);
+            }
+            self.resolve_type(target_ty)
+        })();
+
+        self.expanding_aliases.pop();
+        self.alias_type_params = prev_subst;
+        self.current_module = prev_module;
+        result
     }
 
     pub fn display_ty(&self, ty: &Ty) -> String {

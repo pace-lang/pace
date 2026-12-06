@@ -217,6 +217,25 @@ pub(crate) fn decl_to_document_symbol(
                 children: Some(children),
             })
         }
+        Decl::TypeAlias { name, span, .. } if is_valid(span) => {
+            #[allow(deprecated)]
+            Some(DocumentSymbol {
+                name: name.name.to_string(),
+                detail: None,
+                kind: SymbolKind::TYPE_PARAMETER,
+                tags: None,
+                deprecated: None,
+                range: Range::new(
+                    offset_to_position(text, span.start as usize),
+                    offset_to_position(text, span.end as usize),
+                ),
+                selection_range: Range::new(
+                    offset_to_position(text, name.span.start as usize),
+                    offset_to_position(text, name.span.end as usize),
+                ),
+                children: None,
+            })
+        }
         Decl::Enum {
             name,
             span,

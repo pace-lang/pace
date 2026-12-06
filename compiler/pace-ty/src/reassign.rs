@@ -85,6 +85,7 @@ fn reassign_decl_ids_internal(
                 v.id = new_v_id;
             }
         }
+        Decl::TypeAlias { .. } => {}
         Decl::Function {
             id, params, body, ..
         } => {

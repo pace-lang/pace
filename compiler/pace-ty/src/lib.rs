@@ -1444,5 +1444,68 @@ fn main() {
         assert!(check("@link(\"\")\nextern fn bad_link3()\nfn main() {}").is_err());
         assert!(check("@link(lib: \"m\")\nextern fn bad_link4()\nfn main() {}").is_err());
     }
+
+    #[test]
+    fn test_type_aliases() {
+        let check = |src: &str| -> Result<(), String> {
+            let mut sm = pace_span::SourceMap::new();
+            let fid = sm.add_file("test.pace".to_string(), src.to_string());
+            let mut parser = pace_parser::Parser::new(pace_lexer::Lexer::new(src, fid));
+            let (decls, diags, _) = parser.parse_program();
+            if !diags.is_empty() {
+                return Err("parse error".to_string());
+            }
+            let mut modules = std::collections::HashMap::new();
+            let mod_name = pace_span::intern("main");
+            modules.insert(
+                mod_name,
+                pace_ast::Module {
+                    name: mod_name,
+                    file_id: fid,
+                    declarations: decls,
+                    comments: vec![],
+                },
+            );
+            let prog = pace_ast::Program {
+                modules,
+                module_order: vec![mod_name],
+                span: pace_span::Span::DUMMY,
+            };
+            let hir = LoweringContext::new().lower_program(prog)?;
+            let mut tc = TypeChecker::new();
+            tc.check_program(&hir)
+        };
+
+        assert!(
+            check(
+                r#"
+type UserId = int
+type JsonMap = Map<string, Any>
+type StringMap<V> = Map<string, V>
+type Handler<T> = (T) -> string
+
+fn formatId(id: UserId, h: Handler<UserId>) -> string {
+    return h(id)
+}
+
+fn main() {
+    let id: UserId = 42
+    let m: JsonMap = {"a": 1}
+    let sm: StringMap<int> = {"k": id}
+    let _s = formatId(sm["k"] ?? 0, (x: int) => "${x}")
+    let _x = m["a"]
+}
+"#
+            )
+            .is_ok()
+        );
+
+        // Cyclic alias must fail
+        assert!(check("type A = B\ntype B = A\nfn main() { let _x: A = 1 }").is_err());
+        // Missing generic args must fail
+        assert!(check("type Boxed<T> = List<T>\nfn main() { let _x: Boxed = [] }").is_err());
+        // Too many generic args must fail
+        assert!(check("type UserId = int\nfn main() { let _x: UserId<int> = 1 }").is_err());
+    }
 }
 

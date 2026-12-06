@@ -901,6 +901,32 @@ impl LoweringContext {
                     span,
                 }))
             }
+            ast::Decl::TypeAlias {
+                name,
+                generic_params,
+                ty,
+                is_private,
+                annotations,
+                span,
+            } => {
+                let id = self.generate_id();
+                self.name_spans.insert(id, name.span);
+                let hir_generic_params = generic_params.map(|params| {
+                    params
+                        .into_iter()
+                        .map(|p| (p.name.name, p.trait_bounds, p.default))
+                        .collect()
+                });
+                Ok(Some(Decl::TypeAlias {
+                    id,
+                    name: name.name,
+                    generic_params: hir_generic_params,
+                    ty,
+                    is_private,
+                    annotations: self.lower_annotations(annotations)?,
+                    span,
+                }))
+            }
             ast::Decl::Function {
                 name,
                 generic_params,

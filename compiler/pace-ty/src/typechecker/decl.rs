@@ -644,6 +644,20 @@ impl TypeChecker {
                 // when they are injected into a Class or Struct.
                 Ok(())
             }
+            Decl::TypeAlias {
+                generic_params,
+                ty,
+                ..
+            } => {
+                if generic_params.is_none() {
+                    self.resolve_type(ty).map_err(|e| {
+                        self.reporter
+                            .report(pace_errors::Diagnostic::error(e).with_span(ty.span()));
+                        "Type alias resolution failed".to_string()
+                    })?;
+                }
+                Ok(())
+            }
         }
     }
 

@@ -371,7 +371,7 @@ impl<'a> MirBuilder<'a> {
                     });
                     functions.extend(extracted_closures);
                 }
-                pace_hir::Decl::Enum { .. } => {}
+                pace_hir::Decl::Enum { .. } | pace_hir::Decl::TypeAlias { .. } => {}
 
                 pace_hir::Decl::Actor {
                     id: _,

@@ -206,7 +206,8 @@ impl Program {
             Decl::Let { id, .. }
             | Decl::Var { id, .. }
             | Decl::Const { id, .. }
-            | Decl::Enum { id, .. } => id.0,
+            | Decl::Enum { id, .. }
+            | Decl::TypeAlias { id, .. } => id.0,
             Decl::Function { id, params, .. } => {
                 params.iter().fold(id.0, |acc, (pid, _, _)| acc.max(pid.0))
             }
@@ -543,6 +544,15 @@ pub enum Decl {
         annotations: Vec<HirAnnotation>,
         span: Span,
     },
+    TypeAlias {
+        id: HirId,
+        name: Symbol,
+        generic_params: Option<GenericParams>,
+        ty: Type,
+        is_private: bool,
+        annotations: Vec<HirAnnotation>,
+        span: Span,
+    },
     Function {
         id: HirId,
         name: Symbol,
@@ -569,6 +579,7 @@ impl Decl {
             | Decl::Actor { annotations, .. }
             | Decl::Trait { annotations, .. }
             | Decl::Enum { annotations, .. }
+            | Decl::TypeAlias { annotations, .. }
             | Decl::Function { annotations, .. } => annotations,
             _ => &[],
         }

@@ -15,7 +15,8 @@ impl<'a> Parser<'a> {
             | Decl::Class { annotations, .. }
             | Decl::Actor { annotations, .. }
             | Decl::Trait { annotations, .. }
-            | Decl::Enum { annotations, .. } => {
+            | Decl::Enum { annotations, .. }
+            | Decl::TypeAlias { annotations, .. } => {
                 *annotations = annots;
             }
             _ => {}
@@ -376,6 +377,10 @@ impl<'a> Parser<'a> {
             Ok(decl)
         } else if self.check(&TokenKind::Enum) {
             let mut decl = self.parse_enum_decl(is_private, start_span)?;
+            Self::attach_annotations(&mut decl, annotations);
+            Ok(decl)
+        } else if self.check(&TokenKind::Type) {
+            let mut decl = self.parse_type_alias_decl(is_private, start_span)?;
             Self::attach_annotations(&mut decl, annotations);
             Ok(decl)
         } else if self.check(&TokenKind::Try) {

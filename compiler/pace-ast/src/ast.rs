@@ -171,6 +171,14 @@ pub enum Decl {
         annotations: Vec<Annotation>,
         span: Span,
     },
+    TypeAlias {
+        name: Ident,
+        generic_params: Option<Vec<GenericParam>>,
+        ty: Type,
+        is_private: bool,
+        annotations: Vec<Annotation>,
+        span: Span,
+    },
     Expr(Expr, Span),
 }
 
@@ -489,6 +497,7 @@ impl Decl {
             Decl::Actor { span, .. } => *span,
             Decl::Trait { span, .. } => *span,
             Decl::Enum { span, .. } => *span,
+            Decl::TypeAlias { span, .. } => *span,
             Decl::Expr(_, span) => *span,
         }
     }

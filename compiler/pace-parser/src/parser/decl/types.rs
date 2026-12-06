@@ -910,4 +910,48 @@ impl<'a> Parser<'a> {
         })
     }
 
+    pub(crate) fn parse_type_alias_decl(
+        &mut self,
+        is_private: bool,
+        start_span: pace_span::Span,
+    ) -> Result<Decl, Diagnostic> {
+        let start_tok = self.expect(TokenKind::Type)?;
+
+        let name_tok = match &self.current {
+            Some(Token {
+                kind: TokenKind::Ident(name),
+                span,
+            }) => {
+                let ident = Ident {
+                    name: pace_span::intern(name),
+                    span: *span,
+                };
+                self.advance();
+                ident
+            }
+            _ => {
+                return Err(Diagnostic::error("Expected identifier after 'type'")
+                    .with_span(self.current_span()));
+            }
+        };
+
+        let generic_params = self.parse_generic_params()?;
+        self.expect(TokenKind::Eq)?;
+        let ty = self.parse_type()?;
+        let end_span = ty.span();
+
+        Ok(Decl::TypeAlias {
+            name: name_tok,
+            generic_params,
+            ty,
+            is_private,
+            annotations: Vec::new(),
+            span: if is_private {
+                start_span.merge(end_span)
+            } else {
+                start_tok.span.merge(end_span)
+            },
+        })
+    }
+
 }

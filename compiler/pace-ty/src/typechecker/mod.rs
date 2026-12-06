@@ -79,6 +79,9 @@ pub struct TypeChecker {
     pub static_fields_privacy: HashMap<String, bool>, // format: "{class_name}_{field_name}"
     pub const_env: HashMap<String, Ty>,
     pub named_types: HashMap<String, (HirId, u8)>, // maps mangled name to (HirId, 0=struct, 1=class, 2=enum)
+    pub type_aliases: HashMap<String, (Option<pace_hir::GenericParams>, pace_ast::Type, String)>,
+    pub(super) alias_type_params: HashMap<String, Ty>,
+    pub(super) expanding_aliases: Vec<String>,
     pub display_names: HashMap<String, String>,
     pub generic_templates: HashMap<String, Decl>,
     pub generic_templates_by_id: HashMap<HirId, String>,
@@ -144,6 +147,9 @@ impl TypeChecker {
             static_fields_privacy: HashMap::new(),
             const_env: HashMap::new(),
             named_types: HashMap::new(),
+            type_aliases: HashMap::new(),
+            alias_type_params: HashMap::new(),
+            expanding_aliases: Vec::new(),
             display_names: HashMap::new(),
             generic_templates: HashMap::new(),
             generic_templates_by_id: HashMap::new(),

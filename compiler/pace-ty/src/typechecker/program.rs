@@ -237,6 +237,32 @@ impl TypeChecker {
                         scope.visible_symbols.insert(name.to_string(), mangled_name);
                     }
                 }
+                Decl::TypeAlias {
+                    id,
+                    name,
+                    generic_params,
+                    ty,
+                    is_private,
+                    span,
+                    ..
+                } => {
+                    let mangled_name = format!("{}_{}", module_name, name);
+                    self.display_names.insert(mangled_name.clone(), name.to_string());
+                    if *is_private {
+                        if let Some(scope) = self.module_scopes.get_mut(module_name) {
+                            scope.private_symbols.insert(name.to_string());
+                        }
+                    }
+                    self.type_aliases.insert(
+                        mangled_name.clone(),
+                        (generic_params.clone(), ty.clone(), module_name.to_string()),
+                    );
+                    self.resolved_global_names.insert(*id, mangled_name.clone());
+                    self.global_spans.insert(mangled_name.clone(), *span);
+                    if let Some(scope) = self.module_scopes.get_mut(module_name) {
+                        scope.visible_symbols.insert(name.to_string(), mangled_name);
+                    }
+                }
                 _ => {}
             }
         }

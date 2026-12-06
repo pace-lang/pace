@@ -560,6 +560,27 @@ impl Formatter {
                 self.write_indent();
                 self.write("}\n");
             }
+            Decl::TypeAlias {
+                name,
+                generic_params,
+                ty,
+                is_private,
+                annotations,
+                ..
+            } => {
+                self.format_annotations(annotations);
+                if *is_private {
+                    self.write("private ");
+                }
+                self.write("type ");
+                self.write(&name.name);
+                if let Some(gps) = generic_params {
+                    self.format_generic_params(gps);
+                }
+                self.write(" = ");
+                self.format_type(ty);
+                self.write("\n");
+            }
             Decl::Expr(expr, _) => {
                 self.format_expr(expr);
                 self.newline();
