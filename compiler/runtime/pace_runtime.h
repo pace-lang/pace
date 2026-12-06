@@ -230,6 +230,7 @@ struct PaceStringBuilder;
 typedef struct PaceStringBuilder PaceStringBuilder;
 PaceStringBuilder* pace_sb_new(void);
 void pace_sb_append(PaceStringBuilder* sb, struct PaceString* s);
+void pace_sb_append_cstr_len(PaceStringBuilder* sb, const char* data, size_t len);
 void pace_sb_append_line(PaceStringBuilder* sb, struct PaceString* s);
 void pace_sb_append_int(PaceStringBuilder* sb, int64_t v);
 void pace_sb_append_float(PaceStringBuilder* sb, double v);

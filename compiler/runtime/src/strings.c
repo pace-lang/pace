@@ -488,7 +488,7 @@ PaceList* pace_string_lines(struct PaceString* s) {
     return out;
 }
 
-static void pace_sb_append_cstr_len(PaceStringBuilder* sb, const char* data, size_t len) {
+void pace_sb_append_cstr_len(PaceStringBuilder* sb, const char* data, size_t len) {
     if (!sb || !data || len == 0) return;
     size_t needed = sb->length + len + 1;
     if (needed > sb->capacity) {
@@ -524,7 +524,8 @@ void pace_sb_append_float(PaceStringBuilder* sb, double v) {
     char buf[64];
     int n = snprintf(buf, sizeof(buf), "%g", v);
     if (n > 0) {
-        pace_sb_append_cstr_len(sb, buf, (size_t)n);
+        size_t len = (size_t)n < sizeof(buf) ? (size_t)n : sizeof(buf) - 1;
+        pace_sb_append_cstr_len(sb, buf, len);
     }
 }
 

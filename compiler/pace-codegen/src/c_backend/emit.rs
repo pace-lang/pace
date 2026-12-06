@@ -379,53 +379,101 @@ impl CGenerator {
                         continue;
                     }
 
-                    let mut has_opt_buf = false;
-                    if let Rvalue::BuiltinCall(name, args) = rval {
-                        if name == "interpolate_string" {
-                            let mut seen = std::collections::HashSet::new();
-                            for arg in args {
-                                if !seen.insert(arg.0) {
-                                    continue;
+                    if let Rvalue::BuiltinCall(name, args) = rval
+                        && name == "interpolate_string"
+                    {
+                        self.output.push_str("{\n");
+                        self.output.push_str("        PaceStringBuilder* __sb = pace_sb_new();\n");
+                        for arg in args {
+                            let raw_ty = &locals[arg.0 as usize];
+                            let is_prim_opt = Self::is_primitive_opt(raw_ty).is_some();
+                            let ty = match raw_ty {
+                                Ty::Optional(inner) => inner.as_ref(),
+                                other => other,
+                            };
+                            match ty {
+                                Ty::Int => {
+                                    if is_prim_opt {
+                                        writeln!(
+                                            &mut self.output,
+                                            "        if (_{}.has_value) pace_sb_append_int(__sb, _{}.value); else pace_sb_append_cstr_len(__sb, \"null\", 4);",
+                                            arg.0, arg.0
+                                        ).unwrap();
+                                    } else {
+                                        writeln!(&mut self.output, "        pace_sb_append_int(__sb, _{});", arg.0).unwrap();
+                                    }
                                 }
-                                let raw_ty = &locals[arg.0 as usize];
-                                if Self::is_primitive_opt(raw_ty).is_some() {
-                                    if let Ty::Optional(inner) = raw_ty {
-                                        if matches!(inner.as_ref(), Ty::Int | Ty::Float) {
-                                            if !has_opt_buf {
-                                                self.output.push_str("    {\n");
-                                                has_opt_buf = true;
-                                            }
-                                            if matches!(inner.as_ref(), Ty::Int) {
-                                                writeln!(
-                                                    &mut self.output,
-                                                    "    char __opt_buf_{}[64]; if (_{}.has_value) snprintf(__opt_buf_{}, sizeof(__opt_buf_{}), \"%lld\", (long long)_{}.value); else snprintf(__opt_buf_{}, sizeof(__opt_buf_{}), \"null\");",
-                                                    arg.0, arg.0, arg.0, arg.0, arg.0, arg.0, arg.0
-                                                ).unwrap();
-                                            } else {
-                                                writeln!(
-                                                    &mut self.output,
-                                                    "    char __opt_buf_{}[64]; if (_{}.has_value) snprintf(__opt_buf_{}, sizeof(__opt_buf_{}), \"%f\", _{}.value); else snprintf(__opt_buf_{}, sizeof(__opt_buf_{}), \"null\");",
-                                                    arg.0, arg.0, arg.0, arg.0, arg.0, arg.0, arg.0
-                                                ).unwrap();
-                                            }
-                                        }
+                                Ty::Float => {
+                                    if is_prim_opt {
+                                        writeln!(
+                                            &mut self.output,
+                                            "        if (_{}.has_value) pace_sb_append_float(__sb, _{}.value); else pace_sb_append_cstr_len(__sb, \"null\", 4);",
+                                            arg.0, arg.0
+                                        ).unwrap();
+                                    } else {
+                                        writeln!(&mut self.output, "        pace_sb_append_float(__sb, _{});", arg.0).unwrap();
                                     }
-                                } else if matches!(raw_ty, Ty::Any)
-                                    || matches!(raw_ty, Ty::Optional(inner) if **inner == Ty::Any)
-                                {
-                                    if !has_opt_buf {
-                                        self.output.push_str("    {\n");
-                                        has_opt_buf = true;
+                                }
+                                Ty::Bool => {
+                                    if is_prim_opt {
+                                        writeln!(
+                                            &mut self.output,
+                                            "        if (_{}.has_value) pace_sb_append_bool(__sb, _{}.value); else pace_sb_append_cstr_len(__sb, \"null\", 4);",
+                                            arg.0, arg.0
+                                        ).unwrap();
+                                    } else {
+                                        writeln!(&mut self.output, "        pace_sb_append_bool(__sb, _{});", arg.0).unwrap();
                                     }
+                                }
+                                Ty::String => {
                                     writeln!(
                                         &mut self.output,
-                                        "    struct PaceString* __any_str_{} = pace_any_to_string(_{});",
+                                        "        if (_{}) pace_sb_append(__sb, _{}); else pace_sb_append_cstr_len(__sb, \"null\", 4);",
                                         arg.0, arg.0
-                                    )
-                                    .unwrap();
+                                    ).unwrap();
+                                }
+                                Ty::Any => {
+                                    writeln!(
+                                        &mut self.output,
+                                        "        {{ struct PaceString* __any_s = pace_any_to_string(_{}); pace_sb_append(__sb, __any_s); pace_release(__any_s); }}",
+                                        arg.0
+                                    ).unwrap();
+                                }
+                                Ty::Struct(_) | Ty::Enum(_) | Ty::Result(_, _) => {
+                                    let label = match ty {
+                                        Ty::Struct(_) => "<struct>",
+                                        Ty::Enum(_) => "<enum>",
+                                        _ => "<result>",
+                                    };
+                                    if matches!(raw_ty, Ty::Optional(_)) {
+                                        writeln!(
+                                            &mut self.output,
+                                            "        if (_{}) pace_sb_append_cstr_len(__sb, \"{}\", {}); else pace_sb_append_cstr_len(__sb, \"null\", 4);",
+                                            arg.0, label, label.len()
+                                        ).unwrap();
+                                    } else {
+                                        writeln!(
+                                            &mut self.output,
+                                            "        pace_sb_append_cstr_len(__sb, \"{}\", {});",
+                                            label, label.len()
+                                        ).unwrap();
+                                    }
+                                }
+                                _ => {
+                                    writeln!(
+                                        &mut self.output,
+                                        "        if (_{}) pace_sb_append_cstr_len(__sb, \"<object>\", 8); else pace_sb_append_cstr_len(__sb, \"null\", 4);",
+                                        arg.0
+                                    ).unwrap();
                                 }
                             }
                         }
+                        self.output.push_str("        ");
+                        self.generate_lvalue(lval, locals);
+                        self.output.push_str(" = pace_sb_to_string(__sb);\n");
+                        self.output.push_str("        pace_release(__sb);\n");
+                        self.output.push_str("    }\n");
+                        continue;
                     }
 
                     if !is_void {
@@ -691,22 +739,6 @@ impl CGenerator {
                     let dest_ty = self.resolve_lvalue_ty(lval, locals);
                     self.generate_rvalue(rval, locals, dest_ty.as_ref());
                     self.output.push_str(";\n");
-                    if has_opt_buf {
-                        if let Rvalue::BuiltinCall(name, args) = rval
-                            && name == "interpolate_string"
-                        {
-                            let mut seen = std::collections::HashSet::new();
-                            for arg in args {
-                                if seen.insert(arg.0)
-                                    && (matches!(&locals[arg.0 as usize], Ty::Any)
-                                        || matches!(&locals[arg.0 as usize], Ty::Optional(inner) if **inner == Ty::Any))
-                                {
-                                    writeln!(&mut self.output, "    pace_release(__any_str_{});", arg.0).unwrap();
-                                }
-                            }
-                        }
-                        self.output.push_str("    }\n");
-                    }
                 }
                 Statement::Retain(lval) => {
                     self.output.push_str("    pace_retain(");
@@ -1046,75 +1078,6 @@ impl CGenerator {
                     return;
                 } else if name == "sleep" {
                     write!(&mut self.output, "pace_sleep(_{})", args[0].0).unwrap();
-                    return;
-                } else if name == "interpolate_string" {
-                    let mut format_str = String::new();
-                    let mut type_args = Vec::new();
-                    for arg in args {
-                        let raw_ty = &locals[arg.0 as usize];
-                        let is_prim_opt = Self::is_primitive_opt(raw_ty).is_some();
-                        let val_expr = if is_prim_opt {
-                            format!("_{}.value", arg.0)
-                        } else {
-                            format!("_{}", arg.0)
-                        };
-                        let mut ty = raw_ty;
-                        if let Ty::Optional(inner) = ty {
-                            ty = inner;
-                        }
-                        if matches!(ty, Ty::Int) {
-                            if is_prim_opt {
-                                format_str.push_str("%s");
-                                type_args.push(format!("__opt_buf_{}", arg.0));
-                            } else {
-                                format_str.push_str("%lld");
-                                type_args.push(val_expr);
-                            }
-                        } else if matches!(ty, Ty::Float) {
-                            if is_prim_opt {
-                                format_str.push_str("%s");
-                                type_args.push(format!("__opt_buf_{}", arg.0));
-                            } else {
-                                format_str.push_str("%f");
-                                type_args.push(val_expr);
-                            }
-                        } else if matches!(ty, Ty::String) {
-                            format_str.push_str("%s");
-                            type_args.push(format!("(_{} ? _{}->data : \"null\")", arg.0, arg.0));
-                        } else if matches!(ty, Ty::Bool) {
-                            format_str.push_str("%s");
-                            if is_prim_opt {
-                                type_args.push(format!("(_{}.has_value ? (_{}.value ? \"true\" : \"false\") : \"null\")", arg.0, arg.0));
-                            } else {
-                                type_args.push(format!("_{} ? \"true\" : \"false\"", arg.0));
-                            }
-                        } else if matches!(ty, Ty::Struct(_) | Ty::Enum(_) | Ty::Result(_, _)) {
-                            let label = match ty {
-                                Ty::Struct(_) => "<struct>",
-                                Ty::Enum(_) => "<enum>",
-                                _ => "<result>",
-                            };
-                            format_str.push_str("%s");
-                            if matches!(raw_ty, Ty::Optional(_)) {
-                                type_args.push(format!("(_{} ? \"{}\" : \"null\")", arg.0, label));
-                            } else {
-                                type_args.push(format!("\"{}\"", label));
-                            }
-                        } else if matches!(ty, Ty::Any)
-                            || matches!(ty, Ty::Optional(inner) if **inner == Ty::Any)
-                        {
-                            format_str.push_str("%s");
-                            type_args.push(format!("(__any_str_{} && __any_str_{}->data ? __any_str_{}->data : \"null\")", arg.0, arg.0, arg.0));
-                        } else {
-                            format_str.push_str("%p");
-                            type_args.push(format!("(void*)_{}", arg.0));
-                        }
-                    }
-                    write!(&mut self.output, "pace_format_string(\"{}\"", format_str).unwrap();
-                    for t_arg in type_args {
-                        write!(&mut self.output, ", {}", t_arg).unwrap();
-                    }
-                    self.output.push(')');
                     return;
                 } else if name == "pace_list_push" {
                     let val_ty = &locals[args[1].0 as usize];
