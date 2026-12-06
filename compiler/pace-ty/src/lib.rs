@@ -1,3 +1,4 @@
+pub mod builtins;
 pub mod reassign;
 pub mod ty;
 pub mod typechecker;

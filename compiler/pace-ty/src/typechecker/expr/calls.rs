@@ -738,56 +738,32 @@ impl TypeChecker {
                 }
                 Ok(Ty::Int)
             } else if name.starts_with("pace_") {
-                match name {
-                    "pace_eprintln" | "pace_env_set" | "pace_env_remove" | "pace_time_sleep_ms"
-                    | "pace_test_mark_used" | "pace_test_mark_finished" | "pace_net_close"
-                    | "pace_tls_close" => Ok(Ty::Void),
-                    "pace_process_exit" => Ok(Ty::Never),
-                    "pace_file_exists" | "pace_dir_exists" | "pace_env_has" | "pace_math_is_nan" => Ok(Ty::Bool),
-                    "pace_time_now_ms" | "pace_time_monotonic_ms" | "pace_os_cpus" | "pace_os_pid" => Ok(Ty::Int),
-                    "pace_os_name" | "pace_os_arch" | "pace_os_temp_dir" | "pace_os_hostname" | "pace_process_cwd"
-                    | "pace_path_join" | "pace_path_dirname" | "pace_path_basename" | "pace_path_ext"
-                    | "pace_ws_accept_key" => Ok(Ty::String),
-                    "pace_env_get" | "pace_os_home_dir" => Ok(Ty::Optional(Box::new(Ty::String))),
-                    "pace_env_vars" => Ok(Ty::Map(Box::new(Ty::String), Box::new(Ty::String))),
-                    "pace_process_args" => Ok(Ty::List(Box::new(Ty::String))),
-                    "pace_datetime_utc_parts" | "pace_datetime_local_parts" => {
-                        Ok(Ty::List(Box::new(Ty::Int)))
-                    }
-                    "pace_read_line" | "pace_file_read_text" | "pace_net_recv" | "pace_net_peer_addr"
-                    | "pace_tls_recv" => {
-                        Ok(Ty::Result(Box::new(Ty::String), Box::new(Ty::String)))
-                    }
-                    "pace_file_read_bytes" | "pace_net_recv_bytes" => {
-                        Ok(Ty::Result(Box::new(Ty::List(Box::new(Ty::Int))), Box::new(Ty::String)))
-                    }
-                    "pace_file_size" | "pace_process_exec"
-                    | "pace_datetime_from_utc_parts" | "pace_datetime_from_local_parts"
-                    | "pace_net_tcp_connect" | "pace_net_tcp_listen" | "pace_net_tcp_accept"
-                    | "pace_net_local_port" | "pace_net_send" | "pace_net_send_bytes"
-                    | "pace_net_udp_bind" | "pace_net_udp_send_to"
-                    | "pace_tls_connect" | "pace_tls_send" => {
-                        Ok(Ty::Result(Box::new(Ty::Int), Box::new(Ty::String)))
-                    }
-                    "pace_dir_list" | "pace_process_run_raw" | "pace_process_run_args"
-                    | "pace_net_udp_recv_from" | "pace_net_resolve" => {
-                        Ok(Ty::Result(Box::new(Ty::List(Box::new(Ty::String))), Box::new(Ty::String)))
-                    }
-                    "pace_file_write_text" | "pace_file_append_text" | "pace_file_write_bytes"
-                    | "pace_file_remove" | "pace_file_copy" | "pace_file_move"
-                    | "pace_dir_make" | "pace_dir_make_all" | "pace_dir_remove"
-                    | "pace_net_tcp_set_nodelay" | "pace_net_tcp_shutdown"
-                    | "pace_net_udp_set_broadcast" | "pace_net_udp_join_multicast"
-                    | "pace_net_udp_leave_multicast" => {
-                        Ok(Ty::Result(Box::new(Ty::Void), Box::new(Ty::String)))
-                    }
-                    "pace_math_sqrt" | "pace_math_pow" | "pace_math_abs"
-                    | "pace_math_round" | "pace_math_floor" | "pace_math_ceil"
-                    | "pace_math_sin" | "pace_math_cos" | "pace_math_tan"
-                    | "pace_math_log" | "pace_math_exp" | "pace_math_atan2"
-                    | "pace_math_random" => Ok(Ty::Float),
-                    _ => Err(format!("Unknown runtime builtin '{}'", name)),
+                let Some((param_tys, ret_ty)) = crate::builtins::lookup_pace_builtin(name) else {
+                    return Err(format!("Unknown runtime builtin '{}'", name));
+                };
+                if arg_types.len() != param_tys.len() {
+                    return Err(format!(
+                        "{} expects {} argument(s), got {}",
+                        name,
+                        param_tys.len(),
+                        arg_types.len()
+                    ));
                 }
+                for (idx, (actual, expected_bty)) in
+                    arg_types.iter().zip(param_tys.iter()).enumerate()
+                {
+                    let expected = expected_bty.to_ty();
+                    if !self.is_assignable(actual, &expected) {
+                        return Err(format!(
+                            "Argument {} of {} expected '{}', found '{}'",
+                            idx + 1,
+                            name,
+                            self.display_ty(&expected),
+                            self.display_ty(actual)
+                        ));
+                    }
+                }
+                Ok(ret_ty.to_ty())
             } else if name == "assert" {
                 if arg_types.is_empty() || arg_types.len() > 2 {
                     return Err("assert takes 1 or 2 arguments: assert(condition, [message])".to_string());
