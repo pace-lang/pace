@@ -428,4 +428,41 @@ fn bits(a: int, b: int, nested: List<List<int>>) -> int {
         assert!(diags.is_empty(), "Unexpected parse errors: {:?}", diags);
         assert_eq!(decls.len(), 1);
     }
+
+    #[test]
+    fn test_interpolated_string_empty_non_expr_and_spans() {
+        // Empty ${}
+        let mut p1 = Parser::new(Lexer::new(r#"let a = "${}""#, pace_span::FileId::DUMMY));
+        let (_, d1, _) = p1.parse_program();
+        assert!(!d1.is_empty(), "Expected error for empty ${{}}");
+
+        // Non-expression ${let x = 1}
+        let mut p2 = Parser::new(Lexer::new(r#"let b = "${let x = 1}""#, pace_span::FileId::DUMMY));
+        let (_, d2, _) = p2.parse_program();
+        assert!(!d2.is_empty(), "Expected error for statement inside ${{...}}");
+
+        // Unterminated ${x
+        let mut p3 = Parser::new(Lexer::new(r#"let c = "${x""#, pace_span::FileId::DUMMY));
+        let (_, d3, _) = p3.parse_program();
+        assert!(!d3.is_empty(), "Expected error for unterminated ${{...}}");
+
+        // Segment spans with escaped \$
+        let src = r#"let d = "\$5 ${x}""#;
+        let mut p4 = Parser::new(Lexer::new(src, pace_span::FileId::DUMMY));
+        let (decls, d4, _) = p4.parse_program();
+        assert!(d4.is_empty(), "Unexpected diags: {:?}", d4);
+        if let Decl::Let {
+            value: Some(pace_ast::Expr::InterpolatedString(parts, _)),
+            ..
+        } = &decls[0]
+        {
+            if let pace_ast::Expr::StringLiteral(_, span) = &parts[0] {
+                assert_eq!(&src[span.start as usize..span.end as usize], r#"\$5 "#);
+            } else {
+                panic!("Expected StringLiteral segment");
+            }
+        } else {
+            panic!("Expected InterpolatedString");
+        }
+    }
 }

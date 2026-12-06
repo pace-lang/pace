@@ -129,4 +129,11 @@ return x
         let formatted = format_source(source);
         assert_eq!(formatted, source);
     }
+
+    #[test]
+    fn test_format_interpolated_string_escaped_quotes_and_dollar() {
+        let source = "let s = \"\\\"${x}\\\" costs \\$5 and \\$foo\"\n";
+        let formatted = format_source(source);
+        assert_eq!(formatted, source);
+    }
 }

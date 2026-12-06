@@ -14,7 +14,11 @@ impl Formatter {
                 self.write("\"");
                 for expr in exprs {
                     if let Expr::StringLiteral(val, _) = expr {
-                        self.write(val.trim_matches('"'));
+                        let inner = val
+                            .strip_prefix('"')
+                            .and_then(|s| s.strip_suffix('"'))
+                            .unwrap_or(val);
+                        self.write(&inner.replace('$', "\\$"));
                     } else {
                         self.write("${");
                         self.format_expr(expr);
