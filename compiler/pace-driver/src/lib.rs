@@ -216,7 +216,10 @@ fn parse_file_and_imports(
     all_diags.extend(diags);
 
     let mut injected_auto_test = false;
-    if virtual_name.is_none() && is_in_test_dir(file_path) {
+    if virtual_name.is_none()
+        && is_in_test_dir(file_path)
+        && !is_compile_fail_fixture(file_path, &source)
+    {
         let already_imports_test = ast.iter().any(|d| {
             matches!(
                 d,
@@ -722,7 +725,21 @@ fn toolchain_cache_prefix() -> &'static str {
         if let Some(cc) = std::env::var_os("CC") {
             h.update(cc.to_string_lossy().as_bytes());
         }
-        for name in ["io", "math", "os", "env", "process", "time", "test", "json", "datetime", "net", "http"] {
+        for name in [
+            "io",
+            "math",
+            "os",
+            "env",
+            "process",
+            "time",
+            "test",
+            "json",
+            "datetime",
+            "net",
+            "http",
+            "tls",
+            "ws",
+        ] {
             if let Some(src) = get_virtual_stdlib_module(name) {
                 h.update(name.as_bytes());
                 h.update(src.len().to_le_bytes());
@@ -769,13 +786,37 @@ fn normalize_cache_path(path: &str) -> String {
         .to_string()
 }
 
-fn compute_entry_cache_id(file_path: &Path, release: bool, is_win32: bool) -> String {
+fn compute_entry_cache_id(
+    file_path: &Path,
+    release: bool,
+    is_win32: bool,
+    dependencies: &std::collections::HashMap<String, PathBuf>,
+    workspace_root: Option<&Path>,
+) -> String {
     let abs = file_path
         .canonicalize()
         .unwrap_or_else(|_| file_path.to_path_buf());
     let mut h = Sha256::new();
     h.update(normalize_cache_path(&abs.to_string_lossy()).as_bytes());
     h.update([if release { 1 } else { 0 }, if is_win32 { 1 } else { 0 }]);
+    let mut deps: Vec<_> = dependencies.iter().collect();
+    deps.sort_by(|a, b| a.0.cmp(b.0));
+    for (name, path) in deps {
+        h.update(name.as_bytes());
+        h.update(b"=");
+        h.update(normalize_cache_path(&path.to_string_lossy()).as_bytes());
+        h.update(b"\n");
+    }
+    if let Some(root) = workspace_root {
+        for manifest in ["pace.toml", "pace.lock"] {
+            let p = root.join(manifest);
+            if let Ok(bytes) = fs::read(&p) {
+                h.update(manifest.as_bytes());
+                h.update(bytes.len().to_le_bytes());
+                h.update(&bytes);
+            }
+        }
+    }
     hex_digest(h)[..24].to_string()
 }
 
@@ -843,7 +884,11 @@ fn write_preparse_cache_deps(
         out.push_str(&p);
         out.push('\n');
     }
-    let _ = fs::write(cache_dir.join(format!("{}.deps", entry_id)), out);
+    let deps_path = cache_dir.join(format!("{}.deps", entry_id));
+    let tmp_path = cache_dir.join(format!("{}.deps.tmp.{}", entry_id, std::process::id()));
+    if fs::write(&tmp_path, out).is_ok() {
+        let _ = fs::rename(&tmp_path, &deps_path);
+    }
 }
 
 fn compute_compile_cache_key(
@@ -1117,7 +1162,15 @@ pub fn compile_and_capture(opts: CompileOptions) -> Result<String, String> {
     let entry_cache_id = opts
         .cache_dir
         .filter(|_| !opts.check_only && !opts.is_lib)
-        .map(|_| compute_entry_cache_id(opts.file_path, opts.release, cfg!(windows)));
+        .map(|_| {
+            compute_entry_cache_id(
+                opts.file_path,
+                opts.release,
+                cfg!(windows),
+                opts.dependencies,
+                opts.workspace_root,
+            )
+        });
     if let (Some(cache_dir), Some(entry_id)) = (opts.cache_dir, entry_cache_id.as_ref())
         && let Some(cached_bin) =
             try_preparse_cache_hit(cache_dir, entry_id, opts.release, cfg!(windows), exe_suffix)
@@ -1150,11 +1203,13 @@ pub fn compile_and_capture(opts: CompileOptions) -> Result<String, String> {
         };
 
     if !diags.is_empty() {
-        let mut reporter = pace_errors::Reporter::new();
-        for diag in diags {
-            reporter.report(diag);
+        if !opts.capture_output {
+            let mut reporter = pace_errors::Reporter::new();
+            for diag in diags {
+                reporter.report(diag);
+            }
+            reporter.emit_all(&source_map);
         }
-        reporter.emit_all(&source_map);
         return Err("Compilation failed due to syntax errors".to_string());
     }
 
@@ -1196,15 +1251,17 @@ pub fn compile_and_capture(opts: CompileOptions) -> Result<String, String> {
         .check_target_file
         .and_then(|target| find_file_id_in_source_map(&source_map, target));
     if let Err(e) = tc.check_program(&hir) {
-        if !tc.reporter.has_errors() {
-            let mut reporter = pace_errors::Reporter::new();
-            reporter.report(pace_errors::Diagnostic::error(e));
-            reporter.emit_all(&source_map);
+        if !opts.capture_output {
+            if !tc.reporter.has_errors() {
+                let mut reporter = pace_errors::Reporter::new();
+                reporter.report(pace_errors::Diagnostic::error(e));
+                reporter.emit_all(&source_map);
+            }
+            tc.reporter.diagnostics.retain(|d| {
+                !is_external_or_stdlib_warning(d, &source_map, opts.workspace_root, target_file_id)
+            });
+            tc.reporter.emit_all(&source_map);
         }
-        tc.reporter.diagnostics.retain(|d| {
-            !is_external_or_stdlib_warning(d, &source_map, opts.workspace_root, target_file_id)
-        });
-        tc.reporter.emit_all(&source_map);
         return Err("Compilation failed due to type errors.".to_string());
     }
 
@@ -1212,7 +1269,9 @@ pub fn compile_and_capture(opts: CompileOptions) -> Result<String, String> {
         !is_external_or_stdlib_warning(d, &source_map, opts.workspace_root, target_file_id)
     });
     let had_warnings = !tc.reporter.diagnostics.is_empty();
-    tc.reporter.emit_all(&source_map);
+    if !opts.capture_output {
+        tc.reporter.emit_all(&source_map);
+    }
     if tc.reporter.has_errors() {
         return Err("Compilation failed due to type errors.".to_string());
     }
@@ -1284,16 +1343,31 @@ pub fn compile_and_capture(opts: CompileOptions) -> Result<String, String> {
         cfg!(windows),
         &link_libs,
     );
-    let status = c_cmd
-        .status()
-        .map_err(|e| format!("Failed to invoke C compiler '{}': {}", compiler.display(), e))?;
+    if opts.capture_output {
+        let out = c_cmd
+            .output()
+            .map_err(|e| format!("Failed to invoke C compiler '{}': {}", compiler.display(), e))?;
+        if !out.status.success() {
+            let _ = fs::remove_file(&bin_file);
+            let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+            return Err(if stderr.is_empty() {
+                format!("C compilation failed ({})", compiler.display())
+            } else {
+                format!("C compilation failed ({}):\n{}", compiler.display(), stderr)
+            });
+        }
+    } else {
+        let status = c_cmd
+            .status()
+            .map_err(|e| format!("Failed to invoke C compiler '{}': {}", compiler.display(), e))?;
 
-    if !status.success() {
-        let _ = fs::remove_file(&bin_file);
-        return Err(format!(
-            "C compilation failed ({})",
-            compiler.display()
-        ));
+        if !status.success() {
+            let _ = fs::remove_file(&bin_file);
+            return Err(format!(
+                "C compilation failed ({})",
+                compiler.display()
+            ));
+        }
     }
 
     let final_bin = if let Some((target_bin, ok_marker, _has_warn)) = cache_target {
