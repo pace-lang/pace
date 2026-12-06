@@ -34,6 +34,21 @@ static size_t pace_utf8_count_range(const char* data, size_t byte_len) {
     return count;
 }
 
+static int pace_is_ascii(const char* data, size_t len) {
+    size_t i = 0;
+    while (i + sizeof(uint64_t) <= len) {
+        uint64_t w;
+        memcpy(&w, data + i, sizeof(uint64_t));
+        if ((w & UINT64_C(0x8080808080808080)) != 0) return 0;
+        i += sizeof(uint64_t);
+    }
+    while (i < len) {
+        if (((unsigned char)data[i] & 0x80) != 0) return 0;
+        i++;
+    }
+    return 1;
+}
+
 static size_t pace_utf8_byte_offset(const char* data, size_t byte_len, int64_t cp_index) {
     if (cp_index <= 0) return 0;
     size_t i = 0;
@@ -65,6 +80,22 @@ int64_t pace_string_index_of(struct PaceString* s, struct PaceString* sub) {
     return -1;
 }
 
+int64_t pace_string_index_of_from(struct PaceString* s, struct PaceString* sub, int64_t from_byte) {
+    if (!s || !sub || !s->data || !sub->data) return -1;
+    if (from_byte < 0) from_byte = 0;
+    size_t start = (size_t)from_byte;
+    if (start > s->length) return -1;
+    if (sub->length == 0) return (int64_t)start;
+    if (sub->length > s->length - start) return -1;
+    size_t limit = s->length - sub->length;
+    for (size_t i = start; i <= limit; i++) {
+        if (s->data[i] == sub->data[0] && memcmp(s->data + i, sub->data, sub->length) == 0) {
+            return (int64_t)i;
+        }
+    }
+    return -1;
+}
+
 int pace_string_contains(struct PaceString* s, struct PaceString* sub) {
     return pace_string_index_of(s, sub) >= 0;
 }
@@ -73,6 +104,14 @@ int pace_string_starts_with(struct PaceString* s, struct PaceString* prefix) {
     if (!s || !prefix) return 0;
     if (prefix->length > s->length) return 0;
     return memcmp(s->data, prefix->data, prefix->length) == 0;
+}
+
+int pace_string_starts_with_at(struct PaceString* s, struct PaceString* prefix, int64_t at_byte) {
+    if (!s || !prefix || !s->data || !prefix->data) return 0;
+    if (at_byte < 0) return 0;
+    size_t off = (size_t)at_byte;
+    if (off > s->length || prefix->length > s->length - off) return 0;
+    return memcmp(s->data + off, prefix->data, prefix->length) == 0;
 }
 
 int pace_string_ends_with(struct PaceString* s, struct PaceString* suffix) {
@@ -94,10 +133,38 @@ struct PaceString* pace_string_slice(struct PaceString* s, int64_t start, int64_
     if (!s || !s->data || s->length == 0) return pace_string_new("");
     if (start < 0) start = 0;
     if (end <= start) return pace_string_new("");
+    if (start == 0 && (size_t)end >= s->length) {
+        pace_retain(s);
+        return s;
+    }
+    if (pace_is_ascii(s->data, s->length)) {
+        size_t byte_start = (size_t)start;
+        if (byte_start >= s->length) return pace_string_new("");
+        size_t byte_end = (size_t)end;
+        if (byte_end > s->length) byte_end = s->length;
+        if (byte_end <= byte_start) return pace_string_new("");
+        return pace_string_from_slice(s->data + byte_start, byte_end - byte_start);
+    }
     size_t byte_start = pace_utf8_byte_offset(s->data, s->length, start);
     if (byte_start >= s->length) return pace_string_new("");
-    size_t byte_end = pace_utf8_byte_offset(s->data, s->length, end);
+    size_t byte_end = byte_start + pace_utf8_byte_offset(s->data + byte_start, s->length - byte_start, end - start);
     if (byte_end <= byte_start) return pace_string_new("");
+    return pace_string_from_slice(s->data + byte_start, byte_end - byte_start);
+}
+
+struct PaceString* pace_string_slice_bytes(struct PaceString* s, int64_t start, int64_t end) {
+    if (!s || !s->data || s->length == 0) return pace_string_new("");
+    if (start < 0) start = 0;
+    if (end <= start) return pace_string_new("");
+    size_t byte_start = (size_t)start;
+    if (byte_start >= s->length) return pace_string_new("");
+    size_t byte_end = (size_t)end;
+    if (byte_end > s->length) byte_end = s->length;
+    if (byte_end <= byte_start) return pace_string_new("");
+    if (byte_start == 0 && byte_end == s->length) {
+        pace_retain(s);
+        return s;
+    }
     return pace_string_from_slice(s->data + byte_start, byte_end - byte_start);
 }
 

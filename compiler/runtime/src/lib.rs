@@ -237,6 +237,63 @@ pub struct PaceString {
     pub length: usize,
 }
 
+#[repr(C)]
+struct StaticPaceString {
+    header: ArcHeader,
+    string: PaceString,
+}
+
+unsafe impl Sync for StaticPaceString {}
+
+static EMPTY_STR_BYTES: [u8; 1] = [0];
+static EMPTY_PACE_STRING: StaticPaceString = StaticPaceString {
+    header: ArcHeader {
+        ref_count: AtomicUsize::new(usize::MAX),
+        size: 0,
+        deinit: None,
+    },
+    string: PaceString {
+        data: EMPTY_STR_BYTES.as_ptr() as *mut c_char,
+        length: 0,
+    },
+};
+
+const fn make_ascii_bytes() -> [[u8; 2]; 128] {
+    let mut table = [[0u8; 2]; 128];
+    let mut i = 0;
+    while i < 128 {
+        table[i][0] = i as u8;
+        table[i][1] = 0;
+        i += 1;
+    }
+    table
+}
+
+static ASCII_STR_BYTES: [[u8; 2]; 128] = make_ascii_bytes();
+
+const fn make_ascii_strings() -> [StaticPaceString; 128] {
+    const INIT: StaticPaceString = StaticPaceString {
+        header: ArcHeader {
+            ref_count: AtomicUsize::new(usize::MAX),
+            size: 0,
+            deinit: None,
+        },
+        string: PaceString {
+            data: core::ptr::null_mut(),
+            length: 1,
+        },
+    };
+    let mut table = [INIT; 128];
+    let mut i = 0;
+    while i < 128 {
+        table[i].string.data = ASCII_STR_BYTES[i].as_ptr() as *mut c_char;
+        i += 1;
+    }
+    table
+}
+
+static ASCII_PACE_STRINGS: [StaticPaceString; 128] = make_ascii_strings();
+
 #[unsafe(no_mangle)]
 pub extern "C" fn pace_string_alloc(len: usize) -> *mut PaceString {
     unsafe {
@@ -253,9 +310,18 @@ pub extern "C" fn pace_string_alloc(len: usize) -> *mut PaceString {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn pace_string_from_len(ptr: *const c_char, len: usize) -> *mut PaceString {
+    if len == 0 {
+        return core::ptr::addr_of!(EMPTY_PACE_STRING.string) as *mut PaceString;
+    }
+    if len == 1 && !ptr.is_null() {
+        let b = unsafe { *(ptr as *const u8) };
+        if b < 128 {
+            return core::ptr::addr_of!(ASCII_PACE_STRINGS[b as usize].string) as *mut PaceString;
+        }
+    }
     unsafe {
         let obj_ptr = pace_string_alloc(len);
-        if len > 0 && !ptr.is_null() {
+        if !ptr.is_null() {
             memcpy((*obj_ptr).data as *mut c_void, ptr as *const c_void, len);
         }
         obj_ptr

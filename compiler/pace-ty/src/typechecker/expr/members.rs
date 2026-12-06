@@ -425,9 +425,17 @@ impl TypeChecker {
                 "contains" | "startsWith" | "endsWith" => {
                     Ok(Ty::Function(vec![Ty::String], Box::new(Ty::Bool)))
                 }
+                "startsWithAt" => Ok(Ty::Function(
+                    vec![Ty::String, Ty::Int],
+                    Box::new(Ty::Bool),
+                )),
                 "indexOf" | "lastIndexOf" => {
                     Ok(Ty::Function(vec![Ty::String], Box::new(Ty::Int)))
                 }
+                "indexOfFrom" => Ok(Ty::Function(
+                    vec![Ty::String, Ty::Int],
+                    Box::new(Ty::Int),
+                )),
                 "trim" | "trimStart" | "trimEnd" | "toLower" | "toUpper" => {
                     Ok(Ty::Function(vec![], Box::new(Ty::String)))
                 }
@@ -445,7 +453,9 @@ impl TypeChecker {
                     vec![],
                     Box::new(Ty::List(Box::new(Ty::String))),
                 )),
-                "slice" => Ok(Ty::Function(vec![Ty::Int, Ty::Int], Box::new(Ty::String))),
+                "slice" | "sliceBytes" => {
+                    Ok(Ty::Function(vec![Ty::Int, Ty::Int], Box::new(Ty::String)))
+                }
                 "replace" => Ok(Ty::Function(
                     vec![Ty::String, Ty::String],
                     Box::new(Ty::String),
