@@ -102,6 +102,45 @@ pub fn sanitize_module_name(name: &str) -> String {
     }
 }
 
+const STD_MODULE_NAMES: [&str; 13] = [
+    "io", "math", "os", "env", "process", "time", "test", "json", "datetime", "net", "http",
+    "tls", "ws",
+];
+
+struct StdSnapshot {
+    base_source_map: pace_span::SourceMap,
+    modules: std::collections::HashMap<
+        &'static str,
+        (
+            pace_span::FileId,
+            Vec<pace_ast::Decl>,
+            Vec<(pace_span::Span, String)>,
+        ),
+    >,
+}
+
+fn std_snapshot() -> &'static StdSnapshot {
+    static SNAPSHOT: OnceLock<StdSnapshot> = OnceLock::new();
+    SNAPSHOT.get_or_init(|| {
+        let mut base_source_map = pace_span::SourceMap::new();
+        let mut modules = std::collections::HashMap::with_capacity(STD_MODULE_NAMES.len());
+        for name in STD_MODULE_NAMES {
+            if let Some(src) = get_virtual_stdlib_module(name) {
+                let path = format!("__pace_std__/{}.pace", name);
+                let file_id = base_source_map.add_file(path, src.to_string());
+                let lexer = Lexer::new(src, file_id);
+                let mut parser = Parser::new(lexer);
+                let (ast, _diags, comments) = parser.parse_program();
+                modules.insert(name, (file_id, ast, comments));
+            }
+        }
+        StdSnapshot {
+            base_source_map,
+            modules,
+        }
+    })
+}
+
 #[allow(clippy::too_many_arguments)]
 fn get_virtual_stdlib_module(name: &str) -> Option<&'static str> {
     match name {
@@ -195,25 +234,30 @@ fn parse_file_and_imports(
         .and_then(|s| s.strip_prefix("__pace_std__/"))
         .and_then(|s| s.strip_suffix(".pace"));
 
-    let source = if let Some(vname) = virtual_name {
-        get_virtual_stdlib_module(vname)
-            .ok_or_else(|| format!("Unknown virtual stdlib module: {}", vname))?
-            .to_string()
-    } else if let Some(text) = overrides
-        .get(file_path)
-        .or_else(|| overrides.get(&canonical))
-    {
-        text.clone()
+    let (file_id, mut ast, comments, source) = if let Some(vname) = virtual_name {
+        let snap = std_snapshot();
+        if let Some((fid, cached_ast, cached_comments)) = snap.modules.get(vname) {
+            (*fid, cached_ast.clone(), cached_comments.clone(), String::new())
+        } else {
+            return Err(format!("Unknown virtual stdlib module: {}", vname));
+        }
     } else {
-        fs::read_to_string(file_path)
-            .map_err(|e| format!("Failed to read {}: {}", file_path.display(), e))?
+        let source = if let Some(text) = overrides
+            .get(file_path)
+            .or_else(|| overrides.get(&canonical))
+        {
+            text.clone()
+        } else {
+            fs::read_to_string(file_path)
+                .map_err(|e| format!("Failed to read {}: {}", file_path.display(), e))?
+        };
+        let file_id = source_map.add_file(file_path.display().to_string(), source.clone());
+        let lexer = Lexer::new(&source, file_id);
+        let mut parser = Parser::new(lexer);
+        let (ast, diags, comments) = parser.parse_program();
+        all_diags.extend(diags);
+        (file_id, ast, comments, source)
     };
-    let file_id = source_map.add_file(file_path.display().to_string(), source.clone());
-    let lexer = Lexer::new(&source, file_id);
-    let mut parser = Parser::new(lexer);
-
-    let (mut ast, diags, comments) = parser.parse_program();
-    all_diags.extend(diags);
 
     let mut injected_auto_test = false;
     if virtual_name.is_none()
@@ -451,7 +495,7 @@ pub fn analyze_workspace(
 
     let mut visited = std::collections::HashMap::new();
     let mut modules = std::collections::HashMap::<pace_span::Symbol, pace_ast::Module>::new();
-    let mut source_map = pace_span::SourceMap::new();
+    let mut source_map = std_snapshot().base_source_map.clone();
     let mut deps = DependencyGraph::default();
     let mut all_diags = Vec::new();
 
@@ -725,21 +769,7 @@ fn toolchain_cache_prefix() -> &'static str {
         if let Some(cc) = std::env::var_os("CC") {
             h.update(cc.to_string_lossy().as_bytes());
         }
-        for name in [
-            "io",
-            "math",
-            "os",
-            "env",
-            "process",
-            "time",
-            "test",
-            "json",
-            "datetime",
-            "net",
-            "http",
-            "tls",
-            "ws",
-        ] {
+        for name in STD_MODULE_NAMES {
             if let Some(src) = get_virtual_stdlib_module(name) {
                 h.update(name.as_bytes());
                 h.update(src.len().to_le_bytes());
@@ -776,6 +806,115 @@ fn shared_runtime_dir() -> Result<&'static PathBuf, String> {
         Ok(dir)
     });
     res.as_ref().map_err(Clone::clone)
+}
+
+enum PchArtifact {
+    GccIncludeDir(PathBuf),
+    ClangPchFile(PathBuf),
+}
+
+fn ensure_runtime_pch(
+    compiler: &Path,
+    kind: CompilerKind,
+    runtime_dir: &Path,
+    release: bool,
+) -> Option<PchArtifact> {
+    if !matches!(kind, CompilerKind::GnuLike) {
+        return None;
+    }
+    static PCH_CACHE: OnceLock<std::sync::Mutex<std::collections::HashMap<(PathBuf, bool), Option<PchArtifact>>>> =
+        OnceLock::new();
+    let cache = PCH_CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()));
+    let cache_key = (compiler.to_path_buf(), release);
+    if let Ok(guard) = cache.lock()
+        && let Some(cached) = guard.get(&cache_key)
+    {
+        return cached.as_ref().map(|a| match a {
+            PchArtifact::GccIncludeDir(p) => PchArtifact::GccIncludeDir(p.clone()),
+            PchArtifact::ClangPchFile(p) => PchArtifact::ClangPchFile(p.clone()),
+        });
+    }
+
+    let ver_out = Command::new(compiler).arg("--version").output().ok()?;
+    let ver_str = String::from_utf8_lossy(&ver_out.stdout).to_lowercase();
+    let is_clang = ver_str.contains("clang");
+    let is_gcc = !is_clang && (ver_str.contains("gcc") || ver_str.contains("free software foundation"));
+    if !is_clang && !is_gcc {
+        return None;
+    }
+
+    let mut h = Sha256::new();
+    h.update(compiler.to_string_lossy().as_bytes());
+    h.update(ver_out.stdout);
+    let comp_hash = &hex_digest(h)[..12];
+    let pch_dir = runtime_dir.join(format!(
+        "pch_{}_{}",
+        comp_hash,
+        if release { "rel" } else { "dbg" }
+    ));
+    fs::create_dir_all(&pch_dir).ok()?;
+
+    let hdr_path = pch_dir.join("pace_runtime.h");
+    let pid = std::process::id();
+    if !hdr_path.is_file() {
+        let tmp_hdr = pch_dir.join(format!("pace_runtime.h.tmp.{}", pid));
+        if fs::write(&tmp_hdr, RUNTIME_HEADER).is_ok() {
+            let _ = fs::rename(&tmp_hdr, &hdr_path);
+        }
+    }
+
+    let (target_pch, tmp_pch, artifact) = if is_clang {
+        let p = pch_dir.join("pace_runtime.pch");
+        (
+            p.clone(),
+            pch_dir.join(format!("pace_runtime.pch.tmp.{}", pid)),
+            PchArtifact::ClangPchFile(p),
+        )
+    } else {
+        let p = pch_dir.join("pace_runtime.h.gch");
+        (
+            p.clone(),
+            pch_dir.join(format!("pace_runtime.h.gch.tmp.{}", pid)),
+            PchArtifact::GccIncludeDir(pch_dir.clone()),
+        )
+    };
+
+    if !target_pch.is_file() {
+        let mut cmd = Command::new(compiler);
+        if release {
+            cmd.arg("-O3")
+                .arg("-ffunction-sections")
+                .arg("-fdata-sections");
+        } else {
+            cmd.arg("-O0");
+        }
+        cmd.arg("-x")
+            .arg("c-header")
+            .arg(&hdr_path)
+            .arg("-o")
+            .arg(&tmp_pch);
+        let ok = cmd
+            .output()
+            .map(|o| o.status.success())
+            .unwrap_or(false);
+        if !ok {
+            let _ = fs::remove_file(&tmp_pch);
+            if let Ok(mut guard) = cache.lock() {
+                guard.insert(cache_key, None);
+            }
+            return None;
+        }
+        let _ = fs::rename(&tmp_pch, &target_pch);
+    }
+
+    if let Ok(mut guard) = cache.lock() {
+        let stored = match &artifact {
+            PchArtifact::GccIncludeDir(p) => PchArtifact::GccIncludeDir(p.clone()),
+            PchArtifact::ClangPchFile(p) => PchArtifact::ClangPchFile(p.clone()),
+        };
+        guard.insert(cache_key, Some(stored));
+    }
+    Some(artifact)
 }
 
 fn normalize_cache_path(path: &str) -> String {
@@ -1343,6 +1482,16 @@ pub fn compile_and_capture(opts: CompileOptions) -> Result<String, String> {
         cfg!(windows),
         &link_libs,
     );
+    if let Some(pch) = ensure_runtime_pch(&compiler, compiler_kind, runtime_dir, opts.release) {
+        match pch {
+            PchArtifact::GccIncludeDir(dir) => {
+                c_cmd.arg("-include").arg(dir.join("pace_runtime.h"));
+            }
+            PchArtifact::ClangPchFile(file) => {
+                c_cmd.arg("-include-pch").arg(file);
+            }
+        }
+    }
     if opts.capture_output {
         let out = c_cmd
             .output()
@@ -1410,7 +1559,7 @@ pub fn compile_and_capture(opts: CompileOptions) -> Result<String, String> {
 }
 
 pub fn format_source(source: &str, file_path: &Path) -> Result<String, String> {
-    let mut source_map = pace_span::SourceMap::new();
+    let mut source_map = std_snapshot().base_source_map.clone();
     let file_id = source_map.add_file(file_path.display().to_string(), source.to_string());
 
     let lexer = Lexer::new(source, file_id);

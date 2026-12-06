@@ -10,7 +10,7 @@ impl FileId {
 }
 
 
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct SourceMap {
     files: Vec<(String, String)>,
 }
