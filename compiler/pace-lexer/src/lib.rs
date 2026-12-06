@@ -98,4 +98,21 @@ mod tests {
             ]
         );
     }
+
+    #[test]
+    fn test_raw_and_multiline_strings() {
+        let source = r##"r"C:\new\path" """line1
+line2""""##;
+        let tokens: Vec<_> = Lexer::new(source, pace_span::FileId::DUMMY)
+            .collect::<Result<Vec<_>, _>>()
+            .expect("should lex raw and multiline strings");
+        let kinds: Vec<_> = tokens.into_iter().map(|t| t.kind).collect();
+        assert_eq!(
+            kinds,
+            vec![
+                TokenKind::RawString(r#"r"C:\new\path""#),
+                TokenKind::MultiLineString("\"\"\"line1\nline2\"\"\""),
+            ]
+        );
+    }
 }

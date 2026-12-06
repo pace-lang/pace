@@ -575,161 +575,24 @@ impl<'a> Parser<'a> {
         match tok.kind {
             TokenKind::Int(val) => Ok(Expr::IntLiteral(val.to_string(), tok.span)),
             TokenKind::Float(val) => Ok(Expr::FloatLiteral(val.to_string(), tok.span)),
+            TokenKind::RawString(val) => {
+                let escaped = raw_string_to_escaped_literal(val);
+                if escaped.contains('$') {
+                    Ok(Expr::InterpolatedString(
+                        vec![Expr::StringLiteral(escaped, tok.span)],
+                        tok.span,
+                    ))
+                } else {
+                    Ok(Expr::StringLiteral(escaped, tok.span))
+                }
+            }
+            TokenKind::MultiLineString(val) => {
+                let inner = multiline_string_to_escaped_inner(val);
+                let wrapped = format!("\"{}\"", inner);
+                self.parse_string_literal_or_interpolated(&wrapped, tok.span)
+            }
             TokenKind::String(val) => {
-                let inner = &val[1..val.len() - 1]; // Remove outer quotes
-                if !inner.contains('$') {
-                    return Ok(Expr::StringLiteral(val.to_string(), tok.span));
-                }
-
-                let mut exprs = Vec::new();
-                let mut chars = inner.char_indices().peekable();
-                let mut current_str = String::new();
-                let mut seg_start: Option<u32> = None;
-
-                while let Some((idx, c)) = chars.next() {
-                    if c == '\\' {
-                        if seg_start.is_none() {
-                            seg_start = Some(tok.span.start + 1 + idx as u32);
-                        }
-                        if let Some(&(_, '$')) = chars.peek() {
-                            chars.next();
-                            current_str.push('$');
-                        } else {
-                            current_str.push('\\');
-                            if let Some((_, next_c)) = chars.next() {
-                                current_str.push(next_c);
-                            }
-                        }
-                        continue;
-                    }
-                    if c == '$' {
-                        if !current_str.is_empty() {
-                            let end_idx = tok.span.start + 1 + idx as u32;
-                            let start_idx = seg_start.unwrap_or(end_idx);
-                            exprs.push(Expr::StringLiteral(
-                                format!("\"{}\"", current_str),
-                                pace_span::Span::new(tok.span.file_id, start_idx, end_idx),
-                            ));
-                            current_str.clear();
-                            seg_start = None;
-                        }
-
-                        if let Some(&(_, '{')) = chars.peek() {
-                            chars.next(); // consume '{'
-                            let mut expr_str = String::new();
-                            let mut brace_count = 1;
-                            let mut in_nested_str = false;
-                            let mut escaped = false;
-                            for (_, inner_c) in chars.by_ref() {
-                                if in_nested_str {
-                                    if escaped {
-                                        escaped = false;
-                                    } else if inner_c == '\\' {
-                                        escaped = true;
-                                    } else if inner_c == '"' {
-                                        in_nested_str = false;
-                                    }
-                                    expr_str.push(inner_c);
-                                    continue;
-                                }
-                                if inner_c == '"' {
-                                    in_nested_str = true;
-                                } else if inner_c == '{' {
-                                    brace_count += 1;
-                                } else if inner_c == '}' {
-                                    brace_count -= 1;
-                                    if brace_count == 0 {
-                                        break;
-                                    }
-                                }
-                                expr_str.push(inner_c);
-                            }
-
-                            let brace_pos = tok.span.start as usize + 1 + idx + 1;
-                            let interp_span = pace_span::Span::new(
-                                tok.span.file_id,
-                                tok.span.start + 1 + idx as u32,
-                                (brace_pos + 1 + expr_str.len()).min(tok.span.end as usize) as u32,
-                            );
-                            if brace_count != 0 {
-                                self.diagnostics.push(
-                                    Diagnostic::error("Unterminated string interpolation '${...}'")
-                                        .with_span(interp_span),
-                                );
-                                continue;
-                            }
-                            let sub_lexer = pace_lexer::Lexer::with_offset(
-                                &expr_str,
-                                self.lexer.file_id,
-                                brace_pos + 1, // Skip '{'
-                            );
-                            let mut sub_parser = crate::Parser::new(sub_lexer);
-                            let (decls, diags, _) = sub_parser.parse_program();
-                            let had_diags = !diags.is_empty();
-                            self.diagnostics.extend(diags);
-                            if decls.len() == 1
-                                && let pace_ast::Decl::Expr(e, _) = &decls[0]
-                            {
-                                exprs.push(e.clone());
-                            } else if !had_diags {
-                                let msg = if decls.is_empty() {
-                                    "Empty string interpolation '${}'"
-                                } else {
-                                    "Expected expression inside string interpolation '${...}'"
-                                };
-                                self.diagnostics
-                                    .push(Diagnostic::error(msg).with_span(interp_span));
-                            }
-                        } else {
-                            // Parse $var
-                            let mut var_str = String::new();
-                            while let Some(&(_, inner_c)) = chars.peek() {
-                                if inner_c.is_alphanumeric() || inner_c == '_' {
-                                    var_str.push(inner_c);
-                                    chars.next();
-                                } else {
-                                    break;
-                                }
-                            }
-                            if !var_str.is_empty() {
-                                let start_pos = tok.span.start + 1 + idx as u32 + 1;
-                                let end_pos = start_pos + var_str.len() as u32;
-                                exprs.push(Expr::Ident(
-                                    Ident {
-                                        name: pace_span::intern(&var_str),
-                                        span: pace_span::Span::new(
-                                            tok.span.file_id,
-                                            start_pos,
-                                            end_pos,
-                                        ),
-                                    },
-                                    None,
-                                ));
-                            } else {
-                                if seg_start.is_none() {
-                                    seg_start = Some(tok.span.start + 1 + idx as u32);
-                                }
-                                current_str.push('$');
-                            }
-                        }
-                    } else {
-                        if seg_start.is_none() {
-                            seg_start = Some(tok.span.start + 1 + idx as u32);
-                        }
-                        current_str.push(c);
-                    }
-                }
-
-                if !current_str.is_empty() {
-                    let end_idx = tok.span.end - 1;
-                    let start_idx = seg_start.unwrap_or(end_idx);
-                    exprs.push(Expr::StringLiteral(
-                        format!("\"{}\"", current_str),
-                        pace_span::Span::new(tok.span.file_id, start_idx, end_idx),
-                    ));
-                }
-
-                Ok(Expr::InterpolatedString(exprs, tok.span))
+                self.parse_string_literal_or_interpolated(val, tok.span)
             }
             TokenKind::Ident(name) => {
                 let ident = Ident {
@@ -782,6 +645,12 @@ impl<'a> Parser<'a> {
                     let sp = *span;
                     self.advance();
                     return Ok(Pattern::IntLiteral(v, sp));
+                }
+                TokenKind::RawString(val) => {
+                    let v = raw_string_to_escaped_literal(val);
+                    let sp = *span;
+                    self.advance();
+                    return Ok(Pattern::StringLiteral(v, sp));
                 }
                 TokenKind::String(val) => {
                     let v = val.to_string();
@@ -951,4 +820,210 @@ impl<'a> Parser<'a> {
             span: start_tok.span.merge(end_span),
         })
     }
+
+    fn parse_string_literal_or_interpolated(
+        &mut self,
+        val: &str,
+        span: pace_span::Span,
+    ) -> Result<Expr, Diagnostic> {
+        let inner = &val[1..val.len() - 1];
+        if !inner.contains('$') {
+            return Ok(Expr::StringLiteral(val.to_string(), span));
+        }
+
+        let mut exprs = Vec::new();
+        let mut chars = inner.char_indices().peekable();
+        let mut current_str = String::new();
+        let mut seg_start: Option<u32> = None;
+
+        while let Some((idx, c)) = chars.next() {
+            if c == '\\' {
+                if seg_start.is_none() {
+                    seg_start = Some(span.start + 1 + idx as u32);
+                }
+                if let Some(&(_, '$')) = chars.peek() {
+                    chars.next();
+                    current_str.push('$');
+                } else {
+                    current_str.push('\\');
+                    if let Some((_, next_c)) = chars.next() {
+                        current_str.push(next_c);
+                    }
+                }
+                continue;
+            }
+            if c == '$' {
+                if !current_str.is_empty() {
+                    let end_idx = span.start + 1 + idx as u32;
+                    let start_idx = seg_start.unwrap_or(end_idx);
+                    exprs.push(Expr::StringLiteral(
+                        format!("\"{}\"", current_str),
+                        pace_span::Span::new(span.file_id, start_idx, end_idx),
+                    ));
+                    current_str.clear();
+                    seg_start = None;
+                }
+
+                if let Some(&(_, '{')) = chars.peek() {
+                    chars.next(); // consume '{'
+                    let mut expr_str = String::new();
+                    let mut brace_count = 1;
+                    let mut in_nested_str = false;
+                    let mut escaped = false;
+                    for (_, inner_c) in chars.by_ref() {
+                        if in_nested_str {
+                            if escaped {
+                                escaped = false;
+                            } else if inner_c == '\\' {
+                                escaped = true;
+                            } else if inner_c == '"' {
+                                in_nested_str = false;
+                            }
+                            expr_str.push(inner_c);
+                            continue;
+                        }
+                        if inner_c == '"' {
+                            in_nested_str = true;
+                        } else if inner_c == '{' {
+                            brace_count += 1;
+                        } else if inner_c == '}' {
+                            brace_count -= 1;
+                            if brace_count == 0 {
+                                break;
+                            }
+                        }
+                        expr_str.push(inner_c);
+                    }
+
+                    let brace_pos = span.start as usize + 1 + idx + 1;
+                    let interp_span = pace_span::Span::new(
+                        span.file_id,
+                        span.start + 1 + idx as u32,
+                        (brace_pos + 1 + expr_str.len()).min(span.end as usize) as u32,
+                    );
+                    if brace_count != 0 {
+                        self.diagnostics.push(
+                            Diagnostic::error("Unterminated string interpolation '${...}'")
+                                .with_span(interp_span),
+                        );
+                        continue;
+                    }
+                    let sub_lexer = pace_lexer::Lexer::with_offset(
+                        &expr_str,
+                        self.lexer.file_id,
+                        brace_pos + 1, // Skip '{'
+                    );
+                    let mut sub_parser = crate::Parser::new(sub_lexer);
+                    let (decls, diags, _) = sub_parser.parse_program();
+                    let had_diags = !diags.is_empty();
+                    self.diagnostics.extend(diags);
+                    if decls.len() == 1
+                        && let pace_ast::Decl::Expr(e, _) = &decls[0]
+                    {
+                        exprs.push(e.clone());
+                    } else if !had_diags {
+                        let msg = if decls.is_empty() {
+                            "Empty string interpolation '${}'"
+                        } else {
+                            "Expected expression inside string interpolation '${...}'"
+                        };
+                        self.diagnostics
+                            .push(Diagnostic::error(msg).with_span(interp_span));
+                    }
+                } else {
+                    // Parse $var
+                    let mut var_str = String::new();
+                    while let Some(&(_, inner_c)) = chars.peek() {
+                        if inner_c.is_alphanumeric() || inner_c == '_' {
+                            var_str.push(inner_c);
+                            chars.next();
+                        } else {
+                            break;
+                        }
+                    }
+                    if !var_str.is_empty() {
+                        let start_pos = span.start + 1 + idx as u32 + 1;
+                        let end_pos = start_pos + var_str.len() as u32;
+                        exprs.push(Expr::Ident(
+                            Ident {
+                                name: pace_span::intern(&var_str),
+                                span: pace_span::Span::new(span.file_id, start_pos, end_pos),
+                            },
+                            None,
+                        ));
+                    } else {
+                        if seg_start.is_none() {
+                            seg_start = Some(span.start + 1 + idx as u32);
+                        }
+                        current_str.push('$');
+                    }
+                }
+            } else {
+                if seg_start.is_none() {
+                    seg_start = Some(span.start + 1 + idx as u32);
+                }
+                current_str.push(c);
+            }
+        }
+
+        if !current_str.is_empty() {
+            let end_idx = span.end - 1;
+            let start_idx = seg_start.unwrap_or(end_idx);
+            exprs.push(Expr::StringLiteral(
+                format!("\"{}\"", current_str),
+                pace_span::Span::new(span.file_id, start_idx, end_idx),
+            ));
+        }
+
+        Ok(Expr::InterpolatedString(exprs, span))
+    }
+}
+
+fn raw_string_to_escaped_literal(val: &str) -> String {
+    let inner = &val[2..val.len() - 1];
+    let mut out = String::with_capacity(inner.len() + 2);
+    out.push('"');
+    for ch in inner.chars() {
+        match ch {
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            _ => out.push(ch),
+        }
+    }
+    out.push('"');
+    out
+}
+
+fn multiline_string_to_escaped_inner(val: &str) -> String {
+    let mut inner = &val[3..val.len() - 3];
+    if let Some(rest) = inner.strip_prefix("\r\n") {
+        inner = rest;
+    } else if let Some(rest) = inner.strip_prefix('\n') {
+        inner = rest;
+    }
+    let mut out = String::with_capacity(inner.len());
+    let mut chars = inner.chars().peekable();
+    while let Some(ch) = chars.next() {
+        match ch {
+            '\\' => {
+                out.push('\\');
+                if let Some(next_ch) = chars.next() {
+                    out.push(next_ch);
+                }
+            }
+            '"' => out.push_str("\\\""),
+            '\r' => {
+                if chars.peek() != Some(&'\n') {
+                    out.push_str("\\r");
+                }
+            }
+            '\n' => out.push_str("\\n"),
+            '\t' => out.push_str("\\t"),
+            _ => out.push(ch),
+        }
+    }
+    out
 }

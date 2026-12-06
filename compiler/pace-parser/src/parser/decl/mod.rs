@@ -480,6 +480,19 @@ impl<'a> Parser<'a> {
             }
         } else if self.check(&TokenKind::LBrace) {
             self.parse_block()?
+        } else if self.check(&TokenKind::FatArrow) {
+            let arrow_tok = self.expect(TokenKind::FatArrow)?;
+            let expr = self.parse_expr()?;
+            let body_span = arrow_tok.span.merge(expr.span());
+            let stmt = if return_type.is_some() {
+                pace_ast::Stmt::Return(Some(expr), body_span)
+            } else {
+                pace_ast::Stmt::ExprStmt(expr, body_span)
+            };
+            pace_ast::Block {
+                statements: vec![stmt],
+                span: body_span,
+            }
         } else if allow_bodiless {
             let sig_end = return_type
                 .as_ref()

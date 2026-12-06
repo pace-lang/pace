@@ -1,0 +1,31 @@
+fn add(a: int, b: int) -> int => a + b
+
+struct BoxedNum {
+    val: int
+
+    fn doubled() -> int => self.val * 2
+}
+
+fn main() {
+    test("expression-body functions and methods", () => {
+        assertEq(add(10, 32), 42)
+        let b = BoxedNum(val: 21)
+        assertEq(b.doubled(), 42)
+    })
+
+    test("raw and multi-line strings", () => {
+        let raw = r"C:\new\path\$not_interp"
+        assertEq(raw.len(), 23)
+        assert(raw.contains("\\new\\"))
+        assert(raw.contains("\$not_interp"))
+
+        let name = "Pace"
+        let multi = """
+hello ${name}
+"quoted" line"""
+        assert(multi.contains("hello Pace\n"))
+        assert(multi.contains("\"quoted\" line"))
+    })
+
+    finishTests()
+}
