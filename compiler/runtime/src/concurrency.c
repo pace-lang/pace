@@ -12,14 +12,30 @@
 #pragma GCC diagnostic ignored "-Wdeprecated-declarations"
 #endif
 #include <ucontext.h>
+#include <sys/mman.h>
 #include <time.h>
 #include <unistd.h>
+
+#ifndef MAP_ANONYMOUS
+#define MAP_ANONYMOUS MAP_ANON
+#endif
 
 #define PACE_THREAD_LOCAL __thread
 
 static pthread_mutex_t all_fibers_mutex = PTHREAD_MUTEX_INITIALIZER;
 static pthread_mutex_t sched_mutex = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t sched_cond = PTHREAD_COND_INITIALIZER;
+#ifndef __APPLE__
+static pthread_once_t sched_cond_once = PTHREAD_ONCE_INIT;
+
+static void init_sched_cond(void) {
+    pthread_condattr_t attr;
+    pthread_condattr_init(&attr);
+    pthread_condattr_setclock(&attr, CLOCK_MONOTONIC);
+    pthread_cond_init(&sched_cond, &attr);
+    pthread_condattr_destroy(&attr);
+}
+#endif
 
 static inline void lock_all_fibers(void) {
     pthread_mutex_lock(&all_fibers_mutex);
@@ -36,6 +52,9 @@ static long long current_time_ms(void) {
 }
 
 static void platform_wait_cond(volatile int* done_flag, long long timeout_ms) {
+#ifndef __APPLE__
+    pthread_once(&sched_cond_once, init_sched_cond);
+#endif
     pthread_mutex_lock(&sched_mutex);
     if (!done_flag || !*done_flag) {
         if (timeout_ms < 0) {
@@ -47,8 +66,14 @@ static void platform_wait_cond(volatile int* done_flag, long long timeout_ms) {
                 pthread_cond_wait(&sched_cond, &sched_mutex);
             }
         } else if (timeout_ms > 0) {
+#ifdef __APPLE__
+            struct timespec rel;
+            rel.tv_sec = timeout_ms / 1000;
+            rel.tv_nsec = (timeout_ms % 1000) * 1000000L;
+            pthread_cond_timedwait_relative_np(&sched_cond, &sched_mutex, &rel);
+#else
             struct timespec ts;
-            clock_gettime(CLOCK_REALTIME, &ts);
+            clock_gettime(CLOCK_MONOTONIC, &ts);
             ts.tv_sec += timeout_ms / 1000;
             ts.tv_nsec += (timeout_ms % 1000) * 1000000L;
             if (ts.tv_nsec >= 1000000000L) {
@@ -56,12 +81,16 @@ static void platform_wait_cond(volatile int* done_flag, long long timeout_ms) {
                 ts.tv_nsec -= 1000000000L;
             }
             pthread_cond_timedwait(&sched_cond, &sched_mutex, &ts);
+#endif
         }
     }
     pthread_mutex_unlock(&sched_mutex);
 }
 
 static inline void platform_notify_done(volatile int* done_flag) {
+#ifndef __APPLE__
+    pthread_once(&sched_cond_once, init_sched_cond);
+#endif
     pthread_mutex_lock(&sched_mutex);
     *done_flag = 1;
     pthread_cond_broadcast(&sched_cond);
@@ -133,12 +162,18 @@ static inline void platform_notify_done(volatile int* done_flag) {
     LeaveCriticalSection(&sched_cs);
 }
 
+void pace_actor_deinit_mailbox(void* actor_ptr) {
+    (void)actor_ptr;
+}
+
 #endif // _WIN32
 
 typedef struct PaceFiber {
 #ifndef _WIN32
     ucontext_t* ctx;
     void* stack;
+    void* stack_base;
+    size_t stack_alloc_size;
 #else
     LPVOID win_fiber;
     void (*func)(void*);
@@ -162,6 +197,7 @@ typedef struct SleepEntry {
 
 static PaceFiber* all_fibers_head = NULL;
 static PACE_THREAD_LOCAL PaceFiber* current_fiber = NULL;
+static PACE_THREAD_LOCAL int in_actor_worker = 0;
 static PaceFiber* ready_queue_head = NULL;
 static PaceFiber* ready_queue_tail = NULL;
 static SleepEntry* sleep_queue = NULL;
@@ -215,37 +251,70 @@ static void register_fiber(PaceFiber* fiber) {
 typedef struct PooledFiberCtx {
     ucontext_t* ctx;
     void* stack;
+    void* stack_base;
+    size_t stack_alloc_size;
 } PooledFiberCtx;
 
 static PooledFiberCtx fiber_ctx_pool[FIBER_POOL_MAX];
 static size_t fiber_ctx_pool_len = 0;
+
+static void alloc_guarded_fiber_stack(void** out_stack, void** out_base, size_t* out_alloc_size) {
+    long pg = sysconf(_SC_PAGESIZE);
+    size_t page_size = (pg > 0) ? (size_t)pg : 4096;
+    size_t total_size = page_size + FIBER_STACK_SIZE;
+    void* base = mmap(NULL, total_size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (base == MAP_FAILED) {
+        fprintf(stderr, "Fatal error: mmap failed for fiber stack\n");
+        abort();
+    }
+    if (mprotect(base, page_size, PROT_NONE) != 0) {
+        munmap(base, total_size);
+        fprintf(stderr, "Fatal error: mprotect guard page failed\n");
+        abort();
+    }
+    *out_base = base;
+    *out_alloc_size = total_size;
+    *out_stack = (char*)base + page_size;
+}
+
+static void free_guarded_fiber_stack(void* base, size_t alloc_size) {
+    if (base && alloc_size > 0) {
+        munmap(base, alloc_size);
+    }
+}
 
 static void acquire_fiber_ctx(PaceFiber* fiber) {
     if (fiber_ctx_pool_len > 0) {
         PooledFiberCtx pooled = fiber_ctx_pool[--fiber_ctx_pool_len];
         fiber->ctx = pooled.ctx;
         fiber->stack = pooled.stack;
+        fiber->stack_base = pooled.stack_base;
+        fiber->stack_alloc_size = pooled.stack_alloc_size;
     } else {
         fiber->ctx = (ucontext_t*)pace_xmalloc(sizeof(ucontext_t));
-        fiber->stack = pace_xmalloc(FIBER_STACK_SIZE);
+        alloc_guarded_fiber_stack(&fiber->stack, &fiber->stack_base, &fiber->stack_alloc_size);
     }
 }
 
 static void reclaim_fiber_ctx(PaceFiber* fiber) {
-    if (!fiber->ctx && !fiber->stack) return;
-    if (fiber->ctx && fiber->stack && fiber_ctx_pool_len < FIBER_POOL_MAX) {
+    if (!fiber->ctx && !fiber->stack && !fiber->stack_base) return;
+    if (fiber->ctx && fiber->stack && fiber->stack_base && fiber_ctx_pool_len < FIBER_POOL_MAX) {
         fiber_ctx_pool[fiber_ctx_pool_len++] = (PooledFiberCtx){
             .ctx = fiber->ctx,
             .stack = fiber->stack,
+            .stack_base = fiber->stack_base,
+            .stack_alloc_size = fiber->stack_alloc_size,
         };
         fiber->ctx = NULL;
         fiber->stack = NULL;
+        fiber->stack_base = NULL;
+        fiber->stack_alloc_size = 0;
         return;
     }
-    if (fiber->stack) {
-        mi_free(fiber->stack);
-        fiber->stack = NULL;
-    }
+    free_guarded_fiber_stack(fiber->stack_base, fiber->stack_alloc_size);
+    fiber->stack_base = NULL;
+    fiber->stack_alloc_size = 0;
+    fiber->stack = NULL;
     if (fiber->ctx) {
         mi_free(fiber->ctx);
         fiber->ctx = NULL;
@@ -255,7 +324,7 @@ static void reclaim_fiber_ctx(PaceFiber* fiber) {
 static void drain_fiber_ctx_pool(void) {
     while (fiber_ctx_pool_len > 0) {
         PooledFiberCtx pooled = fiber_ctx_pool[--fiber_ctx_pool_len];
-        mi_free(pooled.stack);
+        free_guarded_fiber_stack(pooled.stack_base, pooled.stack_alloc_size);
         mi_free(pooled.ctx);
     }
 }
@@ -419,6 +488,13 @@ void* pace_await_fiber(void* fiber_ptr) {
     }
 
     if (!target->is_done) {
+        if (in_actor_worker) {
+            while (!target->is_done) {
+                platform_wait_cond(&target->is_done, -1);
+            }
+            target->awaited = 1;
+            return target->result;
+        }
         if (platform_can_yield_current()) {
             current_fiber->waiting_on = target;
             platform_yield_to_main();
@@ -595,6 +671,7 @@ static int pool_shutdown = 0;
 
 static void* worker_thread_main(void* arg) {
     (void)arg;
+    in_actor_worker = 1;
     while (1) {
         pthread_mutex_lock(&queue_mutex);
         while (!task_queue_head && !pool_shutdown) {
@@ -711,10 +788,28 @@ void* pace_send_actor_message(void* actor_ptr, void (*func)(void*), void* arg) {
     PaceFiber* future = alloc_fiber_base();
     future->ctx = NULL;
     future->stack = NULL;
+    future->stack_base = NULL;
+    future->stack_alloc_size = 0;
     register_fiber(future);
 
     pace_enqueue_actor_msg(actor, func, arg, future);
     return future;
+}
+
+void pace_actor_deinit_mailbox(void* actor_ptr) {
+    struct PaceActorBase* actor = (struct PaceActorBase*)actor_ptr;
+    if (!actor) return;
+    pthread_mutex_lock(&actor->mailbox_mutex);
+    struct PaceActorMessage* msg = actor->mailbox_head;
+    actor->mailbox_head = NULL;
+    actor->mailbox_tail = NULL;
+    pthread_mutex_unlock(&actor->mailbox_mutex);
+    while (msg) {
+        struct PaceActorMessage* next = msg->next;
+        mi_free(msg);
+        msg = next;
+    }
+    pthread_mutex_destroy(&actor->mailbox_mutex);
 }
 
 void pace_send_actor_message_detached(void* actor_ptr, void (*func)(void*), void* arg) {
@@ -814,6 +909,10 @@ void pace_thread_pool_shutdown(void) {
     cleanup_all_fibers();
 }
 
+void pace_actor_deinit_mailbox(void* actor_ptr) {
+    (void)actor_ptr;
+}
+
 #endif // _WIN32
 
 void pace_fiber_yield_ms(int64_t ms) {
@@ -832,7 +931,7 @@ void pace_fiber_yield_ms(int64_t ms) {
 }
 
 int pace_in_fiber(void) {
-    return current_fiber != NULL ? 1 : 0;
+    return (!in_actor_worker && platform_can_yield_current()) ? 1 : 0;
 }
 
 #ifdef __APPLE__

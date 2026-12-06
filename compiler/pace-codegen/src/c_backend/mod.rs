@@ -610,6 +610,10 @@ impl CGenerator {
                         .push_str(&format!("    pace_release(self->{});\n", fname));
                 }
             }
+            if program.actor_defs.contains(id) {
+                self.output
+                    .push_str("    pace_actor_deinit_mailbox((void*)self);\n");
+            }
             self.output.push_str("}\n\n");
         }
 

@@ -529,8 +529,8 @@ mod tests {
         assert!(code.contains("void* async_struct(void);"));
         assert!(code.contains("pace_fiber_set_current_result(memcpy(pace_alloc(sizeof(double), NULL), &_0, sizeof(double)));"));
         assert!(code.contains("pace_fiber_set_current_result(pace_struct_0_box_alloc(_0));"));
-        assert!(code.contains("_1 = *(double*)__aw; pace_release(__aw);"));
-        assert!(code.contains("_2 = *(struct pace_0*)__aw; pace_release(__aw);"));
+        assert!(code.contains("_1 = *(double*)__aw; }"));
+        assert!(code.contains("_2 = *(struct pace_0*)__aw; }"));
     }
 
     #[test]

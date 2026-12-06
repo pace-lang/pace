@@ -143,10 +143,42 @@ impl CGenerator {
                                 self.output.push_str(&format!("    pace_fiber_set_current_result({});\n", boxed));
                             }
                         }
+                        if func.is_async {
+                            if direct_actor_self {
+                                let p0 = func.params[0].0;
+                                self.output.push_str(&format!("    pace_release((void*)_{});\n", p0));
+                            } else {
+                                for param in func.params.iter() {
+                                    let ty = &func.body.locals[param.0 as usize];
+                                    if Self::is_class_deinit_release_ty(ty) {
+                                        self.output.push_str(&format!("    pace_release((void*)_{});\n", param.0));
+                                    }
+                                }
+                                if func.env_layout.is_some() {
+                                    self.output.push_str("    pace_release(__env);\n");
+                                }
+                            }
+                        }
                         self.output.push_str("    return;\n");
                     } else {
                         if self.emit_c_type(&func.return_type) == "void" {
-                            self.output.push_str("    return;\n");
+                            if func.is_async {
+                            if direct_actor_self {
+                                let p0 = func.params[0].0;
+                                self.output.push_str(&format!("    pace_release((void*)_{});\n", p0));
+                            } else {
+                                for param in func.params.iter() {
+                                    let ty = &func.body.locals[param.0 as usize];
+                                    if Self::is_class_deinit_release_ty(ty) {
+                                        self.output.push_str(&format!("    pace_release((void*)_{});\n", param.0));
+                                    }
+                                }
+                                if func.env_layout.is_some() {
+                                    self.output.push_str("    pace_release(__env);\n");
+                                }
+                            }
+                        }
+                        self.output.push_str("    return;\n");
                         } else if let Some(opt_name) = Self::is_primitive_opt(&func.return_type) {
                             let loc_ty = &func.body.locals[local.0 as usize];
                             if matches!(loc_ty, Ty::Optional(inner) if **inner == Ty::Void) {
@@ -186,6 +218,22 @@ impl CGenerator {
                 }
                 None => {
                     if func.is_async {
+                        if func.is_async {
+                            if direct_actor_self {
+                                let p0 = func.params[0].0;
+                                self.output.push_str(&format!("    pace_release((void*)_{});\n", p0));
+                            } else {
+                                for param in func.params.iter() {
+                                    let ty = &func.body.locals[param.0 as usize];
+                                    if Self::is_class_deinit_release_ty(ty) {
+                                        self.output.push_str(&format!("    pace_release((void*)_{});\n", param.0));
+                                    }
+                                }
+                                if func.env_layout.is_some() {
+                                    self.output.push_str("    pace_release(__env);\n");
+                                }
+                            }
+                        }
                         self.output.push_str("    return;\n");
                     } else if ret_ty_str != "void" {
                         self.output.push_str("    return 0;\n");
@@ -226,14 +274,21 @@ impl CGenerator {
             }
 
             let env_arg = if direct_actor_self {
-                format!("(void*)_{}", actor_param.unwrap())
+                let p0 = actor_param.unwrap();
+                self.output.push_str(&format!("    pace_retain((void*)_{});\n", p0));
+                format!("(void*)_{}", p0)
             } else {
                 self.output.push_str(&format!("    struct __AsyncEnv_{}* __async_env = (struct __AsyncEnv_{}*)malloc(sizeof(struct __AsyncEnv_{}));\n", c_name, c_name, c_name));
                 for param in func.params.iter() {
+                    let ty = &func.body.locals[param.0 as usize];
                     self.output.push_str(&format!("    __async_env->_{} = _{};\n", param.0, param.0));
+                    if Self::is_class_deinit_release_ty(ty) {
+                        self.output.push_str(&format!("    pace_retain((void*)__async_env->_{});\n", param.0));
+                    }
                 }
                 if func.env_layout.is_some() {
                     self.output.push_str("    __async_env->__env = __env;\n");
+                    self.output.push_str("    pace_retain(__async_env->__env);\n");
                 }
                 "__async_env".to_string()
             };
@@ -385,6 +440,11 @@ impl CGenerator {
                                 write!(&mut self.output, " = ({})", c_dest_ty).unwrap();
                                 self.generate_rvalue(rval, locals, None);
                                 self.output.push_str(";\n");
+                                if Self::is_class_deinit_release_ty(dest_ty) {
+                                    self.output.push_str("    pace_retain((void*)");
+                                    self.generate_lvalue(lval, locals);
+                                    self.output.push_str(");\n");
+                                }
                             } else if Self::is_boxed_collection_ty(dest_ty)
                                 || Self::is_primitive_opt(dest_ty).is_some()
                                 || matches!(dest_ty, Ty::Float | Ty::Result(_, _))
@@ -393,7 +453,7 @@ impl CGenerator {
                                 self.generate_rvalue(rval, locals, None);
                                 self.output.push_str("; ");
                                 self.generate_lvalue(lval, locals);
-                                writeln!(&mut self.output, " = *({}*)__aw; pace_release(__aw); }}", c_dest_ty).unwrap();
+                                writeln!(&mut self.output, " = *({}*)__aw; }}", c_dest_ty).unwrap();
                             } else {
                                 self.generate_lvalue(lval, locals);
                                 write!(&mut self.output, " = ({})(intptr_t)", c_dest_ty).unwrap();
