@@ -1,3 +1,4 @@
+pub mod arc_peephole;
 pub mod branch_simp;
 pub mod constant_fold;
 pub mod copy_prop;
@@ -9,6 +10,7 @@ pub mod licm;
 pub mod tco;
 pub mod tree_shake;
 
+pub use arc_peephole::ArcPeephole;
 pub use branch_simp::BranchSimplifier;
 pub use constant_fold::ConstantFolder;
 pub use copy_prop::CopyPropagator;
@@ -32,6 +34,7 @@ pub fn optimize_program(program: &mut crate::mir::MirProgram) {
     let branch_simp = BranchSimplifier::new();
     let licm = LicmOptimizer::new();
     let escape = EscapeAnalyzer::new();
+    let arc_peephole = ArcPeephole::new();
     let dse = DseOptimizer::new();
     let dce = DceOptimizer::new();
 
@@ -53,6 +56,7 @@ pub fn optimize_program(program: &mut crate::mir::MirProgram) {
 
         changed |= licm.optimize_program(program);
         changed |= escape.optimize_program(program);
+        changed |= arc_peephole.optimize_program(program);
         changed |= dse.optimize_program(program);
         changed |= dce.optimize_program(program);
 
