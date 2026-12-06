@@ -276,7 +276,9 @@ impl TypeChecker {
                 "reversed" => Ok(Ty::Function(vec![], Box::new(Ty::List(elem.clone())))),
                 "reverse" => Ok(Ty::Function(vec![], Box::new(Ty::Void))),
                 "sort" => {
-                    if matches!(elem.as_ref(), Ty::Int | Ty::Float | Ty::String) {
+                    if matches!(elem.as_ref(), Ty::Int | Ty::Float | Ty::String)
+                        || matches!(elem.as_ref(), Ty::Optional(inner) if matches!(**inner, Ty::Int | Ty::Float))
+                    {
                         Ok(Ty::Function(vec![], Box::new(Ty::Void)))
                     } else {
                         Err(format!(

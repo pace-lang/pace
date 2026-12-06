@@ -102,7 +102,8 @@ impl TypeChecker {
                 | Ty::Set(_)
                 | Ty::StringBuilder
                 | Ty::Closure(_, _)
-        ) {
+        ) || matches!(ty, Ty::Optional(inner) if matches!(**inner, Ty::Int | Ty::Float | Ty::Bool))
+        {
             Ok(())
         } else {
             Err(format!(

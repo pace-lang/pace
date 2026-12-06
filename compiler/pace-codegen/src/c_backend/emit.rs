@@ -421,13 +421,54 @@ impl CGenerator {
                                 continue;
                             }
                         }
+                        let resolved_lval_ty = self.resolve_lvalue_ty(lval, locals);
+                        if let Some(ref dest_ty) = resolved_lval_ty
+                            && let Some(opt_name) = Self::is_primitive_opt(dest_ty)
+                        {
+                            let found_helper = match opt_name {
+                                "PaceOptFloat" => "pace_opt_float_from_found",
+                                "PaceOptBool" => "pace_opt_bool_from_found",
+                                _ => "pace_opt_int_from_found",
+                            };
+                            if let Rvalue::MapGet(map_local, key_local) = rval {
+                                let is_boxed_elem = matches!(&locals[map_local.0 as usize], Ty::Map(_, e) if Self::is_primitive_opt(e).is_some());
+                                if !is_boxed_elem {
+                                    let key_suffix = match &locals[key_local.0 as usize] {
+                                        Ty::String => "str",
+                                        Ty::Float => "float",
+                                        _ => "int",
+                                    };
+                                    write!(&mut self.output, "    {{ int __found = 0; void* __p = pace_map_get_{}(_{}, _{}, &__found); ", key_suffix, map_local.0, key_local.0).unwrap();
+                                    self.generate_lvalue(lval, locals);
+                                    writeln!(&mut self.output, " = {}(__p, __found); }}", found_helper).unwrap();
+                                    continue;
+                                }
+                            } else if let Rvalue::BuiltinCall(name, args) = rval
+                                && (name == "pace_list_pop" || name == "pace_list_remove_at")
+                                && let Some(list_local) = args.first()
+                            {
+                                let is_boxed_elem = matches!(&locals[list_local.0 as usize], Ty::List(e) if Self::is_primitive_opt(e).is_some());
+                                if !is_boxed_elem {
+                                    if name == "pace_list_pop" {
+                                        write!(&mut self.output, "    {{ int __has = pace_list_len(_{}) > 0; void* __p = __has ? pace_list_pop(_{}) : NULL; ", list_local.0, list_local.0).unwrap();
+                                        self.generate_lvalue(lval, locals);
+                                        writeln!(&mut self.output, " = {}(__p, __has); }}", found_helper).unwrap();
+                                    } else {
+                                        self.generate_lvalue(lval, locals);
+                                        write!(&mut self.output, " = {}(", found_helper).unwrap();
+                                        self.generate_rvalue(rval, locals, None);
+                                        self.output.push_str(", 1);\n");
+                                    }
+                                    continue;
+                                }
+                            }
+                        }
                         self.generate_lvalue(lval, locals);
                         self.output.push_str(" = ");
-                        if let Lvalue::Local(local) = lval {
-                            let dest_ty = &locals[local.0 as usize];
+                        if let Some(ref dest_ty) = resolved_lval_ty {
                             if let Some(opt_name) = Self::is_primitive_opt(dest_ty) {
                                 if matches!(rval, Rvalue::ListGet(_, _) | Rvalue::MapGet(_, _))
-                                    || matches!(rval, Rvalue::BuiltinCall(name, _) if name == "pace_list_pop" || name == "pace_list_remove_at" || name.starts_with("pace_map_remove_"))
+                                    || matches!(rval, Rvalue::BuiltinCall(name, _) if name == "pace_list_pop" || name == "pace_list_remove_at" || name.starts_with("pace_map_remove_") || name == "pace_map_bucket_key" || name == "pace_map_bucket_val")
                                 {
                                     let is_boxed_elem = match rval {
                                         Rvalue::ListGet(coll, _)
@@ -437,9 +478,19 @@ impl CGenerator {
                                             }
                                             _ => false,
                                         },
-                                        Rvalue::BuiltinCall(_, args) => {
+                                        Rvalue::BuiltinCall(name, args) => {
                                             args.first().is_some_and(|coll| {
-                                                matches!(&locals[coll.0 as usize], Ty::List(e) | Ty::Map(_, e) if Self::is_primitive_opt(e).is_some())
+                                                match &locals[coll.0 as usize] {
+                                                    Ty::List(e) => Self::is_primitive_opt(e).is_some(),
+                                                    Ty::Map(k, v) => {
+                                                        if name == "pace_map_bucket_key" {
+                                                            Self::is_primitive_opt(k).is_some()
+                                                        } else {
+                                                            Self::is_primitive_opt(v).is_some()
+                                                        }
+                                                    }
+                                                    _ => false,
+                                                }
                                             })
                                         }
                                         _ => false,
@@ -577,12 +628,8 @@ impl CGenerator {
                         }
                     }
 
-                    let dest_ty = if let Lvalue::Local(l) = lval {
-                        Some(&locals[l.0 as usize])
-                    } else {
-                        None
-                    };
-                    self.generate_rvalue(rval, locals, dest_ty);
+                    let dest_ty = self.resolve_lvalue_ty(lval, locals);
+                    self.generate_rvalue(rval, locals, dest_ty.as_ref());
                     self.output.push_str(";\n");
                     if has_opt_buf {
                         if let Rvalue::BuiltinCall(name, args) = rval
@@ -627,6 +674,25 @@ impl CGenerator {
                     writeln!(&mut self.output, "    *({}*)_{} = _{};", c_ty, cell.0, val.0).unwrap();
                 }
             }
+        }
+    }
+
+    fn resolve_lvalue_ty(&self, lval: &Lvalue, locals: &[Ty]) -> Option<Ty> {
+        match lval {
+            Lvalue::Local(local) => Some(locals[local.0 as usize].clone()),
+            Lvalue::FieldAccess(obj, field) => {
+                let fields = match &locals[obj.0 as usize] {
+                    Ty::Struct(id) => self.struct_defs.get(id),
+                    Ty::Class(id) | Ty::Actor(id) => self.class_defs.get(id),
+                    _ => None,
+                };
+                fields.and_then(|fs| {
+                    fs.iter()
+                        .find(|f| &f.name == field)
+                        .map(|f| f.ty.clone())
+                })
+            }
+            Lvalue::EnumFieldAccess(_, _, _) => None,
         }
     }
 
@@ -900,7 +966,22 @@ impl CGenerator {
                 self.output.push(')');
             }
             Rvalue::BuiltinCall(name, args) => {
-                if name == "pace_await_fiber" {
+                if matches!(
+                    name.as_str(),
+                    "pace_list_contains_opt_int"
+                        | "pace_list_contains_opt_float"
+                        | "pace_list_index_of_opt_int"
+                        | "pace_list_index_of_opt_float"
+                ) && args.len() == 2
+                {
+                    write!(
+                        &mut self.output,
+                        "{}(_{}, _{}.has_value, _{}.value)",
+                        name, args[0].0, args[1].0, args[1].0
+                    )
+                    .unwrap();
+                    return;
+                } else if name == "pace_await_fiber" {
                     write!(&mut self.output, "pace_await_fiber((void*)_{})", args[0].0).unwrap();
                     return;
                 } else if name == "sleep" {

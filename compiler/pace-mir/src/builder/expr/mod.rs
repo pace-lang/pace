@@ -1119,6 +1119,19 @@ impl<'a> MirBuilder<'a> {
                 let rval = self.build_expr(value);
                 self.current_expected_ty = prev;
                 let rval = self.coerce_if_any(rval, &lval_ty);
+                let rval = if matches!(&lvalue, Lvalue::FieldAccess(_, _))
+                    && matches!(&lval_ty, Ty::Optional(_))
+                    && self.locals[rval.0 as usize] != lval_ty
+                {
+                    let boxed = self.new_local(lval_ty.clone());
+                    self.push_stmt(Statement::Assign(
+                        Lvalue::Local(boxed),
+                        Rvalue::Use(rval),
+                    ));
+                    boxed
+                } else {
+                    rval
+                };
                 let retain_field_store = matches!(
                     &lvalue,
                     Lvalue::FieldAccess(obj, _)

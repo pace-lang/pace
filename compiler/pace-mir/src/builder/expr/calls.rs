@@ -384,22 +384,31 @@ impl<'a> MirBuilder<'a> {
                                 self.current_expected_ty = Some(*elem_ty.clone());
                                 let val_local = self.build_expr(&args[0].expr);
                                 self.current_expected_ty = prev;
-                                let suffix = if matches!(**elem_ty, Ty::String) {
-                                    "str"
-                                } else if matches!(**elem_ty, Ty::Float) {
-                                    "float"
-                                } else if matches!(
-                                    **elem_ty,
-                                    Ty::Class(_)
-                                        | Ty::List(_)
-                                        | Ty::Map(_, _)
-                                        | Ty::Set(_)
-                                        | Ty::StringBuilder
-                                        | Ty::Closure(_, _)
-                                ) {
-                                    "ptr"
+                                let is_prim_opt = matches!(
+                                    elem_ty.as_ref(),
+                                    Ty::Optional(inner) if matches!(**inner, Ty::Int | Ty::Float | Ty::Bool)
+                                );
+                                let val_local = if is_prim_opt {
+                                    self.coerce_to_ty(val_local, elem_ty)
                                 } else {
-                                    "int"
+                                    val_local
+                                };
+                                let suffix = match elem_ty.as_ref() {
+                                    Ty::String => "str",
+                                    Ty::Float => "float",
+                                    Ty::Optional(inner) if matches!(**inner, Ty::Int | Ty::Bool) => {
+                                        "opt_int"
+                                    }
+                                    Ty::Optional(inner) if matches!(**inner, Ty::Float) => {
+                                        "opt_float"
+                                    }
+                                    Ty::Class(_)
+                                    | Ty::List(_)
+                                    | Ty::Map(_, _)
+                                    | Ty::Set(_)
+                                    | Ty::StringBuilder
+                                    | Ty::Closure(_, _) => "ptr",
+                                    _ => "int",
                                 };
                                 let prefix = if member == "contains" { "pace_list_contains_" } else { "pace_list_index_of_" };
                                 let ret_ty = if member == "contains" { Ty::Bool } else { Ty::Int };
@@ -440,6 +449,12 @@ impl<'a> MirBuilder<'a> {
                                 let sort_fn = match elem_ty.as_ref() {
                                     Ty::Float => "pace_list_sort_float",
                                     Ty::String => "pace_list_sort_str",
+                                    Ty::Optional(inner) if matches!(**inner, Ty::Int | Ty::Bool) => {
+                                        "pace_list_sort_opt_int"
+                                    }
+                                    Ty::Optional(inner) if matches!(**inner, Ty::Float) => {
+                                        "pace_list_sort_opt_float"
+                                    }
                                     _ => "pace_list_sort_int",
                                 };
                                 let temp = self.new_local(Ty::Void);
@@ -454,10 +469,25 @@ impl<'a> MirBuilder<'a> {
                                 self.current_expected_ty = Some(*elem_ty.clone());
                                 let val_local = self.build_expr(&args[0].expr);
                                 self.current_expected_ty = prev;
+                                let is_prim_opt = matches!(
+                                    elem_ty.as_ref(),
+                                    Ty::Optional(inner) if matches!(**inner, Ty::Int | Ty::Float | Ty::Bool)
+                                );
+                                let val_local = if is_prim_opt {
+                                    self.coerce_to_ty(val_local, elem_ty)
+                                } else {
+                                    val_local
+                                };
                                 let idx_fn = match elem_ty.as_ref() {
                                     Ty::Int | Ty::Bool => "pace_list_index_of_int",
                                     Ty::Float => "pace_list_index_of_float",
                                     Ty::String => "pace_list_index_of_str",
+                                    Ty::Optional(inner) if matches!(**inner, Ty::Int | Ty::Bool) => {
+                                        "pace_list_index_of_opt_int"
+                                    }
+                                    Ty::Optional(inner) if matches!(**inner, Ty::Float) => {
+                                        "pace_list_index_of_opt_float"
+                                    }
                                     _ => "pace_list_index_of_ptr",
                                 };
                                 let idx_local = self.new_local(Ty::Int);

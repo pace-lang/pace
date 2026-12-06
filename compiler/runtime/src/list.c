@@ -193,6 +193,40 @@ int pace_list_contains_ptr(PaceList* list, void* val) {
     return pace_list_index_of_ptr(list, val) >= 0;
 }
 
+int64_t pace_list_index_of_opt_int(PaceList* list, int has_val, int64_t val) {
+    if (!list) return -1;
+    for (size_t i = 0; i < list->length; i++) {
+        void* elem = list->data[i];
+        if (!has_val) {
+            if (!elem) return (int64_t)i;
+        } else if (elem && *(int64_t*)elem == val) {
+            return (int64_t)i;
+        }
+    }
+    return -1;
+}
+
+int64_t pace_list_index_of_opt_float(PaceList* list, int has_val, double val) {
+    if (!list) return -1;
+    for (size_t i = 0; i < list->length; i++) {
+        void* elem = list->data[i];
+        if (!has_val) {
+            if (!elem) return (int64_t)i;
+        } else if (elem && *(double*)elem == val) {
+            return (int64_t)i;
+        }
+    }
+    return -1;
+}
+
+int pace_list_contains_opt_int(PaceList* list, int has_val, int64_t val) {
+    return pace_list_index_of_opt_int(list, has_val, val) >= 0;
+}
+
+int pace_list_contains_opt_float(PaceList* list, int has_val, double val) {
+    return pace_list_index_of_opt_float(list, has_val, val) >= 0;
+}
+
 PaceList* pace_list_slice(PaceList* list, int64_t start, int64_t end) {
     if (!list) return pace_list_new(4, NULL);
     int64_t len = (int64_t)list->length;
@@ -293,5 +327,33 @@ void pace_list_sort_float(PaceList* list) {
 void pace_list_sort_str(PaceList* list) {
     if (!list || list->length <= 1) return;
     qsort(list->data, list->length, sizeof(void*), pace_cmp_str);
+}
+
+static int pace_cmp_opt_int(const void* a, const void* b) {
+    const int64_t* pa = (const int64_t*)(*(void* const*)a);
+    const int64_t* pb = (const int64_t*)(*(void* const*)b);
+    if (!pa && !pb) return 0;
+    if (!pa) return -1;
+    if (!pb) return 1;
+    return (*pa > *pb) - (*pa < *pb);
+}
+
+static int pace_cmp_opt_float(const void* a, const void* b) {
+    const double* pa = (const double*)(*(void* const*)a);
+    const double* pb = (const double*)(*(void* const*)b);
+    if (!pa && !pb) return 0;
+    if (!pa) return -1;
+    if (!pb) return 1;
+    return (*pa > *pb) - (*pa < *pb);
+}
+
+void pace_list_sort_opt_int(PaceList* list) {
+    if (!list || list->length <= 1) return;
+    qsort(list->data, list->length, sizeof(void*), pace_cmp_opt_int);
+}
+
+void pace_list_sort_opt_float(PaceList* list) {
+    if (!list || list->length <= 1) return;
+    qsort(list->data, list->length, sizeof(void*), pace_cmp_opt_float);
 }
 

@@ -12,6 +12,7 @@ pub struct CGenerator {
         Vec<(String, Option<Vec<(String, pace_ty::Ty)>>)>,
     >,
     class_defs: std::collections::HashMap<pace_hir::HirId, Vec<pace_ty::ResolvedField>>,
+    struct_defs: std::collections::HashMap<pace_hir::HirId, Vec<pace_ty::ResolvedField>>,
     closure_env_deinits: std::collections::HashSet<String>,
     string_pool: std::collections::HashMap<String, usize>,
     extern_fns: std::collections::HashMap<String, pace_mir::MirExternFunction>,
@@ -29,6 +30,7 @@ impl CGenerator {
             output: String::with_capacity(1024 * 1024),
             enum_defs: std::collections::HashMap::new(),
             class_defs: std::collections::HashMap::new(),
+            struct_defs: std::collections::HashMap::new(),
             closure_env_deinits: std::collections::HashSet::new(),
             string_pool: std::collections::HashMap::new(),
             extern_fns: std::collections::HashMap::new(),
@@ -224,12 +226,15 @@ impl CGenerator {
         self.output.push_str("typedef struct PaceOptFloat { int has_value; double value; } PaceOptFloat;\n");
         self.output.push_str("typedef struct PaceOptBool { int has_value; long long value; } PaceOptBool;\n");
         self.output.push_str("static inline PaceOptInt pace_opt_int_from_ptr(void* p) { return p ? (PaceOptInt){1, (long long)(intptr_t)p} : (PaceOptInt){0, 0}; }\n");
+        self.output.push_str("static inline PaceOptInt pace_opt_int_from_found(void* p, int found) { return found ? (PaceOptInt){1, (long long)(intptr_t)p} : (PaceOptInt){0, 0}; }\n");
         self.output.push_str("static inline PaceOptInt pace_opt_int_from_boxed_ptr(void* p) { return p ? (PaceOptInt){1, *(long long*)p} : (PaceOptInt){0, 0}; }\n");
         self.output.push_str("static inline PaceOptInt pace_opt_int_from_boxed_ptr_take(void* p) { PaceOptInt r = p ? (PaceOptInt){1, *(long long*)p} : (PaceOptInt){0, 0}; if (p) pace_release(p); return r; }\n");
         self.output.push_str("static inline PaceOptFloat pace_opt_float_from_ptr(void* p) { return p ? (PaceOptFloat){1, *(double*)p} : (PaceOptFloat){0, 0}; }\n");
         self.output.push_str("static inline PaceOptFloat pace_opt_float_from_unboxed_ptr(void* p) { return p ? (PaceOptFloat){1, pace_ptr_to_float(p)} : (PaceOptFloat){0, 0}; }\n");
+        self.output.push_str("static inline PaceOptFloat pace_opt_float_from_found(void* p, int found) { return found ? (PaceOptFloat){1, pace_ptr_to_float(p)} : (PaceOptFloat){0, 0}; }\n");
         self.output.push_str("static inline PaceOptFloat pace_opt_float_from_ptr_take(void* p) { PaceOptFloat r = p ? (PaceOptFloat){1, *(double*)p} : (PaceOptFloat){0, 0}; if (p) pace_release(p); return r; }\n");
         self.output.push_str("static inline PaceOptBool pace_opt_bool_from_ptr(void* p) { return p ? (PaceOptBool){1, (long long)(intptr_t)p} : (PaceOptBool){0, 0}; }\n");
+        self.output.push_str("static inline PaceOptBool pace_opt_bool_from_found(void* p, int found) { return found ? (PaceOptBool){1, (long long)(intptr_t)p} : (PaceOptBool){0, 0}; }\n");
         self.output.push_str("static inline PaceOptBool pace_opt_bool_from_boxed_ptr(void* p) { return p ? (PaceOptBool){1, *(long long*)p} : (PaceOptBool){0, 0}; }\n");
         self.output.push_str("static inline PaceOptBool pace_opt_bool_from_boxed_ptr_take(void* p) { PaceOptBool r = p ? (PaceOptBool){1, *(long long*)p} : (PaceOptBool){0, 0}; if (p) pace_release(p); return r; }\n");
         self.output.push_str("static inline double pace_unbox_float_take(void* p) { double v = *(double*)p; pace_release(p); return v; }\n");
@@ -264,6 +269,7 @@ impl CGenerator {
 
         self.enum_defs = program.enum_defs.clone();
         self.class_defs = program.class_defs.clone();
+        self.struct_defs = program.struct_defs.clone();
 
         for id in Self::toposort_value_types(program) {
             if let Some(fields) = program.struct_defs.get(&id) {

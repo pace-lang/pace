@@ -425,7 +425,8 @@ mod tests {
 
         assert!(code.contains("pace_map_new(16, 2, NULL)"));
         assert!(code.contains("pace_map_set_float(_0, _1, pace_float_to_ptr(_2))"));
-        assert!(code.contains("pace_opt_float_from_unboxed_ptr(pace_map_get_float(_0, _1, NULL))"));
+        assert!(code.contains("pace_map_get_float(_0, _1, &__found)"));
+        assert!(code.contains("pace_opt_float_from_found(__p, __found)"));
     }
 
     #[test]
@@ -649,7 +650,8 @@ mod tests {
         let mut generator = CGenerator::new();
         let code = generator.generate(&program);
 
-        assert!(code.contains("pace_opt_float_from_unboxed_ptr(pace_list_pop(_0))"));
+        assert!(code.contains("pace_list_len(_0) > 0"));
+        assert!(code.contains("pace_opt_float_from_found(__p, __has)"));
         assert!(code.contains("pace_ptr_to_float(pace_list_remove_at((void*)_0, _3))"));
     }
 
