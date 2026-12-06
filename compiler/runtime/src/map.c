@@ -85,7 +85,9 @@ static void pace_map_resize(PaceMap* map, size_t new_cap) {
 PaceMap* pace_map_new(size_t capacity, int key_is_string, void (*val_deinit)(void*)) {
     PaceMap* map = (PaceMap*)pace_alloc(sizeof(PaceMap), pace_map_deinit);
     size_t cap = 16;
-    while (cap < capacity) cap *= 2;
+    if ((int64_t)capacity > 16) {
+        while (cap < capacity) cap *= 2;
+    }
     map->entries = (PaceMapEntry*)mi_calloc(cap, sizeof(PaceMapEntry));
     if (!map->entries) {
         pace_panic("Fatal error: out of memory in pace_map_new");

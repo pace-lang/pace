@@ -190,6 +190,41 @@ impl<'a> MirBuilder<'a> {
                 if let Ty::Optional(inner_ty) = obj_ty {
                     return self.build_optional_method_call(obj_local, *inner_ty, member, args);
                 }
+            } else if let Expr::MemberAccess { object, member, .. } = callee
+                && member == "withCapacity"
+                && let Expr::Ident(obj_id, obj_name, _, _) = &**object
+                && (obj_name == "List" || obj_name == "Map")
+            {
+                let cap_local = self.build_expr(&args[0].expr);
+                if obj_name == "List" {
+                    let elem_ty = match self.local_types.get(obj_id) {
+                        Some(Ty::List(inner)) => *inner.clone(),
+                        _ => match &self.current_expected_ty {
+                            Some(Ty::List(inner)) => *inner.clone(),
+                            _ => Ty::Int,
+                        },
+                    };
+                    let temp = self.new_local(Ty::List(Box::new(elem_ty.clone())));
+                    self.push_stmt(Statement::Assign(
+                        Lvalue::Local(temp),
+                        Rvalue::ListNew(elem_ty, cap_local),
+                    ));
+                    return temp;
+                } else {
+                    let (k_ty, v_ty) = match self.local_types.get(obj_id) {
+                        Some(Ty::Map(k, v)) => (*k.clone(), *v.clone()),
+                        _ => match &self.current_expected_ty {
+                            Some(Ty::Map(k, v)) => (*k.clone(), *v.clone()),
+                            _ => (Ty::String, Ty::Int),
+                        },
+                    };
+                    let temp = self.new_local(Ty::Map(Box::new(k_ty.clone()), Box::new(v_ty.clone())));
+                    self.push_stmt(Statement::Assign(
+                        Lvalue::Local(temp),
+                        Rvalue::MapNewWithCap(k_ty, v_ty, cap_local),
+                    ));
+                    return temp;
+                }
             } else if let Expr::MemberAccess { object, member, .. } = callee {
                 let mut is_static_method = false;
                 if let Expr::Ident(id, name, generic_args, _) = &**object {

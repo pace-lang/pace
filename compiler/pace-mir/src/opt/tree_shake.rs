@@ -193,7 +193,7 @@ impl TreeShaker {
                         | Rvalue::BoxGet(_, ty) => {
                             Self::collect_ty_ids(ty, reachable_types, type_queue);
                         }
-                        Rvalue::MapNew(k, v) => {
+                        Rvalue::MapNew(k, v) | Rvalue::MapNewWithCap(k, v, _) => {
                             Self::collect_ty_ids(k, reachable_types, type_queue);
                             Self::collect_ty_ids(v, reachable_types, type_queue);
                         }

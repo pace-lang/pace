@@ -1402,6 +1402,23 @@ impl CGenerator {
                 let dtor = if is_ref { "(void (*)(void*))pace_release" } else { "NULL" };
                 write!(&mut self.output, "pace_map_new(16, {}, {})", key_kind, dtor).unwrap();
             }
+            Rvalue::MapNewWithCap(k_ty, v_ty, cap_local) => {
+                let key_kind = match k_ty {
+                    Ty::String => "1",
+                    Ty::Float => "2",
+                    _ => "0",
+                };
+                let is_ref = matches!(v_ty, Ty::Class(_) | Ty::String | Ty::List(_) | Ty::Map(_, _) | Ty::Set(_) | Ty::StringBuilder | Ty::Any | Ty::Closure(_, _))
+                    || Self::is_freshly_boxed_in_collection(v_ty)
+                    || matches!(v_ty, Ty::Optional(inner) if Self::is_boxed_collection_ty(inner));
+                let dtor = if is_ref { "(void (*)(void*))pace_release" } else { "NULL" };
+                write!(
+                    &mut self.output,
+                    "pace_map_new(_{}, {}, {})",
+                    cap_local.0, key_kind, dtor
+                )
+                .unwrap();
+            }
             Rvalue::SetNew(elem_ty) => {
                 let key_kind = match elem_ty {
                     Ty::String => "1",

@@ -61,6 +61,7 @@ pub enum Rvalue {
     ListGet(Local, Local),
     ListSet(Local, Local, Local),
     MapNew(pace_ty::Ty, pace_ty::Ty),
+    MapNewWithCap(pace_ty::Ty, pace_ty::Ty, Local),
     MapGet(Local, Local),
     MapSet(Local, Local, Local),
     SetNew(pace_ty::Ty),

@@ -248,4 +248,22 @@ fn main() {
     assert(!s1.isSupersetOf({2, 5}), "Set.isSupersetOf false")
     assert({1, 2}.isDisjointWith({3, 4}), "Set.isDisjointWith true")
     assert(!{1, 2}.isDisjointWith({2, 3}), "Set.isDisjointWith false")
+
+    // List.withCapacity & Map.withCapacity
+    let lf = List<float>.withCapacity(64)
+    lf.push(1.5)
+    lf.push(2.5)
+    assert(lf.len == 2 && lf[0] + lf[1] == 4.0, "List<float>.withCapacity")
+
+    let li: List<int> = List.withCapacity(-5)
+    li.push(7)
+    assert(li.len == 1 && li[0] == 7, "List.withCapacity negative clamped")
+
+    let mc = Map<string, int>.withCapacity(64)
+    mc["k"] = 42
+    assert(mc.len == 1 && (mc["k"] ?? 0) == 42, "Map<K, V>.withCapacity")
+
+    let mi: Map<int, string> = Map.withCapacity(-10)
+    mi[1] = "ok"
+    assert(mi.len == 1 && (mi[1] ?? "") == "ok", "Map.withCapacity negative clamped")
 }

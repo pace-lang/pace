@@ -172,6 +172,7 @@ impl CopyPropagator {
             | Rvalue::OptionIsSome(l)
             | Rvalue::UnaryOp(_, l)
             | Rvalue::ListNew(_, l)
+            | Rvalue::MapNewWithCap(_, _, l)
             | Rvalue::BoxNew(l)
             | Rvalue::BoxAny(l)
             | Rvalue::UnboxAny(l, _)

@@ -288,6 +288,7 @@ impl EscapeAnalyzer {
             | Rvalue::InstantiateEnum(_, _, args)
             | Rvalue::MakeClosure(_, args) => args.iter().any(|a| set.contains(a)),
             Rvalue::BoxNew(l)
+            | Rvalue::MapNewWithCap(_, _, l)
             | Rvalue::BoxGet(l, _)
             | Rvalue::BoxAny(l)
             | Rvalue::UnboxAny(l, _)

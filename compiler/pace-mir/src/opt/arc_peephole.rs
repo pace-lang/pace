@@ -78,7 +78,8 @@ impl ArcPeephole {
             | Rvalue::OptionIsSome(l)
             | Rvalue::BoxNew(l)
             | Rvalue::BoxGet(l, _)
-            | Rvalue::ListNew(_, l) => *l == target,
+            | Rvalue::ListNew(_, l)
+            | Rvalue::MapNewWithCap(_, _, l) => *l == target,
             Rvalue::BinaryOp(_, a, b)
             | Rvalue::ListGet(a, b)
             | Rvalue::MapGet(a, b) => *a == target || *b == target,

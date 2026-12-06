@@ -120,6 +120,50 @@ impl TypeChecker {
                     });
                 }
             } else if let Expr::MemberAccess { object, member, .. } = callee
+                && member == "withCapacity"
+                && let Expr::Ident(obj_id, obj_name, generic_args, _) = object.as_ref()
+                && (obj_name == "List" || obj_name == "Map")
+            {
+                if args.len() != 1 {
+                    return Err(format!(
+                        "{}.withCapacity() expects 1 argument (capacity: int), got {}",
+                        obj_name,
+                        args.len()
+                    ));
+                }
+                let cap_ty = self.check_expr(&args[0].expr)?;
+                if cap_ty != Ty::Int {
+                    return Err(format!(
+                        "{}.withCapacity() expects 'int' capacity, found '{}'",
+                        obj_name,
+                        self.display_ty(&cap_ty)
+                    ));
+                }
+                let col_ty = if obj_name == "List" {
+                    if let Some(gargs) = generic_args
+                        && gargs.len() == 1
+                    {
+                        Ty::List(Box::new(self.resolve_type(&gargs[0])?))
+                    } else if let Some(Ty::List(inner)) = &self.current_expected_ty {
+                        Ty::List(inner.clone())
+                    } else {
+                        return Err("List.withCapacity() requires a type parameter or expected List<T> type".to_string());
+                    }
+                } else if let Some(gargs) = generic_args
+                    && gargs.len() == 2
+                {
+                    let k = self.resolve_type(&gargs[0])?;
+                    let v = self.resolve_type(&gargs[1])?;
+                    self.validate_hashable_collection_key(&k, "Map")?;
+                    Ty::Map(Box::new(k), Box::new(v))
+                } else if let Some(Ty::Map(k, v)) = &self.current_expected_ty {
+                    Ty::Map(k.clone(), v.clone())
+                } else {
+                    return Err("Map.withCapacity() requires type parameters or expected Map<K, V> type".to_string());
+                };
+                self.local_types.insert(*obj_id, col_ty.clone());
+                return Ok(col_ty);
+            } else if let Expr::MemberAccess { object, member, .. } = callee
                 && (member == "map" || member == "reduce" || member == "flatMap" || member == "mapValues")
             {
                 let obj_ty = self.check_expr(object)?;
