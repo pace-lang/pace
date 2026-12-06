@@ -465,4 +465,67 @@ fn bits(a: int, b: int, nested: List<List<int>>) -> int {
             panic!("Expected InterpolatedString");
         }
     }
+
+    #[test]
+    fn test_trailing_commas_brace_errors_recovery_and_bodiless_fn() {
+        // 1. Trailing commas in ListLiteral, Call args, Closure params, import show/hide, and with
+        let good_src = r#"
+import std.io show println,
+import std.math hide sin, cos,
+trait A { fn a() }
+trait B { fn b() }
+class Box with A, B, {
+    fn a() {}
+    fn b() {}
+}
+fn main() {
+    let xs = [1, 2, 3,]
+    let f = (a: int, b: int,) => a + b
+    let res = f(1, 2,)
+    println(res,)
+}
+"#;
+        let mut p_good = Parser::new(Lexer::new(good_src, pace_span::FileId::DUMMY));
+        let (decls, diags, _) = p_good.parse_program();
+        assert!(diags.is_empty(), "Unexpected diags: {:?}", diags);
+        assert_eq!(decls.len(), 6);
+
+        // 2. Inner { ... } error surfaces real diagnostic instead of LBrace
+        let bad_map = "let m = { \"a\": }";
+        let mut p_map = Parser::new(Lexer::new(bad_map, pace_span::FileId::DUMMY));
+        let (_, map_diags, _) = p_map.parse_program();
+        assert!(!map_diags.is_empty());
+        assert!(
+            !map_diags[0].message.contains("LBrace"),
+            "Expected inner parse error, got: {:?}",
+            map_diags[0]
+        );
+
+        // 3. Bodiless non-trait fn must error
+        let bodiless_fn = "fn foo(x: int) -> int";
+        let mut p_fn = Parser::new(Lexer::new(bodiless_fn, pace_span::FileId::DUMMY));
+        let (_, fn_diags, _) = p_fn.parse_program();
+        assert!(!fn_diags.is_empty(), "Expected error on bodiless non-trait fn");
+
+        // 4. Recovery inside parse_block, type decls, and match
+        let recover_src = r#"
+struct S {
+    let bad =
+    let ok: int
+}
+fn test_rec(x: int) -> int {
+    let a =
+    let b = 10
+    let m = match x {
+        1 =>
+        2 => 20
+    }
+    return b
+}
+"#;
+        let mut p_rec = Parser::new(Lexer::new(recover_src, pace_span::FileId::DUMMY));
+        let (rec_decls, rec_diags, _) = p_rec.parse_program();
+        assert!(!rec_diags.is_empty());
+        assert_eq!(rec_decls.len(), 2, "Should recover both S and test_rec");
+    }
 }

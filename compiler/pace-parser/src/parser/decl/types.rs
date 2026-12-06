@@ -41,6 +41,7 @@ impl<'a> Parser<'a> {
         let mut methods = Vec::new();
 
         while !self.check(&TokenKind::RBrace) && self.current.is_some() {
+            let member_res: Result<(), Diagnostic> = (|| {
             let member_annotations = self.parse_annotations()?;
             let mut is_field_private = false;
             if self.check(&TokenKind::Private) {
@@ -192,7 +193,7 @@ impl<'a> Parser<'a> {
                             annotations: member_annotations,
                             span: init_span_start.merge(body.span),
                         });
-                        continue;
+                        return Ok(());
                     }
 
                     let field_name = Ident {
@@ -229,6 +230,12 @@ impl<'a> Parser<'a> {
             } else {
                 return Err(Diagnostic::error("Expected field or method in struct")
                     .with_span(self.current_span()));
+            }
+            Ok(())
+            })();
+            if let Err(diag) = member_res {
+                self.diagnostics.push(diag);
+                self.synchronize_in_type_body();
             }
         }
 
@@ -283,26 +290,33 @@ impl<'a> Parser<'a> {
         let mut methods = Vec::new();
 
         while !self.check(&TokenKind::RBrace) && self.current.is_some() {
-            let member_annotations = self.parse_annotations()?;
-            let mut is_field_private = false;
-            if self.check(&TokenKind::Private) {
-                self.advance();
-                is_field_private = true;
-            }
+            let member_res: Result<(), Diagnostic> = (|| {
+                let member_annotations = self.parse_annotations()?;
+                let mut is_field_private = false;
+                if self.check(&TokenKind::Private) {
+                    self.advance();
+                    is_field_private = true;
+                }
 
-            if self.check(&TokenKind::Async) {
-                self.advance();
-                let mut func = self.parse_fn_decl(is_field_private, true, self.current_span())?;
-                Self::attach_annotations(&mut func, member_annotations);
-                methods.push(func);
-            } else if self.check(&TokenKind::Fn) {
-                let mut func = self.parse_fn_decl(is_field_private, false, self.current_span())?;
-                Self::attach_annotations(&mut func, member_annotations);
-                methods.push(func);
-            } else {
-                return Err(
-                    Diagnostic::error("Expected method in trait").with_span(self.current_span())
-                );
+                if self.check(&TokenKind::Async) {
+                    self.advance();
+                    let mut func = self.parse_trait_fn_decl(is_field_private, true, self.current_span())?;
+                    Self::attach_annotations(&mut func, member_annotations);
+                    methods.push(func);
+                } else if self.check(&TokenKind::Fn) {
+                    let mut func = self.parse_trait_fn_decl(is_field_private, false, self.current_span())?;
+                    Self::attach_annotations(&mut func, member_annotations);
+                    methods.push(func);
+                } else {
+                    return Err(
+                        Diagnostic::error("Expected method in trait").with_span(self.current_span())
+                    );
+                }
+                Ok(())
+            })();
+            if let Err(diag) = member_res {
+                self.diagnostics.push(diag);
+                self.synchronize_in_type_body();
             }
         }
         let end_tok = self.expect(TokenKind::RBrace)?;
@@ -376,6 +390,7 @@ impl<'a> Parser<'a> {
         let mut methods = Vec::new();
 
         while !self.check(&TokenKind::RBrace) && self.current.is_some() {
+            let member_res: Result<(), Diagnostic> = (|| {
             let member_annotations = self.parse_annotations()?;
             let mut is_field_private = false;
             if self.check(&TokenKind::Private) {
@@ -540,7 +555,7 @@ impl<'a> Parser<'a> {
                             annotations: member_annotations,
                             span: init_span_start.merge(body.span),
                         });
-                        continue;
+                        return Ok(());
                     }
 
                     let field_name = Ident {
@@ -577,6 +592,12 @@ impl<'a> Parser<'a> {
             } else {
                 return Err(Diagnostic::error("Expected field or method in class")
                     .with_span(self.current_span()));
+            }
+            Ok(())
+            })();
+            if let Err(diag) = member_res {
+                self.diagnostics.push(diag);
+                self.synchronize_in_type_body();
             }
         }
 
@@ -635,6 +656,7 @@ impl<'a> Parser<'a> {
         let mut methods = Vec::new();
 
         while !self.check(&TokenKind::RBrace) && self.current.is_some() {
+            let member_res: Result<(), Diagnostic> = (|| {
             let member_annotations = self.parse_annotations()?;
             let mut is_field_private = false;
             if self.check(&TokenKind::Private) {
@@ -705,7 +727,7 @@ impl<'a> Parser<'a> {
                             annotations: member_annotations,
                             span: init_span_start.merge(body.span),
                         });
-                        continue;
+                        return Ok(());
                     }
 
                     let field_name = Ident {
@@ -742,6 +764,12 @@ impl<'a> Parser<'a> {
             } else {
                 return Err(Diagnostic::error("Expected field or method in actor")
                     .with_span(self.current_span()));
+            }
+            Ok(())
+            })();
+            if let Err(diag) = member_res {
+                self.diagnostics.push(diag);
+                self.synchronize_in_type_body();
             }
         }
 
@@ -794,6 +822,7 @@ impl<'a> Parser<'a> {
         let mut variants = Vec::new();
 
         while !self.check(&TokenKind::RBrace) && self.current.is_some() {
+            let variant_res: Result<(), Diagnostic> = (|| {
             let variant_annotations = self.parse_annotations()?;
             let variant_name = match &self.current {
                 Some(Token {
@@ -857,6 +886,12 @@ impl<'a> Parser<'a> {
                 annotations: variant_annotations,
                 span: variant_name.span.merge(v_end_span),
             });
+            Ok(())
+            })();
+            if let Err(diag) = variant_res {
+                self.diagnostics.push(diag);
+                self.synchronize_in_type_body();
+            }
         }
 
         let end_tok = self.expect(TokenKind::RBrace)?;

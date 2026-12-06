@@ -39,6 +39,7 @@ impl<'a> Parser<'a> {
                     {
                         let saved_lexer = self.lexer.clone();
                         let saved_current = self.current.clone();
+                        let saved_diag_len = self.diagnostics.len();
                         self.advance();
                         if self.check(&TokenKind::Colon) {
                             self.advance();
@@ -49,6 +50,7 @@ impl<'a> Parser<'a> {
                         } else {
                             self.lexer = saved_lexer;
                             self.current = saved_current;
+                            self.diagnostics.truncate(saved_diag_len);
                             None
                         }
                     } else {
@@ -172,6 +174,9 @@ impl<'a> Parser<'a> {
                 }
                 if self.check(&TokenKind::Comma) {
                     self.advance();
+                    if self.check(&TokenKind::LBrace) {
+                        break;
+                    }
                 } else {
                     break;
                 }

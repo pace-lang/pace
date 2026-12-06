@@ -147,6 +147,15 @@ impl<'a> Parser<'a> {
                     }
                     if self.check(&TokenKind::Comma) {
                         self.advance();
+                        if !matches!(
+                            self.current,
+                            Some(Token {
+                                kind: TokenKind::Ident(_),
+                                ..
+                            })
+                        ) {
+                            break;
+                        }
                     } else {
                         break;
                     }
@@ -342,7 +351,7 @@ impl<'a> Parser<'a> {
             } else {
                 extern_tok.span
             };
-            let mut decl = self.parse_fn_decl_inner(is_private, false, true, eff_start)?;
+            let mut decl = self.parse_fn_decl_inner(is_private, false, true, false, eff_start)?;
             Self::attach_annotations(&mut decl, annotations);
             Ok(decl)
         } else if self.check(&TokenKind::Fn) {
@@ -399,7 +408,16 @@ impl<'a> Parser<'a> {
         is_async: bool,
         start_span: pace_span::Span,
     ) -> Result<Decl, Diagnostic> {
-        self.parse_fn_decl_inner(is_private, is_async, false, start_span)
+        self.parse_fn_decl_inner(is_private, is_async, false, false, start_span)
+    }
+
+    pub(crate) fn parse_trait_fn_decl(
+        &mut self,
+        is_private: bool,
+        is_async: bool,
+        start_span: pace_span::Span,
+    ) -> Result<Decl, Diagnostic> {
+        self.parse_fn_decl_inner(is_private, is_async, false, true, start_span)
     }
 
     pub(crate) fn parse_fn_decl_inner(
@@ -407,6 +425,7 @@ impl<'a> Parser<'a> {
         is_private: bool,
         is_async: bool,
         is_extern: bool,
+        allow_bodiless: bool,
         start_span: pace_span::Span,
     ) -> Result<Decl, Diagnostic> {
         let start_tok = self.expect(TokenKind::Fn)?;
@@ -456,7 +475,7 @@ impl<'a> Parser<'a> {
             }
         } else if self.check(&TokenKind::LBrace) {
             self.parse_block()?
-        } else {
+        } else if allow_bodiless {
             let sig_end = return_type
                 .as_ref()
                 .map(|t| t.span())
@@ -465,6 +484,10 @@ impl<'a> Parser<'a> {
                 statements: vec![],
                 span: pace_span::Span::new(sig_end.file_id, sig_end.end, sig_end.end),
             }
+        } else {
+            return Err(
+                Diagnostic::error("Expected '{' for function body").with_span(self.current_span())
+            );
         };
         let end_span = body.span;
 

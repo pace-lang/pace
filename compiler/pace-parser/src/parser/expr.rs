@@ -78,6 +78,9 @@ impl<'a> Parser<'a> {
                         });
                         if self.check(&TokenKind::Comma) {
                             self.advance();
+                            if self.check(&TokenKind::RParen) {
+                                break;
+                            }
                         } else {
                             break;
                         }
@@ -353,6 +356,7 @@ impl<'a> Parser<'a> {
     fn try_parse_generic_args_expr(&mut self) -> Option<Vec<Type>> {
         let saved_lexer = self.lexer.clone();
         let saved_current = self.current.clone();
+        let saved_diag_len = self.diagnostics.len();
         match self.parse_generic_args() {
             Ok(Some(args))
                 if self.current.as_ref().is_none_or(|t| {
@@ -375,6 +379,7 @@ impl<'a> Parser<'a> {
             _ => {
                 self.lexer = saved_lexer;
                 self.current = saved_current;
+                self.diagnostics.truncate(saved_diag_len);
                 None
             }
         }
@@ -383,6 +388,7 @@ impl<'a> Parser<'a> {
     fn try_parse_closure_expr(&mut self) -> Result<Option<Expr>, Diagnostic> {
         let saved_lexer = self.lexer.clone();
         let saved_current = self.current.clone();
+        let saved_diag_len = self.diagnostics.len();
 
         // Must start with '('
         if !self.check(&TokenKind::LParen) {
@@ -419,6 +425,9 @@ impl<'a> Parser<'a> {
 
                     if self.check(&TokenKind::Comma) {
                         self.advance();
+                        if self.check(&TokenKind::RParen) {
+                            break;
+                        }
                     } else {
                         break;
                     }
@@ -432,6 +441,7 @@ impl<'a> Parser<'a> {
         if !valid_params || !self.check(&TokenKind::RParen) {
             self.lexer = saved_lexer;
             self.current = saved_current;
+            self.diagnostics.truncate(saved_diag_len);
             return Ok(None);
         }
         self.advance(); // consume ')'
@@ -443,6 +453,7 @@ impl<'a> Parser<'a> {
             } else {
                 self.lexer = saved_lexer;
                 self.current = saved_current;
+                self.diagnostics.truncate(saved_diag_len);
                 return Ok(None);
             }
         } else {
@@ -452,6 +463,7 @@ impl<'a> Parser<'a> {
         if !self.check(&TokenKind::FatArrow) {
             self.lexer = saved_lexer;
             self.current = saved_current;
+            self.diagnostics.truncate(saved_diag_len);
             return Ok(None);
         }
         self.advance(); // consume '=>'
@@ -505,6 +517,9 @@ impl<'a> Parser<'a> {
                     elements.push(self.parse_expr()?);
                     if self.check(&TokenKind::Comma) {
                         self.advance();
+                        if self.check(&TokenKind::RBracket) {
+                            break;
+                        }
                     } else {
                         break;
                     }
@@ -515,69 +530,40 @@ impl<'a> Parser<'a> {
         }
 
         if self.check(&TokenKind::LBrace) {
-            let saved_lexer = self.lexer.clone();
-            let saved_current = self.current.clone();
-
             let start_tok = self.expect(TokenKind::LBrace)?;
             if self.check(&TokenKind::RBrace) {
                 let rbrace = self.expect(TokenKind::RBrace)?;
                 return Ok(Expr::MapLiteral(Vec::new(), start_tok.span.merge(rbrace.span)));
             }
 
-            let mut entries = Vec::new();
-            let mut is_map = false;
-            let mut set_elems = Vec::new();
-            let mut is_set = false;
-            if let Ok(key) = self.parse_expr() {
-                if self.check(&TokenKind::Colon) {
+            let first = self.parse_expr()?;
+            if self.check(&TokenKind::Colon) {
+                self.advance();
+                let val = self.parse_expr()?;
+                let mut entries = vec![(first, val)];
+                while self.check(&TokenKind::Comma) {
                     self.advance();
-                    if let Ok(val) = self.parse_expr() {
-                        entries.push((key, val));
-                        is_map = true;
-                        while self.check(&TokenKind::Comma) {
-                            self.advance();
-                            if self.check(&TokenKind::RBrace) {
-                                break;
-                            }
-                            if let Ok(k) = self.parse_expr() {
-                                if self.check(&TokenKind::Colon) {
-                                    self.advance();
-                                    if let Ok(v) = self.parse_expr() {
-                                        entries.push((k, v));
-                                        continue;
-                                    }
-                                }
-                            }
-                            is_map = false;
-                            break;
-                        }
+                    if self.check(&TokenKind::RBrace) {
+                        break;
                     }
-                } else if self.check(&TokenKind::Comma) || self.check(&TokenKind::RBrace) {
-                    set_elems.push(key);
-                    is_set = true;
-                    while self.check(&TokenKind::Comma) {
-                        self.advance();
-                        if self.check(&TokenKind::RBrace) {
-                            break;
-                        }
-                        if let Ok(elem) = self.parse_expr() {
-                            set_elems.push(elem);
-                        } else {
-                            is_set = false;
-                            break;
-                        }
-                    }
+                    let k = self.parse_expr()?;
+                    self.expect(TokenKind::Colon)?;
+                    let v = self.parse_expr()?;
+                    entries.push((k, v));
                 }
-            }
-            if is_map && self.check(&TokenKind::RBrace) {
                 let rbrace = self.expect(TokenKind::RBrace)?;
                 return Ok(Expr::MapLiteral(entries, start_tok.span.merge(rbrace.span)));
-            } else if is_set && self.check(&TokenKind::RBrace) {
+            } else {
+                let mut set_elems = vec![first];
+                while self.check(&TokenKind::Comma) {
+                    self.advance();
+                    if self.check(&TokenKind::RBrace) {
+                        break;
+                    }
+                    set_elems.push(self.parse_expr()?);
+                }
                 let rbrace = self.expect(TokenKind::RBrace)?;
                 return Ok(Expr::SetLiteral(set_elems, start_tok.span.merge(rbrace.span)));
-            } else {
-                self.lexer = saved_lexer;
-                self.current = saved_current;
             }
         }
 
@@ -884,36 +870,16 @@ impl<'a> Parser<'a> {
 
         let mut arms = Vec::new();
         while !self.check(&TokenKind::RBrace) && self.current.is_some() {
-            let pattern = self.parse_pattern()?;
-            let guard = if self.check(&TokenKind::If) {
-                self.advance();
-                Some(self.parse_expr()?)
-            } else {
-                None
-            };
-
-            self.expect(TokenKind::FatArrow)?;
-            let (body, end_span) = if self.check(&TokenKind::LBrace) {
-                let block = self.parse_block()?;
-                let sp = block.span;
-                (pace_ast::MatchBody::Block(block), sp)
-            } else {
-                let expr = self.parse_expr()?;
-                let sp = expr.span();
-                (pace_ast::MatchBody::Expr(Box::new(expr)), sp)
-            };
-
-            if self.check(&TokenKind::Comma) {
-                self.advance();
+            match self.parse_match_arm() {
+                Ok(arm) => arms.push(arm),
+                Err(diag) => {
+                    self.diagnostics.push(diag);
+                    self.synchronize_in_block();
+                    if self.check(&TokenKind::Comma) {
+                        self.advance();
+                    }
+                }
             }
-
-            let p_span = pattern.span();
-            arms.push(MatchArm {
-                pattern,
-                guard,
-                body,
-                span: p_span.merge(end_span),
-            });
         }
 
         let end_tok = self.expect(TokenKind::RBrace)?;
@@ -921,6 +887,39 @@ impl<'a> Parser<'a> {
             subject: Box::new(subject),
             arms,
             span: start_tok.span.merge(end_tok.span),
+        })
+    }
+
+    fn parse_match_arm(&mut self) -> Result<MatchArm, Diagnostic> {
+        let pattern = self.parse_pattern()?;
+        let guard = if self.check(&TokenKind::If) {
+            self.advance();
+            Some(self.parse_expr()?)
+        } else {
+            None
+        };
+
+        self.expect(TokenKind::FatArrow)?;
+        let (body, end_span) = if self.check(&TokenKind::LBrace) {
+            let block = self.parse_block()?;
+            let sp = block.span;
+            (pace_ast::MatchBody::Block(block), sp)
+        } else {
+            let expr = self.parse_expr()?;
+            let sp = expr.span();
+            (pace_ast::MatchBody::Expr(Box::new(expr)), sp)
+        };
+
+        if self.check(&TokenKind::Comma) {
+            self.advance();
+        }
+
+        let p_span = pattern.span();
+        Ok(MatchArm {
+            pattern,
+            guard,
+            body,
+            span: p_span.merge(end_span),
         })
     }
 

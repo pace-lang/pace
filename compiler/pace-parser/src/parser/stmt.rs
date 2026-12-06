@@ -13,7 +13,13 @@ impl<'a> Parser<'a> {
         let mut statements = Vec::new();
 
         while !self.check(&TokenKind::RBrace) && self.current.is_some() {
-            statements.push(self.parse_stmt()?);
+            match self.parse_stmt() {
+                Ok(stmt) => statements.push(stmt),
+                Err(diag) => {
+                    self.diagnostics.push(diag);
+                    self.synchronize_in_block();
+                }
+            }
         }
 
         let end_tok = self.expect(TokenKind::RBrace)?;

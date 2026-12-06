@@ -110,6 +110,50 @@ impl<'a> Parser<'a> {
         }
     }
 
+    pub(crate) fn synchronize_in_block(&mut self) {
+        self.advance();
+        while let Some(tok) = &self.current {
+            match tok.kind {
+                TokenKind::RBrace
+                | TokenKind::Let
+                | TokenKind::Var
+                | TokenKind::Return
+                | TokenKind::If
+                | TokenKind::While
+                | TokenKind::For
+                | TokenKind::Break
+                | TokenKind::Continue
+                | TokenKind::Match
+                | TokenKind::Fn
+                | TokenKind::Struct
+                | TokenKind::Class
+                | TokenKind::Enum
+                | TokenKind::Trait
+                | TokenKind::Actor => return,
+                _ => self.advance(),
+            }
+        }
+    }
+
+    pub(crate) fn synchronize_in_type_body(&mut self) {
+        self.advance();
+        while let Some(tok) = &self.current {
+            match tok.kind {
+                TokenKind::RBrace
+                | TokenKind::Fn
+                | TokenKind::Async
+                | TokenKind::Static
+                | TokenKind::Let
+                | TokenKind::Var
+                | TokenKind::Const
+                | TokenKind::Private
+                | TokenKind::At => return,
+                TokenKind::Ident("init") => return,
+                _ => self.advance(),
+            }
+        }
+    }
+
     pub(crate) fn parse_type(&mut self) -> Result<Type, Diagnostic> {
         if self.check(&TokenKind::LParen) {
             let lparen = self.expect(TokenKind::LParen)?;
