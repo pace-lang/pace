@@ -119,36 +119,65 @@ struct PaceString* pace_string_to_upper(struct PaceString* s) {
     return res;
 }
 
+static const char* pace_memmem(const char* haystack, size_t hlen, const char* needle, size_t nlen) {
+    if (nlen == 0) return haystack;
+    if (!haystack || !needle || hlen < nlen) return NULL;
+    size_t limit = hlen - nlen;
+    for (size_t i = 0; i <= limit; i++) {
+        if (haystack[i] == needle[0] && memcmp(haystack + i, needle, nlen) == 0) {
+            return haystack + i;
+        }
+    }
+    return NULL;
+}
+
 struct PaceString* pace_string_replace(struct PaceString* s, struct PaceString* from, struct PaceString* to) {
     if (!s) return pace_string_new("");
     if (!from || from->length == 0 || !to) return pace_string_from_slice(s->data, s->length);
 
     size_t count = 0;
+    const char* end = s->data + s->length;
     const char* p = s->data;
-    while ((p = strstr(p, from->data)) != NULL) {
+    while (p < end) {
+        const char* hit = pace_memmem(p, (size_t)(end - p), from->data, from->length);
+        if (!hit) break;
         count++;
-        p += from->length;
+        p = hit + from->length;
     }
     if (count == 0) return pace_string_from_slice(s->data, s->length);
 
-    size_t new_len = s->length + count * (to->length - from->length);
+    size_t removed = count * from->length;
+    if (to->length > 0 && count > (SIZE_MAX - 1) / to->length) {
+        pace_panic("String replace length overflow");
+    }
+    size_t added = count * to->length;
+    size_t base = s->length - removed;
+    if (added > SIZE_MAX - 1 - base) {
+        pace_panic("String replace length overflow");
+    }
+    size_t new_len = base + added;
     struct PaceString* res = pace_string_alloc(new_len);
 
     char* dst = res->data;
     p = s->data;
-    const char* hit;
-    while ((hit = strstr(p, from->data)) != NULL) {
+    while (p < end) {
+        const char* hit = pace_memmem(p, (size_t)(end - p), from->data, from->length);
+        if (!hit) break;
         size_t chunk = (size_t)(hit - p);
-        memcpy(dst, p, chunk);
-        dst += chunk;
+        if (chunk > 0) {
+            memcpy(dst, p, chunk);
+            dst += chunk;
+        }
         if (to->length > 0) {
             memcpy(dst, to->data, to->length);
             dst += to->length;
         }
         p = hit + from->length;
     }
-    size_t tail = strlen(p);
-    memcpy(dst, p, tail);
+    size_t tail = (size_t)(end - p);
+    if (tail > 0) {
+        memcpy(dst, p, tail);
+    }
     dst[tail] = '\0';
 
     return res;
@@ -169,15 +198,17 @@ PaceList* pace_string_split(struct PaceString* s, struct PaceString* delim) {
         }
         return out;
     }
+    const char* end = s->data + s->length;
     const char* p = s->data;
-    const char* hit;
-    while ((hit = strstr(p, delim->data)) != NULL) {
+    while (p <= end) {
+        const char* hit = pace_memmem(p, (size_t)(end - p), delim->data, delim->length);
+        if (!hit) break;
         struct PaceString* part = pace_string_from_slice(p, (size_t)(hit - p));
         pace_list_push(out, part);
         pace_release(part);
         p = hit + delim->length;
     }
-    struct PaceString* tail = pace_string_new(p);
+    struct PaceString* tail = pace_string_from_slice(p, (size_t)(end - p));
     pace_list_push(out, tail);
     pace_release(tail);
     return out;
@@ -367,6 +398,9 @@ int64_t pace_string_last_index_of(struct PaceString* s, struct PaceString* sub) 
 
 struct PaceString* pace_string_repeat(struct PaceString* s, int64_t count) {
     if (!s || !s->data || s->length == 0 || count <= 0) return pace_string_new("");
+    if ((size_t)count > (SIZE_MAX - 1) / s->length) {
+        pace_panic("String repeat length overflow");
+    }
     size_t total = s->length * (size_t)count;
     struct PaceString* res = pace_string_alloc(total);
     char* dst = res->data;
@@ -396,7 +430,13 @@ static struct PaceString* pace_string_pad_impl(
     size_t full_repeats = (size_t)(needed_chars / pad_chars);
     int64_t rem_chars = needed_chars % pad_chars;
     size_t rem_bytes = rem_chars > 0 ? pace_utf8_byte_offset(pad->data, pad->length, rem_chars) : 0;
+    if (full_repeats > 0 && pad->length > (SIZE_MAX - 1 - rem_bytes) / full_repeats) {
+        pace_panic("String pad length overflow");
+    }
     size_t pad_total_bytes = full_repeats * pad->length + rem_bytes;
+    if (pad_total_bytes > SIZE_MAX - 1 - s->length) {
+        pace_panic("String pad length overflow");
+    }
 
     struct PaceString* res = pace_string_alloc(s->length + pad_total_bytes);
     char* dst = res->data;

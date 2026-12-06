@@ -230,7 +230,7 @@ int pace_set_add_float(PaceSet* set, double key) {
         }
         if (e->state == MAP_STATE_TOMBSTONE) {
             if (first_tomb == (size_t)-1) first_tomb = idx;
-        } else if (e->hash == h && pace_set_ptr_to_float(e->key) == key) {
+        } else if (e->hash == h && pace_float_key_eq(pace_set_ptr_to_float(e->key), key)) {
             return 0;
         }
         idx = (idx + 1) & mask;
@@ -246,7 +246,7 @@ int pace_set_has_float(PaceSet* set, double key) {
     while (1) {
         PaceSetEntry* e = &set->entries[idx];
         if (e->state == MAP_STATE_EMPTY) return 0;
-        if (e->state == MAP_STATE_OCCUPIED && e->hash == h && pace_set_ptr_to_float(e->key) == key) return 1;
+        if (e->state == MAP_STATE_OCCUPIED && e->hash == h && pace_float_key_eq(pace_set_ptr_to_float(e->key), key)) return 1;
         idx = (idx + 1) & mask;
     }
 }
@@ -260,7 +260,7 @@ int pace_set_remove_float(PaceSet* set, double key) {
     while (1) {
         PaceSetEntry* e = &set->entries[idx];
         if (e->state == MAP_STATE_EMPTY) return 0;
-        if (e->state == MAP_STATE_OCCUPIED && e->hash == h && pace_set_ptr_to_float(e->key) == key) {
+        if (e->state == MAP_STATE_OCCUPIED && e->hash == h && pace_float_key_eq(pace_set_ptr_to_float(e->key), key)) {
             e->state = MAP_STATE_TOMBSTONE;
             e->key = NULL;
             set->count--;

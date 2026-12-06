@@ -3,6 +3,9 @@
 #endif
 #include <errno.h>
 #include <math.h>
+#if !defined(_WIN32) && !defined(__STDC_NO_ATOMICS__)
+#include <stdatomic.h>
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -121,6 +124,68 @@ int pace_file_exists(struct PaceString* path) {
     return S_ISREG(st.st_mode) ? 1 : 0;
 }
 
+static int pace_read_all_stream(FILE* f, char** out_buf, size_t* out_len, int* out_err) {
+    if (fseek(f, 0, SEEK_END) == 0) {
+        long sz = ftell(f);
+        if (sz >= 0 && fseek(f, 0, SEEK_SET) == 0) {
+            char* buf = (char*)mi_malloc((size_t)sz + 1);
+            if (!buf) {
+                *out_err = ENOMEM;
+                return -1;
+            }
+            size_t read_n = sz > 0 ? fread(buf, 1, (size_t)sz, f) : 0;
+            if (ferror(f)) {
+                *out_err = errno ? errno : EIO;
+                mi_free(buf);
+                return -1;
+            }
+            buf[read_n] = '\0';
+            *out_buf = buf;
+            *out_len = read_n;
+            return 0;
+        }
+    }
+    // Non-seekable stream (pipe, FIFO, /proc, /dev/stdin, etc.)
+    size_t cap = 4096;
+    size_t len = 0;
+    char* buf = (char*)mi_malloc(cap);
+    if (!buf) {
+        *out_err = ENOMEM;
+        return -1;
+    }
+    for (;;) {
+        if (len + 1 >= cap) {
+            if (cap > SIZE_MAX / 2) {
+                *out_err = ENOMEM;
+                mi_free(buf);
+                return -1;
+            }
+            cap *= 2;
+            char* nb = (char*)mi_realloc(buf, cap);
+            if (!nb) {
+                *out_err = ENOMEM;
+                mi_free(buf);
+                return -1;
+            }
+            buf = nb;
+        }
+        size_t n = fread(buf + len, 1, cap - len - 1, f);
+        len += n;
+        if (n == 0) {
+            if (ferror(f)) {
+                *out_err = errno ? errno : EIO;
+                mi_free(buf);
+                return -1;
+            }
+            break;
+        }
+    }
+    buf[len] = '\0';
+    *out_buf = buf;
+    *out_len = len;
+    return 0;
+}
+
 PaceResult pace_file_read_text(struct PaceString* path) {
     if (!path || !path->data) {
         return (PaceResult){0, NULL, pace_string_new("Invalid path")};
@@ -133,23 +198,16 @@ PaceResult pace_file_read_text(struct PaceString* path) {
     if (!f) {
         return (PaceResult){0, NULL, pace_string_new(strerror(errno))};
     }
-    if (fseek(f, 0, SEEK_END) != 0) {
-        int err = errno;
+    char* buf = NULL;
+    size_t read_n = 0;
+    int err = 0;
+    if (pace_read_all_stream(f, &buf, &read_n, &err) != 0) {
         fclose(f);
         return (PaceResult){0, NULL, pace_string_new(strerror(err ? err : EINVAL))};
     }
-    long sz = ftell(f);
-    if (sz < 0) {
-        int err = errno;
-        fclose(f);
-        return (PaceResult){0, NULL, pace_string_new(strerror(err ? err : EINVAL))};
-    }
-    fseek(f, 0, SEEK_SET);
-    struct PaceString* res = pace_string_alloc((size_t)sz);
-    size_t read_n = fread(res->data, 1, (size_t)sz, f);
-    res->data[read_n] = '\0';
-    res->length = read_n;
     fclose(f);
+    struct PaceString* res = pace_string_from_len(buf, read_n);
+    mi_free(buf);
     return (PaceResult){1, res, NULL};
 }
 
@@ -185,34 +243,20 @@ PaceResult pace_file_read_bytes(struct PaceString* path) {
     if (!f) {
         return (PaceResult){0, NULL, pace_string_new(strerror(errno))};
     }
-    if (fseek(f, 0, SEEK_END) != 0) {
-        int err = errno;
+    char* buf = NULL;
+    size_t read_n = 0;
+    int err = 0;
+    if (pace_read_all_stream(f, &buf, &read_n, &err) != 0) {
         fclose(f);
         return (PaceResult){0, NULL, pace_string_new(strerror(err ? err : EINVAL))};
-    }
-    long sz = ftell(f);
-    if (sz < 0) {
-        int err = errno;
-        fclose(f);
-        return (PaceResult){0, NULL, pace_string_new(strerror(err ? err : EINVAL))};
-    }
-    fseek(f, 0, SEEK_SET);
-    size_t cap = sz > 4 ? (size_t)sz : 4;
-    PaceList* list = pace_list_new(cap, NULL);
-    if (sz > 0) {
-        unsigned char* buf = (unsigned char*)mi_malloc((size_t)sz);
-        if (!buf) {
-            fclose(f);
-            pace_release(list);
-            return (PaceResult){0, NULL, pace_string_new("Out of memory")};
-        }
-        size_t read_n = fread(buf, 1, (size_t)sz, f);
-        for (size_t i = 0; i < read_n; i++) {
-            pace_list_push(list, (void*)(intptr_t)buf[i]);
-        }
-        mi_free(buf);
     }
     fclose(f);
+    size_t cap = read_n > 4 ? read_n : 4;
+    PaceList* list = pace_list_new(cap, NULL);
+    for (size_t i = 0; i < read_n; i++) {
+        pace_list_push(list, (void*)(intptr_t)(unsigned char)buf[i]);
+    }
+    mi_free(buf);
     return (PaceResult){1, list, NULL};
 }
 
@@ -1317,21 +1361,56 @@ double pace_math_exp(double x) { return exp(x); }
 double pace_math_atan2(double y, double x) { return atan2(y, x); }
 int pace_math_is_nan(double x) { return isnan(x) ? 1 : 0; }
 
-static uint64_t g_pace_rng_state = 0;
+#if !defined(_WIN32) && !defined(__STDC_NO_ATOMICS__)
+static _Atomic uint64_t g_pace_rng_state = 0;
 
 double pace_math_random(void) {
-    uint64_t x = g_pace_rng_state;
-    if (x == 0) {
-        x = (uint64_t)pace_time_monotonic_ms() ^ ((uint64_t)pace_os_pid() << 16) ^ 0x9e3779b97f4a7c15ULL;
-        if (x == 0) x = 0x9e3779b97f4a7c15ULL;
-    }
-    x ^= x >> 12;
-    x ^= x << 25;
-    x ^= x >> 27;
-    g_pace_rng_state = x;
-    uint64_t r = x * 0x2545F4914F6CDD1DULL;
+    uint64_t cur = atomic_load_explicit(&g_pace_rng_state, memory_order_relaxed);
+    uint64_t next;
+    do {
+        uint64_t x = cur;
+        if (x == 0) {
+            x = (uint64_t)pace_time_monotonic_ms() ^ ((uint64_t)pace_os_pid() << 16) ^ 0x9e3779b97f4a7c15ULL;
+            if (x == 0) x = 0x9e3779b97f4a7c15ULL;
+        }
+        x ^= x >> 12;
+        x ^= x << 25;
+        x ^= x >> 27;
+        next = x;
+    } while (!atomic_compare_exchange_weak_explicit(
+        &g_pace_rng_state,
+        &cur,
+        next,
+        memory_order_relaxed,
+        memory_order_relaxed
+    ));
+    uint64_t r = next * 0x2545F4914F6CDD1DULL;
     return (double)(r >> 11) * (1.0 / 9007199254740992.0);
 }
+#else
+static volatile LONG64 g_pace_rng_state = 0;
+
+double pace_math_random(void) {
+    LONG64 cur = g_pace_rng_state;
+    LONG64 next;
+    for (;;) {
+        uint64_t x = (uint64_t)cur;
+        if (x == 0) {
+            x = (uint64_t)pace_time_monotonic_ms() ^ ((uint64_t)pace_os_pid() << 16) ^ 0x9e3779b97f4a7c15ULL;
+            if (x == 0) x = 0x9e3779b97f4a7c15ULL;
+        }
+        x ^= x >> 12;
+        x ^= x << 25;
+        x ^= x >> 27;
+        next = (LONG64)x;
+        LONG64 prev = InterlockedCompareExchange64(&g_pace_rng_state, next, cur);
+        if (prev == cur) break;
+        cur = prev;
+    }
+    uint64_t r = (uint64_t)next * 0x2545F4914F6CDD1DULL;
+    return (double)(r >> 11) * (1.0 / 9007199254740992.0);
+}
+#endif
 
 static int g_pace_test_used = 0;
 static int g_pace_test_finished = 0;

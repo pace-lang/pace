@@ -4,6 +4,7 @@
 #endif
 
 #include <errno.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -28,6 +29,14 @@ typedef int pace_sock_t;
 #define PACE_INVALID_SOCK (-1)
 #define pace_close_sock(s) close(s)
 #endif
+
+#ifndef MSG_NOSIGNAL
+#define MSG_NOSIGNAL 0
+#endif
+
+static inline int pace_net_clamp_win_len(size_t n) {
+    return n > (size_t)INT_MAX ? INT_MAX : (int)n;
+}
 
 #include "../pace_runtime.h"
 
@@ -286,7 +295,11 @@ PaceResult pace_net_send(int64_t fd, struct PaceString* data) {
     }
     pace_sock_t sock = (pace_sock_t)fd;
     for (;;) {
-        int n = (int)send(sock, data->data, (int)data->length, 0);
+#ifdef _WIN32
+        int n = send(sock, data->data, pace_net_clamp_win_len(data->length), 0);
+#else
+        ssize_t n = send(sock, data->data, data->length, MSG_NOSIGNAL);
+#endif
         if (n >= 0) {
             return (PaceResult){1, (void*)(intptr_t)n, NULL};
         }
@@ -321,7 +334,11 @@ PaceResult pace_net_send_bytes(int64_t fd, PaceList* bytes) {
     }
     pace_sock_t sock = (pace_sock_t)fd;
     for (;;) {
-        int n = (int)send(sock, buf, (int)len, 0);
+#ifdef _WIN32
+        int n = send(sock, buf, pace_net_clamp_win_len((size_t)len), 0);
+#else
+        ssize_t n = send(sock, buf, (size_t)len, MSG_NOSIGNAL);
+#endif
         if (n >= 0) {
             mi_free(buf);
             return (PaceResult){1, (void*)(intptr_t)n, NULL};
@@ -347,7 +364,11 @@ PaceResult pace_net_recv(int64_t fd, int64_t max_bytes, int64_t timeout_ms) {
     }
     pace_sock_t sock = (pace_sock_t)fd;
     for (;;) {
-        int n = (int)recv(sock, buf, (int)max_bytes, 0);
+#ifdef _WIN32
+        int n = recv(sock, buf, pace_net_clamp_win_len((size_t)max_bytes), 0);
+#else
+        ssize_t n = recv(sock, buf, (size_t)max_bytes, 0);
+#endif
         if (n >= 0) {
             struct PaceString* s = pace_string_from_len(buf, (size_t)n);
             mi_free(buf);
@@ -378,7 +399,11 @@ PaceResult pace_net_recv_bytes(int64_t fd, int64_t max_bytes, int64_t timeout_ms
     }
     pace_sock_t sock = (pace_sock_t)fd;
     for (;;) {
-        int n = (int)recv(sock, (char*)buf, (int)max_bytes, 0);
+#ifdef _WIN32
+        int n = recv(sock, (char*)buf, pace_net_clamp_win_len((size_t)max_bytes), 0);
+#else
+        ssize_t n = recv(sock, (char*)buf, (size_t)max_bytes, 0);
+#endif
         if (n >= 0) {
             PaceList* out = pace_list_new((size_t)(n > 4 ? n : 4), NULL);
             for (int i = 0; i < n; i++) {
@@ -466,14 +491,25 @@ PaceResult pace_net_udp_send_to(int64_t fd, struct PaceString* data, struct Pace
     if (gai != 0 || !res) {
         return (PaceResult){0, NULL, pace_string_new(gai_strerror(gai))};
     }
-    int n = (int)sendto(
+#ifdef _WIN32
+    int n = sendto(
         (pace_sock_t)fd,
         data->data ? data->data : "",
-        (int)data->length,
+        pace_net_clamp_win_len(data->length),
         0,
         res->ai_addr,
         (int)res->ai_addrlen
     );
+#else
+    ssize_t n = sendto(
+        (pace_sock_t)fd,
+        data->data ? data->data : "",
+        data->length,
+        MSG_NOSIGNAL,
+        res->ai_addr,
+        res->ai_addrlen
+    );
+#endif
     int err = pace_net_last_err();
     freeaddrinfo(res);
     if (n < 0) {
@@ -493,7 +529,11 @@ PaceResult pace_net_udp_recv_from(int64_t fd, int64_t max_bytes, int64_t timeout
     socklen_t srclen = sizeof(src);
     for (;;) {
         srclen = sizeof(src);
-        int n = (int)recvfrom(sock, buf, (int)max_bytes, 0, (struct sockaddr*)&src, &srclen);
+#ifdef _WIN32
+        int n = recvfrom(sock, buf, pace_net_clamp_win_len((size_t)max_bytes), 0, (struct sockaddr*)&src, &srclen);
+#else
+        ssize_t n = recvfrom(sock, buf, (size_t)max_bytes, 0, (struct sockaddr*)&src, &srclen);
+#endif
         if (n >= 0) {
             char host_buf[1025] = {0};
             char port_buf[32] = {0};
@@ -507,9 +547,15 @@ PaceResult pace_net_udp_recv_from(int64_t fd, int64_t max_bytes, int64_t timeout
                 NI_NUMERICHOST | NI_NUMERICSERV
             );
             PaceList* out = pace_list_new(4, pace_release);
-            pace_list_push(out, pace_string_from_len(buf, (size_t)n));
-            pace_list_push(out, pace_string_new(host_buf));
-            pace_list_push(out, pace_string_new(port_buf));
+            struct PaceString* s_data = pace_string_from_len(buf, (size_t)n);
+            struct PaceString* s_host = pace_string_new(host_buf);
+            struct PaceString* s_port = pace_string_new(port_buf);
+            pace_list_push(out, s_data);
+            pace_list_push(out, s_host);
+            pace_list_push(out, s_port);
+            pace_release(s_data);
+            pace_release(s_host);
+            pace_release(s_port);
             mi_free(buf);
             return (PaceResult){1, out, NULL};
         }
@@ -561,6 +607,7 @@ PaceResult pace_net_resolve(struct PaceString* host) {
                 pace_release(s);
             } else {
                 pace_list_push(out, s);
+                pace_release(s);
             }
         }
     }

@@ -220,7 +220,7 @@ void pace_map_set_float(PaceMap* map, double key, void* val) {
             if (first_tombstone == -1) {
                 first_tombstone = (int64_t)idx;
             }
-        } else if (e->state == MAP_STATE_OCCUPIED && e->hash == h && pace_map_ptr_to_float(e->key) == key) {
+        } else if (e->state == MAP_STATE_OCCUPIED && e->hash == h && pace_float_key_eq(pace_map_ptr_to_float(e->key), key)) {
             void* old = e->val;
             if (map->val_deinit && val) pace_retain(val);
             e->val = val;
@@ -247,7 +247,7 @@ void* pace_map_get_float(PaceMap* map, double key, int* found) {
             if (found) *found = 0;
             return NULL;
         }
-        if (e->state == MAP_STATE_OCCUPIED && e->hash == h && pace_map_ptr_to_float(e->key) == key) {
+        if (e->state == MAP_STATE_OCCUPIED && e->hash == h && pace_float_key_eq(pace_map_ptr_to_float(e->key), key)) {
             if (found) *found = 1;
             return e->val;
         }
@@ -271,7 +271,7 @@ void* pace_map_remove_float(PaceMap* map, double key) {
     while (1) {
         PaceMapEntry* e = &map->entries[idx];
         if (e->state == MAP_STATE_EMPTY) return NULL;
-        if (e->state == MAP_STATE_OCCUPIED && e->hash == h && pace_map_ptr_to_float(e->key) == key) {
+        if (e->state == MAP_STATE_OCCUPIED && e->hash == h && pace_float_key_eq(pace_map_ptr_to_float(e->key), key)) {
             e->state = MAP_STATE_TOMBSTONE;
             e->key = NULL;
             void* removed = e->val;

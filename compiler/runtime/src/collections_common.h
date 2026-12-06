@@ -1,6 +1,7 @@
 #ifndef PACE_COLLECTIONS_COMMON_H
 #define PACE_COLLECTIONS_COMMON_H
 
+#include <math.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -18,7 +19,14 @@ static inline uint64_t hash_int(int64_t x) {
     return z ^ (z >> 31);
 }
 
+static inline int pace_float_key_eq(double a, double b) {
+    return (a == b) || (isnan(a) && isnan(b));
+}
+
 static inline uint64_t hash_float(double x) {
+    if (isnan(x)) {
+        return hash_int((int64_t)UINT64_C(0x7ff8000000000000));
+    }
     if (x == 0.0) x = 0.0;
     uint64_t bits = 0;
     memcpy(&bits, &x, sizeof(double));
