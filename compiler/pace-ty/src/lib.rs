@@ -1596,5 +1596,150 @@ fn main() {
                 .any(|d| d.message.contains("Top-level executable statements are not allowed"))
         );
     }
+
+    #[test]
+    fn test_error_codes_spans_and_smart_hints() {
+        let check_src = |src: &str| {
+            let mut sm = pace_span::SourceMap::new();
+            let fid = sm.add_file("main.pace".to_string(), src.to_string());
+            let mut p = pace_parser::Parser::new(pace_lexer::Lexer::new(src, fid));
+            let (decls, diags, _) = p.parse_program();
+            assert!(diags.is_empty(), "parse error: {:?}", diags);
+            let mut modules = std::collections::HashMap::new();
+            modules.insert(
+                pace_span::intern("main"),
+                pace_ast::Module {
+                    name: pace_span::intern("main"),
+                    file_id: fid,
+                    declarations: decls,
+                    comments: vec![],
+                },
+            );
+            let prog = pace_ast::Program {
+                modules,
+                module_order: vec![pace_span::intern("main")],
+                span: pace_span::Span::DUMMY,
+            };
+            let hir = LoweringContext::new().lower_program(prog).unwrap();
+            let mut tc = TypeChecker::new();
+            let _ = tc.check_program(&hir);
+            tc.reporter.diagnostics
+        };
+
+        // 1. Field typo suggestion ("Did you mean '...") and UnknownField (E006) + span
+        let src_field = r#"
+struct Point {
+    name: string
+    count: int
+}
+fn main() {
+    let p = Point(name: "a", count: 1)
+    let _ = p.counts
+}
+"#;
+        let diags1 = check_src(src_field);
+        let errs1: Vec<_> = diags1
+            .iter()
+            .filter(|d| d.severity == pace_errors::Severity::Error)
+            .collect();
+        assert!(!errs1.is_empty());
+        assert!(
+            errs1.iter().all(|d| d.span.is_some() && d.code.is_some()),
+            "expected span & code on all errors: {:?}",
+            errs1
+        );
+        assert!(
+            errs1.iter().any(|d| {
+                d.code == Some(pace_errors::ErrorCode::UnknownField)
+                    && d.hint.as_deref().is_some_and(|h| h.contains("Did you mean 'count'?"))
+            }),
+            "expected field typo hint in {:?}",
+            errs1
+        );
+
+        // 2. Smart type-mismatch hints for Result, Optional, Future
+        let diags_res = check_src(
+            r#"
+fn getResult() -> Result<int, string> {
+    return ok(1)
+}
+fn main() {
+    let _a: int = getResult()
+}
+"#,
+        );
+        let errs_res: Vec<_> = diags_res
+            .iter()
+            .filter(|d| d.severity == pace_errors::Severity::Error)
+            .collect();
+        assert!(errs_res.iter().all(|d| d.span.is_some() && d.code.is_some()));
+        assert!(
+            errs_res.iter().any(|d| {
+                d.code == Some(pace_errors::ErrorCode::TypeMismatch)
+                    && d.hint.as_deref().is_some_and(|h| h.contains("Use '?' to propagate the Result"))
+            }),
+            "expected Result hint in {:?}",
+            errs_res
+        );
+
+        let diags_fut = check_src(
+            r#"
+async fn getFuture() -> Future<int> {
+    return 42
+}
+fn main() {
+    let _b: int = getFuture()
+}
+"#,
+        );
+        let errs_fut: Vec<_> = diags_fut
+            .iter()
+            .filter(|d| d.severity == pace_errors::Severity::Error)
+            .collect();
+        assert!(errs_fut.iter().all(|d| d.span.is_some() && d.code.is_some()));
+        assert!(
+            errs_fut.iter().any(|d| {
+                d.code == Some(pace_errors::ErrorCode::TypeMismatch)
+                    && d.hint.as_deref().is_some_and(|h| h.contains("Use 'await' to unwrap the Future"))
+            }),
+            "expected Future hint in {:?}",
+            errs_fut
+        );
+
+        let diags_opt = check_src(
+            r#"
+fn testOpt(opt: int?) {
+    let _c: int = opt
+}
+"#,
+        );
+        let errs_opt: Vec<_> = diags_opt
+            .iter()
+            .filter(|d| d.severity == pace_errors::Severity::Error)
+            .collect();
+        assert!(errs_opt.iter().all(|d| d.span.is_some() && d.code.is_some()));
+        assert!(
+            errs_opt.iter().any(|d| {
+                d.code == Some(pace_errors::ErrorCode::TypeMismatch)
+                    && d.hint.as_deref().is_some_and(|h| h.contains("Use '?? <default>'"))
+            }),
+            "expected Optional hint in {:?}",
+            errs_opt
+        );
+
+        // 3. UndefinedType (E009) with span
+        let diags3 = check_src("fn badFn(x: NoSuchType) {}");
+        let errs3: Vec<_> = diags3
+            .iter()
+            .filter(|d| d.severity == pace_errors::Severity::Error)
+            .collect();
+        assert!(!errs3.is_empty());
+        assert!(errs3.iter().all(|d| d.span.is_some() && d.code.is_some()));
+        assert!(
+            errs3.iter().any(|d| d.code == Some(pace_errors::ErrorCode::UndefinedType)),
+            "expected UndefinedType (E009) in {:?}",
+            errs3
+        );
+    }
 }
 

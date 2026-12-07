@@ -47,10 +47,32 @@ impl TypeChecker {
 
     pub fn check_expr(&mut self, expr: &Expr) -> Result<Ty, String> {
         let res = self.check_expr_inner(expr);
-        if let Ok(ty) = &res {
-            let span = expr.span();
-            let display = self.display_ty(ty);
-            self.hover_info.insert(span, format!("```pace\n{}\n```", display));
+        match &res {
+            Ok(ty) => {
+                let span = expr.span();
+                let display = self.display_ty(ty);
+                self.hover_info
+                    .insert(span, format!("```pace\n{}\n```", display));
+            }
+            Err(msg) => {
+                if !self.reporter.has_errors() {
+                    let code = if msg.starts_with("Unknown type:") {
+                        ErrorCode::UndefinedType
+                    } else if msg.contains("has no member")
+                        || msg.contains("has no variant")
+                        || msg.contains("is private")
+                    {
+                        ErrorCode::UnknownField
+                    } else if (msg.contains("expects") || msg.contains("takes"))
+                        && msg.contains("argument")
+                    {
+                        ErrorCode::ArityMismatch
+                    } else {
+                        ErrorCode::TypeMismatch
+                    };
+                    self.report_err(msg.clone(), expr.span(), code);
+                }
+            }
         }
         res
     }
@@ -291,8 +313,11 @@ impl TypeChecker {
                     return Ok(inst_ty);
                 } else {
                     let err_msg = format!("Cannot find value '{}' in this scope", name);
-                    self.reporter
-                        .report(Diagnostic::error(&err_msg).with_span(*span));
+                    self.reporter.report(
+                        Diagnostic::error(&err_msg)
+                            .with_span(*span)
+                            .with_code(ErrorCode::UndefinedType),
+                    );
                     Err(err_msg)
                 }
             }

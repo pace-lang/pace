@@ -248,4 +248,109 @@ impl TypeChecker {
         pace_hir::HirId(id)
     }
 
+    pub(super) fn report_err(
+        &mut self,
+        msg: impl Into<String>,
+        span: pace_span::Span,
+        code: pace_errors::ErrorCode,
+    ) -> String {
+        let msg = msg.into();
+        self.reporter.report(
+            pace_errors::Diagnostic::error(msg.clone())
+                .with_span(span)
+                .with_code(code),
+        );
+        msg
+    }
+
+    pub(super) fn report_err_with_hint(
+        &mut self,
+        msg: impl Into<String>,
+        span: pace_span::Span,
+        code: pace_errors::ErrorCode,
+        hint: impl Into<String>,
+    ) -> String {
+        let msg = msg.into();
+        self.reporter.report(
+            pace_errors::Diagnostic::error(msg.clone())
+                .with_span(span)
+                .with_code(code)
+                .with_hint(hint),
+        );
+        msg
+    }
+
+    pub(super) fn smart_type_mismatch_hint(&self, expected: &Ty, actual: &Ty) -> Option<String> {
+        match (expected, actual) {
+            (Ty::Result(ok_t, _), _) if self.is_assignable(ok_t, actual) => {
+                Some("Wrap the value with 'ok(...)'".to_string())
+            }
+            (_, Ty::Result(ok_t, _)) if self.is_assignable(expected, ok_t) => Some(
+                "Use '?' to propagate the Result or 'catch err { ... }' to handle the error"
+                    .to_string(),
+            ),
+            (_, Ty::Optional(inner)) if self.is_assignable(expected, inner) => Some(
+                "Use '?? <default>' or guard with 'if x != null' to unwrap the optional"
+                    .to_string(),
+            ),
+            (_, Ty::Future(inner)) if self.is_assignable(expected, inner) => {
+                Some("Use 'await' to unwrap the Future".to_string())
+            }
+            (Ty::Float, Ty::Int) => Some("Use '.toFloat()' to convert int to float".to_string()),
+            (Ty::Int, Ty::Float) => Some("Use '.toInt()' to convert float to int".to_string()),
+            (Ty::String, Ty::Int | Ty::Float | Ty::Bool) => {
+                Some("Use '.toString()' or string interpolation \"${x}\"".to_string())
+            }
+            _ => None,
+        }
+    }
+
+    pub(super) fn report_type_mismatch(
+        &mut self,
+        msg: impl Into<String>,
+        span: pace_span::Span,
+        expected: &Ty,
+        actual: &Ty,
+    ) -> String {
+        let msg = msg.into();
+        let mut diag = pace_errors::Diagnostic::error(msg.clone())
+            .with_span(span)
+            .with_code(pace_errors::ErrorCode::TypeMismatch);
+        if let Some(hint) = self.smart_type_mismatch_hint(expected, actual) {
+            diag = diag.with_hint(hint);
+        }
+        self.reporter.report(diag);
+        msg
+    }
+
+    pub(super) fn suggest_similar_name<'a>(
+        needle: &str,
+        candidates: impl IntoIterator<Item = &'a str>,
+    ) -> Option<String> {
+        let mut best: Option<(&'a str, usize)> = None;
+        let max_dist = (needle.len() / 2).clamp(1, 3);
+        for cand in candidates {
+            let d = levenshtein(needle, cand);
+            if d <= max_dist && best.is_none_or(|(_, bd)| d < bd) {
+                best = Some((cand, d));
+            }
+        }
+        best.map(|(s, _)| s.to_string())
+    }
+}
+
+fn levenshtein(a: &str, b: &str) -> usize {
+    let a_bytes = a.as_bytes();
+    let b_bytes = b.as_bytes();
+    let mut prev: Vec<usize> = (0..=b_bytes.len()).collect();
+    let mut curr = vec![0; b_bytes.len() + 1];
+    for (i, &ac) in a_bytes.iter().enumerate() {
+        curr[0] = i + 1;
+        for (j, &bc) in b_bytes.iter().enumerate() {
+            let cost = usize::from(ac != bc);
+            curr[j + 1] = (curr[j] + 1).min(prev[j + 1] + 1).min(prev[j] + cost);
+        }
+        std::mem::swap(&mut prev, &mut curr);
+    }
+    prev[b_bytes.len()]
 }

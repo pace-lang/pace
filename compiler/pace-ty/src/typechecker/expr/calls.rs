@@ -1181,12 +1181,7 @@ impl TypeChecker {
                         self.display_ty(&param_tys[i]),
                         self.display_ty(&fty)
                     );
-                    self.reporter.report(
-                        Diagnostic::error(msg.clone())
-                            .with_span(span)
-                            .with_code(ErrorCode::TypeMismatch),
-                    );
-                    return Err(msg);
+                    return Err(self.report_type_mismatch(msg, fexpr.span(), &param_tys[i], &fty));
                 }
             }
             for i in args.len()..param_tys.len() {

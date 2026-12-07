@@ -8,6 +8,17 @@ use pace_errors::{Diagnostic, ErrorCode};
 use super::TypeChecker;
 
 impl TypeChecker {
+    pub(super) fn resolve_type_or_report(&mut self, ty: &pace_ast::Type) -> Result<Ty, String> {
+        self.resolve_type(ty).map_err(|e| {
+            let code = if e.starts_with("Unknown type:") {
+                ErrorCode::UndefinedType
+            } else {
+                ErrorCode::TypeMismatch
+            };
+            self.report_err(e, ty.span(), code)
+        })
+    }
+
     pub fn check_program(&mut self, program: &Program) -> Result<(), String> {
         self.name_spans = program.name_spans.clone();
         if self.is_lib {
@@ -566,7 +577,7 @@ impl TypeChecker {
                     {
                         resolved_fields.push(ResolvedField {
                             name: fname.to_string(),
-                            ty: self.resolve_type(fty)?,
+                            ty: self.resolve_type_or_report(fty)?,
                             is_mut: *is_mut,
                             is_private: *is_private,
                         });
@@ -603,7 +614,7 @@ impl TypeChecker {
                     {
                         resolved_fields.push(ResolvedField {
                             name: fname.to_string(),
-                            ty: self.resolve_type(fty)?,
+                            ty: self.resolve_type_or_report(fty)?,
                             is_mut: *is_mut,
                             is_private: *is_private,
                         });
@@ -718,11 +729,11 @@ impl TypeChecker {
                 let mut param_tys = Vec::new();
                 let mut param_names = Vec::new();
                 for (_, p_name, pty) in params {
-                    param_tys.push(self.resolve_type(pty)?);
+                    param_tys.push(self.resolve_type_or_report(pty)?);
                     param_names.push(p_name.to_string());
                 }
                 let ret_ty = if let Some(rty) = return_type {
-                    self.resolve_type(rty)?
+                    self.resolve_type_or_report(rty)?
                 } else {
                     Ty::Void
                 };
@@ -972,10 +983,10 @@ impl TypeChecker {
                                 };
                                 let mut trait_param_tys = Vec::new();
                                 for (_, _, pty) in t_params.iter().skip(1) {
-                                    trait_param_tys.push(self.resolve_type(pty)?);
+                                    trait_param_tys.push(self.resolve_type_or_report(pty)?);
                                 }
                                 let trait_ret_ty = if let Some(rty) = t_ret {
-                                    self.resolve_type(rty)?
+                                    self.resolve_type_or_report(rty)?
                                 } else {
                                     Ty::Void
                                 };

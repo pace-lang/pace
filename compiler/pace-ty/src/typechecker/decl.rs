@@ -607,8 +607,11 @@ impl TypeChecker {
                     if let Ty::Future(inner_ty) = &ret_ty {
                         expected_block_ret = (**inner_ty).clone();
                     } else {
-                        self.reporter.report(Diagnostic::error(format!("Async function '{}' must return Future<T>", name))
-                            .with_span(*span));
+                        self.reporter.report(
+                            Diagnostic::error(format!("Async function '{}' must return Future<T>", name))
+                                .with_span(*span)
+                                .with_code(ErrorCode::TypeMismatch),
+                        );
                     }
                 }
 

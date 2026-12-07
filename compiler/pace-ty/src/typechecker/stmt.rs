@@ -106,15 +106,13 @@ impl TypeChecker {
 
         if let Some(expected) = expected_ty {
             if !self.is_assignable(&expected, &ty) {
-                self.reporter.report(
-                    Diagnostic::error(format!(
-                        "Type mismatch: expected {}, got {}",
-                        self.display_ty(&expected),
-                        self.display_ty(&ty)
-                    ))
-                    .with_span(explicit_ty.as_ref().map(|t| t.span()).unwrap_or(span))
-                    .with_code(ErrorCode::TypeMismatch),
+                let msg = format!(
+                    "Type mismatch: expected {}, got {}",
+                    self.display_ty(&expected),
+                    self.display_ty(&ty)
                 );
+                let err_span = explicit_ty.as_ref().map(|t| t.span()).unwrap_or(span);
+                self.report_type_mismatch(msg, err_span, &expected, &ty);
                 return Err("Type mismatch".to_string());
             }
             ty = expected;
@@ -198,15 +196,12 @@ impl TypeChecker {
                             type_matches = true;
                         }
                         if !type_matches {
-                            self.reporter.report(
-                                Diagnostic::error(format!(
-                                    "Type mismatch: function expects to return {}, but returned {}",
-                                    self.display_ty(expected),
-                                    self.display_ty(&ret_ty)
-                                ))
-                                .with_span(*span)
-                                .with_code(ErrorCode::TypeMismatch),
+                            let msg = format!(
+                                "Type mismatch: function expects to return {}, but returned {}",
+                                self.display_ty(expected),
+                                self.display_ty(&ret_ty)
                             );
+                            self.report_type_mismatch(msg, *span, expected, &ret_ty);
                         }
                     } else if self.current_return_ty.is_none() {
                         self.current_return_ty = Some(ret_ty);

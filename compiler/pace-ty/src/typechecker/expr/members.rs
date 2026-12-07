@@ -1,6 +1,6 @@
 use super::super::ResolvedField;
 use crate::ty::Ty;
-use pace_errors::Diagnostic;
+use pace_errors::{Diagnostic, ErrorCode};
 use pace_hir::Expr;
 
 use super::super::TypeChecker;
@@ -40,7 +40,8 @@ impl TypeChecker {
                             "List index must be int, got {}",
                             self.display_ty(&index_ty)
                         ))
-                        .with_span(index.span()),
+                        .with_span(index.span())
+                        .with_code(ErrorCode::TypeMismatch),
                     );
                 }
                 Ok(*elem)
@@ -53,23 +54,15 @@ impl TypeChecker {
                             self.display_ty(&k),
                             self.display_ty(&index_ty)
                         ))
-                        .with_span(index.span()),
+                        .with_span(index.span())
+                        .with_code(ErrorCode::TypeMismatch),
                     );
                 }
                 Ok(Self::wrap_optional(&v))
             }
             other => {
-                self.reporter.report(
-                    Diagnostic::error(format!(
-                        "Cannot index into type '{}'",
-                        self.display_ty(&other)
-                    ))
-                    .with_span(span),
-                );
-                Err(format!(
-                    "Cannot index into type '{}'",
-                    self.display_ty(&other)
-                ))
+                let msg = format!("Cannot index into type '{}'", self.display_ty(&other));
+                return Err(self.report_err(msg, span, ErrorCode::TypeMismatch));
             }
         }
     }
@@ -141,7 +134,19 @@ impl TypeChecker {
                     return Ok(mty.clone());
                 }
 
-                Err(format!("Struct has no member '{}'", member))
+                let msg = format!("Struct has no member '{}'", member);
+                let field_names: Vec<String> = fields.iter().map(|f| f.name.clone()).collect();
+                let suggestion =
+                    Self::suggest_similar_name(member.as_str(), field_names.iter().map(|s| s.as_str()));
+                if let Some(s) = suggestion {
+                    return Err(self.report_err_with_hint(
+                        msg,
+                        span,
+                        ErrorCode::UnknownField,
+                        format!("Did you mean '{}'?", s),
+                    ));
+                }
+                Err(self.report_err(msg, span, ErrorCode::UnknownField))
             }
             Ty::Class(hir_id) | Ty::Actor(hir_id) => {
                 let is_actor = matches!(obj_ty, Ty::Actor(_));
@@ -215,7 +220,23 @@ impl TypeChecker {
                     curr_class_id = self.class_parents.get(&cid).copied();
                 }
 
-                Err(format!("Class/Actor has no member '{}'", member))
+                let msg = format!("Class/Actor has no member '{}'", member);
+                let field_names: Vec<String> = fields
+                    .iter()
+                    .filter(|f| !f.name.starts_with("__"))
+                    .map(|f| f.name.clone())
+                    .collect();
+                let suggestion =
+                    Self::suggest_similar_name(member.as_str(), field_names.iter().map(|s| s.as_str()));
+                if let Some(s) = suggestion {
+                    return Err(self.report_err_with_hint(
+                        msg,
+                        span,
+                        ErrorCode::UnknownField,
+                        format!("Did you mean '{}'?", s),
+                    ));
+                }
+                Err(self.report_err(msg, span, ErrorCode::UnknownField))
             }
             Ty::Enum(hir_id) => {
                 let variants = self
