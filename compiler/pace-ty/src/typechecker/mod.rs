@@ -55,6 +55,9 @@ pub struct ModuleScope {
     pub imported_symbols: HashSet<String>,
     pub private_symbols: HashSet<String>,
     pub aliases: HashMap<String, (String, Option<pace_hir::ImportFilter>)>, // e.g. "op" -> ("operators", filter)
+    pub alias_spans: HashMap<String, pace_span::Span>,
+    pub import_decls: Vec<(String, pace_span::Span, bool)>,
+    pub symbol_import_spans: HashMap<String, Vec<pace_span::Span>>,
     pub wildcard_imports: Vec<ImportSpec>,
 }
 
@@ -96,6 +99,7 @@ pub struct TypeChecker {
     pub declared_bindings: Vec<(HirId, String, pace_span::Span)>,
     pub used_bindings: std::collections::HashSet<HirId>,
     pub used_bindings_by_name: std::collections::HashSet<String>,
+    pub used_import_spans: std::cell::RefCell<HashSet<(String, pace_span::Span)>>,
     pub exported_bindings: std::collections::HashSet<HirId>,
     pub initialized_bindings: std::collections::HashSet<HirId>,
     pub narrowed_ident_spans: std::collections::HashSet<pace_span::Span>,
@@ -164,6 +168,7 @@ impl TypeChecker {
             declared_bindings: Vec::new(),
             used_bindings: std::collections::HashSet::new(),
             used_bindings_by_name: std::collections::HashSet::new(),
+            used_import_spans: std::cell::RefCell::new(HashSet::new()),
             exported_bindings: std::collections::HashSet::new(),
             initialized_bindings: std::collections::HashSet::new(),
             narrowed_ident_spans: std::collections::HashSet::new(),
@@ -193,6 +198,27 @@ impl TypeChecker {
 
     pub(super) fn push_env_scope(&self) -> usize {
         self.env_undo.len()
+    }
+
+    pub(super) fn mark_import_symbol_used(&self, module_name: &str, symbol: &str) {
+        if let Some(scope) = self.module_scopes.get(module_name)
+            && let Some(spans) = scope.symbol_import_spans.get(symbol)
+        {
+            let mut used = self.used_import_spans.borrow_mut();
+            for sp in spans {
+                used.insert((module_name.to_string(), *sp));
+            }
+        }
+    }
+
+    pub(super) fn mark_import_alias_used(&self, module_name: &str, alias: &str) {
+        if let Some(scope) = self.module_scopes.get(module_name)
+            && let Some(sp) = scope.alias_spans.get(alias)
+        {
+            self.used_import_spans
+                .borrow_mut()
+                .insert((module_name.to_string(), *sp));
+        }
     }
 
     pub(super) fn pop_env_scope(&mut self, mark: usize) {

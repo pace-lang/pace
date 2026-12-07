@@ -368,11 +368,13 @@ impl TypeChecker {
                 if let Some(parent_sym) = extends {
                     let mangled_parent = if let Some(curr) = &self.current_module {
                         if let Some(scope) = self.module_scopes.get(curr) {
-                            scope
-                                .visible_symbols
-                                .get(parent_sym.as_str())
-                                .cloned()
-                                .unwrap_or_else(|| parent_sym.to_string())
+                            if let Some(mangled) = scope.visible_symbols.get(parent_sym.as_str()) {
+                                let mangled = mangled.clone();
+                                self.mark_import_symbol_used(curr, parent_sym.as_str());
+                                mangled
+                            } else {
+                                parent_sym.to_string()
+                            }
                         } else {
                             parent_sym.to_string()
                         }

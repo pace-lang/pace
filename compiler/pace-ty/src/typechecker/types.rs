@@ -400,6 +400,7 @@ impl TypeChecker {
                 .aliases
                 .get(alias)
                 .ok_or_else(|| format!("Unknown module alias '{}' in type '{}'", alias, name))?;
+            self.mark_import_alias_used(curr, alias);
             let allowed_by_filter = match alias_filter {
                 None => true,
                 Some(pace_hir::ImportFilter::Show(names)) => {
@@ -435,6 +436,7 @@ impl TypeChecker {
             && let Some(scope) = self.module_scopes.get(curr)
             && let Some(mangled) = scope.visible_symbols.get(name)
         {
+            self.mark_import_symbol_used(curr, name);
             return Ok(mangled.clone());
         }
         Ok(name.to_string())

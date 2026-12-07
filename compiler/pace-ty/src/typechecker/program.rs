@@ -30,6 +30,12 @@ impl TypeChecker {
                 } = decl
                     && !path.is_empty()
                 {
+                    let display_path = path
+                        .iter()
+                        .map(|s| s.as_str())
+                        .collect::<Vec<_>>()
+                        .join(".");
+                    scope.import_decls.push((display_path, *span, *is_export));
                     let target_module = path
                         .iter()
                         .map(|s| s.as_str())
@@ -39,6 +45,7 @@ impl TypeChecker {
                         scope
                             .aliases
                             .insert(a.to_string(), (target_module.clone(), filter.clone()));
+                        scope.alias_spans.insert(a.to_string(), *span);
                         if *is_export {
                             scope.wildcard_imports.push(ImportSpec {
                                 target_module,
@@ -1000,7 +1007,7 @@ impl TypeChecker {
             self.check_decl(decl)?;
         }
 
-        // Pass 4: Unused Variables and Functions Linter Sweep
+        // Pass 4: Unused Variables, Functions, and Imports Linter Sweep
         for (id, name, span) in &self.declared_bindings {
             let is_compiler_generated = self.is_compiler_generated_name(*id, name);
             if !self.used_bindings.contains(id)
@@ -1022,6 +1029,30 @@ impl TypeChecker {
                         )),
                 );
             }
+        }
+
+        let used_imports = self.used_import_spans.borrow();
+        let mut import_warnings = Vec::new();
+        for (module_name, scope) in &self.module_scopes {
+            if module_name == "std" || module_name.starts_with("std_") {
+                continue;
+            }
+            for (target_display, span, is_export) in &scope.import_decls {
+                if !*is_export
+                    && *span != pace_span::Span::DUMMY
+                    && !used_imports.contains(&(module_name.clone(), *span))
+                {
+                    import_warnings.push((target_display.clone(), *span));
+                }
+            }
+        }
+        drop(used_imports);
+        for (target_display, span) in import_warnings {
+            self.reporter.report(
+                Diagnostic::warning(format!("unused import: `{}`", target_display))
+                    .with_span(span)
+                    .with_code(ErrorCode::UnusedVariable),
+            );
         }
 
         Ok(())
@@ -1159,7 +1190,7 @@ impl TypeChecker {
                         .collect(),
                 };
                 for (sym, mangled) in matched {
-                    to_visible.push((sym.clone(), mangled.clone(), spec.is_export));
+                    to_visible.push((sym.clone(), mangled.clone(), spec.is_export, spec.span));
                     if spec.is_export {
                         to_export.push((sym, mangled));
                     }
@@ -1167,7 +1198,12 @@ impl TypeChecker {
             }
 
             if let Some(scope) = self.module_scopes.get_mut(&module_name.to_string()) {
-                for (name, mangled, is_export) in to_visible {
+                for (name, mangled, is_export, spec_span) in to_visible {
+                    scope
+                        .symbol_import_spans
+                        .entry(name.clone())
+                        .or_default()
+                        .push(spec_span);
                     if !scope.visible_symbols.contains_key(&name) {
                         scope.visible_symbols.insert(name.clone(), mangled);
                         if !is_export {

@@ -1507,5 +1507,94 @@ fn main() {
         // Too many generic args must fail
         assert!(check("type UserId = int\nfn main() { let _x: UserId<int> = 1 }").is_err());
     }
+
+    #[test]
+    fn test_module_and_import_hygiene() {
+        let mut sm = pace_span::SourceMap::new();
+        let used_src = "fn usedFn() -> int => 7\nfn hiddenFn() -> int => 9";
+        let unused_src = "fn neverCalled() -> int => 1";
+        let main_src = r#"
+import used_mod as u show usedFn
+import unused_mod
+
+fn main() {
+    let _x = u.usedFn()
+}
+"#;
+        let f_used = sm.add_file("used_mod.pace".to_string(), used_src.to_string());
+        let f_unused = sm.add_file("unused_mod.pace".to_string(), unused_src.to_string());
+        let f_main = sm.add_file("main.pace".to_string(), main_src.to_string());
+
+        let parse_mod = |name: &str, src: &str, fid: pace_span::FileId| {
+            let mut p = pace_parser::Parser::new(pace_lexer::Lexer::new(src, fid));
+            let (decls, diags, _) = p.parse_program();
+            assert!(diags.is_empty(), "parse error in {}: {:?}", name, diags);
+            pace_ast::Module {
+                name: pace_span::intern(name),
+                file_id: fid,
+                declarations: decls,
+                comments: vec![],
+            }
+        };
+
+        let mut modules = std::collections::HashMap::new();
+        modules.insert(pace_span::intern("used_mod"), parse_mod("used_mod", used_src, f_used));
+        modules.insert(pace_span::intern("unused_mod"), parse_mod("unused_mod", unused_src, f_unused));
+        modules.insert(pace_span::intern("main"), parse_mod("main", main_src, f_main));
+        let prog = pace_ast::Program {
+            modules,
+            module_order: vec![
+                pace_span::intern("used_mod"),
+                pace_span::intern("unused_mod"),
+                pace_span::intern("main"),
+            ],
+            span: pace_span::Span::DUMMY,
+        };
+        let hir = LoweringContext::new().lower_program(prog).unwrap();
+        let mut tc = TypeChecker::new();
+        tc.check_program(&hir).expect("typecheck should succeed");
+
+        assert!(
+            tc.reporter
+                .diagnostics
+                .iter()
+                .any(|d| d.code == Some(pace_errors::ErrorCode::UnusedVariable)
+                    && d.message.contains("unused import: `unused_mod`")),
+            "expected unused import warning for unused_mod, got: {:?}",
+            tc.reporter.diagnostics
+        );
+        assert!(
+            !tc.reporter
+                .diagnostics
+                .iter()
+                .any(|d| d.message.contains("unused import: `used_mod`")),
+            "did not expect unused import warning for used_mod"
+        );
+
+        // Imperative top-level Decl::Expr in an imported library module must be rejected
+        let mut sm2 = pace_span::SourceMap::new();
+        let bad_lib = "println(\"side effect\")\nfn helper() -> int => 1";
+        let ok_main = "import bad_lib\nfn main() { let _x = helper() }";
+        let f_bad = sm2.add_file("bad_lib.pace".to_string(), bad_lib.to_string());
+        let f_ok = sm2.add_file("main.pace".to_string(), ok_main.to_string());
+        let mut modules2 = std::collections::HashMap::new();
+        modules2.insert(pace_span::intern("bad_lib"), parse_mod("bad_lib", bad_lib, f_bad));
+        modules2.insert(pace_span::intern("main"), parse_mod("main", ok_main, f_ok));
+        let prog2 = pace_ast::Program {
+            modules: modules2,
+            module_order: vec![pace_span::intern("bad_lib"), pace_span::intern("main")],
+            span: pace_span::Span::DUMMY,
+        };
+        let hir2 = LoweringContext::new().lower_program(prog2).unwrap();
+        let mut tc2 = TypeChecker::new();
+        let _ = tc2.check_program(&hir2);
+        assert!(tc2.reporter.has_errors());
+        assert!(
+            tc2.reporter
+                .diagnostics
+                .iter()
+                .any(|d| d.message.contains("Top-level executable statements are not allowed"))
+        );
+    }
 }
 

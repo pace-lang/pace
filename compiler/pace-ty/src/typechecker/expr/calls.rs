@@ -16,11 +16,13 @@ impl TypeChecker {
             if let Expr::Ident(callee_id, name, generic_args, _) = callee {
                 let mangled_name = if let Some(curr) = &self.current_module {
                     if let Some(scope) = self.module_scopes.get(curr) {
-                        scope
-                            .visible_symbols
-                            .get(&name.to_string())
-                            .cloned()
-                            .unwrap_or_else(|| name.to_string())
+                        if let Some(mangled) = scope.visible_symbols.get(&name.to_string()) {
+                            let mangled = mangled.clone();
+                            self.mark_import_symbol_used(curr, name.as_str());
+                            mangled
+                        } else {
+                            name.to_string()
+                        }
                     } else {
                         name.to_string()
                     }

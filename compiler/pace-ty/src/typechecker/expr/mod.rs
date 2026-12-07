@@ -124,11 +124,13 @@ impl TypeChecker {
                 }
                 let mangled_name = if let Some(curr) = &self.current_module {
                     if let Some(scope) = self.module_scopes.get(curr) {
-                        scope
-                            .visible_symbols
-                            .get(&name.to_string())
-                            .cloned()
-                            .unwrap_or_else(|| name.to_string())
+                        if let Some(mangled) = scope.visible_symbols.get(&name.to_string()) {
+                            let mangled = mangled.clone();
+                            self.mark_import_symbol_used(curr, name.as_str());
+                            mangled
+                        } else {
+                            name.to_string()
+                        }
                     } else {
                         name.to_string()
                     }
@@ -516,10 +518,11 @@ impl TypeChecker {
                 if let Expr::Ident(id, name, _, _) = &**object
                     && let Some(curr) = &self.current_module
                     && let Some(scope) = self.module_scopes.get(curr)
-                    && let Some((target_module, alias_filter)) = scope.aliases.get(&name.to_string())
+                    && let Some((target_module, alias_filter)) = scope.aliases.get(&name.to_string()).cloned()
                 {
+                    self.mark_import_alias_used(curr, name.as_str());
                     // It IS a module alias access!
-                    let allowed_by_filter = match alias_filter {
+                    let allowed_by_filter = match &alias_filter {
                         None => true,
                         Some(pace_hir::ImportFilter::Show(names)) => {
                             names.iter().any(|n| n.as_str() == member.as_str())
@@ -536,7 +539,7 @@ impl TypeChecker {
                         self.reporter.report(Diagnostic::error(&err).with_span(*span));
                         return Err(err);
                     }
-                    if let Some(target_scope) = self.module_scopes.get(target_module) {
+                    if let Some(target_scope) = self.module_scopes.get(&target_module) {
                         if target_scope.private_symbols.contains(&member.to_string()) {
                             let err = format!(
                                 "Symbol '{}' is private in module '{}'",
