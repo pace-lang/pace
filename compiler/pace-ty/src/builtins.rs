@@ -129,6 +129,14 @@ pub fn lookup_pace_builtin(name: &str) -> Option<(&'static [BuiltinTy], BuiltinT
         "pace_file_copy" | "pace_file_move" => Some((P_STR_STR, ResVoidString)),
         "pace_file_size" => Some((P_STR, ResIntString)),
         "pace_dir_list" => Some((P_STR, ResListStringString)),
+        "pace_fh_open" => Some((P_STR_STR, ResIntString)),
+        "pace_fh_eof" => Some((P_INT, Bool)),
+        "pace_fh_read_line" => Some((P_INT, ResStringString)),
+        "pace_fh_read_bytes" => Some((P_INT_INT, ResListIntString)),
+        "pace_fh_write_text" => Some((P_INT_STR, ResVoidString)),
+        "pace_fh_write_bytes" => Some((P_INT_LIST_INT, ResVoidString)),
+        "pace_fh_flush" => Some((P_INT, ResVoidString)),
+        "pace_fh_close" => Some((P_INT, Void)),
 
         // Math
         "pace_math_sqrt"
@@ -146,6 +154,7 @@ pub fn lookup_pace_builtin(name: &str) -> Option<(&'static [BuiltinTy], BuiltinT
         "pace_math_random" => Some((P0, Float)),
 
         // Networking, TLS & WebSockets
+        "pace_fiber_yield_ms" => Some((P_INT, Void)),
         "pace_net_close" | "pace_tls_close" => Some((P_INT, Void)),
         "pace_net_tcp_connect" | "pace_tls_connect" => Some((P_STR_INT_INT, ResIntString)),
         "pace_net_tcp_listen" => Some((P_STR_INT_INT, ResIntString)),

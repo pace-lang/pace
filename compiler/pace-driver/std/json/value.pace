@@ -1,0 +1,652 @@
+class JsonSerializable {
+
+    fn toJson() -> Any {
+        return null
+    }
+}
+
+class JsonValue {
+    var _kind: int
+    var _boolVal: bool
+    var _floatVal: float
+    var _intVal: int
+    var _hasInt: bool
+    var _strVal: string
+    var _arrVal: List<JsonValue>
+    var _objVal: Map<string, JsonValue>
+
+    fn init(kind: int, boolVal: bool, floatVal: float, intVal: int, hasInt: bool, strVal: string, arrVal: List<JsonValue>, objVal: Map<string, JsonValue>) {
+        self._kind = kind
+        self._boolVal = boolVal
+        self._floatVal = floatVal
+        self._intVal = intVal
+        self._hasInt = hasInt
+        self._strVal = strVal
+        self._arrVal = arrVal
+        self._objVal = objVal
+    }
+
+    static fn nullVal() -> JsonValue {
+        return JsonValue(0, false, 0.0, 0, false, "", [], {})
+    }
+
+    static fn boolVal(v: bool) -> JsonValue {
+        return JsonValue(1, v, 0.0, 0, false, "", [], {})
+    }
+
+    static fn numberVal(v: float) -> JsonValue {
+        return JsonValue(2, false, v, 0, false, "", [], {})
+    }
+
+    static fn intVal(v: int) -> JsonValue {
+        let f = "${v}".toFloat() catch _ {
+            0.0
+        }
+        return JsonValue(2, false, f, v, true, "", [], {})
+    }
+
+    static fn stringVal(v: string) -> JsonValue {
+        return JsonValue(3, false, 0.0, 0, false, v, [], {})
+    }
+
+    static fn arrayVal(items: List<JsonValue>) -> JsonValue {
+        return JsonValue(4, false, 0.0, 0, false, "", items, {})
+    }
+
+    static fn objectVal(fields: Map<string, JsonValue>) -> JsonValue {
+        return JsonValue(5, false, 0.0, 0, false, "", [], fields)
+    }
+
+    static fn obj() -> JsonValue {
+        return JsonValue.objectVal({})
+    }
+
+    static fn arr() -> JsonValue {
+        return JsonValue.arrayVal([])
+    }
+
+    static fn fromAny(val: Any) -> JsonValue {
+        return fromAny(val)
+    }
+
+    fn isNull() -> bool {
+        return self._kind == 0
+    }
+
+    fn isBool() -> bool {
+        return self._kind == 1
+    }
+
+    fn isNumber() -> bool {
+        return self._kind == 2
+    }
+
+    fn isString() -> bool {
+        return self._kind == 3
+    }
+
+    fn isArray() -> bool {
+        return self._kind == 4
+    }
+
+    fn isObject() -> bool {
+        return self._kind == 5
+    }
+
+    fn kind() -> string {
+        if self._kind == 0 {
+            return "null"
+        }
+        if self._kind == 1 {
+            return "bool"
+        }
+        if self._kind == 2 {
+            return "number"
+        }
+        if self._kind == 3 {
+            return "string"
+        }
+        if self._kind == 4 {
+            return "array"
+        }
+        return "object"
+    }
+
+    fn asBool() -> bool? {
+        if self._kind == 1 {
+            return self._boolVal
+        }
+        return null
+    }
+
+    fn asFloat() -> float? {
+        if self._kind == 2 {
+            return self._floatVal
+        }
+        return null
+    }
+
+    fn asNumber() -> float? {
+        if self._kind == 2 {
+            return self._floatVal
+        }
+        return null
+    }
+
+    fn asInt() -> int? {
+        if self._kind == 2 && self._hasInt {
+            return self._intVal
+        }
+        return null
+    }
+
+    fn asString() -> string? {
+        if self._kind == 3 {
+            return self._strVal
+        }
+        return null
+    }
+
+    fn asArray() -> List<JsonValue>? {
+        if self._kind == 4 {
+            return self._arrVal
+        }
+        return null
+    }
+
+    fn asObject() -> Map<string, JsonValue>? {
+        if self._kind == 5 {
+            return self._objVal
+        }
+        return null
+    }
+
+    fn get(key: string) -> JsonValue? {
+        if self._kind == 5 && self._objVal.has(key) {
+            return self._objVal.get(key)
+        }
+        return null
+    }
+
+    fn getString(key: string) -> string? {
+        return self.get(key)?.asString()
+    }
+
+    fn getInt(key: string) -> int? {
+        return self.get(key)?.asInt()
+    }
+
+    fn getFloat(key: string) -> float? {
+        return self.get(key)?.asFloat()
+    }
+
+    fn getBool(key: string) -> bool? {
+        return self.get(key)?.asBool()
+    }
+
+    fn getArray(key: string) -> List<JsonValue>? {
+        return self.get(key)?.asArray()
+    }
+
+    fn getObject(key: string) -> Map<string, JsonValue>? {
+        return self.get(key)?.asObject()
+    }
+
+    fn set(key: string, val: Any) -> JsonValue {
+        if self._kind == 5 {
+            self._objVal[key] = fromAny(val)
+        }
+        return self
+    }
+
+    fn push(val: Any) -> JsonValue {
+        if self._kind == 4 {
+            self._arrVal.push(fromAny(val))
+        }
+        return self
+    }
+
+    fn at(index: int) -> JsonValue? {
+        if self._kind == 4 && index >= 0 && index < self._arrVal.len {
+            return self._arrVal[index]
+        }
+        return null
+    }
+
+    fn has(key: string) -> bool {
+        if self._kind == 5 {
+            return self._objVal.has(key)
+        }
+        return false
+    }
+
+    fn len() -> int {
+        if self._kind == 4 {
+            return self._arrVal.len
+        }
+        if self._kind == 5 {
+            return self._objVal.len
+        }
+        return 0
+    }
+
+    fn stringify() -> string {
+        var sb = StringBuilder()
+        appendJsonTo(self, sb, false, 0)
+        return sb.toString()
+    }
+
+    fn stringifyPretty() -> string {
+        var sb = StringBuilder()
+        appendJsonTo(self, sb, true, 0)
+        return sb.toString()
+    }
+
+    fn toAny() -> Any {
+        if self._kind == 0 {
+            let n: Any? = null
+            return n
+        }
+        if self._kind == 1 {
+            return self._boolVal
+        }
+        if self._kind == 2 {
+            if self._hasInt {
+                return self._intVal
+            }
+            return self._floatVal
+        }
+        if self._kind == 3 {
+            return self._strVal
+        }
+        if self._kind == 4 {
+            var out: List<Any> = []
+            for item in self._arrVal {
+                out.push(item.toAny())
+            }
+            return out
+        }
+        var out: Map<string, Any> = {}
+        for k in self._objVal.keys() {
+            let v = self._objVal.get(k)
+            if v != null {
+                out[k] = v.toAny()
+            } else {
+                let n: Any? = null
+                out[k] = n
+            }
+        }
+        return out
+    }
+}
+
+fn nullVal() -> JsonValue {
+    return JsonValue.nullVal()
+}
+
+fn boolVal(v: bool) -> JsonValue {
+    return JsonValue.boolVal(v)
+}
+
+fn numberVal(v: float) -> JsonValue {
+    return JsonValue.numberVal(v)
+}
+
+fn intVal(v: int) -> JsonValue {
+    return JsonValue.intVal(v)
+}
+
+fn stringVal(v: string) -> JsonValue {
+    return JsonValue.stringVal(v)
+}
+
+fn arrayVal(items: List<JsonValue>) -> JsonValue {
+    return JsonValue.arrayVal(items)
+}
+
+fn objectVal(fields: Map<string, JsonValue>) -> JsonValue {
+    return JsonValue.objectVal(fields)
+}
+
+fn obj() -> JsonValue {
+    return JsonValue.obj()
+}
+
+fn arr() -> JsonValue {
+    return JsonValue.arr()
+}
+
+fn fromAny(val: Any) -> JsonValue {
+    if val is JsonSerializable {
+        return fromAny(val.toJson())
+    }
+    if val is JsonValue {
+        return val
+    }
+    if val is bool {
+        return JsonValue.boolVal(val)
+    }
+    if val is int {
+        return JsonValue.intVal(val)
+    }
+    if val is float {
+        return JsonValue.numberVal(val)
+    }
+    if val is string {
+        return JsonValue.stringVal(val)
+    }
+    if val is List<Any> {
+        var out: List<JsonValue> = []
+        for item in val {
+            out.push(fromAny(item))
+        }
+        return JsonValue.arrayVal(out)
+    }
+    if val is List<string> {
+        var out: List<JsonValue> = []
+        for s in val {
+            out.push(JsonValue.stringVal(s))
+        }
+        return JsonValue.arrayVal(out)
+    }
+    if val is List<int> {
+        var out: List<JsonValue> = []
+        for n in val {
+            out.push(JsonValue.intVal(n))
+        }
+        return JsonValue.arrayVal(out)
+    }
+    if val is List<float> {
+        var out: List<JsonValue> = []
+        for f in val {
+            out.push(JsonValue.numberVal(f))
+        }
+        return JsonValue.arrayVal(out)
+    }
+    if val is List<bool> {
+        var out: List<JsonValue> = []
+        for b in val {
+            out.push(JsonValue.boolVal(b))
+        }
+        return JsonValue.arrayVal(out)
+    }
+    if val is List<Map<string, Any>> {
+        var out: List<JsonValue> = []
+        for m in val {
+            out.push(fromAny(m))
+        }
+        return JsonValue.arrayVal(out)
+    }
+    if val is Map<string, Any> {
+        var out: Map<string, JsonValue> = {}
+        for k in val.keys() {
+            let v = val.get(k)
+            if v != null {
+                out[k] = fromAny(v)
+            } else {
+                out[k] = JsonValue.nullVal()
+            }
+        }
+        return JsonValue.objectVal(out)
+    }
+    if val is Map<string, string> {
+        var out: Map<string, JsonValue> = {}
+        for k in val.keys() {
+            let s = val.get(k)
+            if s != null {
+                out[k] = JsonValue.stringVal(s)
+            }
+        }
+        return JsonValue.objectVal(out)
+    }
+    if val is Map<string, int> {
+        var out: Map<string, JsonValue> = {}
+        for k in val.keys() {
+            let n = val.get(k)
+            if n != null {
+                out[k] = JsonValue.intVal(n)
+            }
+        }
+        return JsonValue.objectVal(out)
+    }
+    if val is Map<string, float> {
+        var out: Map<string, JsonValue> = {}
+        for k in val.keys() {
+            let f = val.get(k)
+            if f != null {
+                out[k] = JsonValue.numberVal(f)
+            }
+        }
+        return JsonValue.objectVal(out)
+    }
+    if val is Map<string, bool> {
+        var out: Map<string, JsonValue> = {}
+        for k in val.keys() {
+            let b = val.get(k)
+            if b != null {
+                out[k] = JsonValue.boolVal(b)
+            }
+        }
+        return JsonValue.objectVal(out)
+    }
+    if val is Map<string, List<Any>> {
+        var out: Map<string, JsonValue> = {}
+        for k in val.keys() {
+            let xs = val.get(k)
+            if xs != null {
+                out[k] = fromAny(xs)
+            }
+        }
+        return JsonValue.objectVal(out)
+    }
+    if val is Map<string, List<string>> {
+        var out: Map<string, JsonValue> = {}
+        for k in val.keys() {
+            let xs = val.get(k)
+            if xs != null {
+                out[k] = fromAny(xs)
+            }
+        }
+        return JsonValue.objectVal(out)
+    }
+    if val is Map<string, List<int>> {
+        var out: Map<string, JsonValue> = {}
+        for k in val.keys() {
+            let xs = val.get(k)
+            if xs != null {
+                out[k] = fromAny(xs)
+            }
+        }
+        return JsonValue.objectVal(out)
+    }
+    if val is Map<string, Map<string, Any>> {
+        var out: Map<string, JsonValue> = {}
+        for k in val.keys() {
+            let m = val.get(k)
+            if m != null {
+                out[k] = fromAny(m)
+            }
+        }
+        return JsonValue.objectVal(out)
+    }
+    return JsonValue.nullVal()
+}
+
+fn appendHexByte(sb: StringBuilder, b: int) -> Unit {
+    let hex = "0123456789abcdef"
+    let hi = b >> 4 & 15
+    let lo = b & 15
+    sb.append(hex.slice(hi, hi + 1))
+    sb.append(hex.slice(lo, lo + 1))
+}
+
+fn appendJsonString(sb: StringBuilder, s: string) -> Unit {
+    sb.append("\"")
+    let n = s.byteLen
+    var chunkStart = 0
+    var i = 0
+    while i < n {
+        let b = s.byteAt(i)
+        if b == 34 || b == 92 || b < 32 {
+            if i > chunkStart {
+                sb.append(s.slice(chunkStart, i))
+            }
+            if b == 34 {
+                sb.append("\\\"")
+            } else {
+                if b == 92 {
+                    sb.append("\\\\")
+                } else {
+                    if b == 8 {
+                        sb.append("\\b")
+                    } else {
+                        if b == 12 {
+                            sb.append("\\f")
+                        } else {
+                            if b == 10 {
+                                sb.append("\\n")
+                            } else {
+                                if b == 13 {
+                                    sb.append("\\r")
+                                } else {
+                                    if b == 9 {
+                                        sb.append("\\t")
+                                    } else {
+                                        sb.append("\\u00")
+                                        appendHexByte(sb, b)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            chunkStart = i + 1
+        }
+        i = i + 1
+    }
+    if n > chunkStart {
+        sb.append(s.slice(chunkStart, n))
+    }
+    sb.append("\"")
+}
+
+fn appendIndent(sb: StringBuilder, depth: int) -> Unit {
+    var i = 0
+    while i < depth {
+        sb.append("  ")
+        i = i + 1
+    }
+}
+
+fn appendJsonFloat(sb: StringBuilder, v: float) -> Unit {
+    if pace_math_is_nan(v) || pace_math_is_nan(v - v) {
+        sb.append("null")
+    } else {
+        sb.appendFloat(v)
+    }
+}
+
+fn appendSepAndIndent(sb: StringBuilder, idx: int, pretty: bool, depth: int) -> Unit {
+    if idx > 0 {
+        sb.append(",")
+    }
+    if pretty {
+        sb.append("\n")
+        appendIndent(sb, depth)
+    }
+}
+
+fn appendObjKeyPrefix(sb: StringBuilder, key: string, idx: int, pretty: bool, depth: int) -> Unit {
+    appendSepAndIndent(sb, idx, pretty, depth)
+    appendJsonString(sb, key)
+    if pretty {
+        sb.append(": ")
+    } else {
+        sb.append(":")
+    }
+}
+
+fn appendJsonTo(val: JsonValue, sb: StringBuilder, pretty: bool, depth: int) -> Unit {
+    if val._kind == 0 {
+        sb.append("null")
+        return
+    }
+    if val._kind == 1 {
+        sb.appendBool(val._boolVal)
+        return
+    }
+    if val._kind == 2 {
+        if val._hasInt {
+            sb.appendInt(val._intVal)
+        } else {
+            appendJsonFloat(sb, val._floatVal)
+        }
+        return
+    }
+    if val._kind == 3 {
+        appendJsonString(sb, val._strVal)
+        return
+    }
+    if val._kind == 4 {
+        let items = val._arrVal
+        if items.len == 0 {
+            sb.append("[]")
+            return
+        }
+        sb.append("[")
+        var i = 0
+        while i < items.len {
+            if i > 0 {
+                sb.append(",")
+            }
+            if pretty {
+                sb.append("\n")
+                appendIndent(sb, depth + 1)
+            }
+            appendJsonTo(items[i], sb, pretty, depth + 1)
+            i = i + 1
+        }
+        if pretty {
+            sb.append("\n")
+            appendIndent(sb, depth)
+        }
+        sb.append("]")
+        return
+    }
+    let keys = val._objVal.keys()
+    if keys.len == 0 {
+        sb.append("{}")
+        return
+    }
+    sb.append("{")
+    var i = 0
+    while i < keys.len {
+        let k = keys[i]
+        if i > 0 {
+            sb.append(",")
+        }
+        if pretty {
+            sb.append("\n")
+            appendIndent(sb, depth + 1)
+        }
+        appendJsonString(sb, k)
+        if pretty {
+            sb.append(": ")
+        } else {
+            sb.append(":")
+        }
+        let v = val._objVal.get(k)
+        if v != null {
+            appendJsonTo(v ?? JsonValue.nullVal(), sb, pretty, depth + 1)
+        } else {
+            sb.append("null")
+        }
+        i = i + 1
+    }
+    if pretty {
+        sb.append("\n")
+        appendIndent(sb, depth)
+    }
+    sb.append("}")
+}

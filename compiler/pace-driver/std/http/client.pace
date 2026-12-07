@@ -1,0 +1,322 @@
+import std.json as json
+import std.net
+import std.tls
+import std.http.types
+
+class _ParsedUrl {
+    var scheme: string
+    var host: string
+    var port: int
+    var path: string
+
+    fn init(scheme: string, host: string, port: int, path: string) {
+        self.scheme = scheme
+        self.host = host
+        self.port = port
+        self.path = path
+    }
+}
+
+fn _parseHttpUrl(url: string) -> Result<_ParsedUrl, string> {
+    var scheme = ""
+    var defaultPort = 80
+    var rest = ""
+    if url.startsWith("https://") {
+        scheme = "https"
+        defaultPort = 443
+        rest = url.slice(8, url.byteLen)
+    } else {
+        if url.startsWith("http://") {
+            scheme = "http"
+            defaultPort = 80
+            rest = url.slice(7, url.byteLen)
+        } else {
+            return error("URL must start with http:// or https://")
+        }
+    }
+    var slashIdx = rest.indexOf("/")
+    var queryIdx = rest.indexOf("?")
+    var authEnd = rest.byteLen
+    if slashIdx >= 0 && slashIdx < authEnd {
+        authEnd = slashIdx
+    }
+    if queryIdx >= 0 && queryIdx < authEnd {
+        authEnd = queryIdx
+    }
+    let authority = rest.slice(0, authEnd)
+    if authority.isEmpty {
+        return error("Missing host in URL: '${url}'")
+    }
+    var path = "/"
+    if authEnd < rest.byteLen {
+        let tail = rest.slice(authEnd, rest.byteLen)
+        if tail.startsWith("?") {
+            path = "/${tail}"
+        } else {
+            path = tail
+        }
+    }
+    let colonIdx = authority.lastIndexOf(":")
+    if colonIdx >= 0 {
+        let host = authority.slice(0, colonIdx)
+        let portStr = authority.slice(colonIdx + 1, authority.byteLen)
+        let port = portStr.toInt()?
+        if host.isEmpty || port <= 0 || port > 65535 {
+            return error("Invalid host or port in URL: '${url}'")
+        }
+        return ok(_ParsedUrl(scheme, host, port, path))
+    }
+    return ok(_ParsedUrl(scheme, authority, defaultPort, path))
+}
+
+fn _resolveRedirectUrl(_baseUrl: string, parsed: _ParsedUrl, location: string) -> string {
+    if location.startsWith("http://") || location.startsWith("https://") {
+        return location
+    }
+    let isDefaultPort = parsed.scheme == "http" && parsed.port == 80 || parsed.scheme == "https" && parsed.port == 443
+    let origin = if isDefaultPort {
+        "${parsed.scheme}://${parsed.host}"
+    } else {
+        "${parsed.scheme}://${parsed.host}:${parsed.port}"
+    }
+    if location.startsWith("/") {
+        return "${origin}${location}"
+    }
+    let basePath = parsed.path
+    let lastSlash = basePath.lastIndexOf("/")
+    let dir = if lastSlash >= 0 {
+        basePath.slice(0, lastSlash + 1)
+    } else {
+        "/"
+    }
+    return "${origin}${dir}${location}"
+}
+
+class HttpClientBuilder {
+    var method: string
+    var url: string
+    var reqHeaders: Map<string, string>
+    var reqBody: string
+    var timeoutMs: int
+    var followRedirects: bool
+    var maxRedirects: int
+
+    fn init(method: string, url: string) {
+        self.method = method
+        self.url = url
+        self.reqHeaders = {}
+        self.reqBody = ""
+        self.timeoutMs = 10000
+        self.followRedirects = true
+        self.maxRedirects = 10
+    }
+
+    fn header(name: string, value: string) -> HttpClientBuilder {
+        self.reqHeaders[name] = value
+        return self
+    }
+
+    fn headers(h: Map<string, string>) -> HttpClientBuilder {
+        for k in h.keys() {
+            self.reqHeaders[k] = h.get(k) ?? ""
+        }
+        return self
+    }
+
+    fn body(text: string) -> HttpClientBuilder {
+        self.reqBody = text
+        return self
+    }
+
+    fn json(data: Any) -> HttpClientBuilder {
+        self.reqBody = json.encode(data)
+        self.reqHeaders["Content-Type"] = "application/json"
+        return self
+    }
+
+    fn timeout(ms: int) -> HttpClientBuilder {
+        self.timeoutMs = ms
+        return self
+    }
+
+    fn redirects(follow: bool, maxHops: int = 10) -> HttpClientBuilder {
+        self.followRedirects = follow
+        self.maxRedirects = maxHops
+        return self
+    }
+
+    fn send() -> Result<HttpResponse, string> {
+        return Http.request(self.method, self.url, self.reqBody, self.reqHeaders, self.timeoutMs, self.followRedirects, self.maxRedirects)
+    }
+}
+
+class Http {
+
+    static fn client(method: string, url: string) -> HttpClientBuilder {
+        return HttpClientBuilder(method, url)
+    }
+
+    static fn get(url: string, headers: Map<string, string> = {}, timeoutMs: int = 10000) -> Result<HttpResponse, string> {
+        return Http.request("GET", url, "", headers, timeoutMs)
+    }
+
+    static fn getWithHeaders(url: string, headers: Map<string, string>) -> Result<HttpResponse, string> {
+        return Http.request("GET", url, "", headers)
+    }
+
+    static fn post(url: string, body: string = "", headers: Map<string, string> = {}, timeoutMs: int = 10000) -> Result<HttpResponse, string> {
+        return Http.request("POST", url, body, headers, timeoutMs)
+    }
+
+    static fn put(url: string, body: string = "", headers: Map<string, string> = {}, timeoutMs: int = 10000) -> Result<HttpResponse, string> {
+        return Http.request("PUT", url, body, headers, timeoutMs)
+    }
+
+    static fn patch(url: string, body: string = "", headers: Map<string, string> = {}, timeoutMs: int = 10000) -> Result<HttpResponse, string> {
+        return Http.request("PATCH", url, body, headers, timeoutMs)
+    }
+
+    static fn options(url: string, headers: Map<string, string> = {}, timeoutMs: int = 10000) -> Result<HttpResponse, string> {
+        return Http.request("OPTIONS", url, "", headers, timeoutMs)
+    }
+
+    static fn postJson(url: string, data: Any, headers: Map<string, string> = {}, timeoutMs: int = 10000) -> Result<HttpResponse, string> {
+        var hdrs: Map<string, string> = {}
+        for k in headers.keys() {
+            hdrs[k] = headers.get(k) ?? ""
+        }
+        hdrs["Content-Type"] = "application/json"
+        return Http.request("POST", url, json.encode(data), hdrs, timeoutMs)
+    }
+
+    static fn putJson(url: string, data: Any, headers: Map<string, string> = {}, timeoutMs: int = 10000) -> Result<HttpResponse, string> {
+        var hdrs: Map<string, string> = {}
+        for k in headers.keys() {
+            hdrs[k] = headers.get(k) ?? ""
+        }
+        hdrs["Content-Type"] = "application/json"
+        return Http.request("PUT", url, json.encode(data), hdrs, timeoutMs)
+    }
+
+    static fn delete(url: string, headers: Map<string, string> = {}, timeoutMs: int = 10000) -> Result<HttpResponse, string> {
+        return Http.request("DELETE", url, "", headers, timeoutMs)
+    }
+
+    static fn head(url: string, headers: Map<string, string> = {}, timeoutMs: int = 10000) -> Result<HttpResponse, string> {
+        return Http.request("HEAD", url, "", headers, timeoutMs)
+    }
+
+    static fn _sendOnce(method: string, parsed: _ParsedUrl, body: string, headers: Map<string, string>, timeoutMs: int) -> Result<HttpResponse, string> {
+        var stream = _HttpClientConn(null, null)
+        if parsed.scheme == "https" {
+            let tls = TlsStream.connect(parsed.host, parsed.port, timeoutMs)?
+            stream = _HttpClientConn(null, tls)
+        } else {
+            let tcp = TcpStream.connectTimeout(parsed.host, parsed.port, timeoutMs)?
+            stream = _HttpClientConn(tcp, null)
+        }
+        var reqSb = StringBuilder()
+        reqSb.append("${method} ${parsed.path} HTTP/1.1\r\n")
+        var hasHost = false
+        var hasConn = false
+        var hasLen = false
+        let keys = headers.keys()
+        for k in keys {
+            let lk = k.toLower()
+            if lk == "host" {
+                hasHost = true
+            }
+            if lk == "connection" {
+                hasConn = true
+            }
+            if lk == "content-length" {
+                hasLen = true
+            }
+            let v = headers.get(k) ?? ""
+            reqSb.append("${k}: ${v}\r\n")
+        }
+        if !hasHost {
+            if parsed.scheme == "http" && parsed.port == 80 || parsed.scheme == "https" && parsed.port == 443 {
+                reqSb.append("Host: ${parsed.host}\r\n")
+            } else {
+                reqSb.append("Host: ${parsed.host}:${parsed.port}\r\n")
+            }
+        }
+        if !hasConn {
+            reqSb.append("Connection: close\r\n")
+        }
+        if !hasLen && body.byteLen > 0 {
+            reqSb.append("Content-Length: ${body.byteLen}\r\n")
+        }
+        reqSb.append("\r\n")
+        if body.byteLen > 0 {
+            reqSb.append(body)
+        }
+        let sendRes = stream.sendAll(reqSb.toString())
+        if sendRes.isError() {
+            stream.close()
+            let _ = sendRes?
+        }
+        let isHead = method.toUpper() == "HEAD"
+        let msgRes = _readHttpMessage(stream, timeoutMs, isHead, !isHead)
+        stream.close()
+        let msg = msgRes?
+        let headLines = msg[0].split("\r\n")
+        if headLines.len == 0 {
+            return error("Empty HTTP response")
+        }
+        let statusLine = headLines[0]
+        let sp1 = statusLine.indexOf(" ")
+        if sp1 < 0 {
+            return error("Invalid HTTP status line: '${statusLine}'")
+        }
+        let afterVer = statusLine.slice(sp1 + 1, statusLine.byteLen)
+        let sp2 = afterVer.indexOf(" ")
+        var codeStr = afterVer
+        var statusText = ""
+        if sp2 >= 0 {
+            codeStr = afterVer.slice(0, sp2)
+            statusText = afterVer.slice(sp2 + 1, afterVer.byteLen).trim()
+        }
+        let status = codeStr.toInt()?
+        let respHeaders = _parseHeaders(headLines, 1)
+        return ok(HttpResponse(status, statusText, respHeaders, msg[1]))
+    }
+
+    static fn request(method: string, url: string, body: string = "", headers: Map<string, string> = {}, timeoutMs: int = 10000, followRedirects: bool = true, maxRedirects: int = 10) -> Result<HttpResponse, string> {
+        var curMethod = method
+        var curUrl = url
+        var curBody = body
+        var hops = 0
+        while true {
+            let parsed = _parseHttpUrl(curUrl)?
+            let resp = Http._sendOnce(curMethod, parsed, curBody, headers, timeoutMs)?
+            if !followRedirects {
+                return ok(resp)
+            }
+            let s = resp.status
+            if s != 301 && s != 302 && s != 303 && s != 307 && s != 308 {
+                return ok(resp)
+            }
+            let locOpt = resp.header("location")
+            if locOpt == null {
+                return ok(resp)
+            }
+            let loc = (locOpt ?? "").trim()
+            if loc.isEmpty {
+                return ok(resp)
+            }
+            hops = hops + 1
+            if hops > maxRedirects {
+                return error("Too many HTTP redirects (max ${maxRedirects})")
+            }
+            curUrl = _resolveRedirectUrl(curUrl, parsed, loc)
+            if s == 303 || (s == 301 || s == 302) && curMethod.toUpper() == "POST" {
+                curMethod = "GET"
+                curBody = ""
+            }
+        }
+        return error("Unreachable redirect loop")
+    }
+}
+

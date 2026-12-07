@@ -636,11 +636,13 @@ impl TypeChecker {
                 && let Some(parent_name) = extends
             {
                 let mangled_parent_name = if let Some(scope) = self.module_scopes.get(module_name) {
-                    scope
-                        .visible_symbols
-                        .get(&parent_name.to_string())
-                        .cloned()
-                        .unwrap_or_else(|| parent_name.to_string())
+                    if let Some(mangled) = scope.visible_symbols.get(&parent_name.to_string()) {
+                        let mangled = mangled.clone();
+                        self.mark_import_symbol_used(module_name, parent_name.as_str());
+                        mangled
+                    } else {
+                        parent_name.to_string()
+                    }
                 } else {
                     parent_name.to_string()
                 };

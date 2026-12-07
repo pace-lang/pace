@@ -1,0 +1,128 @@
+import JsonSerializable
+import std.env as env
+import std.http show Http, HttpRequest, HttpServer, HttpServerResponse
+import std.io show Directory, File, FileHandle
+import std.json as json
+
+class UserDto extends JsonSerializable {
+    var name: string
+    var age: int
+
+    fn init(name: string, age: int) {
+        self.name = name
+        self.age = age
+    }
+
+    @override
+    fn toJson() -> Any {
+        return {"name": self.name, "age": self.age}
+    }
+}
+
+async fn serveTestServer(srv: HttpServer) -> Future<Unit> {
+    let _ = srv.serveN(4)
+}
+
+async fn runHttpHardeningTest() -> Future<Unit> {
+    let staticRoot = "/tmp/pace_http_static_test"
+    let _ = Directory.makeAll(staticRoot)
+    let _ = File.writeText("${staticRoot}/hello.txt", "static-ok")
+    let srv = HttpServer.bind("127.0.0.1", 0) catch e {
+        assert(false, e)
+        return
+    }
+    srv.staticDir("/assets", staticRoot)
+    srv.put("/item", (req: HttpRequest) -> HttpServerResponse => {
+        return HttpServerResponse.text(200, "put:${req.body}")
+    })
+    srv.patch("/item", (req: HttpRequest) -> HttpServerResponse => {
+        return HttpServerResponse.text(200, "patch:${req.body}")
+    })
+    srv.options("/item", (_req: HttpRequest) -> HttpServerResponse => {
+        return HttpServerResponse.text(204, "")
+    })
+    let port = srv.localPort() catch _ {
+        0
+    }
+    let srvFut = serveTestServer(srv)
+    let rStatic = Http.get("http://127.0.0.1:${port}/assets/hello.txt") catch e {
+        assert(false, e)
+        return
+    }
+    assertEq(rStatic.status, 200)
+    assert(rStatic.body == "static-ok")
+    let rPut = Http.put("http://127.0.0.1:${port}/item", "p1") catch e {
+        assert(false, e)
+        return
+    }
+    assert(rPut.body == "put:p1")
+    let rPatch = Http.patch("http://127.0.0.1:${port}/item", "p2") catch e {
+        assert(false, e)
+        return
+    }
+    assert(rPatch.body == "patch:p2")
+    let rOpt = Http.options("http://127.0.0.1:${port}/item") catch e {
+        assert(false, e)
+        return
+    }
+    assertEq(rOpt.status, 204)
+    await srvFut
+    srv.close()
+    let _ = File.remove("${staticRoot}/hello.txt")
+    let _ = Directory.remove(staticRoot)
+}
+
+async fn main() -> Future<Unit> {
+    test("FileHandle streaming read/write", () => {
+        let path = "/tmp/pace_fh_test.txt"
+        let wf = FileHandle.open(path, "w") catch e {
+            assert(false, e)
+            return
+        }
+        let _ = wf.writeText("alpha\nbeta\n")
+        let _ = wf.flush()
+        wf.close()
+        let rf = FileHandle.open(path, "r") catch e {
+            assert(false, e)
+            return
+        }
+        let l1 = rf.readLine() catch _ {
+            return
+        }
+        let l2 = rf.readLine() catch _ {
+            return
+        }
+        let l3 = rf.readLine() catch _ {
+            return
+        }
+        rf.close()
+        assert(l1 == "alpha")
+        assert(l2 == "beta")
+        assert(l3 == null)
+        let _ = File.remove(path)
+    })
+    test("std.env.require and loadDotEnv", () => {
+        let path = "/tmp/pace_dotenv_test.env"
+        let _ = File.writeText(path, "# comment\nPACE_TEST_KEY=hello_world\nexport PACE_QUOTED=\"val with spaces\"\n")
+        let loaded = env.loadDotEnv(path) catch _ {
+            -1
+        }
+        assertEq(loaded, 2)
+        assert((env.require("PACE_TEST_KEY") catch _ {
+            ""
+        }) == "hello_world")
+        assert((env.require("PACE_QUOTED") catch _ {
+            ""
+        }) == "val with spaces")
+        assert(env.require("PACE_DEFINITELY_MISSING_XYZ").isError())
+        let _ = File.remove(path)
+    })
+    test("json.encode JsonSerializable .toJson() hook", () => {
+        let u = UserDto("Ada", 36)
+        let encoded = json.encode(u)
+        assert(encoded.contains("\"name\":\"Ada\""))
+        assert(encoded.contains("\"age\":36"))
+    })
+    await runHttpHardeningTest()
+    finishTests()
+}

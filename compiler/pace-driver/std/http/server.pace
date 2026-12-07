@@ -1,0 +1,461 @@
+import std.io
+import std.net
+import std.ws
+import std.http.types
+
+class _HttpRoute {
+    var method: string
+    var pattern: string
+    var handler: (HttpRequest) -> HttpServerResponse
+
+    fn init(method: string, pattern: string, handler: (HttpRequest) -> HttpServerResponse) {
+        self.method = method
+        self.pattern = pattern
+        self.handler = handler
+    }
+}
+
+fn _matchRoutePath(pattern: string, path: string) -> Map<string, string>? {
+    let np = _normalizePath(pattern)
+    let na = _normalizePath(path)
+    let pSegs = np.split("/")
+    let aSegs = na.split("/")
+    var params: Map<string, string> = {}
+    if pSegs.len > 0 && pSegs[pSegs.len - 1] == "*" {
+        let prefixLen = pSegs.len - 1
+        if aSegs.len < prefixLen {
+            return null
+        }
+        var i = 0
+        while i < prefixLen {
+            let p = pSegs[i]
+            let a = aSegs[i]
+            if p.startsWith(":") {
+                params[p.slice(1, p.byteLen)] = _urlDecode(a)
+            } else {
+                if p != a {
+                    return null
+                }
+            }
+            i = i + 1
+        }
+        var restSb = StringBuilder()
+        var j = prefixLen
+        while j < aSegs.len {
+            if j > prefixLen {
+                restSb.append("/")
+            }
+            restSb.append(_urlDecode(aSegs[j]))
+            j = j + 1
+        }
+        params["*"] = restSb.toString()
+        return params
+    }
+    if pSegs.len != aSegs.len {
+        return null
+    }
+    var i = 0
+    while i < pSegs.len {
+        let p = pSegs[i]
+        let a = aSegs[i]
+        if p.startsWith(":") {
+            let key = p.slice(1, p.byteLen)
+            params[key] = _urlDecode(a)
+        } else {
+            if p != a {
+                return null
+            }
+        }
+        i = i + 1
+    }
+    return params
+}
+
+fn _runMiddlewares(mws: List<(HttpRequest, (HttpRequest) -> HttpServerResponse) -> HttpServerResponse>, idx: int, req: HttpRequest, finalHandler: (HttpRequest) -> HttpServerResponse) -> HttpServerResponse {
+    if idx >= mws.len {
+        return finalHandler(req)
+    }
+    let mw = mws[idx]
+    return mw(req, (r: HttpRequest) -> HttpServerResponse => {
+        return _runMiddlewares(mws, idx + 1, r, finalHandler)
+    })
+}
+
+class _WsRoute {
+    var pattern: string
+    var handler: (HttpRequest, WebSocket) -> Unit
+
+    fn init(pattern: string, handler: (HttpRequest, WebSocket) -> Unit) {
+        self.pattern = pattern
+        self.handler = handler
+    }
+}
+
+class HttpRouter {
+    var routes: List<_HttpRoute>
+    var wsRoutes: List<_WsRoute>
+    var middlewares: List<(HttpRequest, (HttpRequest) -> HttpServerResponse) -> HttpServerResponse>
+
+    fn init() {
+        self.routes = []
+        self.wsRoutes = []
+        self.middlewares = []
+    }
+
+    fn ws(pattern: string, handler: (HttpRequest, WebSocket) -> Unit) -> Unit {
+        self.wsRoutes.push(_WsRoute(_normalizePath(pattern), handler))
+    }
+
+    fn use(mw: (HttpRequest, (HttpRequest) -> HttpServerResponse) -> HttpServerResponse) -> Unit {
+        self.middlewares.push(mw)
+    }
+
+    fn route(method: string, pattern: string, handler: (HttpRequest) -> HttpServerResponse) -> Unit {
+        self.routes.push(_HttpRoute(method.toUpper(), _normalizePath(pattern), handler))
+    }
+
+    fn get(pattern: string, handler: (HttpRequest) -> HttpServerResponse) -> Unit {
+        self.route("GET", pattern, handler)
+    }
+
+    fn post(pattern: string, handler: (HttpRequest) -> HttpServerResponse) -> Unit {
+        self.route("POST", pattern, handler)
+    }
+
+    fn put(pattern: string, handler: (HttpRequest) -> HttpServerResponse) -> Unit {
+        self.route("PUT", pattern, handler)
+    }
+
+    fn patch(pattern: string, handler: (HttpRequest) -> HttpServerResponse) -> Unit {
+        self.route("PATCH", pattern, handler)
+    }
+
+    fn delete(pattern: string, handler: (HttpRequest) -> HttpServerResponse) -> Unit {
+        self.route("DELETE", pattern, handler)
+    }
+
+    fn options(pattern: string, handler: (HttpRequest) -> HttpServerResponse) -> Unit {
+        self.route("OPTIONS", pattern, handler)
+    }
+
+    fn any(pattern: string, handler: (HttpRequest) -> HttpServerResponse) -> Unit {
+        self.route("*", pattern, handler)
+    }
+
+    fn mount(prefix: string, sub: HttpRouter) -> Unit {
+        let subMws = sub.middlewares
+        for r in sub.routes {
+            let fullPattern = _joinPaths(prefix, r.pattern)
+            if subMws.len == 0 {
+                self.routes.push(_HttpRoute(r.method, fullPattern, r.handler))
+            } else {
+                let orig = r.handler
+                self.routes.push(_HttpRoute(r.method, fullPattern, (req: HttpRequest) -> HttpServerResponse => {
+                    return _runMiddlewares(subMws, 0, req, orig)
+                }))
+            }
+        }
+        for wr in sub.wsRoutes {
+            self.wsRoutes.push(_WsRoute(_joinPaths(prefix, wr.pattern), wr.handler))
+        }
+    }
+
+    fn _matchWs(req: HttpRequest) -> _WsRoute? {
+        for wr in self.wsRoutes {
+            let matched = _matchRoutePath(wr.pattern, req.path)
+            if matched != null {
+                req.params = matched ?? {}
+                return wr
+            }
+        }
+        return null
+    }
+
+    fn _dispatch(req: HttpRequest) -> HttpServerResponse {
+        for r in self.routes {
+            var methodOk = false
+            if r.method == "*" {
+                methodOk = true
+            }
+            if r.method == req.method {
+                methodOk = true
+            }
+            if methodOk {
+                let matched = _matchRoutePath(r.pattern, req.path)
+                if matched != null {
+                    req.params = matched ?? {}
+                    let h = r.handler
+                    return h(req)
+                }
+            }
+        }
+        return HttpServerResponse.notFound("Not Found")
+    }
+
+    fn handle(req: HttpRequest) -> HttpServerResponse {
+        if self.middlewares.len == 0 {
+            return self._dispatch(req)
+        }
+        return _runMiddlewares(self.middlewares, 0, req, (r: HttpRequest) -> HttpServerResponse => {
+            return self._dispatch(r)
+        })
+    }
+
+    fn staticDir(prefix: string, dirPath: string) -> HttpRouter {
+        let normPrefix = _normalizePath(prefix)
+        let routePattern = if normPrefix == "/" {
+            "/*"
+        } else {
+            "${normPrefix}/*"
+        }
+        self.get(routePattern, (req: HttpRequest) -> HttpServerResponse => {
+            let rel = req.param("*") ?? ""
+            if rel.contains("..") {
+                return HttpServerResponse.text(403, "Forbidden")
+            }
+            let cleanRel = if rel.startsWith("/") {
+                rel.slice(1, rel.byteLen)
+            } else {
+                rel
+            }
+            var target = if cleanRel.isEmpty {
+                dirPath
+            } else {
+                Path.join(dirPath, cleanRel)
+            }
+            if Directory.exists(target) {
+                target = Path.join(target, "index.html")
+            }
+            if !File.exists(target) {
+                return HttpServerResponse.notFound("Not Found")
+            }
+            return HttpServerResponse.file(target)
+        })
+        return self
+    }
+}
+
+fn _handleClientConnection(client: TcpStream, router: HttpRouter) -> Unit {
+    let conn = _HttpClientConn(client, null)
+    while true {
+        let msgRes = _readHttpMessage(conn, 5000, false, false, true)
+        if msgRes.isError() {
+            let _ = client.sendAll("HTTP/1.1 400 Bad Request\r\nContent-Length: 11\r\nConnection: close\r\n\r\nBad Request")
+            break
+        }
+        let msg = msgRes catch _ {
+            ["", ""]
+        }
+        if msg[0].isEmpty {
+            break
+        }
+        let headLines = msg[0].split("\r\n")
+        let reqLine = headLines[0]
+        let parts = reqLine.split(" ")
+        var method = "GET"
+        var target = "/"
+        var version = "HTTP/1.1"
+        if parts.len >= 2 {
+            method = parts[0].toUpper()
+            target = parts[1]
+        }
+        if parts.len >= 3 {
+            version = parts[2].toUpper()
+        }
+        var rawPath = target
+        var queryStr = ""
+        let qIdx = target.indexOf("?")
+        if qIdx >= 0 {
+            rawPath = target.slice(0, qIdx)
+            queryStr = target.slice(qIdx + 1, target.byteLen)
+        }
+        let path = _normalizePath(_urlDecode(rawPath))
+        let query = _parseQuery(queryStr)
+        let headers = _parseHeaders(headLines, 1)
+        let connHdr = (headers.get("connection") ?? "").toLower()
+        let keepAlive = if version == "HTTP/1.0" {
+            connHdr == "keep-alive"
+        } else {
+            connHdr != "close"
+        }
+        let emptyParams: Map<string, string> = {}
+        let req = HttpRequest(method, path, target, query, emptyParams, headers, msg[1])
+        let upgradeHdr = (req.header("upgrade") ?? "").toLower()
+        if upgradeHdr == "websocket" {
+            let wsKey = req.header("sec-websocket-key") ?? ""
+            let wsRoute = router._matchWs(req)
+            if wsRoute != null && !wsKey.isEmpty {
+                let accept = wsAcceptKey(wsKey)
+                let hs = "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n"
+                if client.sendAll(hs).isOk() {
+                    let ws = WebSocket(client, null, false, "")
+                    let h = wsRoute!.handler
+                    h(req, ws)
+                    ws.close()
+                    return
+                }
+                break
+            }
+        }
+        let resp = router.handle(req)
+        var sb = StringBuilder()
+        sb.append("HTTP/1.1 ${resp.status} ${_statusReason(resp.status)}\r\n")
+        let rKeys = resp.headers.keys()
+        for k in rKeys {
+            let v = resp.headers.get(k) ?? ""
+            sb.append("${k}: ${v}\r\n")
+        }
+        for sc in resp.setCookies {
+            sb.append("Set-Cookie: ${sc}\r\n")
+        }
+        sb.append("Content-Length: ${resp.body.byteLen}\r\n")
+        if keepAlive {
+            sb.append("Connection: keep-alive\r\n\r\n")
+        } else {
+            sb.append("Connection: close\r\n\r\n")
+        }
+        sb.append(resp.body)
+        let sendRes = client.sendAll(sb.toString())
+        if sendRes.isError() || !keepAlive {
+            break
+        }
+    }
+    client.close()
+}
+
+class _ActiveFiberTracker {
+    var count: int
+
+    fn init() {
+        self.count = 0
+    }
+}
+
+async fn _serveClientFiber(client: TcpStream, router: HttpRouter, tracker: _ActiveFiberTracker) -> Future<Unit> {
+    _handleClientConnection(client, router)
+    if tracker.count > 0 {
+        tracker.count = tracker.count - 1
+    }
+}
+
+class HttpServer {
+    var listener: TcpListener
+    var router: HttpRouter
+    var _tracker: _ActiveFiberTracker
+
+    fn init(listener: TcpListener, router: HttpRouter) {
+        self.listener = listener
+        self.router = router
+        self._tracker = _ActiveFiberTracker()
+    }
+
+    static fn bind(host: string = "127.0.0.1", port: int = 8080, router: HttpRouter? = null) -> Result<HttpServer, string> {
+        let listener = TcpListener.bind(host, port)?
+        let r = router ?? HttpRouter()
+        return ok(HttpServer(listener, r))
+    }
+
+    fn use(mw: (HttpRequest, (HttpRequest) -> HttpServerResponse) -> HttpServerResponse) -> HttpServer {
+        self.router.use(mw)
+        return self
+    }
+
+    fn mount(prefix: string, sub: HttpRouter) -> HttpServer {
+        self.router.mount(prefix, sub)
+        return self
+    }
+
+    fn route(method: string, pattern: string, handler: (HttpRequest) -> HttpServerResponse) -> HttpServer {
+        self.router.route(method, pattern, handler)
+        return self
+    }
+
+    fn get(pattern: string, handler: (HttpRequest) -> HttpServerResponse) -> HttpServer {
+        self.router.get(pattern, handler)
+        return self
+    }
+
+    fn post(pattern: string, handler: (HttpRequest) -> HttpServerResponse) -> HttpServer {
+        self.router.post(pattern, handler)
+        return self
+    }
+
+    fn put(pattern: string, handler: (HttpRequest) -> HttpServerResponse) -> HttpServer {
+        self.router.put(pattern, handler)
+        return self
+    }
+
+    fn patch(pattern: string, handler: (HttpRequest) -> HttpServerResponse) -> HttpServer {
+        self.router.patch(pattern, handler)
+        return self
+    }
+
+    fn delete(pattern: string, handler: (HttpRequest) -> HttpServerResponse) -> HttpServer {
+        self.router.delete(pattern, handler)
+        return self
+    }
+
+    fn options(pattern: string, handler: (HttpRequest) -> HttpServerResponse) -> HttpServer {
+        self.router.options(pattern, handler)
+        return self
+    }
+
+    fn any(pattern: string, handler: (HttpRequest) -> HttpServerResponse) -> HttpServer {
+        self.router.any(pattern, handler)
+        return self
+    }
+
+    fn ws(pattern: string, handler: (HttpRequest, WebSocket) -> Unit) -> HttpServer {
+        self.router.ws(pattern, handler)
+        return self
+    }
+
+    fn staticDir(prefix: string, dirPath: string) -> HttpServer {
+        self.router.staticDir(prefix, dirPath)
+        return self
+    }
+
+    fn localPort() -> Result<int, string> {
+        let l = self.listener
+        return l.localPort()
+    }
+
+    fn serveOne(timeoutMs: int) -> Result<Unit, string> {
+        let l = self.listener
+        let client = l.acceptTimeout(timeoutMs)?
+        _handleClientConnection(client, self.router)
+        return ok()
+    }
+
+    fn serveN(count: int) -> Result<Unit, string> {
+        var i = 0
+        while i < count {
+            self.serveOne(-1)?
+            i = i + 1
+        }
+        return ok()
+    }
+
+    fn serve() -> Result<Unit, string> {
+        let l = self.listener
+        while !l.closed {
+            let clientRes = l.acceptTimeout(100)
+            if clientRes.isOk() {
+                let client = clientRes?
+                self._tracker.count = self._tracker.count + 1
+                let _ = _serveClientFiber(client, self.router, self._tracker)
+            }
+        }
+        return ok()
+    }
+
+    fn close() -> Unit {
+        let l = self.listener
+        l.close()
+        var waited = 0
+        while self._tracker.count > 0 && waited < 200 {
+            pace_fiber_yield_ms(10)
+            waited = waited + 10
+        }
+    }
+}

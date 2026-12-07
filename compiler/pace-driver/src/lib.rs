@@ -102,9 +102,26 @@ pub fn sanitize_module_name(name: &str) -> String {
     }
 }
 
-const STD_MODULE_NAMES: [&str; 13] = [
-    "io", "math", "os", "env", "process", "time", "test", "json", "datetime", "net", "http",
-    "tls", "ws",
+const STD_MODULE_NAMES: [&str; 19] = [
+    "io",
+    "math",
+    "os",
+    "env",
+    "process",
+    "time",
+    "test",
+    "json",
+    "json/value",
+    "json/encode",
+    "json/parser",
+    "datetime",
+    "net",
+    "http",
+    "http/types",
+    "http/client",
+    "http/server",
+    "tls",
+    "ws",
 ];
 
 struct StdSnapshot {
@@ -152,11 +169,17 @@ fn get_virtual_stdlib_module(name: &str) -> Option<&'static str> {
         "time" => Some(include_str!("../std/time.pace")),
         "test" => Some(include_str!("../std/test.pace")),
         "json" => Some(include_str!("../std/json.pace")),
+        "json/value" => Some(include_str!("../std/json/value.pace")),
+        "json/encode" => Some(include_str!("../std/json/encode.pace")),
+        "json/parser" => Some(include_str!("../std/json/parser.pace")),
         "datetime" => Some(include_str!("../std/datetime.pace")),
         "net" => Some(include_str!("../std/net.pace")),
         "tls" => Some(include_str!("../std/tls.pace")),
         "ws" => Some(include_str!("../std/ws.pace")),
         "http" => Some(include_str!("../std/http.pace")),
+        "http/types" => Some(include_str!("../std/http/types.pace")),
+        "http/client" => Some(include_str!("../std/http/client.pace")),
+        "http/server" => Some(include_str!("../std/http/server.pace")),
         _ => None,
     }
 }
@@ -327,17 +350,21 @@ fn parse_file_and_imports(
             let mut import_path;
             let mut target_pkg: Option<String> = None;
 
-            if path.len() == 2
-                && first_ident.as_str() == "std"
-                && get_virtual_stdlib_module(path[1].name.as_str()).is_some()
-            {
-                import_path = PathBuf::from(format!("__pace_std__/{}.pace", path[1].name));
-                is_stdlib_import = true;
-            } else if path.len() == 2 && first_ident.as_str() == "std" {
-                return Err(format!(
-                    "Unknown standard library module 'std.{}'",
-                    path[1].name
-                ));
+            if path.len() >= 2 && first_ident.as_str() == "std" {
+                let sub_name = path[1..]
+                    .iter()
+                    .map(|i| i.name.as_str())
+                    .collect::<Vec<_>>()
+                    .join("/");
+                if get_virtual_stdlib_module(&sub_name).is_some() {
+                    import_path = PathBuf::from(format!("__pace_std__/{}.pace", sub_name));
+                    is_stdlib_import = true;
+                } else {
+                    return Err(format!(
+                        "Unknown standard library module 'std.{}'",
+                        sub_name.replace('/', ".")
+                    ));
+                }
             } else {
                 // Try to resolve locally relative to current file
                 let parent_dir = file_path

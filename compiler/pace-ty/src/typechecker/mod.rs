@@ -114,7 +114,7 @@ pub struct TypeChecker {
     pub function_calls: Vec<(pace_span::Span, Ty)>,
     pub hover_info: HashMap<pace_span::Span, String>,
     pub definition_info: HashMap<pace_span::Span, pace_span::Span>,
-    pub(super) resolved_member_methods: HashMap<pace_span::Span, String>,
+    pub resolved_member_methods: HashMap<pace_span::Span, String>,
     pub global_spans: HashMap<String, pace_span::Span>,
     pub name_spans: HashMap<HirId, pace_span::Span>,
     pub reporter: Reporter,

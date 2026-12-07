@@ -557,6 +557,8 @@ impl TypeChecker {
                         self.used_bindings_by_name.insert(member.to_string());
 
                         if let Some(ty) = self.global_functions.get(mangled_name).cloned() {
+                            self.resolved_member_methods
+                                .insert(*span, mangled_name.clone());
                             if let Some(def_span) = self.global_spans.get(mangled_name) {
                                 self.definition_info.insert(*span, *def_span);
                             }
@@ -567,6 +569,8 @@ impl TypeChecker {
                             }
                             return Ok(ty);
                         } else if let Some(&(hir_id, kind)) = self.named_types.get(mangled_name) {
+                            self.resolved_member_methods
+                                .insert(*span, mangled_name.clone());
                             let ty = if kind == 0 {
                                 Ty::Struct(hir_id)
                             } else if kind == 1 {

@@ -460,7 +460,10 @@ impl TypeChecker {
                         )
                     });
 
-                    if name.contains('_') && name != "main" && !name.ends_with("_init") {
+                    if name.trim_start_matches('_').contains('_')
+                        && name != "main"
+                        && !name.ends_with("_init")
+                    {
                         self.reporter.report(
                             Diagnostic::warning(format!(
                                 "Function '{}' should use camelCase, not snake_case",

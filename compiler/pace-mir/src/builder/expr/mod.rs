@@ -80,6 +80,7 @@ impl<'a> MirBuilder<'a> {
                 fn_builder.narrowed_ident_spans = self.narrowed_ident_spans.clone();
                 fn_builder.narrowed_ident_types = self.narrowed_ident_types.clone();
                 fn_builder.resolved_type_casts = self.resolved_type_casts.clone();
+                fn_builder.resolved_member_methods = self.resolved_member_methods.clone();
 
                 let mut mir_params = Vec::new();
                 let mut param_tys = Vec::new();

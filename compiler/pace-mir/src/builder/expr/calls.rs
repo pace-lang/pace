@@ -225,7 +225,7 @@ impl<'a> MirBuilder<'a> {
                     ));
                     return temp;
                 }
-            } else if let Expr::MemberAccess { object, member, .. } = callee {
+            } else if let Expr::MemberAccess { object, member, span } = callee {
                 let mut is_static_method = false;
                 if let Expr::Ident(id, name, generic_args, _) = &**object {
                     let is_type_name = self
@@ -243,7 +243,11 @@ impl<'a> MirBuilder<'a> {
                         }
                     } else if let Some(mangled) = self.resolved_global_names.get(id) {
                         // Check if it's a module alias mapping to a global function or method
-                        let possible_global = format!("{}_{}", mangled, member);
+                        let possible_global = self
+                            .resolved_member_methods
+                            .get(span)
+                            .cloned()
+                            .unwrap_or_else(|| format!("{}_{}", mangled, member));
                         if self.global_functions_env.contains_key(&possible_global)
                             || self.methods_env.contains_key(&possible_global)
                         {

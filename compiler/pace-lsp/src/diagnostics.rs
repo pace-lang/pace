@@ -263,13 +263,19 @@ pub(crate) fn analyze_uri_context(
     )
     .ok()?;
     let allow_missing_main = file_path.file_name().is_some_and(|n| n != "main.pace");
+    let is_std_source = file_path
+        .components()
+        .any(|c| matches!(c, std::path::Component::Normal(n) if n == "std"))
+        && file_path
+            .components()
+            .any(|c| matches!(c, std::path::Component::Normal(n) if n == "pace-driver"));
 
     Some(LspAnalysis {
         program: ctx.program,
         source_map: ctx.source_map,
         diagnostics: ctx.diagnostics,
         text,
-        is_lib: ctx.is_lib,
+        is_lib: ctx.is_lib || is_std_source,
         allow_missing_main,
     })
 }

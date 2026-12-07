@@ -61,6 +61,79 @@ class File {
     }
 }
 
+class FileHandle {
+    var _fd: int
+    var closed: bool
+
+    fn init(fd: int) {
+        self._fd = fd
+        self.closed = false
+    }
+
+    static fn open(path: string, mode: string = "r") -> Result<FileHandle, string> {
+        let fd = pace_fh_open(path, mode)?
+        return ok(FileHandle(fd))
+    }
+
+    fn isEof() -> bool {
+        if self.closed || self._fd == 0 {
+            return true
+        }
+        return pace_fh_eof(self._fd)
+    }
+
+    fn readLine() -> Result<string?, string> {
+        if self.closed || self._fd == 0 {
+            return error("FileHandle is closed")
+        }
+        if pace_fh_eof(self._fd) {
+            return ok(null)
+        }
+        let line = pace_fh_read_line(self._fd)?
+        return ok(line)
+    }
+
+    fn readBytes(maxBytes: int = 4096) -> Result<List<int>, string> {
+        if self.closed || self._fd == 0 {
+            return error("FileHandle is closed")
+        }
+        return pace_fh_read_bytes(self._fd, maxBytes)
+    }
+
+    fn writeText(text: string) -> Result<Unit, string> {
+        if self.closed || self._fd == 0 {
+            return error("FileHandle is closed")
+        }
+        return pace_fh_write_text(self._fd, text)
+    }
+
+    fn writeBytes(bytes: List<int>) -> Result<Unit, string> {
+        if self.closed || self._fd == 0 {
+            return error("FileHandle is closed")
+        }
+        return pace_fh_write_bytes(self._fd, bytes)
+    }
+
+    fn flush() -> Result<Unit, string> {
+        if self.closed || self._fd == 0 {
+            return error("FileHandle is closed")
+        }
+        return pace_fh_flush(self._fd)
+    }
+
+    fn close() -> Unit {
+        if !self.closed && self._fd != 0 {
+            pace_fh_close(self._fd)
+            self._fd = 0
+            self.closed = true
+        }
+    }
+
+    fn deinit() {
+        self.close()
+    }
+}
+
 class Directory {
     static fn exists(path: string) -> bool {
         return pace_dir_exists(path)
