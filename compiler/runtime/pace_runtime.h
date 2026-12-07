@@ -155,6 +155,22 @@ void pace_list_sort_float(PaceList* list);
 void pace_list_sort_str(PaceList* list);
 void pace_list_sort_opt_int(PaceList* list);
 void pace_list_sort_opt_float(PaceList* list);
+PaceList* pace_list_clone(PaceList* list);
+PaceList* pace_list_concat(PaceList* a, PaceList* b);
+PaceList* pace_list_take(PaceList* list, int64_t n);
+PaceList* pace_list_skip(PaceList* list, int64_t n);
+PaceList* pace_list_chunk(PaceList* list, int64_t size);
+int64_t pace_list_last_index_of_int(PaceList* list, int64_t val);
+int64_t pace_list_last_index_of_float(PaceList* list, double val);
+int64_t pace_list_last_index_of_str(PaceList* list, struct PaceString* val);
+int64_t pace_list_sum_int(PaceList* list);
+double pace_list_sum_float(PaceList* list);
+int64_t pace_list_min_int(PaceList* list);
+int64_t pace_list_max_int(PaceList* list);
+double pace_list_min_float(PaceList* list);
+double pace_list_max_float(PaceList* list);
+struct PaceString* pace_list_min_str(PaceList* list);
+struct PaceString* pace_list_max_str(PaceList* list);
 struct PaceString* pace_list_join(PaceList* list, struct PaceString* sep);
 
 PaceMap* pace_map_new(size_t capacity, int key_is_string, void (*val_deinit)(void*));
@@ -178,6 +194,8 @@ int64_t pace_map_capacity(PaceMap* map);
 int pace_map_bucket_occupied(PaceMap* map, int64_t idx);
 void* pace_map_bucket_key(PaceMap* map, int64_t idx);
 void* pace_map_bucket_val(PaceMap* map, int64_t idx);
+PaceMap* pace_map_clone(PaceMap* map);
+PaceMap* pace_map_merge(PaceMap* a, PaceMap* b);
 
 PaceSet* pace_set_new(size_t capacity, int key_is_string);
 int pace_set_add_int(PaceSet* set, int64_t key);
@@ -198,6 +216,10 @@ PaceSet* pace_set_difference(PaceSet* a, PaceSet* b);
 int pace_set_is_subset(PaceSet* a, PaceSet* b);
 int pace_set_is_superset(PaceSet* a, PaceSet* b);
 int pace_set_is_disjoint(PaceSet* a, PaceSet* b);
+PaceSet* pace_set_clone(PaceSet* set);
+PaceSet* pace_set_symmetric_difference(PaceSet* a, PaceSet* b);
+void pace_set_add_all_set(PaceSet* dst, PaceSet* src);
+void pace_set_add_all_list(PaceSet* dst, PaceList* src, int elem_kind);
 
 // String & StringBuilder API
 int64_t pace_string_len(struct PaceString* s);
@@ -228,6 +250,13 @@ PaceResult pace_string_to_int(struct PaceString* s);
 PaceResult pace_string_to_float(struct PaceString* s);
 struct PaceString* pace_string_char_at(struct PaceString* s, int64_t index);
 PaceList* pace_string_chars(struct PaceString* s);
+struct PaceString* pace_int_to_string(int64_t v);
+struct PaceString* pace_float_to_string(double v);
+struct PaceString* pace_bool_to_string(int v);
+double pace_int_to_float(int64_t v);
+int64_t pace_float_to_int(double v);
+int64_t pace_int_abs(int64_t v);
+double pace_float_abs(double v);
 
 struct PaceStringBuilder;
 typedef struct PaceStringBuilder PaceStringBuilder;

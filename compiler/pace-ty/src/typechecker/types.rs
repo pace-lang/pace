@@ -78,11 +78,11 @@ impl TypeChecker {
         ty: &Ty,
         container: &str,
     ) -> Result<(), String> {
-        if matches!(ty, Ty::Int | Ty::Float | Ty::String) {
+        if matches!(ty, Ty::Int | Ty::Float | Ty::String | Ty::Bool) {
             Ok(())
         } else {
             Err(format!(
-                "{} key/element type '{}' is not hashable (expected int, float, or string)",
+                "{} key/element type '{}' is not hashable (expected int, float, string, or bool)",
                 container,
                 self.display_ty(ty)
             ))

@@ -1137,7 +1137,7 @@ mod tests {
         assert!(
             check_src("struct Pt { x: int }\nfn main() {\n    let _: Map<Pt, int> = Map<Pt, int>()\n}\n").is_err()
         );
-        assert!(check_src("fn main() {\n    let _: Set<bool> = Set<bool>()\n}\n").is_err());
+        assert!(check_src("fn main() {\n    let _: Set<bool> = Set<bool>()\n}\n").is_ok());
         assert!(
             check_src("struct Pt { x: int }\nfn main() {\n    let xs: List<Pt> = [Pt(x: 1)]\n    let _ = xs.contains(Pt(x: 1))\n}\n").is_err()
         );

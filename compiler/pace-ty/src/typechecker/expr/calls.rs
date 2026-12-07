@@ -164,7 +164,15 @@ impl TypeChecker {
                 self.local_types.insert(*obj_id, col_ty.clone());
                 return Ok(col_ty);
             } else if let Expr::MemberAccess { object, member, .. } = callee
-                && (member == "map" || member == "reduce" || member == "flatMap" || member == "mapValues")
+                && (member == "map"
+                    || member == "mapError"
+                    || member == "reduce"
+                    || member == "flatMap"
+                    || member == "mapValues"
+                    || member == "mapKeys"
+                    || member == "zip"
+                    || member == "enumerate"
+                    || member == "addAll")
             {
                 let obj_ty = self.check_expr(object)?;
                 if let Ty::List(elem_ty) = obj_ty {
@@ -265,6 +273,58 @@ impl TypeChecker {
                             ));
                         }
                         return Ok(*ret);
+                    } else if member == "zip" {
+                        if args.len() != 1 {
+                            return Err(format!("List.zip() expects 1 argument, found {}", args.len()));
+                        }
+                        let other_ty = self.check_expr(&args[0].expr)?;
+                        if !matches!(other_ty, Ty::List(_)) {
+                            return Err(format!(
+                                "List.zip() expects a List argument, found {}",
+                                self.display_ty(&other_ty)
+                            ));
+                        }
+                        return Ok(Ty::List(Box::new(Ty::List(Box::new(Ty::Any)))));
+                    } else if member == "enumerate" {
+                        if args.is_empty() {
+                            return Ok(Ty::List(Box::new(Ty::List(Box::new(Ty::Any)))));
+                        }
+                        if args.len() != 1 {
+                            return Err(format!(
+                                "List.enumerate() expects 0 or 1 argument, found {}",
+                                args.len()
+                            ));
+                        }
+                        let fn_ty = self.check_expr_with_param_hints(
+                            &args[0].expr,
+                            vec![Ty::Int, *elem_ty.clone()],
+                        )?;
+                        let (params, _) = match fn_ty {
+                            Ty::Function(params, ret) | Ty::Closure(params, ret) => (params, ret),
+                            other => {
+                                return Err(format!(
+                                    "List.enumerate() requires a function or closure, found {}",
+                                    self.display_ty(&other)
+                                ));
+                            }
+                        };
+                        if params.len() != 2 {
+                            return Err(format!(
+                                "List.enumerate() callback must take 2 parameters (index, value), found {}",
+                                params.len()
+                            ));
+                        }
+                        if !self.is_assignable(&params[0], &Ty::Int)
+                            || !self.is_assignable(&params[1], &elem_ty)
+                        {
+                            return Err(format!(
+                                "List.enumerate() callback parameter type mismatch: expected (int, {}), found ({}, {})",
+                                self.display_ty(&elem_ty),
+                                self.display_ty(&params[0]),
+                                self.display_ty(&params[1])
+                            ));
+                        }
+                        return Ok(Ty::Void);
                     }
                 } else if let Ty::Set(ref elem_ty) = obj_ty
                     && member == "map"
@@ -302,7 +362,32 @@ impl TypeChecker {
                         ));
                     }
                     return Ok(Ty::List(ret));
-                } else if let Ty::Map(k_ty, v_ty) = obj_ty
+                } else if let Ty::Set(elem_ty) = &obj_ty
+                    && member == "addAll"
+                {
+                    if args.len() != 1 {
+                        return Err(format!(
+                            "Set.addAll() expects 1 argument, found {}",
+                            args.len()
+                        ));
+                    }
+                    let arg_ty = self.check_expr(&args[0].expr)?;
+                    let valid = match &arg_ty {
+                        Ty::Set(other_elem) | Ty::List(other_elem) => {
+                            self.is_assignable(elem_ty, other_elem)
+                        }
+                        _ => false,
+                    };
+                    if !valid {
+                        return Err(format!(
+                            "Set.addAll() expects Set<{}> or List<{}>, found {}",
+                            self.display_ty(elem_ty),
+                            self.display_ty(elem_ty),
+                            self.display_ty(&arg_ty)
+                        ));
+                    }
+                    return Ok(Ty::Void);
+                } else if let Ty::Map(ref k_ty, ref v_ty) = obj_ty
                     && member == "mapValues"
                 {
                     if args.len() != 1 {
@@ -339,7 +424,97 @@ impl TypeChecker {
                             self.display_ty(&params[1])
                         ));
                     }
-                    return Ok(Ty::Map(k_ty, ret));
+                    return Ok(Ty::Map(k_ty.clone(), ret));
+                } else if let Ty::Map(ref k_ty, ref v_ty) = obj_ty
+                    && member == "mapKeys"
+                {
+                    if args.len() != 1 {
+                        return Err(format!(
+                            "Map.mapKeys() expects 1 argument, found {}",
+                            args.len()
+                        ));
+                    }
+                    let fn_ty = self.check_expr_with_param_hints(
+                        &args[0].expr,
+                        vec![*k_ty.clone(), *v_ty.clone()],
+                    )?;
+                    let (params, ret) = match fn_ty {
+                        Ty::Function(params, ret) | Ty::Closure(params, ret) => (params, ret),
+                        other => {
+                            return Err(format!(
+                                "Map.mapKeys() requires a function or closure, found {}",
+                                self.display_ty(&other)
+                            ));
+                        }
+                    };
+                    if params.len() != 2 {
+                        return Err(format!(
+                            "Map.mapKeys() callback must take 2 parameters (key, value), found {}",
+                            params.len()
+                        ));
+                    }
+                    if !self.is_assignable(&params[0], &k_ty) || !self.is_assignable(&params[1], &v_ty) {
+                        return Err(format!(
+                            "Map.mapKeys() callback parameter type mismatch: expected ({}, {}), found ({}, {})",
+                            self.display_ty(&k_ty),
+                            self.display_ty(&v_ty),
+                            self.display_ty(&params[0]),
+                            self.display_ty(&params[1])
+                        ));
+                    }
+                    self.validate_hashable_collection_key(&ret, "Map")?;
+                    return Ok(Ty::Map(ret, v_ty.clone()));
+                } else if let Ty::Result(ok_ty, err_ty) = obj_ty
+                    && (member == "map" || member == "mapError")
+                {
+                    let label = if member == "map" {
+                        "Result.map"
+                    } else {
+                        "Result.mapError"
+                    };
+                    if args.len() != 1 {
+                        return Err(format!(
+                            "{}() expects 1 argument, found {}",
+                            label,
+                            args.len()
+                        ));
+                    }
+                    let param_hint = if member == "map" {
+                        *ok_ty.clone()
+                    } else {
+                        *err_ty.clone()
+                    };
+                    let fn_ty = self.check_expr_with_param_hints(&args[0].expr, vec![param_hint.clone()])?;
+                    let (params, ret) = match fn_ty {
+                        Ty::Function(params, ret) | Ty::Closure(params, ret) => (params, ret),
+                        other => {
+                            return Err(format!(
+                                "{}() requires a function or closure, found {}",
+                                label,
+                                self.display_ty(&other)
+                            ));
+                        }
+                    };
+                    if params.len() != 1 {
+                        return Err(format!(
+                            "{}() callback must take 1 parameter, found {}",
+                            label,
+                            params.len()
+                        ));
+                    }
+                    if !self.is_assignable(&params[0], &param_hint) {
+                        return Err(format!(
+                            "{}() callback parameter type mismatch: expected {}, found {}",
+                            label,
+                            self.display_ty(&param_hint),
+                            self.display_ty(&params[0])
+                        ));
+                    }
+                    return Ok(if member == "map" {
+                        Ty::Result(ret, err_ty)
+                    } else {
+                        Ty::Result(ok_ty, ret)
+                    });
                 }
             }
 

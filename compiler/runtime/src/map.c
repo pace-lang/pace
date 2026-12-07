@@ -445,3 +445,37 @@ void* pace_map_bucket_val(PaceMap* map, int64_t idx) {
     return map->entries[(size_t)idx].val;
 }
 
+static void pace_map_insert_raw(PaceMap* dst, void* key, void* val) {
+    if (dst->key_is_string == 1) {
+        pace_map_set_str(dst, (struct PaceString*)key, val);
+    } else if (dst->key_is_string == 2) {
+        pace_map_set_float(dst, pace_map_ptr_to_float(key), val);
+    } else {
+        pace_map_set_int(dst, (int64_t)(intptr_t)key, val);
+    }
+}
+
+PaceMap* pace_map_clone(PaceMap* map) {
+    if (!map) return pace_map_new(4, 0, NULL);
+    PaceMap* out = pace_map_new(map->count < 4 ? 4 : map->count * 2, map->key_is_string, map->val_deinit);
+    for (size_t i = 0; i < map->capacity; i++) {
+        if (map->entries[i].state == MAP_STATE_OCCUPIED) {
+            pace_map_insert_raw(out, map->entries[i].key, map->entries[i].val);
+        }
+    }
+    return out;
+}
+
+PaceMap* pace_map_merge(PaceMap* a, PaceMap* b) {
+    PaceMap* out = a ? pace_map_clone(a)
+                     : pace_map_new(4, b ? b->key_is_string : 0, b ? b->val_deinit : NULL);
+    if (b) {
+        for (size_t i = 0; i < b->capacity; i++) {
+            if (b->entries[i].state == MAP_STATE_OCCUPIED) {
+                pace_map_insert_raw(out, b->entries[i].key, b->entries[i].val);
+            }
+        }
+    }
+    return out;
+}
+

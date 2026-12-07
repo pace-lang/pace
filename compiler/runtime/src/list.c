@@ -357,3 +357,179 @@ void pace_list_sort_opt_float(PaceList* list) {
     qsort(list->data, list->length, sizeof(void*), pace_cmp_opt_float);
 }
 
+PaceList* pace_list_clone(PaceList* list) {
+    if (!list) return pace_list_new(4, NULL);
+    PaceList* out = pace_list_new(list->length < 4 ? 4 : list->length, list->elem_deinit);
+    for (size_t i = 0; i < list->length; i++) {
+        pace_list_push(out, list->data[i]);
+    }
+    return out;
+}
+
+PaceList* pace_list_concat(PaceList* a, PaceList* b) {
+    size_t len_a = a ? a->length : 0;
+    size_t len_b = b ? b->length : 0;
+    void (*deinit)(void*) = a ? a->elem_deinit : (b ? b->elem_deinit : NULL);
+    size_t total = len_a + len_b;
+    PaceList* out = pace_list_new(total < 4 ? 4 : total, deinit);
+    for (size_t i = 0; i < len_a; i++) {
+        pace_list_push(out, a->data[i]);
+    }
+    for (size_t i = 0; i < len_b; i++) {
+        pace_list_push(out, b->data[i]);
+    }
+    return out;
+}
+
+PaceList* pace_list_take(PaceList* list, int64_t n) {
+    if (!list || n <= 0) return pace_list_new(4, list ? list->elem_deinit : NULL);
+    size_t count = (size_t)n < list->length ? (size_t)n : list->length;
+    PaceList* out = pace_list_new(count < 4 ? 4 : count, list->elem_deinit);
+    for (size_t i = 0; i < count; i++) {
+        pace_list_push(out, list->data[i]);
+    }
+    return out;
+}
+
+PaceList* pace_list_skip(PaceList* list, int64_t n) {
+    if (!list) return pace_list_new(4, NULL);
+    size_t start = (n <= 0) ? 0 : ((size_t)n < list->length ? (size_t)n : list->length);
+    size_t rem = list->length - start;
+    PaceList* out = pace_list_new(rem < 4 ? 4 : rem, list->elem_deinit);
+    for (size_t i = start; i < list->length; i++) {
+        pace_list_push(out, list->data[i]);
+    }
+    return out;
+}
+
+PaceList* pace_list_chunk(PaceList* list, int64_t size) {
+    PaceList* out = pace_list_new(4, pace_release);
+    if (!list || list->length == 0 || size <= 0) return out;
+    size_t step = (size_t)size;
+    for (size_t i = 0; i < list->length; i += step) {
+        size_t end = i + step < list->length ? i + step : list->length;
+        PaceList* chunk = pace_list_new(end - i, list->elem_deinit);
+        for (size_t j = i; j < end; j++) {
+            pace_list_push(chunk, list->data[j]);
+        }
+        pace_list_push(out, chunk);
+        pace_release(chunk);
+    }
+    return out;
+}
+
+int64_t pace_list_last_index_of_int(PaceList* list, int64_t val) {
+    if (!list) return -1;
+    for (size_t i = list->length; i > 0; i--) {
+        if ((int64_t)(intptr_t)list->data[i - 1] == val) return (int64_t)(i - 1);
+    }
+    return -1;
+}
+
+static inline double pace_list_unbox_float(void* p) {
+    double elem = 0.0;
+    uintptr_t u = (uintptr_t)p;
+    memcpy(&elem, &u, sizeof(double));
+    return elem;
+}
+
+int64_t pace_list_last_index_of_float(PaceList* list, double val) {
+    if (!list) return -1;
+    for (size_t i = list->length; i > 0; i--) {
+        if (pace_list_unbox_float(list->data[i - 1]) == val) return (int64_t)(i - 1);
+    }
+    return -1;
+}
+
+int64_t pace_list_last_index_of_str(PaceList* list, struct PaceString* val) {
+    if (!list) return -1;
+    for (size_t i = list->length; i > 0; i--) {
+        if (pace_string_equals((struct PaceString*)list->data[i - 1], val)) return (int64_t)(i - 1);
+    }
+    return -1;
+}
+
+int64_t pace_list_sum_int(PaceList* list) {
+    if (!list) return 0;
+    int64_t acc = 0;
+    for (size_t i = 0; i < list->length; i++) {
+        acc += (int64_t)(intptr_t)list->data[i];
+    }
+    return acc;
+}
+
+double pace_list_sum_float(PaceList* list) {
+    if (!list) return 0.0;
+    double acc = 0.0;
+    for (size_t i = 0; i < list->length; i++) {
+        acc += pace_list_unbox_float(list->data[i]);
+    }
+    return acc;
+}
+
+int64_t pace_list_min_int(PaceList* list) {
+    if (!list || list->length == 0) return 0;
+    int64_t best = (int64_t)(intptr_t)list->data[0];
+    for (size_t i = 1; i < list->length; i++) {
+        int64_t v = (int64_t)(intptr_t)list->data[i];
+        if (v < best) best = v;
+    }
+    return best;
+}
+
+int64_t pace_list_max_int(PaceList* list) {
+    if (!list || list->length == 0) return 0;
+    int64_t best = (int64_t)(intptr_t)list->data[0];
+    for (size_t i = 1; i < list->length; i++) {
+        int64_t v = (int64_t)(intptr_t)list->data[i];
+        if (v > best) best = v;
+    }
+    return best;
+}
+
+double pace_list_min_float(PaceList* list) {
+    if (!list || list->length == 0) return 0.0;
+    double best = pace_list_unbox_float(list->data[0]);
+    for (size_t i = 1; i < list->length; i++) {
+        double v = pace_list_unbox_float(list->data[i]);
+        if (v < best) best = v;
+    }
+    return best;
+}
+
+double pace_list_max_float(PaceList* list) {
+    if (!list || list->length == 0) return 0.0;
+    double best = pace_list_unbox_float(list->data[0]);
+    for (size_t i = 1; i < list->length; i++) {
+        double v = pace_list_unbox_float(list->data[i]);
+        if (v > best) best = v;
+    }
+    return best;
+}
+
+struct PaceString* pace_list_min_str(PaceList* list) {
+    if (!list || list->length == 0) return NULL;
+    struct PaceString* best = (struct PaceString*)list->data[0];
+    for (size_t i = 1; i < list->length; i++) {
+        struct PaceString* v = (struct PaceString*)list->data[i];
+        const char* pv = (v && v->data) ? v->data : "";
+        const char* pb = (best && best->data) ? best->data : "";
+        if (strcmp(pv, pb) < 0) best = v;
+    }
+    if (best) pace_retain(best);
+    return best;
+}
+
+struct PaceString* pace_list_max_str(PaceList* list) {
+    if (!list || list->length == 0) return NULL;
+    struct PaceString* best = (struct PaceString*)list->data[0];
+    for (size_t i = 1; i < list->length; i++) {
+        struct PaceString* v = (struct PaceString*)list->data[i];
+        const char* pv = (v && v->data) ? v->data : "";
+        const char* pb = (best && best->data) ? best->data : "";
+        if (strcmp(pv, pb) > 0) best = v;
+    }
+    if (best) pace_retain(best);
+    return best;
+}
+

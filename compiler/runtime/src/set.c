@@ -421,3 +421,64 @@ int pace_set_is_disjoint(PaceSet* a, PaceSet* b) {
     }
     return 1;
 }
+
+static void pace_set_add_raw_key(PaceSet* dst, void* key, int key_is_string) {
+    if (!dst) return;
+    if (key_is_string == 1) {
+        pace_set_add_str(dst, (struct PaceString*)key);
+    } else if (key_is_string == 2) {
+        pace_set_add_float(dst, pace_set_ptr_to_float(key));
+    } else {
+        pace_set_add_int(dst, (int64_t)(intptr_t)key);
+    }
+}
+
+PaceSet* pace_set_clone(PaceSet* set) {
+    if (!set) return pace_set_new(4, 0);
+    PaceSet* out = pace_set_new(set->count < 4 ? 4 : set->count * 2, set->key_is_string);
+    for (size_t i = 0; i < set->capacity; i++) {
+        if (set->entries[i].state == MAP_STATE_OCCUPIED) {
+            pace_set_add_raw_key(out, set->entries[i].key, set->key_is_string);
+        }
+    }
+    return out;
+}
+
+PaceSet* pace_set_symmetric_difference(PaceSet* a, PaceSet* b) {
+    int kind = a ? a->key_is_string : (b ? b->key_is_string : 0);
+    PaceSet* out = pace_set_new(4, kind);
+    if (a) {
+        for (size_t i = 0; i < a->capacity; i++) {
+            if (a->entries[i].state == MAP_STATE_OCCUPIED &&
+                (!b || !pace_set_has_raw_key(b, a->entries[i].key, kind))) {
+                pace_set_add_raw_key(out, a->entries[i].key, kind);
+            }
+        }
+    }
+    if (b) {
+        for (size_t i = 0; i < b->capacity; i++) {
+            if (b->entries[i].state == MAP_STATE_OCCUPIED &&
+                (!a || !pace_set_has_raw_key(a, b->entries[i].key, kind))) {
+                pace_set_add_raw_key(out, b->entries[i].key, kind);
+            }
+        }
+    }
+    return out;
+}
+
+void pace_set_add_all_set(PaceSet* dst, PaceSet* src) {
+    if (!dst || !src) return;
+    for (size_t i = 0; i < src->capacity; i++) {
+        if (src->entries[i].state == MAP_STATE_OCCUPIED) {
+            pace_set_add_raw_key(dst, src->entries[i].key, dst->key_is_string);
+        }
+    }
+}
+
+void pace_set_add_all_list(PaceSet* dst, PaceList* src, int elem_kind) {
+    if (!dst || !src) return;
+    int64_t n = pace_list_len(src);
+    for (int64_t i = 0; i < n; i++) {
+        pace_set_add_raw_key(dst, pace_list_get(src, i), elem_kind);
+    }
+}

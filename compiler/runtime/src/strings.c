@@ -609,3 +609,27 @@ void pace_sb_append_byte(PaceStringBuilder* sb, int64_t b) {
     pace_sb_append_cstr_len(sb, &c, 1);
 }
 
+struct PaceString* pace_int_to_string(int64_t v) {
+    char buf[32];
+    int n = snprintf(buf, sizeof(buf), "%lld", (long long)v);
+    if (n <= 0) return pace_string_from_len("", 0);
+    return pace_string_from_len(buf, (size_t)n);
+}
+
+struct PaceString* pace_float_to_string(double v) {
+    char buf[64];
+    int n = snprintf(buf, sizeof(buf), "%g", v);
+    if (n <= 0) return pace_string_from_len("", 0);
+    size_t len = (size_t)n < sizeof(buf) ? (size_t)n : sizeof(buf) - 1;
+    return pace_string_from_len(buf, len);
+}
+
+struct PaceString* pace_bool_to_string(int v) {
+    return v ? pace_string_from_len("true", 4) : pace_string_from_len("false", 5);
+}
+
+double pace_int_to_float(int64_t v) { return (double)v; }
+int64_t pace_float_to_int(double v) { return (int64_t)v; }
+int64_t pace_int_abs(int64_t v) { return v < 0 ? -v : v; }
+double pace_float_abs(double v) { return v < 0.0 ? -v : v; }
+

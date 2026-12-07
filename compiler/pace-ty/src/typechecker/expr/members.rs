@@ -330,6 +330,59 @@ impl TypeChecker {
                     }
                 }
                 "clear" => Ok(Ty::Function(vec![], Box::new(Ty::Void))),
+                "clone" => Ok(Ty::Function(vec![], Box::new(Ty::List(elem.clone())))),
+                "concat" => Ok(Ty::Function(
+                    vec![Ty::List(elem.clone())],
+                    Box::new(Ty::List(elem.clone())),
+                )),
+                "take" | "skip" => Ok(Ty::Function(
+                    vec![Ty::Int],
+                    Box::new(Ty::List(elem.clone())),
+                )),
+                "chunk" => Ok(Ty::Function(
+                    vec![Ty::Int],
+                    Box::new(Ty::List(Box::new(Ty::List(elem.clone())))),
+                )),
+                "sorted" => {
+                    if matches!(elem.as_ref(), Ty::Int | Ty::Float | Ty::String)
+                        || matches!(elem.as_ref(), Ty::Optional(inner) if matches!(**inner, Ty::Int | Ty::Float))
+                    {
+                        Ok(Ty::Function(vec![], Box::new(Ty::List(elem.clone()))))
+                    } else {
+                        Err(format!(
+                            "List.sorted() requires int, float, string, int?, or float? elements, found List<{}>",
+                            self.display_ty(elem.as_ref())
+                        ))
+                    }
+                }
+                "lastIndexOf" => {
+                    self.validate_list_comparable_elem(elem.as_ref(), "lastIndexOf")?;
+                    Ok(Ty::Function(vec![*elem.clone()], Box::new(Ty::Int)))
+                }
+                "sum" => {
+                    if matches!(elem.as_ref(), Ty::Int | Ty::Float) {
+                        Ok(Ty::Function(vec![], elem.clone()))
+                    } else {
+                        Err(format!(
+                            "List.sum() requires List<int> or List<float>, found List<{}>",
+                            self.display_ty(elem.as_ref())
+                        ))
+                    }
+                }
+                "min" | "max" => {
+                    if matches!(elem.as_ref(), Ty::Int | Ty::Float | Ty::String) {
+                        Ok(Ty::Function(
+                            vec![],
+                            Box::new(Self::wrap_optional(elem.as_ref())),
+                        ))
+                    } else {
+                        Err(format!(
+                            "List.{}() requires int, float, or string elements, found List<{}>",
+                            member,
+                            self.display_ty(elem.as_ref())
+                        ))
+                    }
+                }
                 "forEach" => Ok(Ty::Function(
                     vec![Ty::Closure(vec![*elem.clone()], Box::new(Ty::Void))],
                     Box::new(Ty::Void),
@@ -373,6 +426,15 @@ impl TypeChecker {
                 "clear" => Ok(Ty::Function(vec![], Box::new(Ty::Void))),
                 "keys" => Ok(Ty::Function(vec![], Box::new(Ty::List(k.clone())))),
                 "values" => Ok(Ty::Function(vec![], Box::new(Ty::List(v.clone())))),
+                "entries" => Ok(Ty::Function(
+                    vec![],
+                    Box::new(Ty::List(Box::new(Ty::List(Box::new(Ty::Any))))),
+                )),
+                "clone" => Ok(Ty::Function(vec![], Box::new(Ty::Map(k.clone(), v.clone())))),
+                "merge" => Ok(Ty::Function(
+                    vec![Ty::Map(k.clone(), v.clone())],
+                    Box::new(Ty::Map(k.clone(), v.clone())),
+                )),
                 "forEach" => Ok(Ty::Function(
                     vec![Ty::Closure(vec![*k.clone(), *v.clone()], Box::new(Ty::Void))],
                     Box::new(Ty::Void),
@@ -397,6 +459,7 @@ impl TypeChecker {
                     "has" | "contains" => Ok(Ty::Function(vec![*elem.clone()], Box::new(Ty::Bool))),
                     "remove" => Ok(Ty::Function(vec![*elem.clone()], Box::new(Ty::Bool))),
                     "clear" => Ok(Ty::Function(vec![], Box::new(Ty::Void))),
+                    "clone" => Ok(Ty::Function(vec![], Box::new(set_ty.clone()))),
                     "toList" => Ok(Ty::Function(vec![], Box::new(Ty::List(elem.clone())))),
                     "forEach" => Ok(Ty::Function(
                         vec![Ty::Closure(vec![*elem.clone()], Box::new(Ty::Void))],
@@ -410,7 +473,7 @@ impl TypeChecker {
                         vec![Ty::Closure(vec![*elem.clone()], Box::new(Ty::Bool))],
                         Box::new(Ty::Bool),
                     )),
-                    "union" | "intersection" | "difference" => {
+                    "union" | "intersection" | "difference" | "symmetricDifference" => {
                         Ok(Ty::Function(vec![set_ty.clone()], Box::new(set_ty)))
                     }
                     "isSubsetOf" | "isSupersetOf" | "isDisjointWith" => {
@@ -480,7 +543,29 @@ impl TypeChecker {
                     vec![],
                     Box::new(Ty::List(Box::new(Ty::String))),
                 )),
+                "__iter" => Ok(Ty::Function(
+                    vec![],
+                    Box::new(Ty::List(Box::new(Ty::String))),
+                )),
+                "toString" => Ok(Ty::Function(vec![], Box::new(Ty::String))),
                 _ => Err(format!("string has no member '{}'", member)),
+            },
+            Ty::Int => match member.as_str() {
+                "toInt" | "abs" => Ok(Ty::Function(vec![], Box::new(Ty::Int))),
+                "toFloat" => Ok(Ty::Function(vec![], Box::new(Ty::Float))),
+                "toString" => Ok(Ty::Function(vec![], Box::new(Ty::String))),
+                _ => Err(format!("int has no member '{}'", member)),
+            },
+            Ty::Float => match member.as_str() {
+                "toInt" => Ok(Ty::Function(vec![], Box::new(Ty::Int))),
+                "toFloat" | "abs" => Ok(Ty::Function(vec![], Box::new(Ty::Float))),
+                "toString" => Ok(Ty::Function(vec![], Box::new(Ty::String))),
+                _ => Err(format!("float has no member '{}'", member)),
+            },
+            Ty::Bool => match member.as_str() {
+                "toInt" => Ok(Ty::Function(vec![], Box::new(Ty::Int))),
+                "toString" => Ok(Ty::Function(vec![], Box::new(Ty::String))),
+                _ => Err(format!("bool has no member '{}'", member)),
             },
             Ty::StringBuilder => match member.as_str() {
                 "len" => Ok(Ty::Int),
@@ -499,6 +584,7 @@ impl TypeChecker {
                     vec![],
                     Box::new(Self::wrap_optional(ok_ty.as_ref())),
                 )),
+                "unwrapOr" => Ok(Ty::Function(vec![*ok_ty.clone()], ok_ty.clone())),
                 _ => Err(format!("Result has no member '{}'", member)),
             },
             _ => Err(format!(
