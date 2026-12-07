@@ -780,7 +780,7 @@ impl TypeChecker {
                 if arg_types.len() != 1 {
                     return Err(format!("{} takes exactly 1 argument", name));
                 }
-                Ok(Ty::Int)
+                Ok(Ty::Void)
             } else if name.starts_with("pace_") {
                 let Some((param_tys, ret_ty)) = crate::builtins::lookup_pace_builtin(name) else {
                     return Err(format!("Unknown runtime builtin '{}'", name));

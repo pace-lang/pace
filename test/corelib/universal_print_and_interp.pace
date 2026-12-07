@@ -1,0 +1,76 @@
+struct Point {
+    x: int
+    y: int
+}
+
+class User {
+    name: string
+    age: int
+}
+
+enum Status {
+    Ok,
+    Code(val: int)
+}
+
+fn logVal(x: int) => println(x)
+
+fn makeResult(flag: bool) -> Result<int, string> {
+    if flag {
+        return ok(42)
+    }
+    return error("bad")
+}
+
+fn main() {
+    test("universal interpolation and print/println", () => {
+        let nums = [1, 2, 3]
+        assert("${nums}" == "[1, 2, 3]")
+        let floats = [1.5, 2.5]
+        assert("${floats}" == "[1.5, 2.5]")
+
+        let m = {"a": 10}
+        assert("${m}" == "{a: 10}")
+
+        let s: Set<int> = [7].toSet()
+        assert("${s}" == "#{7}")
+
+        let anyVal: Any = "hello"
+        assert("${anyVal}" == "hello")
+
+        let r1 = makeResult(true)
+        let r2 = makeResult(false)
+        assert("${r1}" == "Ok(42)")
+        assert("${r2}" == "Err(bad)")
+
+        let optInt: int? = 9
+        let optNull: int? = null
+        let optPt: Point? = Point(x: 3, y: 4)
+        let optPtNull: Point? = null
+        assert("${optInt}" == "9")
+        assert("${optNull}" == "null")
+        assert("${optPt}" == "{x: 3, y: 4}")
+        assert("${optPtNull}" == "null")
+
+        let u = User(name: "Ada", age: 36)
+        assert("${u}" == "{name: Ada, age: 36}")
+
+        let st1 = Status.Ok
+        let st2 = Status.Code(val: 200)
+        assert("${st1}" == "Ok")
+        assert("${st2}" == "Code(200)")
+
+        // Exercise println across all non-primitive types + void return
+        println(nums)
+        println(m)
+        println(s)
+        println(anyVal)
+        println(r1)
+        println(optPt)
+        println(u)
+        println(st2)
+        logVal(1)
+    })
+
+    finishTests()
+}

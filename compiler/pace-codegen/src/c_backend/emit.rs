@@ -380,93 +380,40 @@ impl CGenerator {
                     }
 
                     if let Rvalue::BuiltinCall(name, args) = rval
+                        && (name == "print" || name == "println")
+                        && args.len() == 1
+                        && !Self::is_fast_primitive_print_ty(&locals[args[0].0 as usize])
+                    {
+                        let arg = args[0];
+                        let arg_ty = locals[arg.0 as usize].clone();
+                        let print_fn = if name == "print" {
+                            "pace_print_string_raw"
+                        } else {
+                            "pace_print_string"
+                        };
+                        self.output.push_str("{\n");
+                        self.output.push_str("        PaceStringBuilder* __sb = pace_sb_new();\n");
+                        let mut fmt_counter = 0usize;
+                        let arg_expr = format!("_{}", arg.0);
+                        self.emit_append_value_to_sb("__sb", &arg_expr, &arg_ty, 0, &mut fmt_counter);
+                        self.output.push_str("        struct PaceString* __pstr = pace_sb_to_string(__sb);\n");
+                        writeln!(&mut self.output, "        {}(__pstr);", print_fn).unwrap();
+                        self.output.push_str("        pace_release(__pstr);\n");
+                        self.output.push_str("        pace_release(__sb);\n");
+                        self.output.push_str("    }\n");
+                        continue;
+                    }
+
+                    if let Rvalue::BuiltinCall(name, args) = rval
                         && name == "interpolate_string"
                     {
                         self.output.push_str("{\n");
                         self.output.push_str("        PaceStringBuilder* __sb = pace_sb_new();\n");
+                        let mut fmt_counter = 0usize;
                         for arg in args {
-                            let raw_ty = &locals[arg.0 as usize];
-                            let is_prim_opt = Self::is_primitive_opt(raw_ty).is_some();
-                            let ty = match raw_ty {
-                                Ty::Optional(inner) => inner.as_ref(),
-                                other => other,
-                            };
-                            match ty {
-                                Ty::Int => {
-                                    if is_prim_opt {
-                                        writeln!(
-                                            &mut self.output,
-                                            "        if (_{}.has_value) pace_sb_append_int(__sb, _{}.value); else pace_sb_append_cstr_len(__sb, \"null\", 4);",
-                                            arg.0, arg.0
-                                        ).unwrap();
-                                    } else {
-                                        writeln!(&mut self.output, "        pace_sb_append_int(__sb, _{});", arg.0).unwrap();
-                                    }
-                                }
-                                Ty::Float => {
-                                    if is_prim_opt {
-                                        writeln!(
-                                            &mut self.output,
-                                            "        if (_{}.has_value) pace_sb_append_float(__sb, _{}.value); else pace_sb_append_cstr_len(__sb, \"null\", 4);",
-                                            arg.0, arg.0
-                                        ).unwrap();
-                                    } else {
-                                        writeln!(&mut self.output, "        pace_sb_append_float(__sb, _{});", arg.0).unwrap();
-                                    }
-                                }
-                                Ty::Bool => {
-                                    if is_prim_opt {
-                                        writeln!(
-                                            &mut self.output,
-                                            "        if (_{}.has_value) pace_sb_append_bool(__sb, _{}.value); else pace_sb_append_cstr_len(__sb, \"null\", 4);",
-                                            arg.0, arg.0
-                                        ).unwrap();
-                                    } else {
-                                        writeln!(&mut self.output, "        pace_sb_append_bool(__sb, _{});", arg.0).unwrap();
-                                    }
-                                }
-                                Ty::String => {
-                                    writeln!(
-                                        &mut self.output,
-                                        "        if (_{}) pace_sb_append(__sb, _{}); else pace_sb_append_cstr_len(__sb, \"null\", 4);",
-                                        arg.0, arg.0
-                                    ).unwrap();
-                                }
-                                Ty::Any => {
-                                    writeln!(
-                                        &mut self.output,
-                                        "        {{ struct PaceString* __any_s = pace_any_to_string(_{}); pace_sb_append(__sb, __any_s); pace_release(__any_s); }}",
-                                        arg.0
-                                    ).unwrap();
-                                }
-                                Ty::Struct(_) | Ty::Enum(_) | Ty::Result(_, _) => {
-                                    let label = match ty {
-                                        Ty::Struct(_) => "<struct>",
-                                        Ty::Enum(_) => "<enum>",
-                                        _ => "<result>",
-                                    };
-                                    if matches!(raw_ty, Ty::Optional(_)) {
-                                        writeln!(
-                                            &mut self.output,
-                                            "        if (_{}) pace_sb_append_cstr_len(__sb, \"{}\", {}); else pace_sb_append_cstr_len(__sb, \"null\", 4);",
-                                            arg.0, label, label.len()
-                                        ).unwrap();
-                                    } else {
-                                        writeln!(
-                                            &mut self.output,
-                                            "        pace_sb_append_cstr_len(__sb, \"{}\", {});",
-                                            label, label.len()
-                                        ).unwrap();
-                                    }
-                                }
-                                _ => {
-                                    writeln!(
-                                        &mut self.output,
-                                        "        if (_{}) pace_sb_append_cstr_len(__sb, \"<object>\", 8); else pace_sb_append_cstr_len(__sb, \"null\", 4);",
-                                        arg.0
-                                    ).unwrap();
-                                }
-                            }
+                            let raw_ty = locals[arg.0 as usize].clone();
+                            let arg_expr = format!("_{}", arg.0);
+                            self.emit_append_value_to_sb("__sb", &arg_expr, &raw_ty, 0, &mut fmt_counter);
                         }
                         self.output.push_str("        ");
                         self.generate_lvalue(lval, locals);
@@ -1795,6 +1742,455 @@ fn format_c_int_literal(raw: &str) -> String {
         }
     }
     clean
+}
+
+impl CGenerator {
+    fn is_fast_primitive_print_ty(ty: &Ty) -> bool {
+        if Self::is_primitive_opt(ty).is_some() {
+            return true;
+        }
+        match ty {
+            Ty::Int | Ty::Float | Ty::Bool | Ty::String => true,
+            Ty::Optional(inner) => matches!(inner.as_ref(), Ty::String),
+            _ => false,
+        }
+    }
+
+    fn emit_unbox_void_ptr_expr(&self, ptr_expr: &str, ty: &Ty) -> String {
+        if matches!(ty, Ty::Float) {
+            return format!("pace_ptr_to_float({})", ptr_expr);
+        }
+        let c_ty = self.emit_c_type(ty);
+        if Self::is_boxed_collection_ty(ty) {
+            format!("(*({}*){})", c_ty, ptr_expr)
+        } else if c_ty.contains('*') {
+            format!("(({}){})", c_ty, ptr_expr)
+        } else {
+            format!("(({})(intptr_t){})", c_ty, ptr_expr)
+        }
+    }
+
+    fn emit_append_value_to_sb(
+        &mut self,
+        sb: &str,
+        expr: &str,
+        raw_ty: &Ty,
+        depth: usize,
+        counter: &mut usize,
+    ) {
+        if depth >= 4 {
+            writeln!(
+                &mut self.output,
+                "        pace_sb_append_cstr_len({}, \"...\", 3);",
+                sb
+            )
+            .unwrap();
+            return;
+        }
+        let id = *counter;
+        *counter += 1;
+
+        if Self::is_primitive_opt(raw_ty).is_some()
+            && let Ty::Optional(inner) = raw_ty
+        {
+            let c_ty = self.emit_c_type(raw_ty);
+            let tmp = format!("__fmt_opt_{}", id);
+            writeln!(
+                &mut self.output,
+                "        {{ {} {} = {}; if ({}.has_value) {{",
+                c_ty, tmp, expr, tmp
+            )
+            .unwrap();
+            self.emit_append_value_to_sb(sb, &format!("{}.value", tmp), inner, depth, counter);
+            writeln!(
+                &mut self.output,
+                "        }} else {{ pace_sb_append_cstr_len({}, \"null\", 4); }} }}",
+                sb
+            )
+            .unwrap();
+            return;
+        }
+
+        if let Ty::Optional(inner) = raw_ty {
+            if Self::is_boxed_collection_ty(inner) {
+                let c_ty = self.emit_c_type(raw_ty);
+                let tmp = format!("__fmt_bopt_{}", id);
+                writeln!(
+                    &mut self.output,
+                    "        {{ {} {} = {}; if ({}) {{",
+                    c_ty, tmp, expr, tmp
+                )
+                .unwrap();
+                self.emit_append_value_to_sb(sb, &format!("(*{})", tmp), inner, depth, counter);
+                writeln!(
+                    &mut self.output,
+                    "        }} else {{ pace_sb_append_cstr_len({}, \"null\", 4); }} }}",
+                    sb
+                )
+                .unwrap();
+                return;
+            }
+            self.emit_append_value_to_sb(sb, expr, inner, depth, counter);
+            return;
+        }
+
+        match raw_ty {
+            Ty::Int => {
+                writeln!(
+                    &mut self.output,
+                    "        pace_sb_append_int({}, {});",
+                    sb, expr
+                )
+                .unwrap();
+            }
+            Ty::Float => {
+                writeln!(
+                    &mut self.output,
+                    "        pace_sb_append_float({}, {});",
+                    sb, expr
+                )
+                .unwrap();
+            }
+            Ty::Bool => {
+                writeln!(
+                    &mut self.output,
+                    "        pace_sb_append_bool({}, {});",
+                    sb, expr
+                )
+                .unwrap();
+            }
+            Ty::Void | Ty::Never => {
+                writeln!(
+                    &mut self.output,
+                    "        pace_sb_append_cstr_len({}, \"()\", 2);",
+                    sb
+                )
+                .unwrap();
+            }
+            Ty::String => {
+                let tmp = format!("__fmt_str_{}", id);
+                writeln!(
+                    &mut self.output,
+                    "        {{ struct PaceString* {} = {}; if ({}) pace_sb_append({}, {}); else pace_sb_append_cstr_len({}, \"null\", 4); }}",
+                    tmp, expr, tmp, sb, tmp, sb
+                )
+                .unwrap();
+            }
+            Ty::StringBuilder => {
+                let tmp = format!("__fmt_sb_{}", id);
+                writeln!(
+                    &mut self.output,
+                    "        {{ struct PaceStringBuilder* {} = {}; if ({}) {{ struct PaceString* {}_s = pace_sb_to_string({}); pace_sb_append({}, {}_s); pace_release({}_s); }} else pace_sb_append_cstr_len({}, \"null\", 4); }}",
+                    tmp, expr, tmp, tmp, tmp, sb, tmp, tmp, sb
+                )
+                .unwrap();
+            }
+            Ty::Any => {
+                let tmp = format!("__fmt_any_{}", id);
+                writeln!(
+                    &mut self.output,
+                    "        {{ struct PaceString* {} = pace_any_to_string({}); pace_sb_append({}, {}); pace_release({}); }}",
+                    tmp, expr, sb, tmp, tmp
+                )
+                .unwrap();
+            }
+            Ty::Ptr | Ty::Function(_, _) => {
+                let tmp = format!("__fmt_ptr_{}", id);
+                writeln!(
+                    &mut self.output,
+                    "        {{ char {}[32]; int {}_len = snprintf({}, sizeof({}), \"%p\", (void*)({})); if ({}_len > 0) pace_sb_append_cstr_len({}, {}, (size_t){}_len); }}",
+                    tmp, tmp, tmp, tmp, expr, tmp, sb, tmp, tmp
+                )
+                .unwrap();
+            }
+            Ty::Closure(_, _) => {
+                writeln!(
+                    &mut self.output,
+                    "        if ({}) pace_sb_append_cstr_len({}, \"<fn>\", 4); else pace_sb_append_cstr_len({}, \"null\", 4);",
+                    expr, sb, sb
+                )
+                .unwrap();
+            }
+            Ty::List(elem) => {
+                let lvar = format!("__fmt_list_{}", id);
+                let nvar = format!("__fmt_ln_{}", id);
+                let ivar = format!("__fmt_li_{}", id);
+                let elem_expr = self.emit_unbox_void_ptr_expr(
+                    &format!("pace_list_get({}, {})", lvar, ivar),
+                    elem,
+                );
+                writeln!(
+                    &mut self.output,
+                    "        {{ struct PaceList* {} = {}; if (!{}) {{ pace_sb_append_cstr_len({}, \"null\", 4); }} else {{ pace_sb_append_cstr_len({}, \"[\", 1); int64_t {} = pace_list_len({}); for (int64_t {} = 0; {} < {}; {}++) {{ if ({} > 0) pace_sb_append_cstr_len({}, \", \", 2);",
+                    lvar, expr, lvar, sb, sb, nvar, lvar, ivar, ivar, nvar, ivar, ivar, sb
+                )
+                .unwrap();
+                self.emit_append_value_to_sb(sb, &elem_expr, elem, depth + 1, counter);
+                writeln!(
+                    &mut self.output,
+                    "        }} pace_sb_append_cstr_len({}, \"]\", 1); }} }}",
+                    sb
+                )
+                .unwrap();
+            }
+            Ty::Map(k_ty, v_ty) => {
+                let mvar = format!("__fmt_map_{}", id);
+                let capvar = format!("__fmt_mcap_{}", id);
+                let firstvar = format!("__fmt_mfirst_{}", id);
+                let ivar = format!("__fmt_mi_{}", id);
+                let k_expr = self.emit_unbox_void_ptr_expr(
+                    &format!("pace_map_bucket_key({}, {})", mvar, ivar),
+                    k_ty,
+                );
+                let v_expr = self.emit_unbox_void_ptr_expr(
+                    &format!("pace_map_bucket_val({}, {})", mvar, ivar),
+                    v_ty,
+                );
+                writeln!(
+                    &mut self.output,
+                    "        {{ struct PaceMap* {} = {}; if (!{}) {{ pace_sb_append_cstr_len({}, \"null\", 4); }} else {{ pace_sb_append_cstr_len({}, \"{{\", 1); int64_t {} = pace_map_capacity({}); int {} = 1; for (int64_t {} = 0; {} < {}; {}++) {{ if (!pace_map_bucket_occupied({}, {})) continue; if (!{}) pace_sb_append_cstr_len({}, \", \", 2); {} = 0;",
+                    mvar, expr, mvar, sb, sb, capvar, mvar, firstvar, ivar, ivar, capvar, ivar, mvar, ivar, firstvar, sb, firstvar
+                )
+                .unwrap();
+                self.emit_append_value_to_sb(sb, &k_expr, k_ty, depth + 1, counter);
+                writeln!(
+                    &mut self.output,
+                    "        pace_sb_append_cstr_len({}, \": \", 2);",
+                    sb
+                )
+                .unwrap();
+                self.emit_append_value_to_sb(sb, &v_expr, v_ty, depth + 1, counter);
+                writeln!(
+                    &mut self.output,
+                    "        }} pace_sb_append_cstr_len({}, \"}}\", 1); }} }}",
+                    sb
+                )
+                .unwrap();
+            }
+            Ty::Set(elem) => {
+                let svar = format!("__fmt_set_{}", id);
+                let lvar = format!("__fmt_sl_{}", id);
+                let nvar = format!("__fmt_sn_{}", id);
+                let ivar = format!("__fmt_si_{}", id);
+                let elem_expr = self.emit_unbox_void_ptr_expr(
+                    &format!("pace_list_get({}, {})", lvar, ivar),
+                    elem,
+                );
+                writeln!(
+                    &mut self.output,
+                    "        {{ struct PaceSet* {} = {}; if (!{}) {{ pace_sb_append_cstr_len({}, \"null\", 4); }} else {{ struct PaceList* {} = pace_set_to_list({}); pace_sb_append_cstr_len({}, \"#{{\", 2); int64_t {} = pace_list_len({}); for (int64_t {} = 0; {} < {}; {}++) {{ if ({} > 0) pace_sb_append_cstr_len({}, \", \", 2);",
+                    svar, expr, svar, sb, lvar, svar, sb, nvar, lvar, ivar, ivar, nvar, ivar, ivar, sb
+                )
+                .unwrap();
+                self.emit_append_value_to_sb(sb, &elem_expr, elem, depth + 1, counter);
+                writeln!(
+                    &mut self.output,
+                    "        }} pace_sb_append_cstr_len({}, \"}}\", 1); pace_release({}); }} }}",
+                    sb, lvar
+                )
+                .unwrap();
+            }
+            Ty::Result(ok_ty, err_ty) => {
+                let rvar = format!("__fmt_res_{}", id);
+                let ok_expr = self.emit_unbox_void_ptr_expr(&format!("{}.value", rvar), ok_ty);
+                let err_expr = self.emit_unbox_void_ptr_expr(&format!("{}.error", rvar), err_ty);
+                writeln!(
+                    &mut self.output,
+                    "        {{ PaceResult {} = {}; if ({}.is_ok) {{ pace_sb_append_cstr_len({}, \"Ok(\", 3);",
+                    rvar, expr, rvar, sb
+                )
+                .unwrap();
+                self.emit_append_value_to_sb(sb, &ok_expr, ok_ty, depth + 1, counter);
+                writeln!(
+                    &mut self.output,
+                    "        pace_sb_append_cstr_len({}, \")\", 1); }} else {{ pace_sb_append_cstr_len({}, \"Err(\", 4);",
+                    sb, sb
+                )
+                .unwrap();
+                self.emit_append_value_to_sb(sb, &err_expr, err_ty, depth + 1, counter);
+                writeln!(
+                    &mut self.output,
+                    "        pace_sb_append_cstr_len({}, \")\", 1); }} }}",
+                    sb
+                )
+                .unwrap();
+            }
+            Ty::Struct(sid) => {
+                if let Some(fields) = self.struct_defs.get(sid).cloned() {
+                    let st_var = format!("__fmt_st_{}", id);
+                    writeln!(
+                        &mut self.output,
+                        "        {{ struct pace_{} {} = {}; pace_sb_append_cstr_len({}, \"{{\", 1);",
+                        sid.0, st_var, expr, sb
+                    )
+                    .unwrap();
+                    for (idx, field) in fields.iter().enumerate() {
+                        if idx > 0 {
+                            writeln!(
+                                &mut self.output,
+                                "        pace_sb_append_cstr_len({}, \", \", 2);",
+                                sb
+                            )
+                            .unwrap();
+                        }
+                        let prefix = format!("{}: ", field.name);
+                        writeln!(
+                            &mut self.output,
+                            "        pace_sb_append_cstr_len({}, \"{}\", {});",
+                            sb,
+                            prefix,
+                            prefix.len()
+                        )
+                        .unwrap();
+                        let fexpr = format!("{}.{}", st_var, field.name);
+                        self.emit_append_value_to_sb(sb, &fexpr, &field.ty, depth + 1, counter);
+                    }
+                    writeln!(
+                        &mut self.output,
+                        "        pace_sb_append_cstr_len({}, \"}}\", 1); }}",
+                        sb
+                    )
+                    .unwrap();
+                } else {
+                    writeln!(
+                        &mut self.output,
+                        "        pace_sb_append_cstr_len({}, \"<struct>\", 8);",
+                        sb
+                    )
+                    .unwrap();
+                }
+            }
+            Ty::Class(cid) => {
+                if let Some(fields) = self.class_defs.get(cid).cloned() {
+                    let cl_var = format!("__fmt_cl_{}", id);
+                    writeln!(
+                        &mut self.output,
+                        "        {{ struct pace_{}* {} = {}; if (!{}) {{ pace_sb_append_cstr_len({}, \"null\", 4); }} else {{ pace_sb_append_cstr_len({}, \"{{\", 1);",
+                        cid.0, cl_var, expr, cl_var, sb, sb
+                    )
+                    .unwrap();
+                    let mut printed = 0usize;
+                    for field in &fields {
+                        if field.name.starts_with("__") {
+                            continue;
+                        }
+                        if printed > 0 {
+                            writeln!(
+                                &mut self.output,
+                                "        pace_sb_append_cstr_len({}, \", \", 2);",
+                                sb
+                            )
+                            .unwrap();
+                        }
+                        printed += 1;
+                        let prefix = format!("{}: ", field.name);
+                        writeln!(
+                            &mut self.output,
+                            "        pace_sb_append_cstr_len({}, \"{}\", {});",
+                            sb,
+                            prefix,
+                            prefix.len()
+                        )
+                        .unwrap();
+                        let fexpr = format!("{}->{}", cl_var, field.name);
+                        self.emit_append_value_to_sb(sb, &fexpr, &field.ty, depth + 1, counter);
+                    }
+                    writeln!(
+                        &mut self.output,
+                        "        pace_sb_append_cstr_len({}, \"}}\", 1); }} }}",
+                        sb
+                    )
+                    .unwrap();
+                } else {
+                    writeln!(
+                        &mut self.output,
+                        "        if ({}) pace_sb_append_cstr_len({}, \"<class>\", 7); else pace_sb_append_cstr_len({}, \"null\", 4);",
+                        expr, sb, sb
+                    )
+                    .unwrap();
+                }
+            }
+            Ty::Actor(_) => {
+                writeln!(
+                    &mut self.output,
+                    "        if ({}) pace_sb_append_cstr_len({}, \"<actor>\", 7); else pace_sb_append_cstr_len({}, \"null\", 4);",
+                    expr, sb, sb
+                )
+                .unwrap();
+            }
+            Ty::Enum(eid) => {
+                if let Some(variants) = self.enum_defs.get(eid).cloned() {
+                    let en_var = format!("__fmt_en_{}", id);
+                    writeln!(
+                        &mut self.output,
+                        "        {{ struct pace_{} {} = {}; switch ({}.tag) {{",
+                        eid.0, en_var, expr, en_var
+                    )
+                    .unwrap();
+                    for (tag, (v_name, v_fields)) in variants.iter().enumerate() {
+                        writeln!(&mut self.output, "        case {}: {{", tag).unwrap();
+                        writeln!(
+                            &mut self.output,
+                            "            pace_sb_append_cstr_len({}, \"{}\", {});",
+                            sb,
+                            v_name,
+                            v_name.len()
+                        )
+                        .unwrap();
+                        if let Some(fields) = v_fields {
+                            writeln!(
+                                &mut self.output,
+                                "            pace_sb_append_cstr_len({}, \"(\", 1);",
+                                sb
+                            )
+                            .unwrap();
+                            for (idx, (fname, fty)) in fields.iter().enumerate() {
+                                if idx > 0 {
+                                    writeln!(
+                                        &mut self.output,
+                                        "            pace_sb_append_cstr_len({}, \", \", 2);",
+                                        sb
+                                    )
+                                    .unwrap();
+                                }
+                                let fexpr = format!("{}.payload.{}.{}", en_var, v_name, fname);
+                                self.emit_append_value_to_sb(sb, &fexpr, fty, depth + 1, counter);
+                            }
+                            writeln!(
+                                &mut self.output,
+                                "            pace_sb_append_cstr_len({}, \")\", 1);",
+                                sb
+                            )
+                            .unwrap();
+                        }
+                        writeln!(&mut self.output, "            break; }}").unwrap();
+                    }
+                    writeln!(
+                        &mut self.output,
+                        "        default: pace_sb_append_cstr_len({}, \"<enum>\", 6); break; }} }}",
+                        sb
+                    )
+                    .unwrap();
+                } else {
+                    writeln!(
+                        &mut self.output,
+                        "        pace_sb_append_cstr_len({}, \"<enum>\", 6);",
+                        sb
+                    )
+                    .unwrap();
+                }
+            }
+            Ty::Future(_) => {
+                writeln!(
+                    &mut self.output,
+                    "        pace_sb_append_cstr_len({}, \"<future>\", 8);",
+                    sb
+                )
+                .unwrap();
+            }
+            Ty::Optional(_) => unreachable!(),
+        }
+    }
 }
 
 #[cfg(test)]
