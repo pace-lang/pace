@@ -7,6 +7,7 @@ use super::CGenerator;
 
 impl CGenerator {
     pub(super) fn generate_function(&mut self, func: &MirFunction) {
+        self.current_fn_global_reads.clear();
         let ret_ty_str = self.emit_c_type(&func.return_type);
         let c_name = if func.name == "main" {
             "pace_main"
@@ -308,6 +309,19 @@ impl CGenerator {
         for stmt in &block.statements {
             match stmt {
                 Statement::Assign(lval, rval) => {
+                    if let Lvalue::Local(dst) = lval {
+                        match rval {
+                            Rvalue::GlobalRead(name) => {
+                                self.current_fn_global_reads.insert(*dst, name.clone());
+                            }
+                            Rvalue::Use(src) => {
+                                if let Some(name) = self.current_fn_global_reads.get(src).cloned() {
+                                    self.current_fn_global_reads.insert(*dst, name);
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
                     if let Rvalue::Instantiate(ty @ (Ty::Class(id) | Ty::Actor(id)), fields) = rval {
                         let is_actor = matches!(ty, Ty::Actor(_));
                         self.output.push_str("    {\n");
@@ -1150,6 +1164,19 @@ impl CGenerator {
                         }
                         if ext.params.get(i) == Some(&Ty::String) {
                             write!(&mut self.output, "pace_ffi_pace_to_cstr(_{})", arg.0).unwrap();
+                        } else if let Some(
+                            p_ty @ (Ty::Closure(_, _) | Ty::Function(_, _)),
+                        ) = ext.params.get(i)
+                        {
+                            let sig_key = self.emit_ffi_c_type(p_ty);
+                            if let Some(fn_name) = self.current_fn_global_reads.get(arg)
+                                && let Some(cb_name) =
+                                    self.ffi_callback_trampolines.get(&(fn_name.clone(), sig_key))
+                            {
+                                write!(&mut self.output, "{}", cb_name).unwrap();
+                            } else {
+                                write!(&mut self.output, "_{}", arg.0).unwrap();
+                            }
                         } else if ext.params.get(i) == Some(&Ty::Bool) {
                             write!(&mut self.output, "(bool)(_{} != 0)", arg.0).unwrap();
                         } else if ext.params.get(i) == Some(&Ty::Int) {

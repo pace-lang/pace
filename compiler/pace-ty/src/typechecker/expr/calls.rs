@@ -913,14 +913,46 @@ impl TypeChecker {
                     }
                 });
                 let p_defaults = self.param_has_defaults(&fn_key, has_self_param);
-                self.check_named_or_positional_args(
+                let is_extern_call = self.extern_fn_names.contains(&fn_key)
+                    || matches!(
+                        callee,
+                        Expr::Ident(callee_id, ..) if self.extern_fn_ids.contains(callee_id)
+                    );
+                self.check_named_or_positional_args_inner(
                     args,
                     effective_param_tys,
                     p_names_slice,
                     p_defaults.as_deref(),
                     &fn_key,
                     span,
+                    is_extern_call,
                 )?;
+                if is_extern_call {
+                    for (i, arg) in args.iter().enumerate() {
+                        if let Some(Ty::Closure(_, _) | Ty::Function(_, _)) = effective_param_tys.get(i) {
+                            let is_valid_cb = match &arg.expr {
+                                Expr::Ident(arg_id, ..) => matches!(
+                                    self.env.get(arg_id).or_else(|| {
+                                        self.resolved_global_names
+                                            .get(arg_id)
+                                            .and_then(|g| self.global_functions.get(g))
+                                    }),
+                                    Some(Ty::Function(_, _))
+                                ),
+                                Expr::Closure { captured_vars, .. } => captured_vars.is_empty(),
+                                _ => false,
+                            };
+                            if !is_valid_cb {
+                                let msg = "Only top-level functions or non-capturing closures can be passed as C function-pointer callbacks to extern fn".to_string();
+                                return Err(self.report_err(
+                                    msg,
+                                    arg.expr.span(),
+                                    ErrorCode::InvalidArguments,
+                                ));
+                            }
+                        }
+                    }
+                }
             } else {
                 for pace_hir::HirCallArg { expr: arg, .. } in args {
                     self.check_expr(arg)?;
@@ -1153,6 +1185,28 @@ impl TypeChecker {
         callee_name: &str,
         span: pace_span::Span,
     ) -> Result<(), String> {
+        self.check_named_or_positional_args_inner(
+            args,
+            param_tys,
+            param_names,
+            param_defaults,
+            callee_name,
+            span,
+            false,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn check_named_or_positional_args_inner(
+        &mut self,
+        args: &[pace_hir::HirCallArg],
+        param_tys: &[Ty],
+        param_names: Option<&[String]>,
+        param_defaults: Option<&[bool]>,
+        callee_name: &str,
+        span: pace_span::Span,
+        allow_fn_ptr: bool,
+    ) -> Result<(), String> {
         let has_named = args.iter().any(|a| a.label.is_some());
         if !has_named {
             if args.len() > param_tys.len() {
@@ -1174,7 +1228,15 @@ impl TypeChecker {
                 self.current_expected_ty = Some(param_tys[i].clone());
                 let fty = self.check_expr(fexpr)?;
                 self.current_expected_ty = prev_expected;
-                if !self.is_assignable(&param_tys[i], &fty) {
+                let fn_ptr_match = allow_fn_ptr
+                    && matches!(
+                        (&param_tys[i], &fty),
+                        (Ty::Closure(tp, tr), Ty::Function(sp, sr))
+                            if tp.len() == sp.len()
+                                && tp.iter().zip(sp.iter()).all(|(a, b)| self.is_assignable(a, b))
+                                && self.is_assignable(tr, sr)
+                    );
+                if !self.is_assignable(&param_tys[i], &fty) && !fn_ptr_match {
                     let msg = format!(
                         "Argument {} expects type {}, got {}",
                         i,

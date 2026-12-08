@@ -985,4 +985,107 @@ mod tests {
         assert!(!code.contains("extern void* fopen("));
         assert!(!code.contains("extern void* memcpy("));
     }
+
+    #[test]
+    fn test_ffi_callback_prototype_and_trampoline() {
+        use pace_mir::{MirExternFunction, MirFunction};
+
+        let cb_ty = Ty::Closure(vec![Ty::Int, Ty::Bool], Box::new(Ty::Int));
+        let top_fn = MirFunction {
+            name: "main_my_cb".to_string(),
+            params: vec![Local(0), Local(1)],
+            return_type: Ty::Int,
+            is_async: false,
+            is_inline: false,
+            env_layout: None,
+            body: MirBody {
+                locals: vec![Ty::Int, Ty::Bool],
+                blocks: vec![BasicBlock {
+                    statements: vec![],
+                    terminator: Some(Terminator::Return(Local(0))),
+                }],
+            },
+        };
+        let closure_fn = MirFunction {
+            name: "__closure_1".to_string(),
+            params: vec![Local(0), Local(1)],
+            return_type: Ty::Int,
+            is_async: false,
+            is_inline: false,
+            env_layout: Some(vec![]),
+            body: MirBody {
+                locals: vec![Ty::Int, Ty::Bool],
+                blocks: vec![BasicBlock {
+                    statements: vec![],
+                    terminator: Some(Terminator::Return(Local(0))),
+                }],
+            },
+        };
+        let main_body = MirBody {
+            locals: vec![
+                Ty::Int,
+                Ty::Function(vec![Ty::Int, Ty::Bool], Box::new(Ty::Int)),
+                Ty::Int,
+                Ty::Function(vec![Ty::Int, Ty::Bool], Box::new(Ty::Int)),
+                Ty::Int,
+            ],
+            blocks: vec![BasicBlock {
+                statements: vec![
+                    Statement::Assign(
+                        Lvalue::Local(Local(1)),
+                        Rvalue::GlobalRead("main_my_cb".to_string()),
+                    ),
+                    Statement::Assign(
+                        Lvalue::Local(Local(2)),
+                        Rvalue::GlobalCall(
+                            "main_apply_cb".to_string(),
+                            vec![Local(0), Local(1)],
+                        ),
+                    ),
+                    Statement::Assign(
+                        Lvalue::Local(Local(3)),
+                        Rvalue::GlobalRead("__closure_1".to_string()),
+                    ),
+                    Statement::Assign(
+                        Lvalue::Local(Local(4)),
+                        Rvalue::GlobalCall(
+                            "main_apply_cb".to_string(),
+                            vec![Local(0), Local(3)],
+                        ),
+                    ),
+                ],
+                terminator: None,
+            }],
+        };
+
+        let program = MirProgram {
+            extern_functions: vec![MirExternFunction {
+                c_name: "apply_cb".to_string(),
+                mangled_name: "main_apply_cb".to_string(),
+                params: vec![Ty::Int, cb_ty],
+                return_type: Ty::Int,
+            }],
+            link_libs: vec![],
+            functions: vec![top_fn, closure_fn],
+            main_body,
+            struct_defs: Default::default(),
+            class_defs: Default::default(),
+            class_vtables: Default::default(),
+            enum_defs: Default::default(),
+            actor_defs: Default::default(),
+            class_parents: Default::default(),
+            global_vars: vec![],
+        };
+
+        let mut generator = CGenerator::new();
+        let code = generator.generate(&program);
+
+        assert!(code.contains("extern int64_t apply_cb(int64_t, int64_t (*)(int64_t, bool));"));
+        assert!(code.contains("static int64_t __pace_ffi_cb_0(int64_t _p0, bool _p1)"));
+        assert!(code.contains("main_my_cb((long long)_p0, (long long)_p1)"));
+        assert!(code.contains("static int64_t __pace_ffi_cb_1(int64_t _p0, bool _p1)"));
+        assert!(code.contains("__closure_1(NULL, (long long)_p0, (long long)_p1)"));
+        assert!(code.contains("apply_cb((int64_t)_0, __pace_ffi_cb_0)"));
+        assert!(code.contains("apply_cb((int64_t)_0, __pace_ffi_cb_1)"));
+    }
 }

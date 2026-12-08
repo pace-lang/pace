@@ -1444,6 +1444,50 @@ fn main() {
         assert!(check("@link(123)\nextern fn bad_link2()\nfn main() {}").is_err());
         assert!(check("@link(\"\")\nextern fn bad_link3()\nfn main() {}").is_err());
         assert!(check("@link(lib: \"m\")\nextern fn bad_link4()\nfn main() {}").is_err());
+
+        // Non-capturing C function-pointer callbacks
+        assert_eq!(
+            check(
+                r#"
+extern fn c_apply(x: int, cb: (int) -> int) -> int
+fn doubleIt(n: int) -> int => n * 2
+fn main() {
+    let _a = c_apply(5, doubleIt)
+    let _b = c_apply(5, (n: int) => n + 1)
+}
+"#
+            ),
+            Ok(())
+        );
+        // Reject capturing closure, closure variable, or non-FFI-safe callback signature
+        assert!(
+            check(
+                r#"
+extern fn c_apply(x: int, cb: (int) -> int) -> int
+fn main() {
+    let k = 10
+    let _a = c_apply(5, (n: int) => n + k)
+}
+"#
+            )
+            .is_err()
+        );
+        assert!(
+            check(
+                r#"
+extern fn c_apply(x: int, cb: (int) -> int) -> int
+fn main() {
+    let f = (n: int) => n + 1
+    let _a = c_apply(5, f)
+}
+"#
+            )
+            .is_err()
+        );
+        assert!(
+            check("extern fn bad_cb(cb: (List<int>) -> int)\nfn main() {}")
+                .is_err()
+        );
     }
 
     #[test]

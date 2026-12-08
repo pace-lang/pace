@@ -16,6 +16,9 @@ pub struct CGenerator {
     closure_env_deinits: std::collections::HashSet<String>,
     string_pool: std::collections::HashMap<String, usize>,
     extern_fns: std::collections::HashMap<String, pace_mir::MirExternFunction>,
+    ffi_callback_trampolines: std::collections::HashMap<(String, String), String>,
+    ffi_callback_defs: Vec<String>,
+    current_fn_global_reads: std::collections::HashMap<pace_mir::Local, String>,
 }
 
 impl Default for CGenerator {
@@ -34,6 +37,9 @@ impl CGenerator {
             closure_env_deinits: std::collections::HashSet::new(),
             string_pool: std::collections::HashMap::new(),
             extern_fns: std::collections::HashMap::new(),
+            ffi_callback_trampolines: std::collections::HashMap::new(),
+            ffi_callback_defs: Vec::new(),
+            current_fn_global_reads: std::collections::HashMap::new(),
         }
     }
 
@@ -222,7 +228,164 @@ impl CGenerator {
             Ty::String => "const char*".to_string(),
             Ty::Ptr => "void*".to_string(),
             Ty::Void => "void".to_string(),
+            Ty::Closure(params, ret) | Ty::Function(params, ret) => {
+                let ret_str = self.emit_ffi_c_type(ret);
+                let params_str = if params.is_empty() {
+                    "void".to_string()
+                } else {
+                    params
+                        .iter()
+                        .map(|p| self.emit_ffi_c_type(p))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                };
+                format!("{} (*)({})", ret_str, params_str)
+            }
             other => self.emit_c_type(other),
+        }
+    }
+
+    fn collect_ffi_callbacks(&mut self, program: &MirProgram) {
+        self.ffi_callback_trampolines.clear();
+        self.ffi_callback_defs.clear();
+
+        let fn_has_env: std::collections::HashMap<String, bool> = program
+            .functions
+            .iter()
+            .map(|f| (f.name.clone(), f.env_layout.is_some()))
+            .collect();
+
+        let mut bodies: Vec<&pace_mir::MirBody> = Vec::with_capacity(program.functions.len() + 1);
+        bodies.push(&program.main_body);
+        for f in &program.functions {
+            bodies.push(&f.body);
+        }
+
+        for body in bodies {
+            let mut local_fn: std::collections::HashMap<pace_mir::Local, String> =
+                std::collections::HashMap::new();
+            for block in &body.blocks {
+                for stmt in &block.statements {
+                    if let pace_mir::Statement::Assign(pace_mir::Lvalue::Local(dst), rval) = stmt {
+                        match rval {
+                            pace_mir::Rvalue::GlobalRead(name) => {
+                                local_fn.insert(*dst, name.clone());
+                            }
+                            pace_mir::Rvalue::Use(src) => {
+                                if let Some(name) = local_fn.get(src).cloned() {
+                                    local_fn.insert(*dst, name);
+                                }
+                            }
+                            pace_mir::Rvalue::GlobalCall(call_name, args) => {
+                                if let Some(ext) = self.extern_fns.get(call_name).cloned() {
+                                    for (i, arg) in args.iter().enumerate() {
+                                        if let Some(
+                                            p_ty @ (Ty::Closure(cb_params, cb_ret)
+                                            | Ty::Function(cb_params, cb_ret)),
+                                        ) = ext.params.get(i)
+                                            && let Some(fn_name) = local_fn.get(arg).cloned()
+                                        {
+                                            let sig_key = self.emit_ffi_c_type(p_ty);
+                                            let key = (fn_name.clone(), sig_key);
+                                            if self.ffi_callback_trampolines.contains_key(&key) {
+                                                continue;
+                                            }
+                                            let cb_name = format!(
+                                                "__pace_ffi_cb_{}",
+                                                self.ffi_callback_trampolines.len()
+                                            );
+                                            let has_env =
+                                                fn_has_env.get(&fn_name).copied().unwrap_or(false);
+                                            let ret_c = self.emit_ffi_c_type(cb_ret);
+                                            let params_decl = if cb_params.is_empty() {
+                                                "void".to_string()
+                                            } else {
+                                                cb_params
+                                                    .iter()
+                                                    .enumerate()
+                                                    .map(|(j, pt)| {
+                                                        format!("{} _p{}", self.emit_ffi_c_type(pt), j)
+                                                    })
+                                                    .collect::<Vec<_>>()
+                                                    .join(", ")
+                                            };
+
+                                            let mut def = format!(
+                                                "static {} {}({}) {{\n",
+                                                ret_c, cb_name, params_decl
+                                            );
+                                            let mut call_args = Vec::new();
+                                            if has_env {
+                                                call_args.push("NULL".to_string());
+                                            }
+                                            let mut str_temps = Vec::new();
+                                            for (j, pt) in cb_params.iter().enumerate() {
+                                                match pt {
+                                                    Ty::String => {
+                                                        let s_tmp = format!("_s{}", j);
+                                                        def.push_str(&format!(
+                                                            "    struct PaceString* {} = pace_ffi_cstr_to_pace(_p{});\n",
+                                                            s_tmp, j
+                                                        ));
+                                                        call_args.push(s_tmp.clone());
+                                                        str_temps.push(s_tmp);
+                                                    }
+                                                    Ty::Int | Ty::Bool => {
+                                                        call_args.push(format!("(long long)_p{}", j));
+                                                    }
+                                                    _ => {
+                                                        call_args.push(format!("_p{}", j));
+                                                    }
+                                                }
+                                            }
+                                            let call_expr =
+                                                format!("{}({})", fn_name, call_args.join(", "));
+                                            if matches!(**cb_ret, Ty::Void) {
+                                                def.push_str(&format!("    {};\n", call_expr));
+                                                for s_tmp in &str_temps {
+                                                    def.push_str(&format!(
+                                                        "    pace_release({});\n",
+                                                        s_tmp
+                                                    ));
+                                                }
+                                            } else {
+                                                let pace_ret_c = self.emit_c_type(cb_ret);
+                                                def.push_str(&format!(
+                                                    "    {} _res = {};\n",
+                                                    pace_ret_c, call_expr
+                                                ));
+                                                for s_tmp in &str_temps {
+                                                    def.push_str(&format!(
+                                                        "    pace_release({});\n",
+                                                        s_tmp
+                                                    ));
+                                                }
+                                                match cb_ret.as_ref() {
+                                                    Ty::Int => def.push_str(
+                                                        "    return (int64_t)_res;\n",
+                                                    ),
+                                                    Ty::Bool => def.push_str(
+                                                        "    return (_res != 0);\n",
+                                                    ),
+                                                    Ty::String => def.push_str(
+                                                        "    return pace_ffi_pace_to_cstr(_res);\n",
+                                                    ),
+                                                    _ => def.push_str("    return _res;\n"),
+                                                }
+                                            }
+                                            def.push_str("}\n");
+                                            self.ffi_callback_trampolines
+                                                .insert(key, cb_name);
+                                            self.ffi_callback_defs.push(def);
+                                        }
+                                    }
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -277,6 +440,7 @@ impl CGenerator {
             self.extern_fns.insert(ext.mangled_name.clone(), ext.clone());
             self.extern_fns.insert(ext.c_name.clone(), ext.clone());
         }
+        self.collect_ffi_callbacks(program);
         self.output.push_str("#include <limits.h>\n");
         self.output.push_str("#include <stdbool.h>\n");
         self.output.push_str("#include <stdint.h>\n");
@@ -655,6 +819,13 @@ impl CGenerator {
         }
         self.output.push('\n');
 
+        if !self.ffi_callback_defs.is_empty() {
+            for def in &self.ffi_callback_defs {
+                self.output.push_str(def);
+            }
+            self.output.push('\n');
+        }
+
         // Emit class ARC deinit functions after user method forward declarations so
         // optional `fn deinit()` hooks can be called before releasing refcounted fields.
         for (id, fields) in &program.class_defs {
@@ -713,6 +884,7 @@ impl CGenerator {
         }
 
         // Generate pace_init for top-level code (like static initializers)
+        self.current_fn_global_reads.clear();
         self.output.push_str("void pace_init() {\n");
         for (i, ty) in program.main_body.locals.iter().enumerate() {
             let c_ty = self.emit_c_type(ty);

@@ -185,6 +185,11 @@ impl TreeShaker {
                         }
                         Rvalue::GlobalRead(name) => {
                             reachable_globals.insert(name.clone());
+                            if fn_map.contains_key(name.as_str())
+                                && reachable_fns.insert(name.clone())
+                            {
+                                fn_queue.push_back(name.clone());
+                            }
                         }
                         Rvalue::Instantiate(ty, _)
                         | Rvalue::StackInstantiate(ty, _)

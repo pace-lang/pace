@@ -9,6 +9,10 @@ extern fn atoi(s: string) -> int
 
 extern fn getenv(name: string) -> string
 
+extern fn atexit(func: () -> Unit) -> int
+
+fn onExitHook() {}
+
 fn main() {
     assert(cos(0.0) == 1.0)
     assert(fabs(-3.5) == 3.5)
@@ -16,4 +20,6 @@ fn main() {
     assert(atoi("42") == 42)
     let missing = getenv("PACE_NONEXISTENT_FFI_ENV_VAR_12345")
     assert(missing == "")
+    assert(atexit(onExitHook) == 0)
+    assert(atexit(() => {}) == 0)
 }

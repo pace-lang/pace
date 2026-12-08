@@ -88,6 +88,11 @@ impl<'a> MirBuilder<'a> {
                 });
             }
         }
+        let mut extern_fn_names = std::collections::HashSet::new();
+        for ext in &extern_functions {
+            extern_fn_names.insert(ext.mangled_name.clone());
+            extern_fn_names.insert(ext.c_name.clone());
+        }
         let mut global_vars = Vec::new();
         let mut main_builder = MirBuilder::new(
             global_fns.clone(),
@@ -111,6 +116,7 @@ impl<'a> MirBuilder<'a> {
         main_builder.narrowed_ident_types = tc.narrowed_ident_types.clone();
         main_builder.resolved_type_casts = tc.resolved_type_casts.clone();
         main_builder.resolved_member_methods = tc.resolved_member_methods.clone();
+        main_builder.extern_fn_names = extern_fn_names.clone();
         let mut _main_last_local = Local(0);
 
         for decl in declarations.iter().chain(tc.instantiated_generics.iter()) {
@@ -255,6 +261,7 @@ impl<'a> MirBuilder<'a> {
                             fn_builder.narrowed_ident_types = tc.narrowed_ident_types.clone();
                             fn_builder.resolved_type_casts = tc.resolved_type_casts.clone();
                             fn_builder.resolved_member_methods = tc.resolved_member_methods.clone();
+                            fn_builder.extern_fn_names = extern_fn_names.clone();
                             let mut mir_params = Vec::new();
                             for (param_id, param_name, _pty) in params {
                                 let ty = tc.local_types.get(param_id).cloned().unwrap_or(Ty::Int);
@@ -332,6 +339,7 @@ impl<'a> MirBuilder<'a> {
                             fn_builder.narrowed_ident_types = tc.narrowed_ident_types.clone();
                             fn_builder.resolved_type_casts = tc.resolved_type_casts.clone();
                             fn_builder.resolved_member_methods = tc.resolved_member_methods.clone();
+                    fn_builder.extern_fn_names = extern_fn_names.clone();
                     let mut mir_params = Vec::new();
                     for (param_id, param_name, _pty) in params {
                         let ty = tc.local_types.get(param_id).cloned().unwrap_or(Ty::Int);
@@ -420,6 +428,7 @@ impl<'a> MirBuilder<'a> {
                             builder.narrowed_ident_types = tc.narrowed_ident_types.clone();
                             builder.resolved_type_casts = tc.resolved_type_casts.clone();
                             builder.resolved_member_methods = tc.resolved_member_methods.clone();
+                            builder.extern_fn_names = extern_fn_names.clone();
                             
                             let mut mir_params = Vec::new();
                             for (p_id, param_name, _pty) in params {

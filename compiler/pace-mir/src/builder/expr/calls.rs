@@ -3068,11 +3068,13 @@ impl<'a> MirBuilder<'a> {
 
                 let (param_names, param_defaults) =
                     self.lookup_fn_param_info(&global_name, false);
-                let arg_locals = self.build_ordered_call_args(
+                let is_extern = self.extern_fn_names.contains(&global_name);
+                let arg_locals = self.build_ordered_call_args_inner(
                     args,
                     param_names.as_deref(),
                     param_defaults.as_deref(),
                     param_tys_opt.as_deref().unwrap_or(&[]),
+                    is_extern,
                 );
                 let temp = self.new_local(ret_ty);
                 self.push_stmt(Statement::Assign(
@@ -3194,18 +3196,65 @@ impl<'a> MirBuilder<'a> {
         expected_defaults: Option<&[Option<pace_hir::Expr>]>,
         expected_tys: &[Ty],
     ) -> Vec<Local> {
+        self.build_ordered_call_args_inner(
+            args,
+            expected_names,
+            expected_defaults,
+            expected_tys,
+            false,
+        )
+    }
+
+    fn build_single_call_arg(
+        &mut self,
+        arg: &Expr,
+        exp_ty: Option<&Ty>,
+        is_extern: bool,
+    ) -> Local {
+        let prev = self.current_expected_ty.take();
+        self.current_expected_ty = exp_ty.cloned();
+        let mut l = self.build_expr(arg);
+        self.current_expected_ty = prev;
+        if let Some(exp_ty) = exp_ty {
+            if is_extern && matches!(exp_ty, Ty::Closure(_, _) | Ty::Function(_, _)) {
+                if let Ty::Closure(ps, r) = self.locals[l.0 as usize].clone() {
+                    let cur_bb = self.current_block.0 as usize;
+                    if let Some(Statement::Assign(Lvalue::Local(dst), rval)) =
+                        self.blocks[cur_bb].statements.last_mut()
+                        && *dst == l
+                        && let Rvalue::MakeClosure(cname, caps) = rval
+                        && caps.is_empty()
+                    {
+                        *rval = Rvalue::GlobalRead(cname.clone());
+                        self.locals[l.0 as usize] = Ty::Function(ps, r);
+                        if let Some(top) = self.scope_stack.last_mut()
+                            && let Some(pos) = top.iter().rposition(|&x| x == l)
+                        {
+                            top.remove(pos);
+                        }
+                        self.scope_managed_locals.remove(&l);
+                    }
+                }
+                return l;
+            }
+            l = self.coerce_to_ty(l, exp_ty);
+        }
+        l
+    }
+
+    fn build_ordered_call_args_inner(
+        &mut self,
+        args: &[pace_hir::HirCallArg],
+        expected_names: Option<&[String]>,
+        expected_defaults: Option<&[Option<pace_hir::Expr>]>,
+        expected_tys: &[Ty],
+        is_extern: bool,
+    ) -> Vec<Local> {
         let has_named = args.iter().any(|a| a.label.is_some());
         if !has_named && (expected_names.is_none() || args.len() >= expected_tys.len()) {
             let mut built = Vec::with_capacity(args.len());
             for (i, pace_hir::HirCallArg { expr: arg, .. }) in args.iter().enumerate() {
-                let prev = self.current_expected_ty.take();
-                self.current_expected_ty = expected_tys.get(i).cloned();
-                let mut l = self.build_expr(arg);
-                self.current_expected_ty = prev;
-                if let Some(exp_ty) = expected_tys.get(i) {
-                    l = self.coerce_to_ty(l, exp_ty);
-                }
-                built.push(l);
+                built.push(self.build_single_call_arg(arg, expected_tys.get(i), is_extern));
             }
             return built;
         }
@@ -3225,14 +3274,7 @@ impl<'a> MirBuilder<'a> {
                 (idx < slot_count).then_some(idx)
             };
             if let Some(s) = slot {
-                let prev = self.current_expected_ty.take();
-                self.current_expected_ty = expected_tys.get(s).cloned();
-                let mut l = self.build_expr(arg);
-                self.current_expected_ty = prev;
-                if let Some(exp_ty) = expected_tys.get(s) {
-                    l = self.coerce_to_ty(l, exp_ty);
-                }
-                slots[s] = Some(l);
+                slots[s] = Some(self.build_single_call_arg(arg, expected_tys.get(s), is_extern));
             } else {
                 self.build_expr(arg);
             }

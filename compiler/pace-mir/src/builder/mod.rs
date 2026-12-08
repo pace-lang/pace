@@ -143,6 +143,7 @@ pub struct MirBuilder<'a> {
     pub narrowed_ident_types: HashMap<pace_span::Span, Ty>,
     pub resolved_type_casts: HashMap<pace_span::Span, Ty>,
     pub resolved_member_methods: HashMap<pace_span::Span, String>,
+    pub extern_fn_names: std::collections::HashSet<String>,
 }
 
 impl<'a> MirBuilder<'a> {
@@ -204,6 +205,7 @@ impl<'a> MirBuilder<'a> {
             narrowed_ident_types: HashMap::new(),
             resolved_type_casts: HashMap::new(),
             resolved_member_methods: HashMap::new(),
+            extern_fn_names: std::collections::HashSet::new(),
         }
     }
 

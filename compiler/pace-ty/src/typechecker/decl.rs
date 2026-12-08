@@ -77,6 +77,13 @@ impl TypeChecker {
                 Err(msg)
             }
             Ty::Void if is_return && !in_struct => Ok(()),
+            Ty::Closure(params, ret) | Ty::Function(params, ret) if !in_struct => {
+                for p in params {
+                    self.validate_ffi_type(p, false, false, span, visiting)?;
+                }
+                self.validate_ffi_type(ret, true, false, span, visiting)?;
+                Ok(())
+            }
             Ty::Struct(id) => {
                 if !visiting.insert(*id) {
                     return Ok(());

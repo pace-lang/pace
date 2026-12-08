@@ -714,10 +714,14 @@ impl TypeChecker {
                 params,
                 param_defaults,
                 return_type,
+                is_extern,
                 span,
                 ..
             } = decl
             {
+                if *is_extern {
+                    self.extern_fn_ids.insert(*func_id);
+                }
                 if *is_private {
                     if let Some(scope) = self.module_scopes.get_mut(module_name) {
                         scope.private_symbols.insert(name.to_string());
@@ -752,6 +756,9 @@ impl TypeChecker {
                 self.global_spans.insert(mangled_name.clone(), *span);
                 self.resolved_global_names
                     .insert(*func_id, mangled_name.clone());
+                if *is_extern {
+                    self.extern_fn_names.insert(mangled_name.clone());
+                }
 
                 if let Some(scope) = self.module_scopes.get_mut(module_name) {
                     scope.visible_symbols.insert(name.to_string(), mangled_name);
