@@ -128,16 +128,15 @@ const STD_MODULE_NAMES: [&str; 23] = [
     "log",
 ];
 
+type CachedStdModule = (
+    pace_span::FileId,
+    Vec<pace_ast::Decl>,
+    Vec<(pace_span::Span, String)>,
+);
+
 struct StdSnapshot {
     base_source_map: pace_span::SourceMap,
-    modules: std::collections::HashMap<
-        &'static str,
-        (
-            pace_span::FileId,
-            Vec<pace_ast::Decl>,
-            Vec<(pace_span::Span, String)>,
-        ),
-    >,
+    modules: std::collections::HashMap<&'static str, CachedStdModule>,
 }
 
 fn std_snapshot() -> &'static StdSnapshot {
@@ -241,6 +240,7 @@ pub fn is_test_entry_file(path: &Path) -> bool {
     !is_compile_fail_fixture(path, &source) && has_top_level_main(&source, path)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn parse_file_and_imports(
     file_path: &Path,
     module_name_opt: Option<String>,
@@ -857,8 +857,8 @@ fn ensure_runtime_pch(
     if !matches!(kind, CompilerKind::GnuLike) {
         return None;
     }
-    static PCH_CACHE: OnceLock<std::sync::Mutex<std::collections::HashMap<(PathBuf, bool), Option<PchArtifact>>>> =
-        OnceLock::new();
+    type PchCacheMap = std::collections::HashMap<(PathBuf, bool), Option<PchArtifact>>;
+    static PCH_CACHE: OnceLock<std::sync::Mutex<PchCacheMap>> = OnceLock::new();
     let cache = PCH_CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()));
     let cache_key = (compiler.to_path_buf(), release);
     if let Ok(guard) = cache.lock()
@@ -1188,6 +1188,7 @@ fn resolve_c_compiler() -> Result<(PathBuf, CompilerKind), String> {
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 fn build_c_compile_command(
     compiler: &Path,
     kind: CompilerKind,
@@ -1225,6 +1226,14 @@ fn build_c_compile_command(
                 };
                 cmd.arg(lib_arg);
             }
+            if link_libs
+                .iter()
+                .any(|l| l == "libssl" || l == "libcrypto")
+            {
+                for dir in find_windows_openssl_lib_dirs() {
+                    cmd.arg(format!("/LIBPATH:{}", dir.display()));
+                }
+            }
         }
         CompilerKind::GnuLike => {
             if release {
@@ -1254,6 +1263,38 @@ fn build_c_compile_command(
         }
     }
     cmd
+}
+
+fn find_windows_openssl_lib_dirs() -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    if let Ok(dir) = std::env::var("OPENSSL_LIB_DIR") {
+        let p = PathBuf::from(dir);
+        if p.is_dir() {
+            dirs.push(p);
+        }
+    }
+    if let Ok(dir) = std::env::var("OPENSSL_DIR") {
+        let base = PathBuf::from(dir);
+        for sub in ["lib/VC/x64/MD", "lib"] {
+            let p = base.join(sub);
+            if p.is_dir() {
+                dirs.push(p);
+            }
+        }
+    }
+    for candidate in [
+        r"C:\Program Files\OpenSSL\lib\VC\x64\MD",
+        r"C:\Program Files\OpenSSL\lib",
+        r"C:\Program Files\OpenSSL-Win64\lib\VC\x64\MD",
+        r"C:\Program Files\OpenSSL-Win64\lib",
+        r"C:\vcpkg\installed\x64-windows\lib",
+    ] {
+        let p = PathBuf::from(candidate);
+        if p.is_dir() {
+            dirs.push(p);
+        }
+    }
+    dirs
 }
 
 fn run_compiled_binary(

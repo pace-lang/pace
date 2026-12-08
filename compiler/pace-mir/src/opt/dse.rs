@@ -3,6 +3,8 @@ use std::collections::HashSet;
 use crate::mir::{BasicBlockId, Local, Lvalue, MirBody, MirProgram, Rvalue, Statement, Terminator};
 use crate::opt::dce::DceOptimizer;
 
+type LiveSet = (HashSet<Local>, HashSet<(Local, Option<String>)>);
+
 /// Dead Store Elimination (DSE): eliminates writes to locals and non-escaping
 /// object fields that are overwritten or never read along any outgoing path.
 pub struct DseOptimizer;
@@ -128,15 +130,10 @@ impl DseOptimizer {
         candidates
     }
 
-    fn compute_live_outs(
-        body: &MirBody,
-        non_escaping: &HashSet<Local>,
-    ) -> Vec<(HashSet<Local>, HashSet<(Local, Option<String>)>)> {
+    fn compute_live_outs(body: &MirBody, non_escaping: &HashSet<Local>) -> Vec<LiveSet> {
         let n = body.blocks.len();
-        let mut live_ins: Vec<(HashSet<Local>, HashSet<(Local, Option<String>)>)> =
-            vec![(HashSet::new(), HashSet::new()); n];
-        let mut live_outs: Vec<(HashSet<Local>, HashSet<(Local, Option<String>)>)> =
-            vec![(HashSet::new(), HashSet::new()); n];
+        let mut live_ins: Vec<LiveSet> = vec![(HashSet::new(), HashSet::new()); n];
+        let mut live_outs: Vec<LiveSet> = vec![(HashSet::new(), HashSet::new()); n];
 
         let successors = |term: &Option<Terminator>| -> [Option<BasicBlockId>; 2] {
             match term {

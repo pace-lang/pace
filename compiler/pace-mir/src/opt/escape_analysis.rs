@@ -606,12 +606,11 @@ impl EscapeAnalyzer {
             let mut added = false;
             for block in blocks {
                 for stmt in &block.statements {
-                    if let Statement::Assign(Lvalue::Local(dst), Rvalue::Use(src)) = stmt {
-                        if aliases.contains(src) && aliases.insert(*dst) {
-                            added = true;
-                        } else if aliases.contains(dst) && aliases.insert(*src) {
-                            added = true;
-                        }
+                    if let Statement::Assign(Lvalue::Local(dst), Rvalue::Use(src)) = stmt
+                        && ((aliases.contains(src) && aliases.insert(*dst))
+                            || (aliases.contains(dst) && aliases.insert(*src)))
+                    {
+                        added = true;
                     }
                 }
             }

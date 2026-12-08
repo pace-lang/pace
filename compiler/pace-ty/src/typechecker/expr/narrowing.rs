@@ -5,6 +5,8 @@ use crate::ty::Ty;
 
 use super::super::TypeChecker;
 
+type NarrowingFacts = (Vec<(pace_hir::HirId, Ty)>, Vec<(pace_hir::HirId, Ty)>);
+
 impl TypeChecker {
     pub(super) fn check_expr_un_narrowed(&mut self, expr: &Expr) -> Result<Ty, String> {
         if let Expr::Ident(id, _, _, span) = expr
@@ -82,10 +84,7 @@ impl TypeChecker {
         }
     }
 
-    pub(super) fn extract_is_facts(
-        &mut self,
-        expr: &Expr,
-    ) -> (Vec<(pace_hir::HirId, Ty)>, Vec<(pace_hir::HirId, Ty)>) {
+    pub(super) fn extract_is_facts(&mut self, expr: &Expr) -> NarrowingFacts {
         match expr {
             Expr::Unary {
                 op: pace_ast::UnaryOp::Not,

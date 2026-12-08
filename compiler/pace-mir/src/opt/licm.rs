@@ -249,12 +249,11 @@ impl LicmOptimizer {
             let mut added = false;
             for block in &body.blocks {
                 for stmt in &block.statements {
-                    if let Statement::Assign(Lvalue::Local(dst), Rvalue::Use(src)) = stmt {
-                        if mutated_colls.contains(src) && mutated_colls.insert(*dst) {
-                            added = true;
-                        } else if mutated_colls.contains(dst) && mutated_colls.insert(*src) {
-                            added = true;
-                        }
+                    if let Statement::Assign(Lvalue::Local(dst), Rvalue::Use(src)) = stmt
+                        && ((mutated_colls.contains(src) && mutated_colls.insert(*dst))
+                            || (mutated_colls.contains(dst) && mutated_colls.insert(*src)))
+                    {
+                        added = true;
                     }
                 }
             }

@@ -2,6 +2,12 @@ use crate::ty::Ty;
 
 use super::TypeChecker;
 
+type GenericParamSpec = (
+    pace_span::Symbol,
+    Vec<pace_ast::Type>,
+    Option<pace_ast::Type>,
+);
+
 impl TypeChecker {
     pub(super) fn is_assignable(&self, target: &Ty, source: &Ty) -> bool {
         if target == source || *source == Ty::Never {
@@ -326,7 +332,7 @@ impl TypeChecker {
         &self,
         display_name: &str,
         mangled_name: &str,
-        generic_params: Option<&[(pace_span::Symbol, Vec<pace_ast::Type>, Option<pace_ast::Type>)]>,
+        generic_params: Option<&[GenericParamSpec]>,
         target_ty: &pace_ast::Type,
         def_mod: &str,
         args: &[pace_ast::Type],
@@ -564,7 +570,7 @@ impl TypeChecker {
         &mut self,
         display_name: &str,
         mangled_name: &str,
-        generic_params: Option<&[(pace_span::Symbol, Vec<pace_ast::Type>, Option<pace_ast::Type>)]>,
+        generic_params: Option<&[GenericParamSpec]>,
         target_ty: &pace_ast::Type,
         def_mod: &str,
         args: &[pace_ast::Type],

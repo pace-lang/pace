@@ -7,6 +7,12 @@ use pace_lexer::{Token, TokenKind};
 
 use super::Parser;
 
+type ParsedParams = (
+    Vec<(Ident, pace_ast::Type)>,
+    Vec<Option<pace_ast::Expr>>,
+    pace_span::Span,
+);
+
 impl<'a> Parser<'a> {
     pub(super) fn attach_annotations(decl: &mut Decl, annots: Vec<Annotation>) {
         match decl {
@@ -532,7 +538,7 @@ impl<'a> Parser<'a> {
     pub(super) fn parse_param_list(
         &mut self,
         allow_defaults: bool,
-    ) -> Result<(Vec<(Ident, pace_ast::Type)>, Vec<Option<pace_ast::Expr>>, pace_span::Span), Diagnostic> {
+    ) -> Result<ParsedParams, Diagnostic> {
         self.expect(TokenKind::LParen)?;
         let mut params = Vec::new();
         let mut param_defaults = Vec::new();

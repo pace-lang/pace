@@ -12,7 +12,8 @@ fn main() {
     println!("cargo:rerun-if-changed=src/any.c");
     println!("cargo:rerun-if-changed=pace_runtime.h");
     
-    cc::Build::new()
+    let mut build = cc::Build::new();
+    build
         .flag_if_supported("-ffunction-sections")
         .flag_if_supported("-fdata-sections")
         .file("src/c_utils.c")
@@ -24,6 +25,41 @@ fn main() {
         .file("src/stdlib.c")
         .file("src/net.c")
         .file("src/tls.c")
-        .file("src/any.c")
-        .compile("c_utils");
+        .file("src/any.c");
+
+    if let Some(inc) = find_openssl_include_dir() {
+        build.include(inc);
+    }
+
+    build.compile("c_utils");
+}
+
+fn find_openssl_include_dir() -> Option<std::path::PathBuf> {
+    if let Ok(dir) = std::env::var("OPENSSL_INCLUDE_DIR") {
+        let p = std::path::PathBuf::from(dir);
+        if p.join("openssl/err.h").exists() {
+            return Some(p);
+        }
+    }
+    if let Ok(dir) = std::env::var("OPENSSL_DIR") {
+        let p = std::path::PathBuf::from(dir).join("include");
+        if p.join("openssl/err.h").exists() {
+            return Some(p);
+        }
+    }
+    #[cfg(target_os = "windows")]
+    {
+        for candidate in [
+            r"C:\Program Files\OpenSSL\include",
+            r"C:\Program Files\OpenSSL-Win64\include",
+            r"C:\OpenSSL-Win64\include",
+            r"C:\vcpkg\installed\x64-windows\include",
+        ] {
+            let p = std::path::PathBuf::from(candidate);
+            if p.join("openssl/err.h").exists() {
+                return Some(p);
+            }
+        }
+    }
+    None
 }
