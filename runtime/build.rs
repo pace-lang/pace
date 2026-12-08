@@ -10,7 +10,6 @@ fn main() {
     println!("cargo:rerun-if-changed=src/net.c");
     println!("cargo:rerun-if-changed=src/tls.c");
     println!("cargo:rerun-if-changed=src/any.c");
-    println!("cargo:rerun-if-changed=src/json.c");
     println!("cargo:rerun-if-changed=pace_runtime.h");
     
     cc::Build::new()
@@ -26,6 +25,5 @@ fn main() {
         .file("src/net.c")
         .file("src/tls.c")
         .file("src/any.c")
-        .file("src/json.c")
         .compile("c_utils");
 }

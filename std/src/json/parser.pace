@@ -361,14 +361,74 @@ fn parse(raw: string, maxDepth: int = 512) -> Result<JsonValue, string> {
     return ok(val)
 }
 
+fn _jsonValueToAny(v: JsonValue) -> Any {
+    if v.isNull() {
+        return null
+    }
+    if v.isBool() {
+        return v.asBool() ?? false
+    }
+    if v.isNumber() {
+        if v.asInt() != null {
+            return v.asInt() ?? 0
+        }
+        return v.asFloat() ?? 0.0
+    }
+    if v.isString() {
+        return v.asString() ?? ""
+    }
+    if v.isArray() {
+        let emptyArr: List<JsonValue> = []
+        let arr = v.asArray() ?? emptyArr
+        var out: List<Any> = []
+        for item in arr {
+            out.push(_jsonValueToAny(item))
+        }
+        return out
+    }
+    if v.isObject() {
+        let emptyObj: Map<string, JsonValue> = {}
+        let obj = v.asObject() ?? emptyObj
+        var out: Map<string, Any> = {}
+        for k in obj.keys() {
+            let item = obj.get(k) ?? JsonValue.nullVal()
+            out[k] = _jsonValueToAny(item)
+        }
+        return out
+    }
+    return null
+}
+
 fn decode(raw: string, maxDepth: int = 512) -> Result<Any, string> {
-    return pace_json_decode(raw, maxDepth)
+    let v = parse(raw, maxDepth)?
+    return ok(_jsonValueToAny(v))
 }
 
 fn decodeObject(raw: string, maxDepth: int = 512) -> Result<Map<string, Any>, string> {
-    return pace_json_decode_object(raw, maxDepth)
+    let v = parse(raw, maxDepth)?
+    if !v.isObject() {
+        return error("Expected JSON object")
+    }
+    let emptyObj: Map<string, JsonValue> = {}
+    let obj = v.asObject() ?? emptyObj
+    var out: Map<string, Any> = {}
+    for k in obj.keys() {
+        let item = obj.get(k) ?? JsonValue.nullVal()
+        out[k] = _jsonValueToAny(item)
+    }
+    return ok(out)
 }
 
 fn decodeArray(raw: string, maxDepth: int = 512) -> Result<List<Any>, string> {
-    return pace_json_decode_array(raw, maxDepth)
+    let v = parse(raw, maxDepth)?
+    if !v.isArray() {
+        return error("Expected JSON array")
+    }
+    let emptyArr: List<JsonValue> = []
+    let arr = v.asArray() ?? emptyArr
+    var out: List<Any> = []
+    for item in arr {
+        out.push(_jsonValueToAny(item))
+    }
+    return ok(out)
 }

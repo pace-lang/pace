@@ -77,7 +77,6 @@ pub fn lookup_pace_builtin(name: &str) -> Option<(&'static [BuiltinTy], BuiltinT
     const P_STR: &[BuiltinTy] = &[String];
     const P_STR_STR: &[BuiltinTy] = &[String, String];
     const P_STR_INT: &[BuiltinTy] = &[String, Int];
-    const P_ANY_INT: &[BuiltinTy] = &[Any, Int];
     const P_STR_INT_INT: &[BuiltinTy] = &[String, Int, Int];
     const P_STR_LIST_INT: &[BuiltinTy] = &[String, ListInt];
     const P_LIST_STR: &[BuiltinTy] = &[ListString];
@@ -180,12 +179,6 @@ pub fn lookup_pace_builtin(name: &str) -> Option<(&'static [BuiltinTy], BuiltinT
         }
         "pace_net_resolve" => Some((P_STR, ResListStringString)),
         "pace_ws_accept_key" => Some((P_STR, String)),
-
-        // Fast C JSON
-        "pace_json_decode" => Some((P_STR_INT, ResAnyString)),
-        "pace_json_decode_object" => Some((P_STR_INT, ResMapStrAnyString)),
-        "pace_json_decode_array" => Some((P_STR_INT, ResListAnyString)),
-        "pace_json_encode" => Some((P_ANY_INT, String)),
 
         _ => None,
     }

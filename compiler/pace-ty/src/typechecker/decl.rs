@@ -10,8 +10,10 @@ impl TypeChecker {
     /// Returns true for compiler-synthesized methods (on named types) and
     /// monomorphized generic declarations so lint passes do not warn on them.
     pub(super) fn is_compiler_generated_name(&self, id: HirId, name: &str) -> bool {
+        let type_prefix = name.rsplit_once('_').map(|(prefix, _)| prefix);
         self.named_types.keys().any(|k| {
             name.starts_with(k)
+                || type_prefix.is_some_and(|tp| k == tp || k.ends_with(&format!("_{}", tp)))
                 || k.split('_')
                     .next_back()
                     .is_some_and(|short_k| name.starts_with(&format!("{}_", short_k)))
