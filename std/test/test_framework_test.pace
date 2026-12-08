@@ -1,0 +1,78 @@
+fn alwaysErr() -> Result<int, string> {
+    return error("boom")
+}
+
+async fn asyncDouble(x: int) -> Future<int> {
+    return x * 2
+}
+
+async fn runAsyncTestCase() -> Future<Unit> {
+    let v = await asyncDouble(21)
+    assertEq(v, 42, "asyncDouble(21) == 42")
+}
+
+async fn main() -> Future<Unit> {
+    var log: List<string> = []
+    var counter = 0
+
+    group("lifecycle hooks", () => {
+        beforeAll(() => {
+            log.push("beforeAll")
+        })
+        afterAll(() => {
+            log.push("afterAll")
+        })
+        beforeEach(() => {
+            counter = counter + 1
+            log.push("beforeEach")
+        })
+        afterEach(() => {
+            log.push("afterEach")
+        })
+
+        test("first lifecycle test", () => {
+            assertEq(counter, 1, "counter is 1")
+            log.push("test1")
+        })
+
+        test("second lifecycle test", () => {
+            assertEq(counter, 2, "counter is 2")
+            log.push("test2")
+        })
+
+        test("skipped test should not run", () => {
+            fail("should not execute")
+        }, skip: true)
+    })
+
+    test("verify lifecycle order", () => {
+        assertEq(log.len, 8, "all lifecycle events recorded")
+        assertEq(log[0], "beforeAll", "0=beforeAll")
+        assertEq(log[1], "beforeEach", "1=beforeEach")
+        assertEq(log[2], "test1", "2=test1")
+        assertEq(log[3], "afterEach", "3=afterEach")
+        assertEq(log[4], "beforeEach", "4=beforeEach")
+        assertEq(log[5], "test2", "5=test2")
+        assertEq(log[6], "afterEach", "6=afterEach")
+        assertEq(log[7], "afterAll", "7=afterAll")
+    })
+
+    await testAsync("testAsync awaits future", () => runAsyncTestCase())
+
+    test("assertThrows and assertPanics and optional messages", () => {
+        assertThrows(() => alwaysErr(), "expected Err")
+        assertPanics(() => {
+            panic("intentional test panic")
+        }, "expected panic")
+        assertTrue(true, "assertTrue msg")
+        assertFalse(false, "assertFalse msg")
+        assertNotEq(1, 2, "assertNotEq msg")
+        assertContains("pace std", "std", "assertContains msg")
+        assertApproxEq(3.14, 3.141, 0.01, "assertApproxEq msg")
+        let okRes: Result<int, string> = ok(7)
+        assertOk(okRes, "assertOk msg")
+        assertErr(alwaysErr(), "assertErr msg")
+    })
+
+    finishTests()
+}

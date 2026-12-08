@@ -21,6 +21,7 @@ pub enum BuiltinTy {
     ResListStringString,
     ResListAnyString,
     ResMapStrAnyString,
+    ClosureVoid,
 }
 
 impl BuiltinTy {
@@ -54,6 +55,7 @@ impl BuiltinTy {
                 Box::new(Ty::Map(Box::new(Ty::String), Box::new(Ty::Any))),
                 Box::new(Ty::String),
             ),
+            BuiltinTy::ClosureVoid => Ty::Closure(vec![], Box::new(Ty::Void)),
         }
     }
 }
@@ -80,12 +82,14 @@ pub fn lookup_pace_builtin(name: &str) -> Option<(&'static [BuiltinTy], BuiltinT
     const P_STR_LIST_INT: &[BuiltinTy] = &[String, ListInt];
     const P_LIST_STR: &[BuiltinTy] = &[ListString];
     const P_7INT: &[BuiltinTy] = &[Int, Int, Int, Int, Int, Int, Int];
+    const P_CLOSURE_VOID: &[BuiltinTy] = &[ClosureVoid];
 
     match name {
         // Console & Test
         "pace_eprintln" => Some((P_STR, Void)),
         "pace_read_line" => Some((P0, ResStringString)),
         "pace_test_mark_used" | "pace_test_mark_finished" => Some((P0, Void)),
+        "pace_test_catch_panic" => Some((P_CLOSURE_VOID, OptString)),
 
         // Process & Env
         "pace_process_exit" => Some((P_INT, Never)),

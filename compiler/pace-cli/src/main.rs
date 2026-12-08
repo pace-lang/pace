@@ -86,6 +86,9 @@ enum Commands {
     Test {
         /// Optional path to a specific test file or filter pattern
         filter: Option<String>,
+        /// Run only tests whose name contains this substring
+        #[arg(long)]
+        name: Option<String>,
         /// Stop immediately on the first test failure
         #[arg(long)]
         fail_fast: bool,
@@ -648,6 +651,7 @@ fn discover_test_files(current_dir: &Path, filter: Option<&str>) -> Vec<PathBuf>
 
 async fn execute_test(
     filter: Option<String>,
+    name_filter: Option<String>,
     fail_fast: bool,
     verbose: bool,
     release: bool,
@@ -725,6 +729,10 @@ async fn execute_test(
         let test_file = test_file.clone();
         let sem = semaphore.clone();
         let aborted_flag = aborted.clone();
+        let test_run_args: Vec<String> = match &name_filter {
+            Some(pat) => vec!["--pace-test-name".to_string(), pat.clone()],
+            None => Vec::new(),
+        };
 
         handles.push(tokio::spawn(async move {
             let _permit = sem.acquire_owned().await.unwrap();
@@ -748,7 +756,7 @@ async fn execute_test(
                     check_target_file: None,
                     allow_missing_main: false,
                     cache_dir: Some(&test_cache),
-                    run_args: &[],
+                    run_args: &test_run_args,
                 })
             })
             .await
@@ -941,6 +949,7 @@ async fn main() {
         }
         Commands::Test {
             filter,
+            name,
             fail_fast,
             verbose,
             release,
@@ -950,6 +959,7 @@ async fn main() {
         } => {
             if let Err(e) = execute_test(
                 filter,
+                name,
                 fail_fast,
                 verbose,
                 release,
@@ -1034,6 +1044,7 @@ async fn main() {
                 if test_dir.is_dir()
                     && let Err(e) = execute_test(
                         Some(test_dir.to_string_lossy().to_string()),
+                        None,
                         true,
                         false,
                         false,

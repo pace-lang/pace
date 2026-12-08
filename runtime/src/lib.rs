@@ -40,9 +40,14 @@ pub struct ArcHeader {
     pub deinit: Option<unsafe extern "C" fn(*mut c_void)>,
 }
 
+unsafe extern "C" {
+    fn pace_panic_try_longjmp(msg: *const c_char);
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn pace_panic(msg: *const c_char) -> ! {
     unsafe {
+        pace_panic_try_longjmp(msg);
         dprintf(2, c"Fatal error: %s\n".as_ptr(), msg);
         abort();
     }
@@ -51,6 +56,12 @@ pub extern "C" fn pace_panic(msg: *const c_char) -> ! {
 #[unsafe(no_mangle)]
 pub extern "C" fn pace_panic_str(msg: *mut PaceString) -> ! {
     unsafe {
+        let msg_ptr = if msg.is_null() || (*msg).data.is_null() {
+            c"panic".as_ptr()
+        } else {
+            (*msg).data
+        };
+        pace_panic_try_longjmp(msg_ptr);
         if msg.is_null() || (*msg).data.is_null() {
             dprintf(2, c"Fatal error: panic\n".as_ptr());
         } else {

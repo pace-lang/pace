@@ -1431,6 +1431,44 @@ void pace_test_mark_used(void) {
     }
 }
 
+#include <setjmp.h>
+
+static jmp_buf g_pace_panic_env;
+static int g_pace_panic_active = 0;
+static char g_pace_panic_msg[512];
+
+void pace_panic_try_longjmp(const char* msg) {
+    if (g_pace_panic_active) {
+        snprintf(g_pace_panic_msg, sizeof(g_pace_panic_msg), "%s", msg ? msg : "panic");
+        longjmp(g_pace_panic_env, 1);
+    }
+}
+
+typedef struct {
+    void (*func)(void*);
+    void* env;
+} PaceTestClosure;
+
+struct PaceString* pace_test_catch_panic(void* closure_ptr) {
+    if (!closure_ptr) return NULL;
+    PaceTestClosure* c = (PaceTestClosure*)closure_ptr;
+    int prev = g_pace_panic_active;
+    jmp_buf prev_env;
+    if (prev) memcpy(&prev_env, &g_pace_panic_env, sizeof(jmp_buf));
+    g_pace_panic_active = 1;
+    g_pace_panic_msg[0] = '\0';
+    if (setjmp(g_pace_panic_env) == 0) {
+        void (*fn)(void*) = c->func;
+        fn(c->env);
+        g_pace_panic_active = prev;
+        if (prev) memcpy(&g_pace_panic_env, &prev_env, sizeof(jmp_buf));
+        return NULL;
+    }
+    g_pace_panic_active = prev;
+    if (prev) memcpy(&g_pace_panic_env, &prev_env, sizeof(jmp_buf));
+    return pace_string_new(g_pace_panic_msg);
+}
+
 void pace_test_mark_finished(void) {
     g_pace_test_finished = 1;
 }
