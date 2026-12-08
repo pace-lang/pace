@@ -1,0 +1,67 @@
+import std.http
+import std.json as json
+import std.json show JsonSerializable, JsonValue
+
+class NotePayload extends JsonSerializable {
+    var title: string
+
+    fn init(title: string) {
+        self.title = title
+    }
+
+    @override
+    fn toJson() -> Any {
+        let m: Map<string, JsonValue> = {
+            "title": json.stringVal(self.title)
+        }
+        return json.objectVal(m)
+    }
+}
+
+async fn runServer(srv: HttpServer) -> Future<Result<Unit, string>> {
+    return srv.serveN(2)
+}
+
+async fn exerciseRoundtrip() -> Future<Result<Unit, string>> {
+    var router = HttpRouter()
+    router.get("/ping", (req: HttpRequest) -> HttpServerResponse => {
+        var out: Map<string, JsonValue> = {}
+        out["pong"] = json.boolVal(true)
+        return HttpServerResponse.json(200, json.objectVal(out))
+    })
+    router.post("/echo", (req: HttpRequest) -> HttpServerResponse => {
+        let body = req.json() catch _ {
+            return HttpServerResponse.text(400, "bad json")
+        }
+        let title = body.get("title")?.asString() ?? ""
+        var out: Map<string, JsonValue> = {}
+        out["title"] = json.stringVal(title)
+        return HttpServerResponse.json(201, json.objectVal(out))
+    })
+
+    let srv = HttpServer.bind("127.0.0.1", 0, router)?
+    let port = srv.localPort()?
+    let _f = runServer(srv)
+
+    let r1 = Http.get("http://127.0.0.1:${port}/ping")?
+    assertEq(r1.status, 200)
+    let j1 = json.parse(r1.body)?
+    assert(j1.get("pong")?.asBool() ?? false, "pong true")
+
+    let r2 = Http.postJson("http://127.0.0.1:${port}/echo", NotePayload(title: "hello"))?
+    assertEq(r2.status, 201)
+    let j2 = json.parse(r2.body)?
+    assertEq(j2.get("title")?.asString() ?? "", "hello")
+
+    srv.close()
+    return ok()
+}
+
+async fn main() -> Future<Unit> {
+    let res = await exerciseRoundtrip()
+    test("http_json_client roundtrip", () => {
+        assertOk(res)
+    })
+
+    finishTests()
+}

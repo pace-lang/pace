@@ -1,0 +1,126 @@
+import std.env as env
+import std.http
+import std.json as json
+import std.json show JsonSerializable, JsonValue
+
+type ApiHeaders = Map<string, string>
+
+class CreateNoteRequest extends JsonSerializable {
+    var title: string
+    var body: string
+
+    fn init(title: string, body: string) {
+        self.title = title
+        self.body = body
+    }
+
+    @override
+    fn toJson() -> Any {
+        let m: Map<string, JsonValue> = {
+            "title": json.stringVal(self.title),
+            "body": json.stringVal(self.body)
+        }
+        return json.objectVal(m)
+    }
+}
+
+fn defaultHeaders(token: string) -> ApiHeaders {
+    return {
+        "Accept": "application/json",
+        "Authorization": "Bearer ${token}"
+    }
+}
+
+fn formatUrl(baseUrl: string, path: string) -> string => "${baseUrl}${path}"
+
+async fn serveMockApi(server: HttpServer) -> Future<Result<Unit, string>> {
+    return server.serveN(4)
+}
+
+fn buildMockRouter() -> HttpRouter {
+    var router = HttpRouter()
+    router.get("/health", (req: HttpRequest) -> HttpServerResponse => {
+        var out: Map<string, JsonValue> = {}
+        out["status"] = json.stringVal("ok")
+        out["service"] = json.stringVal("notes-api")
+        return HttpServerResponse.json(200, json.objectVal(out))
+    })
+    router.post("/notes", (req: HttpRequest) -> HttpServerResponse => {
+        let payload = req.json() catch _ {
+            return HttpServerResponse.text(400, "invalid json")
+        }
+        let title = payload.get("title")?.asString() ?? "untitled"
+        var out: Map<string, JsonValue> = {}
+        out["id"] = json.intVal(1)
+        out["title"] = json.stringVal(title)
+        out["created"] = json.boolVal(true)
+        return HttpServerResponse.json(201, json.objectVal(out))
+    })
+    router.put("/notes/:id", (req: HttpRequest) -> HttpServerResponse => {
+        let id = req.param("id") ?? "0"
+        let payload = req.json() catch _ {
+            return HttpServerResponse.text(400, "invalid json")
+        }
+        let title = payload.get("title")?.asString() ?? "untitled"
+        var out: Map<string, JsonValue> = {}
+        out["id"] = json.stringVal(id)
+        out["title"] = json.stringVal(title)
+        out["updated"] = json.boolVal(true)
+        return HttpServerResponse.json(200, json.objectVal(out))
+    })
+    router.delete("/notes/:id", (req: HttpRequest) -> HttpServerResponse => {
+        let id = req.param("id") ?? "0"
+        var out: Map<string, JsonValue> = {}
+        out["deleted"] = json.stringVal(id)
+        return HttpServerResponse.json(200, json.objectVal(out))
+    })
+    return router
+}
+
+async fn runClientFlow() -> Future<Result<Unit, string>> {
+    let token = env.get("API_TOKEN") ?? "demo-token"
+    let headers = defaultHeaders(token)
+    let envBase = env.get("API_BASE_URL")
+
+    var baseUrl = envBase ?? ""
+    var serverOpt: HttpServer? = null
+    if baseUrl == "" {
+        let srv = HttpServer.bind("127.0.0.1", 0, buildMockRouter())?
+        let port = srv.localPort()?
+        baseUrl = "http://127.0.0.1:${port}"
+        serverOpt = srv
+        let _srvFut = serveMockApi(srv)
+    }
+
+    // 1. GET /health
+    let healthRes = Http.get(formatUrl(baseUrl, "/health"), headers)?
+    let healthJson = json.parse(healthRes.body)?
+    println("GET /health -> ${healthRes.status}: ${healthJson.get("status")?.asString() ?? "unknown"}")
+
+    // 2. POST /notes using JsonSerializable
+    let createReq = CreateNoteRequest(title: "Pace v0.7", body: "Http & JSON client")
+    let postRes = Http.postJson(formatUrl(baseUrl, "/notes"), createReq, headers)?
+    let postJson = json.parse(postRes.body)?
+    println("POST /notes -> ${postRes.status}: title=${postJson.get("title")?.asString() ?? ""}")
+
+    // 3. PUT /notes/1
+    let putRes = Http.putJson(formatUrl(baseUrl, "/notes/1"), {"title": "Pace v0.7 Updated"}, headers)?
+    println("PUT /notes/1 -> ${putRes.status}: ${putRes.body}")
+
+    // 4. DELETE /notes/1
+    let delRes = Http.delete(formatUrl(baseUrl, "/notes/1"), headers)?
+    println("DELETE /notes/1 -> ${delRes.status}: ${delRes.body}")
+
+    if serverOpt != null {
+        serverOpt.close()
+    }
+    return ok()
+}
+
+async fn main() -> Future<Unit> {
+    let res = await runClientFlow()
+    res catch err {
+        println("Client error: ${err}")
+        pace_process_exit(1)
+    }
+}
