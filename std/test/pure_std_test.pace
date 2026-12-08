@@ -1,0 +1,56 @@
+import std.cli as cli
+import std.log as log
+import std.path as path
+import std.url as url
+import std.url show Url
+
+fn main() {
+    test("std.path join, normalize, dirname, basename, extname, stem", () => {
+        assertEq(path.join(["/usr", "local", "bin", "..", "lib"]), "/usr/local/lib", "join + ..")
+        assertEq(path.join2("src", "main.pace"), "src/main.pace", "join2")
+        assertEq(path.normalize("a/./b/../c"), "a/c", "normalize")
+        assertEq(path.dirname("/a/b/c.txt"), "/a/b", "dirname")
+        assertEq(path.basename("/a/b/c.txt"), "c.txt", "basename")
+        assertEq(path.extname("/a/b/c.txt"), ".txt", "extname")
+        assertEq(path.stem("/a/b/c.txt"), "c", "stem")
+        assertTrue(path.isAbsolute("/tmp/foo"), "isAbsolute unix")
+        assertFalse(path.isAbsolute("rel/foo"), "isAbsolute relative")
+    })
+
+    test("std.url parse, query, encode/decode, toString", () => {
+        assertEq(url.urlEncode("hello world!"), "hello+world%21", "urlEncode")
+        assertEq(url.urlDecode("hello+world%21"), "hello world!", "urlDecode")
+
+        let parsedRes = Url.parse("https://api.pace.dev:8443/v1/items?q=hello+pace&page=2#top")
+        assertOk(parsedRes, "Url.parse")
+        let u = parsedRes!
+        assertEq(u.scheme, "https", "scheme")
+        assertEq(u.host, "api.pace.dev", "host")
+        assertEq(u.port ?? 0, 8443, "port")
+        assertEq(u.path, "/v1/items", "path")
+        assertEq(u.query.get("q") ?? "", "hello pace", "query q")
+        assertEq(u.query.get("page") ?? "", "2", "query page")
+        assertEq(u.fragment ?? "", "top", "fragment")
+        assertTrue(u.toString().startsWith("https://api.pace.dev:8443/v1/items?"), "toString")
+    })
+
+    test("std.cli parseArgs", () => {
+        let argv = ["build", "--release", "--out=dist/app", "-vf", "--", "--literal"]
+        let parsed = cli.parseArgs(argv)
+        assertTrue(parsed.hasFlag("release"), "--release flag")
+        assertTrue(parsed.hasFlag("v"), "-v short flag")
+        assertTrue(parsed.hasFlag("f"), "-f short flag")
+        assertEq(parsed.getOption("out") ?? "", "dist/app", "--out=val")
+        assertEq(parsed.positional(0) ?? "", "build", "positional 0")
+        assertEq(parsed.positional(1) ?? "", "--literal", "positional after --")
+    })
+
+    test("std.log Logger", () => {
+        let logger = log.Logger("test", log.LEVEL_SILENT, false)
+        logger.info("suppressed")
+        logger.warn("suppressed")
+        assertEq(logger.name, "test", "logger name")
+    })
+
+    finishTests()
+}

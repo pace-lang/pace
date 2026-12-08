@@ -268,7 +268,7 @@ pub(crate) fn analyze_uri_context(
         .any(|c| matches!(c, std::path::Component::Normal(n) if n == "std"))
         && file_path
             .components()
-            .any(|c| matches!(c, std::path::Component::Normal(n) if n == "pace-driver"));
+            .any(|c| matches!(c, std::path::Component::Normal(n) if n == "src" || n == "pace-driver"));
 
     Some(LspAnalysis {
         program: ctx.program,

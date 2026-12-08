@@ -102,7 +102,7 @@ pub fn sanitize_module_name(name: &str) -> String {
     }
 }
 
-const STD_MODULE_NAMES: [&str; 19] = [
+const STD_MODULE_NAMES: [&str; 23] = [
     "io",
     "math",
     "os",
@@ -122,6 +122,10 @@ const STD_MODULE_NAMES: [&str; 19] = [
     "http/server",
     "tls",
     "ws",
+    "path",
+    "url",
+    "cli",
+    "log",
 ];
 
 struct StdSnapshot {
@@ -180,6 +184,10 @@ fn get_virtual_stdlib_module(name: &str) -> Option<&'static str> {
         "http/types" => Some(include_str!("../../../std/src/http/types.pace")),
         "http/client" => Some(include_str!("../../../std/src/http/client.pace")),
         "http/server" => Some(include_str!("../../../std/src/http/server.pace")),
+        "path" => Some(include_str!("../../../std/src/path.pace")),
+        "url" => Some(include_str!("../../../std/src/url.pace")),
+        "cli" => Some(include_str!("../../../std/src/cli.pace")),
+        "log" => Some(include_str!("../../../std/src/log.pace")),
         _ => None,
     }
 }

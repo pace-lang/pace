@@ -1,0 +1,157 @@
+import std.os show OS
+
+fn sep() -> string {
+    if OS.isWindows() {
+        return "\\"
+    }
+    return "/"
+}
+
+fn _toSlash(p: string) -> string {
+    return p.replace("\\", "/")
+}
+
+fn isAbsolute(p: string) -> bool {
+    let s = _toSlash(p)
+    if s.startsWith("/") {
+        return true
+    }
+    if s.len >= 3 && s.slice(1, 2) == ":" && s.slice(2, 3) == "/" {
+        return true
+    }
+    return false
+}
+
+fn join(parts: List<string>) -> string {
+    if parts.len == 0 {
+        return ""
+    }
+    var out = ""
+    var i = 0
+    while i < parts.len {
+        let part = _toSlash(parts[i])
+        if part == "" {
+            i = i + 1
+            continue
+        }
+        if out == "" {
+            out = part
+        } else {
+            let trimmedLeft = if out.endsWith("/") && out.len > 1 {
+                out.slice(0, out.len - 1)
+            } else {
+                out
+            }
+            let trimmedRight = if part.startsWith("/") {
+                part.slice(1, part.len)
+            } else {
+                part
+            }
+            if trimmedLeft == "/" {
+                out = "/${trimmedRight}"
+            } else if trimmedRight == "" {
+                out = trimmedLeft
+            } else {
+                out = "${trimmedLeft}/${trimmedRight}"
+            }
+        }
+        i = i + 1
+    }
+    return normalize(out)
+}
+
+fn join2(a: string, b: string) -> string => join([a, b])
+
+fn normalize(p: string) -> string {
+    if p == "" {
+        return "."
+    }
+    let s = _toSlash(p)
+    let abs = s.startsWith("/")
+    let rawParts = s.split("/")
+    var stack: List<string> = []
+    for seg in rawParts {
+        if seg == "" || seg == "." {
+            continue
+        }
+        if seg == ".." {
+            if stack.len > 0 && stack[stack.len - 1] != ".." {
+                let _ = stack.pop()
+            } else if !abs {
+                stack.push("..")
+            }
+        } else {
+            stack.push(seg)
+        }
+    }
+    let joined = stack.join("/")
+    if abs {
+        return "/${joined}"
+    }
+    if joined == "" {
+        return "."
+    }
+    return joined
+}
+
+fn dirname(p: string) -> string {
+    let s = _toSlash(p)
+    if s == "" {
+        return "."
+    }
+    var trimmed = s
+    while trimmed.len > 1 && trimmed.endsWith("/") {
+        trimmed = trimmed.slice(0, trimmed.len - 1)
+    }
+    if trimmed == "/" {
+        return "/"
+    }
+    let idx = trimmed.lastIndexOf("/")
+    if idx < 0 {
+        return "."
+    }
+    if idx == 0 {
+        return "/"
+    }
+    return trimmed.slice(0, idx)
+}
+
+fn basename(p: string) -> string {
+    let s = _toSlash(p)
+    if s == "" {
+        return ""
+    }
+    var trimmed = s
+    while trimmed.len > 1 && trimmed.endsWith("/") {
+        trimmed = trimmed.slice(0, trimmed.len - 1)
+    }
+    if trimmed == "/" {
+        return "/"
+    }
+    let idx = trimmed.lastIndexOf("/")
+    if idx < 0 {
+        return trimmed
+    }
+    return trimmed.slice(idx + 1, trimmed.len)
+}
+
+fn extname(p: string) -> string {
+    let base = basename(p)
+    if base == "" || base == "/" || base == "." || base == ".." {
+        return ""
+    }
+    let dot = base.lastIndexOf(".")
+    if dot <= 0 {
+        return ""
+    }
+    return base.slice(dot, base.len)
+}
+
+fn stem(p: string) -> string {
+    let base = basename(p)
+    let ext = extname(base)
+    if ext == "" {
+        return base
+    }
+    return base.slice(0, base.len - ext.len)
+}
