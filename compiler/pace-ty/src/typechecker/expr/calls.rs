@@ -13,7 +13,7 @@ impl TypeChecker {
         span: pace_span::Span,
     ) -> Result<Ty, String> {
             let mut generic_instantiation = None;
-            if let Expr::Ident(callee_id, name, generic_args, _) = callee {
+            if let Expr::Ident(callee_id, name, generic_args, callee_span) = callee {
                 let mangled_name = if let Some(curr) = &self.current_module {
                     if let Some(scope) = self.module_scopes.get(curr) {
                         if let Some(mangled) = scope.visible_symbols.get(&name.to_string()) {
@@ -42,6 +42,7 @@ impl TypeChecker {
                     {
                         self.used_bindings.insert(*callee_id);
                         self.used_bindings_by_name.insert(name.to_string());
+                        self.resolved_member_methods.insert(*callee_span, mono_name.clone());
                         self.resolved_global_names.insert(*callee_id, mono_name);
                         generic_instantiation = Some(func_ty);
                     }
@@ -93,7 +94,8 @@ impl TypeChecker {
                         {
                             self.used_bindings.insert(*callee_id);
                             self.used_bindings_by_name.insert(name.to_string());
-                            self.resolved_global_names.insert(*callee_id, mono_name);
+                            self.resolved_member_methods.insert(*callee_span, mono_name.clone());
+                        self.resolved_global_names.insert(*callee_id, mono_name);
                             generic_instantiation = Some(func_ty);
                         }
                     }

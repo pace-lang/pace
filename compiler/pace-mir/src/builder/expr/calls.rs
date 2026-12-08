@@ -12,7 +12,7 @@ impl<'a> MirBuilder<'a> {
             let mut is_global = false;
             let mut global_name = String::new();
 
-            if let Expr::Ident(id, name, _, _) = callee {
+            if let Expr::Ident(id, name, _, callee_span) = callee {
                 if name == "List" {
                     let elem_ty = if let Some(ty) = self.local_types.get(id) {
                         if let Ty::List(inner) = ty {
@@ -89,7 +89,11 @@ impl<'a> MirBuilder<'a> {
                     return temp;
                 }
 
-                if let Some(mangled) = self.resolved_global_names.get(id) {
+                if let Some(mangled) = self
+                    .resolved_member_methods
+                    .get(callee_span)
+                    .or_else(|| self.resolved_global_names.get(id))
+                {
                     if let Some(&(nid, kind)) = self.named_types.get(mangled) {
                         if kind == 0 || kind == 1 || kind == 3 {
                             is_instantiation = true;
@@ -339,6 +343,24 @@ impl<'a> MirBuilder<'a> {
                                 }
                             }
                         }
+                    }
+                } else if let Expr::MemberAccess {
+                    object: mod_obj,
+                    member: type_member,
+                    ..
+                } = &**object
+                    && let Expr::Ident(mod_id, _, _, _) = &**mod_obj
+                    && let Some(mod_mangled) = self.resolved_global_names.get(mod_id)
+                {
+                    let possible_type = format!("{}_{}", mod_mangled, type_member);
+                    let possible_global = format!("{}_{}", possible_type, member);
+                    if self.named_types.contains_key(&possible_type)
+                        && (self.methods_env.contains_key(&possible_global)
+                            || self.global_functions_env.contains_key(&possible_global))
+                    {
+                        is_static_method = true;
+                        is_global = true;
+                        global_name = possible_global;
                     }
                 }
 

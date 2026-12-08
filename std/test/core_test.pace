@@ -1,0 +1,73 @@
+import std.datetime as dt
+import std.env as env
+import std.io show Directory, File, FileHandle
+import std.math as math
+import std.os show OS
+import std.time as time
+
+fn main() {
+    test("std.math basics", () => {
+        assert(math.abs(-42.5) == 42.5, "math.abs")
+        assert(math.sqrt(16.0) == 4.0, "math.sqrt")
+        assert(math.pow(2.0, 3.0) == 8.0, "math.pow")
+        assert(math.floor(3.9) == 3.0, "math.floor")
+        assert(math.ceil(3.1) == 4.0, "math.ceil")
+    })
+
+    test("std.os and std.time", () => {
+        let name = OS.name()
+        assert(name.len > 0, "OS.name non-empty")
+        assert(OS.cpus() > 0, "OS.cpus positive")
+        let eol = OS.eol()
+        assert(eol == "\n" || eol == "\r\n", "OS.eol")
+        let t0 = time.now()
+        assert(t0 > 0, "time.now positive")
+    })
+
+    test("std.datetime Duration basics", () => {
+        let dur = dt.Duration.fromSeconds(2)
+        assertEq(dur.ms, 2000)
+        let d2 = dt.Duration.fromMinutes(1)
+        assertEq(d2.ms, 60000)
+    })
+
+    test("std.env set/get/has/remove and loadDotEnv", () => {
+        let key = "PACE_STD_TEST_VAR_98765"
+        env.set(key, "hello_std")
+        assert(env.has(key), "env.has")
+        assertEq(env.get(key) ?? "", "hello_std")
+        let req = env.require(key)
+        assertOk(req)
+        env.remove(key)
+        assert(!env.has(key), "env.remove")
+
+        let dotPath = "/tmp/pace_std_test_dotenv.env"
+        let _ = File.writeText(dotPath, "PACE_DOT_A=alpha\n# comment\nPACE_DOT_B=\"beta\"\n")
+        let loaded = env.loadDotEnv(dotPath)
+        assertOk(loaded)
+        assertEq(env.get("PACE_DOT_A") ?? "", "alpha")
+        assertEq(env.get("PACE_DOT_B") ?? "", "beta")
+        env.remove("PACE_DOT_A")
+        env.remove("PACE_DOT_B")
+        let _ = File.remove(dotPath)
+    })
+
+    test("std.io File and FileHandle streaming", () => {
+        let path = "/tmp/pace_std_test_io.txt"
+        assertOk(File.writeText(path, "line1\nline2\n"))
+        assert(File.exists(path), "File.exists")
+
+        let hRes = FileHandle.open(path, "r")
+        assertOk(hRes)
+        let h = hRes!
+        let l1 = h.readLine()
+        assertEq(l1 ?? "", "line1")
+        let l2 = h.readLine()
+        assertEq(l2 ?? "", "line2")
+        h.close()
+        assertOk(File.remove(path))
+        assert(!Directory.exists(path), "not a directory")
+    })
+
+    finishTests()
+}

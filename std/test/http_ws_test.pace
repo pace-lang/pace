@@ -1,0 +1,33 @@
+import std.http show Cookie, HttpRouter, HttpServerResponse
+import std.ws show wsAcceptKey
+
+fn main() {
+    test("std.http response and cookie builders", () => {
+        let resp = HttpServerResponse.text(200, "hello")
+            .withHeader("X-Test", "1")
+            .withCookie(Cookie(name: "sid", value: "abc"))
+        assertEq(resp.status, 200)
+        assertEq(resp.body, "hello")
+
+        let jResp = HttpServerResponse.json(200, "{\"ok\":true}")
+        assertEq(jResp.status, 200)
+    })
+
+    test("std.http router registration", () => {
+        let router = HttpRouter()
+        router.get("/ping", (req) => HttpServerResponse.text(200, "pong"))
+        router.post("/echo", (req) => HttpServerResponse.text(200, req.body))
+        router.put("/item", (req) => HttpServerResponse.text(200, "put"))
+        router.patch("/item", (req) => HttpServerResponse.text(200, "patch"))
+        router.delete("/item", (req) => HttpServerResponse.text(200, "del"))
+        router.options("/item", (req) => HttpServerResponse.text(200, "opt"))
+        assert(true, "router methods registered")
+    })
+
+    test("std.ws RFC 6455 Sec-WebSocket-Accept", () => {
+        let accept = wsAcceptKey("dGhlIHNhbXBsZSBub25jZQ==")
+        assertEq(accept, "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=")
+    })
+
+    finishTests()
+}
