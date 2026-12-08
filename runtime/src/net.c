@@ -547,15 +547,15 @@ PaceResult pace_net_udp_recv_from(int64_t fd, int64_t max_bytes, int64_t timeout
                 NI_NUMERICHOST | NI_NUMERICSERV
             );
             PaceList* out = pace_list_new(4, pace_release);
-            struct PaceString* s_data = pace_string_from_len(buf, (size_t)n);
-            struct PaceString* s_host = pace_string_new(host_buf);
-            struct PaceString* s_port = pace_string_new(port_buf);
-            pace_list_push(out, s_data);
-            pace_list_push(out, s_host);
-            pace_list_push(out, s_port);
-            pace_release(s_data);
-            pace_release(s_host);
-            pace_release(s_port);
+            struct PaceString* data_str = pace_string_from_len(buf, (size_t)n);
+            struct PaceString* host_str = pace_string_new(host_buf);
+            struct PaceString* port_str = pace_string_new(port_buf);
+            pace_list_push(out, data_str);
+            pace_list_push(out, host_str);
+            pace_list_push(out, port_str);
+            pace_release(data_str);
+            pace_release(host_str);
+            pace_release(port_str);
             mi_free(buf);
             return (PaceResult){1, out, NULL};
         }
