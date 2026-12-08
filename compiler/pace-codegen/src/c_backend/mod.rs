@@ -102,28 +102,86 @@ impl CGenerator {
     fn is_c_stdlib_symbol(name: &str) -> bool {
         matches!(
             name,
+            // <stdio.h>
             "puts"
                 | "putchar"
                 | "getchar"
                 | "printf"
+                | "scanf"
+                | "fprintf"
+                | "sprintf"
+                | "snprintf"
+                | "sscanf"
+                | "fscanf"
+                | "fopen"
+                | "fclose"
+                | "fread"
+                | "fwrite"
+                | "fgets"
+                | "fputs"
+                | "fgetc"
+                | "fputc"
+                | "fflush"
+                | "fseek"
+                | "ftell"
+                | "rewind"
+                | "feof"
+                | "ferror"
+                | "clearerr"
+                | "remove"
+                | "rename"
+                | "tmpfile"
+                | "perror"
+                // <string.h>
                 | "strlen"
                 | "strcmp"
                 | "strncmp"
+                | "strcpy"
+                | "strncpy"
+                | "strcat"
+                | "strncat"
+                | "strchr"
+                | "strrchr"
+                | "strstr"
+                | "strtok"
+                | "strdup"
+                | "strndup"
+                | "strerror"
+                | "memcpy"
+                | "memmove"
+                | "memset"
+                | "memcmp"
+                | "memchr"
+                // <stdlib.h>
                 | "atoi"
                 | "atol"
                 | "atoll"
                 | "atof"
+                | "strtol"
+                | "strtoll"
+                | "strtoul"
+                | "strtoull"
+                | "strtod"
+                | "strtof"
                 | "abs"
                 | "labs"
                 | "llabs"
+                | "rand"
+                | "srand"
+                | "qsort"
+                | "bsearch"
                 | "exit"
                 | "abort"
+                | "atexit"
                 | "getenv"
+                | "setenv"
+                | "unsetenv"
                 | "system"
                 | "malloc"
                 | "calloc"
                 | "realloc"
                 | "free"
+                // <math.h>
                 | "sin"
                 | "cos"
                 | "tan"
@@ -135,21 +193,35 @@ impl CGenerator {
                 | "cosh"
                 | "tanh"
                 | "exp"
+                | "exp2"
                 | "log"
+                | "log2"
                 | "log10"
                 | "pow"
                 | "sqrt"
+                | "cbrt"
+                | "hypot"
                 | "ceil"
                 | "floor"
                 | "round"
+                | "trunc"
                 | "fabs"
+                | "fmin"
+                | "fmax"
                 | "fmod"
+                | "isnan"
+                | "isinf"
         )
     }
 
     fn emit_ffi_c_type(&self, ty: &Ty) -> String {
         match ty {
+            Ty::Int => "int64_t".to_string(),
+            Ty::Bool => "bool".to_string(),
+            Ty::Float => "double".to_string(),
             Ty::String => "const char*".to_string(),
+            Ty::Ptr => "void*".to_string(),
+            Ty::Void => "void".to_string(),
             other => self.emit_c_type(other),
         }
     }
@@ -206,6 +278,8 @@ impl CGenerator {
             self.extern_fns.insert(ext.c_name.clone(), ext.clone());
         }
         self.output.push_str("#include <limits.h>\n");
+        self.output.push_str("#include <stdbool.h>\n");
+        self.output.push_str("#include <stdint.h>\n");
         self.output.push_str("#include <stdio.h>\n");
         self.output.push_str("#include <stdlib.h>\n");
         self.output.push_str("#include <string.h>\n");

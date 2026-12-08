@@ -60,32 +60,54 @@ impl TypeChecker {
         &mut self,
         ty: &Ty,
         is_return: bool,
+        in_struct: bool,
         span: pace_span::Span,
         visiting: &mut std::collections::HashSet<HirId>,
     ) -> Result<(), String> {
         match ty {
-            Ty::Int | Ty::Float | Ty::Bool | Ty::String | Ty::Ptr => Ok(()),
-            Ty::Void if is_return => Ok(()),
+            Ty::Int | Ty::Float | Ty::Bool | Ty::Ptr => Ok(()),
+            Ty::String if !in_struct => Ok(()),
+            Ty::String => {
+                let msg = "Type 'string' is not FFI-safe inside a struct used by extern fn (use Ptr or pass string directly as an extern fn parameter)".to_string();
+                self.reporter.report(
+                    Diagnostic::error(msg.clone())
+                        .with_span(span)
+                        .with_code(ErrorCode::InvalidArguments),
+                );
+                Err(msg)
+            }
+            Ty::Void if is_return && !in_struct => Ok(()),
             Ty::Struct(id) => {
                 if !visiting.insert(*id) {
                     return Ok(());
                 }
                 let fields = self.struct_defs.get(id).cloned().unwrap_or_default();
                 for f in fields {
-                    self.validate_ffi_type(&f.ty, false, span, visiting)?;
+                    self.validate_ffi_type(&f.ty, false, true, span, visiting)?;
                 }
                 visiting.remove(id);
                 Ok(())
             }
             other => {
-                let kind = if is_return { "return" } else { "parameter" };
+                let kind = if in_struct {
+                    "struct field"
+                } else if is_return {
+                    "return"
+                } else {
+                    "parameter"
+                };
                 let msg = format!(
-                    "Type '{}' is not FFI-safe as an extern fn {} type (allowed: int, float, bool, string, Ptr, FFI-safe struct{})",
+                    "Type '{}' is not FFI-safe as an extern fn {} type (allowed: int, float, bool, {}Ptr, FFI-safe struct{})",
                     self.display_ty(other),
                     kind,
-                    if is_return { ", Unit" } else { "" }
+                    if in_struct { "" } else { "string, " },
+                    if is_return && !in_struct { ", Unit" } else { "" }
                 );
-                self.reporter.report(Diagnostic::error(msg.clone()).with_span(span));
+                self.reporter.report(
+                    Diagnostic::error(msg.clone())
+                        .with_span(span)
+                        .with_code(ErrorCode::InvalidArguments),
+                );
                 Err(msg)
             }
         }
@@ -404,25 +426,33 @@ impl TypeChecker {
                 if *is_extern {
                     if generic_params.is_some() {
                         let msg = format!("extern fn '{}' cannot have generic type parameters", name);
-                        self.reporter.report(Diagnostic::error(msg.clone()).with_span(*span));
+                        self.reporter.report(
+                            Diagnostic::error(msg.clone())
+                                .with_span(*span)
+                                .with_code(ErrorCode::InvalidArguments),
+                        );
                         return Err(msg);
                     }
                     if *is_async {
                         let msg = format!("extern fn '{}' cannot be async", name);
-                        self.reporter.report(Diagnostic::error(msg.clone()).with_span(*span));
+                        self.reporter.report(
+                            Diagnostic::error(msg.clone())
+                                .with_span(*span)
+                                .with_code(ErrorCode::InvalidArguments),
+                        );
                         return Err(msg);
                     }
                     let mut visiting = std::collections::HashSet::new();
                     for (_, _, pty) in params {
                         let ty = self.resolve_type(pty)?;
-                        self.validate_ffi_type(&ty, false, *span, &mut visiting)?;
+                        self.validate_ffi_type(&ty, false, false, *span, &mut visiting)?;
                     }
                     let ret_ty = if let Some(rty) = &return_type {
                         self.resolve_type(rty)?
                     } else {
                         Ty::Void
                     };
-                    self.validate_ffi_type(&ret_ty, true, *span, &mut visiting)?;
+                    self.validate_ffi_type(&ret_ty, true, false, *span, &mut visiting)?;
                     let name_span = self.name_spans.get(id).copied().unwrap_or(*span);
                     self.declared_bindings
                         .push((*id, name.to_string(), name_span));

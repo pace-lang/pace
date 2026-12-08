@@ -914,4 +914,75 @@ mod tests {
         assert!(code.contains("_4 / _5"));
         assert!(code.contains("fmod(_4, _5)"));
     }
+
+    #[test]
+    fn test_ffi_c_abi_types_and_stdlib_symbols() {
+        use pace_mir::MirExternFunction;
+
+        let main_body = MirBody {
+            locals: vec![Ty::Int, Ty::Bool, Ty::Int, Ty::String, Ty::Ptr],
+            blocks: vec![BasicBlock {
+                statements: vec![
+                    Statement::Assign(
+                        Lvalue::Local(Local(2)),
+                        Rvalue::GlobalCall(
+                            "main_my_ffi_check".to_string(),
+                            vec![Local(0), Local(1)],
+                        ),
+                    ),
+                    Statement::Assign(
+                        Lvalue::Local(Local(4)),
+                        Rvalue::GlobalCall(
+                            "main_fopen".to_string(),
+                            vec![Local(3), Local(3)],
+                        ),
+                    ),
+                ],
+                terminator: None,
+            }],
+        };
+
+        let program = MirProgram {
+            extern_functions: vec![
+                MirExternFunction {
+                    c_name: "my_ffi_check".to_string(),
+                    mangled_name: "main_my_ffi_check".to_string(),
+                    params: vec![Ty::Int, Ty::Bool],
+                    return_type: Ty::Bool,
+                },
+                MirExternFunction {
+                    c_name: "fopen".to_string(),
+                    mangled_name: "main_fopen".to_string(),
+                    params: vec![Ty::String, Ty::String],
+                    return_type: Ty::Ptr,
+                },
+                MirExternFunction {
+                    c_name: "memcpy".to_string(),
+                    mangled_name: "main_memcpy".to_string(),
+                    params: vec![Ty::Ptr, Ty::Ptr, Ty::Int],
+                    return_type: Ty::Ptr,
+                },
+            ],
+            link_libs: vec![],
+            functions: vec![],
+            main_body,
+            struct_defs: Default::default(),
+            class_defs: Default::default(),
+            class_vtables: Default::default(),
+            enum_defs: Default::default(),
+            actor_defs: Default::default(),
+            class_parents: Default::default(),
+            global_vars: vec![],
+        };
+
+        let mut generator = CGenerator::new();
+        let code = generator.generate(&program);
+
+        assert!(code.contains("#include <stdint.h>"));
+        assert!(code.contains("#include <stdbool.h>"));
+        assert!(code.contains("extern bool my_ffi_check(int64_t, bool);"));
+        assert!(code.contains("my_ffi_check((int64_t)_0, (bool)(_1 != 0))"));
+        assert!(!code.contains("extern void* fopen("));
+        assert!(!code.contains("extern void* memcpy("));
+    }
 }

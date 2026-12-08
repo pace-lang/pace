@@ -1437,6 +1437,7 @@ fn main() {
         assert!(check("class Obj { let a: int = 1 }\nextern fn bad_cls(o: Obj)\nfn main() {}").is_err());
         assert!(check("extern fn bad_void_param(v: Unit)\nfn main() {}").is_err());
         assert!(check("extern fn bad_generic<T>(x: T) -> T\nfn main() {}").is_err());
+        assert!(check("struct Named { name: string }\nextern fn bad_struct_str(n: Named)\nfn main() {}").is_err());
 
         // Reject invalid @link annotations
         assert!(check("@link\nextern fn bad_link1()\nfn main() {}").is_err());

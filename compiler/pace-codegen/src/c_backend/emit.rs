@@ -1150,6 +1150,10 @@ impl CGenerator {
                         }
                         if ext.params.get(i) == Some(&Ty::String) {
                             write!(&mut self.output, "pace_ffi_pace_to_cstr(_{})", arg.0).unwrap();
+                        } else if ext.params.get(i) == Some(&Ty::Bool) {
+                            write!(&mut self.output, "(bool)(_{} != 0)", arg.0).unwrap();
+                        } else if ext.params.get(i) == Some(&Ty::Int) {
+                            write!(&mut self.output, "(int64_t)_{}", arg.0).unwrap();
                         } else if self.emit_c_type(&locals[arg.0 as usize]).contains('*') {
                             write!(&mut self.output, "(void*)_{}", arg.0).unwrap();
                         } else {
