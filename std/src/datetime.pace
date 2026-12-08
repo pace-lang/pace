@@ -1,7 +1,7 @@
 class Duration {
-    ms: int
+    var ms: int
 
-    init(ms: int) {
+    fn init(ms: int) {
         self.ms = ms
     }
 
@@ -101,40 +101,27 @@ fn _parseDigits(s: string, start: int, count: int) -> Result<int, string> {
         if b < 48 || b > 57 {
             return error("Expected digit in ISO-8601 string at position ${start + i}")
         }
-        acc = acc * 10 + (b - 48)
+        acc = acc * 10 + b - 48
         i = i + 1
     }
     return ok(acc)
 }
 
 class DateTime {
-    year: int
-    month: int
-    day: int
-    hour: int
-    minute: int
-    second: int
-    millisecond: int
-    weekday: int
-    yearday: int
-    isUtc: bool
-    utcOffsetSec: int
-    epochMs: int
+    var year: int
+    var month: int
+    var day: int
+    var hour: int
+    var minute: int
+    var second: int
+    var millisecond: int
+    var weekday: int
+    var yearday: int
+    var isUtc: bool
+    var utcOffsetSec: int
+    var epochMs: int
 
-    init(
-        year: int,
-        month: int,
-        day: int,
-        hour: int,
-        minute: int,
-        second: int,
-        millisecond: int,
-        weekday: int,
-        yearday: int,
-        isUtc: bool,
-        utcOffsetSec: int,
-        epochMs: int
-    ) {
+    fn init(year: int, month: int, day: int, hour: int, minute: int, second: int, millisecond: int, weekday: int, yearday: int, isUtc: bool, utcOffsetSec: int, epochMs: int) {
         self.year = year
         self.month = month
         self.day = day
@@ -171,28 +158,12 @@ class DateTime {
         return DateTime.fromLocalEpochMs(pace_time_now_ms())
     }
 
-    static fn utc(
-        year: int,
-        month: int,
-        day: int,
-        hour: int,
-        minute: int,
-        second: int,
-        ms: int
-    ) -> Result<DateTime, string> {
+    static fn utc(year: int, month: int, day: int, hour: int, minute: int, second: int, ms: int) -> Result<DateTime, string> {
         let epochMs = pace_datetime_from_utc_parts(year, month, day, hour, minute, second, ms)?
         return ok(DateTime.fromEpochMs(epochMs))
     }
 
-    static fn local(
-        year: int,
-        month: int,
-        day: int,
-        hour: int,
-        minute: int,
-        second: int,
-        ms: int
-    ) -> Result<DateTime, string> {
+    static fn local(year: int, month: int, day: int, hour: int, minute: int, second: int, ms: int) -> Result<DateTime, string> {
         let epochMs = pace_datetime_from_local_parts(year, month, day, hour, minute, second, ms)?
         return ok(DateTime.fromLocalEpochMs(epochMs))
     }
@@ -256,25 +227,27 @@ class DateTime {
             let tz = s.byteAt(pos)
             if tz == 90 || tz == 122 {
                 pos = pos + 1
-            } else if tz == 43 || tz == 45 {
-                var sign = 1
-                if tz == 45 {
-                    sign = -1
-                }
-                pos = pos + 1
-                let tzHour = _parseDigits(s, pos, 2)?
-                pos = pos + 2
-                if pos < n && s.byteAt(pos) == 58 {
-                    pos = pos + 1
-                }
-                let tzMin = _parseDigits(s, pos, 2)?
-                pos = pos + 2
-                if tzHour > 23 || tzMin > 59 {
-                    return error("Invalid timezone offset in ISO-8601 string")
-                }
-                offsetSec = sign * (tzHour * 3600 + tzMin * 60)
             } else {
-                return error("Unexpected character in ISO-8601 timezone at position ${pos}")
+                if tz == 43 || tz == 45 {
+                    var sign = 1
+                    if tz == 45 {
+                        sign = -1
+                    }
+                    pos = pos + 1
+                    let tzHour = _parseDigits(s, pos, 2)?
+                    pos = pos + 2
+                    if pos < n && s.byteAt(pos) == 58 {
+                        pos = pos + 1
+                    }
+                    let tzMin = _parseDigits(s, pos, 2)?
+                    pos = pos + 2
+                    if tzHour > 23 || tzMin > 59 {
+                        return error("Invalid timezone offset in ISO-8601 string")
+                    }
+                    offsetSec = sign * (tzHour * 3600 + tzMin * 60)
+                } else {
+                    return error("Unexpected character in ISO-8601 timezone at position ${pos}")
+                }
             }
         }
         if pos != n {
@@ -351,7 +324,7 @@ class DateTime {
             absOff = -absOff
         }
         let offH = _pad2(absOff / 3600)
-        let offM = _pad2((absOff % 3600) / 60)
+        let offM = _pad2(absOff % 3600 / 60)
         return "${datePart}T${timePart}.${msPart}${sign}${offH}:${offM}"
     }
 }
@@ -361,7 +334,7 @@ class Stopwatch {
     var accumulatedMs: int
     var running: bool
 
-    init(running: bool) {
+    fn init(running: bool) {
         self.accumulatedMs = 0
         self.running = running
         self.startMs = 0
@@ -383,7 +356,7 @@ class Stopwatch {
 
     fn stop() -> Unit {
         if self.running {
-            self.accumulatedMs = self.accumulatedMs + (pace_time_monotonic_ms() - self.startMs)
+            self.accumulatedMs = self.accumulatedMs + pace_time_monotonic_ms() - self.startMs
             self.running = false
         }
     }
@@ -397,7 +370,7 @@ class Stopwatch {
 
     fn elapsedMs() -> int {
         if self.running {
-            return self.accumulatedMs + (pace_time_monotonic_ms() - self.startMs)
+            return self.accumulatedMs + pace_time_monotonic_ms() - self.startMs
         }
         return self.accumulatedMs
     }

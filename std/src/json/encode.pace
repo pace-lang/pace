@@ -407,4 +407,3 @@ fn _appendAnyJsonTo(val: Any, sb: StringBuilder, pretty: bool, depth: int) -> Un
     }
     sb.append("null")
 }
-

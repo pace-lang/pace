@@ -195,7 +195,6 @@ fn main() {
             let nested = Path.join(Path.join(root, "sub1"), "sub2")
             assertOk<Unit, string>(Directory.makeAll(nested))
             assertTrue(Directory.exists(nested))
-
             let linesFile = Path.join(nested, "lines.txt")
             assertOk<Unit, string>(File.writeText(linesFile, "one\ntwo\nthree"))
             let linesRes = File.readLines(linesFile)
@@ -207,7 +206,6 @@ fn main() {
             assertEq<int>(lines.len, 3)
             assertEq<string>(lines[0], "one")
             assertEq<string>(lines[2], "three")
-
             let binFile = Path.join(nested, "data.bin")
             assertOk<Unit, string>(File.writeBytes(binFile, [0, 65, 66, 255]))
             let bytesRes = File.readBytes(binFile)
@@ -221,7 +219,6 @@ fn main() {
             assertEq<int>(bs[1], 65)
             assertEq<int>(bs[2], 66)
             assertEq<int>(bs[3], 255)
-
             let _ = File.remove(linesFile)
             let _ = File.remove(binFile)
             let _ = Directory.remove(nested)

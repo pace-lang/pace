@@ -3,11 +3,7 @@ class ParsedArgs {
     var flags: Map<string, bool>
     var options: Map<string, string>
 
-    fn init(
-        positionals: List<string>,
-        flags: Map<string, bool>,
-        options: Map<string, string>
-    ) {
+    fn init(positionals: List<string>, flags: Map<string, bool>, options: Map<string, string>) {
         self.positionals = positionals
         self.flags = flags
         self.options = options
@@ -33,7 +29,6 @@ fn parseArgs(argv: List<string>) -> ParsedArgs {
     var positionals: List<string> = []
     var flags: Map<string, bool> = {}
     var options: Map<string, string> = {}
-
     var stopFlags = false
     var i = 0
     while i < argv.len {
@@ -56,37 +51,42 @@ fn parseArgs(argv: List<string>) -> ParsedArgs {
                 let v = body.slice(eq + 1, body.len)
                 options[k] = v
                 flags[k] = true
-            } else if i + 1 < argv.len && !argv[i + 1].startsWith("-") {
-                options[body] = argv[i + 1]
-                flags[body] = true
-                i = i + 1
             } else {
-                flags[body] = true
-            }
-        } else if arg.startsWith("-") && arg.len > 1 {
-            let shortBody = arg.slice(1, arg.len)
-            let eq = shortBody.indexOf("=")
-            if eq >= 0 {
-                let k = shortBody.slice(0, eq)
-                let v = shortBody.slice(eq + 1, shortBody.len)
-                options[k] = v
-                flags[k] = true
-            } else if shortBody.len == 1 && i + 1 < argv.len && !argv[i + 1].startsWith("-") {
-                options[shortBody] = argv[i + 1]
-                flags[shortBody] = true
-                i = i + 1
-            } else {
-                var j = 0
-                while j < shortBody.len {
-                    flags[shortBody.slice(j, j + 1)] = true
-                    j = j + 1
+                if i + 1 < argv.len && !argv[i + 1].startsWith("-") {
+                    options[body] = argv[i + 1]
+                    flags[body] = true
+                    i = i + 1
+                } else {
+                    flags[body] = true
                 }
             }
         } else {
-            positionals.push(arg)
+            if arg.startsWith("-") && arg.len > 1 {
+                let shortBody = arg.slice(1, arg.len)
+                let eq = shortBody.indexOf("=")
+                if eq >= 0 {
+                    let k = shortBody.slice(0, eq)
+                    let v = shortBody.slice(eq + 1, shortBody.len)
+                    options[k] = v
+                    flags[k] = true
+                } else {
+                    if shortBody.len == 1 && i + 1 < argv.len && !argv[i + 1].startsWith("-") {
+                        options[shortBody] = argv[i + 1]
+                        flags[shortBody] = true
+                        i = i + 1
+                    } else {
+                        var j = 0
+                        while j < shortBody.len {
+                            flags[shortBody.slice(j, j + 1)] = true
+                            j = j + 1
+                        }
+                    }
+                }
+            } else {
+                positionals.push(arg)
+            }
         }
         i = i + 1
     }
-
     return ParsedArgs(positionals, flags, options)
 }

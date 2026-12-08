@@ -1,7 +1,7 @@
+import std.http.types
 import std.json as json
 import std.net
 import std.tls
-import std.http.types
 
 class _ParsedUrl {
     var scheme: string
@@ -319,4 +319,3 @@ class Http {
         return error("Unreachable redirect loop")
     }
 }
-

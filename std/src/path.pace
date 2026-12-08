@@ -49,10 +49,12 @@ fn join(parts: List<string>) -> string {
             }
             if trimmedLeft == "/" {
                 out = "/${trimmedRight}"
-            } else if trimmedRight == "" {
-                out = trimmedLeft
             } else {
-                out = "${trimmedLeft}/${trimmedRight}"
+                if trimmedRight == "" {
+                    out = trimmedLeft
+                } else {
+                    out = "${trimmedLeft}/${trimmedRight}"
+                }
             }
         }
         i = i + 1
@@ -60,7 +62,9 @@ fn join(parts: List<string>) -> string {
     return normalize(out)
 }
 
-fn join2(a: string, b: string) -> string => join([a, b])
+fn join2(a: string, b: string) -> string {
+    return join([a, b])
+}
 
 fn normalize(p: string) -> string {
     if p == "" {
@@ -77,8 +81,10 @@ fn normalize(p: string) -> string {
         if seg == ".." {
             if stack.len > 0 && stack[stack.len - 1] != ".." {
                 let _ = stack.pop()
-            } else if !abs {
-                stack.push("..")
+            } else {
+                if !abs {
+                    stack.push("..")
+                }
             }
         } else {
             stack.push(seg)

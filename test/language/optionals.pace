@@ -1,7 +1,7 @@
 class Profile {
-    name: string
+    var name: string
 
-    init(name: string) {
+    fn init(name: string) {
         self.name = name
     }
 
@@ -15,10 +15,16 @@ fn maybeDouble(x: int?) -> int? {
     return v * 2
 }
 
-struct OptInner { val: int }
-struct OptOuter { inner: OptInner? }
+struct OptInner {
+    var val: int
+}
+
+struct OptOuter {
+    var inner: OptInner?
+}
 
 var rhsCalls = 0
+
 fn bumpRhs() -> string {
     rhsCalls = rhsCalls + 1
     return "fallback"
@@ -30,29 +36,25 @@ fn main() {
     let s2: string? = "pace"
     assert((s1 ?? "default") == "default", "null string coalesces")
     assert((s2 ?? "default") == "pace", "present string kept")
-
     // Class optional + optional chaining on field
     let p1: Profile? = null
     let p2: Profile? = Profile("aniket")
     assert((p1?.name ?? "none") == "none", "null ?. returns null")
     assert((p2?.name ?? "none") == "aniket", "present ?. reads field")
-
     // Optional ? propagation
     let d1 = maybeDouble(null)
     let d2 = maybeDouble(21)
     assert(d1 == null, "null propagates through ?")
     assert((d2 ?? 0) == 42, "present value unwraps through ?")
-
     // Primitive optional interpolation
     let oiNull: int? = null
     let oiVal: int? = 42
     let ofNull: float? = null
     let obNull: bool? = null
-    assert("$oiNull" == "null", "null int? interpolates as null")
-    assert("$oiVal" == "42", "present int? interpolates as 42")
-    assert("$ofNull" == "null", "null float? interpolates as null")
-    assert("$obNull" == "null", "null bool? interpolates as null")
-
+    assert("${oiNull}" == "null", "null int? interpolates as null")
+    assert("${oiVal}" == "42", "present int? interpolates as 42")
+    assert("${ofNull}" == "null", "null float? interpolates as null")
+    assert("${obNull}" == "null", "null bool? interpolates as null")
     // Optional string content equality
     let tag = "pace"
     let os1: string? = "hello ${tag}"
@@ -61,7 +63,6 @@ fn main() {
     assert(os1 == os2, "string? == string? compares by content")
     assert(os1 != os3, "string? != null compares properly")
     assert(os3 == null, "null string? == null")
-
     // Chained ?. across optional struct fields
     let oo1: OptOuter? = OptOuter(inner: OptInner(val: 42))
     let oo2: OptOuter? = OptOuter(inner: null)
@@ -69,13 +70,11 @@ fn main() {
     assert((oo1?.inner?.val ?? -1) == 42, "deep ?. hit")
     assert((oo2?.inner?.val ?? -1) == -1, "deep ?. inner null")
     assert((oo3?.inner?.val ?? -1) == -1, "deep ?. outer null")
-
     // Short-circuit ??
     let keep = s2 ?? bumpRhs()
     assert(keep == "pace" && rhsCalls == 0, "?? must short-circuit when LHS is present")
     let used = s1 ?? bumpRhs()
     assert(used == "fallback" && rhsCalls == 1, "?? evaluates RHS when LHS is null")
-
     // ?. on methods and built-in properties, and ?[i]
     assert((p2?.label() ?? "none") == "user:aniket", "?. method call on present")
     assert(p1?.label() == null, "?. method call on null")
@@ -88,12 +87,10 @@ fn main() {
     assert((optList?[1] ?? -1) == 20 && noList?[1] == null, "?[i] on List?")
     let optMap: Map<string, int>? = {"k": 7}
     assert((optMap?["k"] ?? -1) == 7 && optMap?["missing"] == null, "?[k] on Map?")
-
     // Force-unwrap ! and Never coercion with panic
     assert(p2!.name == "aniket" && s2! == "pace", "! force-unwraps present optional")
     let neverOk = s2 ?? panic("unreachable")
     assert(neverOk == "pace", "Never coerces in ??")
-
     // Inline catch on T? (arrow and block with trailing value, return, break, continue)
     let c1 = s1 catch => "empty"
     assert(c1 == "empty", "T? catch => fallback")
@@ -110,7 +107,6 @@ fn main() {
         collected = "${collected}${v}"
     }
     assert(collected == "ab", "T? catch continue in loop")
-
     // Smart flow narrowing: if != null, if == null { return }, assert, &&/||, while
     assert(narrowHelper(10, "pace") == 14, "smart narrowing on int? and string?")
     assert(narrowHelper(null, "pace") == 0, "early return narrowing")

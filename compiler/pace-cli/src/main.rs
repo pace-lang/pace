@@ -112,10 +112,10 @@ enum Commands {
     Version,
     /// Upgrade the toolchain to the latest version
     Upgrade,
-    /// Format a Pace file or project
+    /// Format Pace files or a project
     Fmt {
-        /// The file to format (optional, formats whole project if omitted)
-        file: Option<String>,
+        /// Files or directories to format (optional, formats whole project if omitted)
+        paths: Vec<String>,
         /// Print the output to stdout instead of writing to files
         #[arg(long)]
         stdout: bool,
@@ -341,6 +341,39 @@ async fn execute_build_or_run(
     }
 }
 
+fn format_single_file(
+    path: &Path,
+    write: bool,
+    check: bool,
+    needs_fmt: &mut Vec<PathBuf>,
+    errors: &mut Vec<String>,
+) {
+    if check {
+        match fs::read_to_string(path)
+            .map_err(|e| format!("Failed to read {}: {}", path.display(), e))
+            .and_then(|source| {
+                pace_driver::format_source(&source, path).map(|formatted| source != formatted)
+            }) {
+            Err(e) => errors.push(format!("Error formatting {}: {}", path.display(), e)),
+            Ok(changed) => {
+                if changed {
+                    needs_fmt.push(path.to_path_buf());
+                }
+            }
+        }
+        return;
+    }
+
+    match pace_driver::format_file(path, write) {
+        Err(e) => errors.push(format!("Error formatting {}: {}", path.display(), e)),
+        Ok(changed) => {
+            if changed && write {
+                println!("Formatted {}", path.display());
+            }
+        }
+    }
+}
+
 fn format_dir_recursively(
     dir: &Path,
     write: bool,
@@ -368,81 +401,61 @@ fn format_dir_recursively(
             if path.is_dir() {
                 format_dir_recursively(&path, write, check, needs_fmt, errors);
             } else if path.extension().is_some_and(|ext| ext == "pace") {
-                match pace_driver::format_file(&path, write && !check) {
-                    Err(e) => errors.push(format!("Error formatting {}: {}", path.display(), e)),
-                    Ok(changed) => {
-                        if changed {
-                            if check {
-                                needs_fmt.push(path);
-                            } else if write {
-                                println!("Formatted {}", path.display());
-                            }
-                        }
-                    }
-                }
+                format_single_file(&path, write, check, needs_fmt, errors);
             }
         }
     }
 }
 
-fn execute_fmt(file: Option<String>, stdout: bool, check: bool) -> Result<(), String> {
+fn execute_fmt(paths: Vec<String>, stdout: bool, check: bool) -> Result<(), String> {
     if stdout && check {
         return Err("Cannot use --stdout and --check together".to_string());
     }
-    if let Some(f) = file {
-        let path = Path::new(&f);
-        if check {
-            let source = fs::read_to_string(path)
-                .map_err(|e| format!("Failed to read {}: {}", path.display(), e))?;
-            let formatted = pace_driver::format_source(&source, path)?;
-            if source != formatted {
-                eprintln!("Would reformat {}", path.display());
-                return Err("Formatting check failed".to_string());
-            }
-            return Ok(());
-        }
-        let write = !stdout;
-        match pace_driver::format_file(path, write) {
-            Ok(changed) => {
-                if changed && write {
-                    println!("Formatted {}", path.display());
-                }
-                Ok(())
-            }
-            Err(e) => Err(e),
-        }
-    } else {
+    let mut needs_fmt = Vec::new();
+    let mut errors = Vec::new();
+
+    if paths.is_empty() {
         let (root, _) = get_project_info()?;
         let src_dir = root.join("src");
         let test_dir = root.join("test");
         if !src_dir.exists() && !test_dir.exists() {
             return Err("No src/ or test/ directory found to format".to_string());
         }
-        let mut needs_fmt = Vec::new();
-        let mut errors = Vec::new();
         if src_dir.exists() {
             format_dir_recursively(&src_dir, !stdout, check, &mut needs_fmt, &mut errors);
         }
         if test_dir.exists() {
             format_dir_recursively(&test_dir, !stdout, check, &mut needs_fmt, &mut errors);
         }
-        if !errors.is_empty() {
-            for err in &errors {
-                eprintln!("{}", err);
+    } else {
+        for p in &paths {
+            let path = Path::new(p);
+            if !path.exists() {
+                errors.push(format!("Path not found: {}", path.display()));
+            } else if path.is_dir() {
+                format_dir_recursively(path, !stdout, check, &mut needs_fmt, &mut errors);
+            } else {
+                format_single_file(path, !stdout, check, &mut needs_fmt, &mut errors);
             }
-            return Err(format!("Formatting failed with {} error(s)", errors.len()));
         }
-        if check && !needs_fmt.is_empty() {
-            for p in &needs_fmt {
-                eprintln!("Would reformat {}", p.display());
-            }
-            return Err(format!(
-                "Formatting check failed: {} file(s) need formatting",
-                needs_fmt.len()
-            ));
-        }
-        Ok(())
     }
+
+    if !errors.is_empty() {
+        for err in &errors {
+            eprintln!("{}", err);
+        }
+        return Err(format!("Formatting failed with {} error(s)", errors.len()));
+    }
+    if check && !needs_fmt.is_empty() {
+        for p in &needs_fmt {
+            eprintln!("Would reformat {}", p.display());
+        }
+        return Err(format!(
+            "Formatting check failed: {} file(s) need formatting",
+            needs_fmt.len()
+        ));
+    }
+    Ok(())
 }
 
 async fn resolve_package_deps_for_root(
@@ -981,11 +994,11 @@ async fn main() {
             }
         }
         Commands::Fmt {
-            file,
+            paths,
             stdout,
             check,
         } => {
-            if let Err(e) = execute_fmt(file, stdout, check) {
+            if let Err(e) = execute_fmt(paths, stdout, check) {
                 fatal_exit(e);
             }
         }

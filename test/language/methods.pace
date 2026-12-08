@@ -1,6 +1,7 @@
 class Box {
-    val: int,
-    init(v: int) {
+    var val: int
+
+    fn init(v: int) {
         self.val = v
     }
 
@@ -10,13 +11,13 @@ class Box {
 }
 
 struct UserRec {
-    middle: string?
-    name: string
-    age: int
+    var middle: string?
+    var name: string
+    var age: int
 }
 
 enum BuildStatus {
-    Ready,
+    Ready
     Failed(code: int, msg: string?)
 }
 
@@ -35,33 +36,25 @@ fn formatGreeting(prefix: string?, name: string, age: int) -> string {
 fn main() {
     let b = Box(42)
     println(b.val)
-
     assert(Box.add(3, 4) == 7, "static fn call")
-
     let u1 = UserRec(age: 30, name: "Alice")
     assert(u1.name == "Alice" && u1.age == 30 && u1.middle == null, "reordered struct named args + omitted optional")
-
     let b2 = Box(v: 99)
     assert(b2.val == 99, "named arg on init")
-
     assert(formatGreeting(age: 25, name: "Bob") == "Hi Bob (25)", "reordered fn named args + omitted leading optional")
-
     let st = makeStatus(false)
     let code = match st {
-        Ready => 0,
+        Ready => 0
         Failed(c, m) => c
     }
     assert(code == 500, "function returning enum + reordered enum variant args")
-
     let h = Holder(Counter(10))
     assert(h.bumpInner(5) == 15, "method call on self.field")
     assert(h.getCounter().bump(3) == 18, "chained method call")
-
     let m = Map<string, Counter>()
     m.set("a", Counter(20))
     assert((m.get("a")?.bump(4) ?? 0) == 24, "optional chain method call")
     assert((m.get("missing")?.bump(4) ?? -1) == -1, "optional chain method call on null")
-
     // Default parameters on fn, static fn, instance/optional methods, and init
     assert(greetDefault("World") == "Hello World", "fn default trailing args")
     assert(greetDefault("World", "Hi") == "Hi World", "fn partial positional override")
@@ -69,27 +62,29 @@ fn main() {
     assert(greetDefault(excited: true, name: "Pace") == "Hello Pace!", "fn reordered named args with default")
     assert(ServerCfg.buildUrl("/api") == "http://127.0.0.1:8080/api", "static fn default param + Map default")
     assert(ServerCfg.buildUrl("/api", headers: {"X-Test": "1"}) == "http://127.0.0.1:8080/api#1", "static fn Map default overridden")
-
     let cfgDefault = ServerCfg()
     assert(cfgDefault.host == "127.0.0.1" && cfgDefault.port == 8080, "init all defaults")
     let cfgNamed = ServerCfg(port: 9000)
     assert(cfgNamed.host == "127.0.0.1" && cfgNamed.port == 9000, "init named override with default")
-
     let c2 = Counter(10)
     assert(c2.bump() == 11, "method default parameter")
     assert((m.get("a")?.bump() ?? 0) == 25, "optional chain method default parameter")
 }
 
 fn greetDefault(name: string, prefix: string = "Hello", excited: bool = false) -> string {
-    let bang = if excited { "!" } else { "" }
+    let bang = if excited {
+        "!"
+    } else {
+        ""
+    }
     return "${prefix} ${name}${bang}"
 }
 
 class ServerCfg {
-    host: string,
-    port: int,
+    var host: string
+    var port: int
 
-    init(host: string = "127.0.0.1", port: int = 8080) {
+    fn init(host: string = "127.0.0.1", port: int = 8080) {
         self.host = host
         self.port = port
     }
@@ -103,8 +98,9 @@ class ServerCfg {
 }
 
 class Counter {
-    var count: int,
-    init(count: int) {
+    var count: int
+
+    fn init(count: int) {
         self.count = count
     }
 
@@ -115,8 +111,9 @@ class Counter {
 }
 
 class Holder {
-    counter: Counter,
-    init(counter: Counter) {
+    var counter: Counter
+
+    fn init(counter: Counter) {
         self.counter = counter
     }
 

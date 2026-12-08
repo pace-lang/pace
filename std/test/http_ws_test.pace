@@ -3,16 +3,12 @@ import std.ws show wsAcceptKey
 
 fn main() {
     test("std.http response and cookie builders", () => {
-        let resp = HttpServerResponse.text(200, "hello")
-            .withHeader("X-Test", "1")
-            .withCookie(Cookie(name: "sid", value: "abc"))
+        let resp = HttpServerResponse.text(200, "hello").withHeader("X-Test", "1").withCookie(Cookie(name: "sid", value: "abc"))
         assertEq(resp.status, 200)
         assertEq(resp.body, "hello")
-
         let jResp = HttpServerResponse.json(200, "{\"ok\":true}")
         assertEq(jResp.status, 200)
     })
-
     test("std.http router registration", () => {
         let router = HttpRouter()
         router.get("/ping", (req) => HttpServerResponse.text(200, "pong"))
@@ -23,11 +19,9 @@ fn main() {
         router.options("/item", (req) => HttpServerResponse.text(200, "opt"))
         assert(true, "router methods registered")
     })
-
     test("std.ws RFC 6455 Sec-WebSocket-Accept", () => {
         let accept = wsAcceptKey("dGhlIHNhbXBsZSBub25jZQ==")
         assertEq(accept, "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=")
     })
-
     finishTests()
 }

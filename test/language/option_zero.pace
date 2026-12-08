@@ -12,22 +12,18 @@ fn main() {
     assert((b ?? 5) == 5, "int? = null should coalesce to 5")
     assert(a != null, "int? = 0 should not be null")
     assert(b == null, "int? = null should be null")
-
     let f: float? = 0.0
     let fn_null: float? = null
     assert((f ?? 3.5) == 0.0, "float? = 0.0 should coalesce to 0.0")
     assert((fn_null ?? 3.5) == 3.5, "float? = null should coalesce to 3.5")
-
     let flag: bool? = false
     let flag_null: bool? = null
     assert((flag ?? true) == false, "bool? = false should coalesce to false")
     assert((flag_null ?? true) == true, "bool? = null should coalesce to true")
-
     let r0 = maybeInt(true)
     let rNull = maybeInt(false)
     assert((r0 ?? 99) == 0, "returned 0 as int? should stay 0")
     assert((rNull ?? 99) == 99, "returned null as int? should coalesce to 99")
-
     // List<int?> and List<bool?> preserve Some(0) / Some(false) vs null
     var xs: List<int?> = [0, null, 1]
     assert(xs[0] != null, "xs[0] = 0 should not be null")
@@ -39,15 +35,12 @@ fn main() {
     assert(poppedZero != null && (poppedZero ?? 99) == 0, "popped 0 from List<int?> should stay 0")
     xs[1] = 0
     assert(xs[1] != null && (xs[1] ?? 99) == 0, "ListSet 0 in List<int?> should stay 0")
-
     let allPresentInts: List<int?> = [0, 1]
     assert(allPresentInts[0] != null && (allPresentInts[0] ?? 99) == 0, "promoted List<int?> keeps 0")
-
     let bs: List<bool?> = [false, null, true]
     assert(bs[0] != null, "bs[0] = false should not be null")
     assert((bs[0] ?? true) == false, "bs[0] should be false")
     assert(bs[1] == null, "bs[1] should be null")
-
     // Map<string, int?> and Map<string, bool?> promotion & Some(0)/Some(false)
     var m: Map<string, int?> = {"z": 0}
     assert(m["z"] != null && (m["z"] ?? 99) == 0, "Map<string, int?> z=0 should not be null")
@@ -55,8 +48,6 @@ fn main() {
     assert(m["n"] == null, "Map<string, int?> n=null should be null")
     m["n"] = 0
     assert(m["n"] != null && (m["n"] ?? 99) == 0, "Map<string, int?> overwritten with 0")
-
     let bm: Map<string, bool?> = {"f": false}
     assert(bm["f"] != null && !(bm["f"] ?? true), "Map<string, bool?> f=false should stay false")
 }
-

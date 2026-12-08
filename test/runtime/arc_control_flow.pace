@@ -1,11 +1,11 @@
 struct NamedBox {
-    label: string,
-    count: int,
+    var label: string
+    var count: int
 }
 
 enum Packet {
-    Text(msg: string),
-    Empty,
+    Text(msg: string)
+    Empty
 }
 
 fn takeOptionalString(s: string?) -> string {
@@ -35,13 +35,16 @@ fn main() {
                 if i % 2 != 0 || nonEmpty("  ${s}  ") {
                     hits += 1
                 }
-                let opt: string? = if i % 3 == 0 { null } else { "val-${i}" }
+                let opt: string? = if i % 3 == 0 {
+                    null
+                } else {
+                    "val-${i}"
+                }
                 let resolved = opt ?? "default-${i}"
                 assertTrue(resolved.len > 0)
             }
             assertEq<int>(hits, 30)
         })
-
         test("while condition RC temporaries", () => {
             var i = 0
             while i < 15 && nonEmpty("  iter-${i}  ") {
@@ -49,7 +52,6 @@ fn main() {
             }
             assertEq<int>(i, 15)
         })
-
         test("catch fallback returning null on RC Result", () => {
             for i in 0..10 {
                 let v = maybeError(i % 2 == 0) catch _ => null
@@ -60,14 +62,17 @@ fn main() {
                 }
             }
         })
-
         test("match pattern bindings with failing guards", () => {
             var matched = 0
             for i in 0..10 {
-                let pkt = if i % 2 == 0 { Packet.Text(msg: "msg-${i}") } else { Packet.Empty }
+                let pkt = if i % 2 == 0 {
+                    Packet.Text(msg: "msg-${i}")
+                } else {
+                    Packet.Empty
+                }
                 let out = match pkt {
-                    Text(t) if t == "msg-4" => "four",
-                    Text(t) => t,
+                    Text(t) if t == "msg-4" => "four"
+                    Text(t) => t
                     Empty => "empty"
                 }
                 if out == "four" {
@@ -76,7 +81,6 @@ fn main() {
             }
             assertEq<int>(matched, 1)
         })
-
         test("optional argument coercion retains caller RC string", () => {
             let prefix = "hello-"
             let original = "${prefix}world"
@@ -84,7 +88,6 @@ fn main() {
             assertEq<string>(res, "hello-world")
             assertEq<string>(original, "hello-world")
         })
-
         test("boxed struct and enum with RC fields in List", () => {
             var boxes: List<NamedBox> = []
             var packets: List<Packet> = []
@@ -96,33 +99,27 @@ fn main() {
             assertEq<int>(packets.len(), 10)
             assertEq<string>(boxes[3].label, "box-3")
         })
-
         test("List and Set HOF ARC lifetimes on RC strings", () => {
             let words = ["alpha", "beta", "gamma", "alpha"]
             let unique = words.toSet()
             assertEq<int>(unique.len(), 3)
             assertTrue(unique.any((w) => w == "beta"))
             assertTrue(!unique.every((w) => w == "alpha"))
-
             let mapped = words.map((w) => "item:${w}")
             assertEq<int>(mapped.len(), 4)
             assertEq<string>(mapped[1], "item:beta")
-
             let flat = words.flatMap((w) => [w, "${w}!"])
             assertEq<int>(flat.len(), 8)
             assertEq<string>(flat[3], "beta!")
-
             let found = words.find((w) => w == "beta")
             assertEq<string>(found ?? "", "beta")
             assertTrue(words.any((w) => w == "gamma"))
             assertTrue(!words.every((w) => w == "alpha"))
-
             let initAcc = "start"
             let joined = words.reduce(initAcc, (acc, w) => "${acc}-${w}")
             assertEq<string>(joined, "start-alpha-beta-gamma-alpha")
             assertEq<string>(initAcc, "start")
         })
     })
-
     finishTests()
 }

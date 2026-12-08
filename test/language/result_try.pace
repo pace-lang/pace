@@ -23,34 +23,28 @@ async fn fetchNumber(okFlag: bool) -> Future<Result<int, string>> {
 }
 
 async fn checkAwaitPostfix() -> Future<Result<int, string>> {
-    let a = await fetchNumber(true)!
-    let b = await fetchNumber(true)?
+    let a = (await fetchNumber(true))!
+    let b = (await fetchNumber(true))?
     return ok(a + b)
 }
 
 async fn main() -> Future<Unit> {
     let r1 = compute(20, 4)
     assert(r1.isOk(), "compute(20, 4) should be ok")
-
     let r2 = compute(20, 0)
     assert(r2.isError(), "compute(20, 0) should propagate error")
-
     let o1 = unwrapIntOpt(0)
     assert((o1 ?? 99) == 1, "int? = 0 with ? should unwrap to 0 and return 1")
-
     let o2 = unwrapIntOpt(null)
     assert(o2 == null, "int? = null with ? should early-return null")
-
     // Result ?? fallback, ?? null, !, and .toOptional()
     assert((r1 ?? -1) == 15, "Result ?? returns ok value")
     assert((r2 ?? -1) == -1, "Result ?? returns fallback on error")
     assert((r1 ?? null) == 15 && (r2 ?? null) == null, "Result ?? null returns T?")
     assert(r1! == 15, "Result ! unwraps ok value")
     assert((r1.toOptional() ?? -1) == 15 && r2.toOptional() == null, "Result.toOptional()")
-
     let asyncRes = await checkAwaitPostfix()
     assert(asyncRes! == 154, "await postfix ! and ?")
-
     // Inline catch on Result<T, E> (block & arrow, with and without err binding)
     let c1 = r1 catch err => err.len
     assert(c1 == 15, "Result catch err => on ok")
@@ -64,7 +58,6 @@ async fn main() -> Future<Unit> {
         7
     }
     assert(c4 == 7, "Result catch block trailing expression")
-
     // Diverging catch with return, break, and continue
     assert(catchReturnHelper(false) == -1 && catchReturnHelper(true) == 15, "catch return")
     let resList: List<Result<int, string>> = [ok(1), error("skip"), ok(2), error("stop"), ok(99)]

@@ -1,9 +1,9 @@
 class ProcessOutput {
-    code: int
-    stdout: string
-    stderr: string
+    var code: int
+    var stdout: string
+    var stderr: string
 
-    init(code: int, stdout: string, stderr: string) {
+    fn init(code: int, stdout: string, stderr: string) {
         self.code = code
         self.stdout = stdout
         self.stderr = stderr
@@ -37,4 +37,3 @@ fn runArgs(args: List<string>) -> Result<ProcessOutput, string> {
     let code = parts[0].toInt()?
     return ok(ProcessOutput(code, parts[1], parts[2]))
 }
-

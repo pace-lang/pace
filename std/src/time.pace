@@ -13,4 +13,3 @@ fn sleep(ms: int) -> Unit {
 fn elapsed(startMs: int) -> int {
     return pace_time_now_ms() - startMs
 }
-

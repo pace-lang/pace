@@ -1,7 +1,7 @@
 class Counter {
-    val: int,
+    var val: int
 
-    init(val: int) {
+    fn init(val: int) {
         self.val = val
     }
 }

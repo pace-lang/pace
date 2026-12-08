@@ -1,9 +1,9 @@
 var trackDeinitCount = 0
 
 class Track {
-    id: int
+    var id: int
 
-    init(id: int) {
+    fn init(id: int) {
         self.id = id
     }
 
@@ -13,18 +13,18 @@ class Track {
 }
 
 class CallbackBox {
-    cb: () -> int
+    var cb: () -> int
 }
 
 struct PairVal {
-    a: int
-    b: int
+    var a: int
+    var b: int
 }
 
 class Counter {
-    val: int
+    var val: int
 
-    init(val: int) {
+    fn init(val: int) {
         self.val = val
     }
 
@@ -93,14 +93,12 @@ fn exerciseMutableOptionalBoxed() {
     let nullI: int? = null
     setI(nullI)
     assert(xi == null, "captured int? reset to null")
-
     var xf: float? = null
     let setF = (v: float) -> Unit => {
         xf = v
     }
     setF(3.5)
     assert((xf ?? -1.0) == 3.5, "captured float? mutated to 3.5")
-
     var xb: bool? = null
     let setB = (v: bool) -> Unit => {
         xb = v
@@ -115,21 +113,18 @@ fn main() {
     let mul = (x: int) -> int => x * factor
     assert(apply(mul, 5) == 15, "inline closure captures primitive")
     assert(apply(mul, 7) == 21, "inline closure reusable")
-
     // Block closure
     let addTen = (x: int) => {
         let base = 10
         return x + base
     }
     assert(apply(addTen, 4) == 14, "block closure")
-
     // Closure capturing reference type (class) called multiple times
     let c = Counter(10)
     let inc = (delta: int) -> int => c.add(delta)
     assert(inc(5) == 15, "first call mutates captured Counter")
     assert(inc(7) == 22, "second call sees updated Counter")
     assert(c.val == 22, "outer reference reflects mutations")
-
     // Closure mutating captured `var` binding
     var count = 0
     let bump = () => {
@@ -138,7 +133,6 @@ fn main() {
     bump()
     bump()
     assert(count == 2, "closure mutates captured var")
-
     var total = 10.0
     let addTotal = (d: float) => {
         total = total + d
@@ -147,12 +141,10 @@ fn main() {
     total = total + 1.5
     addTotal(1.0)
     assert(total == 15.0, "outer and closure share captured float var")
-
     // Closure capturing List returned past creator scope
     let readSum = makeListReader()
     let overwriteStack = [99, 99, 99, 99, 99, 99]
     assert(readSum() == 100 && overwriteStack[0] == 99, "closure retains captured List past creator return")
-
     // Closure returning captured List directly (expr-body & block-body)
     let getDirect = makeDirectListGetter()
     let gotDirect = getDirect()
@@ -161,15 +153,12 @@ fn main() {
     let gotLeft = getBlock(true)
     let gotRight = getBlock(false)
     assert(gotLeft.len == 2 && gotRight.len == 3, "block closure returning captured List preserves refcounts")
-
     // Captured Class and boxed mutable Class? ARC cleanup
     let baseDeinit = trackDeinitCount
     exerciseClosureRcLifetime()
     assert(trackDeinitCount == baseDeinit + 3, "closure deinit releases captured Track and boxed Track?")
-
     // Captured mutable boxed optional primitives
     exerciseMutableOptionalBoxed()
-
     // Closure returning null before concrete value
     let explicitOptFn = (cond: bool) -> int? => {
         if cond {
@@ -178,7 +167,6 @@ fn main() {
         return 42
     }
     assert(explicitOptFn(true) == null && (explicitOptFn(false) ?? -1) == 42, "annotated optional closure null-first")
-
     let inferredOptFn = (cond: bool) => {
         if cond {
             return null
@@ -186,7 +174,6 @@ fn main() {
         return 77
     }
     assert(inferredOptFn(true) == null && (inferredOptFn(false) ?? -1) == 77, "unannotated optional closure null-first")
-
     let optPairFn = (cond: bool) -> PairVal? => {
         if cond {
             return null
@@ -195,13 +182,11 @@ fn main() {
     }
     let gotPair = optPairFn(false)
     assert(optPairFn(true) == null && gotPair != null, "closure returning optional struct null-first")
-
     // Closures stored in List and Class fields
     let cbs: List<() -> int> = [() => 11, () => 22]
     assert(cbs[0]() + cbs[1]() == 33, "List of closures")
     let holder = CallbackBox(cb: () => 55)
     assert(holder.cb() == 55, "closure in Class field")
-
     // Closure parameter and return type inference from expected signature
     assert(apply((x) => x + 1, 41) == 42, "closure param inferred from fn arg")
     let optInferred: (int) -> int? = (x) => x + 1

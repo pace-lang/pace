@@ -1,13 +1,15 @@
 class Inner {
-    val: int,
-    init(v: int) {
+    var val: int
+
+    fn init(v: int) {
         self.val = v
     }
 }
 
 class Outer {
-    inner: Inner,
-    init(v: int) {
+    var inner: Inner
+
+    fn init(v: int) {
         self.inner = Inner(v)
     }
 }
@@ -15,33 +17,37 @@ class Outer {
 var deinitSum = 0
 
 class Res {
-    id: int,
-    init(id: int) {
+    var id: int
+
+    fn init(id: int) {
         self.id = id
     }
+
     fn deinit() {
         deinitSum = deinitSum + self.id
     }
 }
 
 class StrBox {
-    s: string
+    var s: string
 }
 
 class Bag {
-    items: List<int>
-    scores: Map<string, int>
-    tags: Set<string>
-    sb: StringBuilder
+    var items: List<int>
+    var scores: Map<string, int>
+    var tags: Set<string>
+    var sb: StringBuilder
 }
 
 class LinkedNode {
-    val: int
-    next: LinkedNode?
-    init(val: int, next: LinkedNode?) {
+    var val: int
+    var next: LinkedNode?
+
+    fn init(val: int, next: LinkedNode?) {
         self.val = val
         self.next = next
     }
+
     fn deinit() {
         deinitSum = deinitSum + self.val
     }
@@ -77,7 +83,6 @@ fn exerciseRcContainerAndOptionalFields() {
     let bag = Bag(items: [1, 2, 3], scores: {"k": 9}, tags: tags, sb: sb)
     assert(bag.items.len == 3 && bag.scores["k"] == 9, "Bag List/Map fields")
     assert(bag.tags.has("alpha") && bag.sb.toString() == "ok", "Bag Set/StringBuilder fields")
-
     let noneNode: LinkedNode? = null
     let tail: LinkedNode? = LinkedNode(5, noneNode)
     var head = LinkedNode(10, tail)

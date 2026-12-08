@@ -162,10 +162,6 @@ static inline void platform_notify_done(volatile int* done_flag) {
     LeaveCriticalSection(&sched_cs);
 }
 
-void pace_actor_deinit_mailbox(void* actor_ptr) {
-    (void)actor_ptr;
-}
-
 #endif // _WIN32
 
 typedef struct PaceFiber {

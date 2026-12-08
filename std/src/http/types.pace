@@ -1,8 +1,8 @@
 import std.io
-import std.net
-import std.tls
 import std.json as json
 import std.json show JsonValue
+import std.net
+import std.tls
 
 class HttpResponse {
     var status: int
@@ -540,7 +540,6 @@ fn _parseQuery(queryStr: string) -> Map<string, string> {
     return q
 }
 
-
 fn _decodeChunkedBody(raw: string) -> string {
     var sb = StringBuilder()
     var pos = 0
@@ -616,10 +615,14 @@ fn _isChunkedBodyComplete(raw: string) -> bool {
             var d = -1
             if b >= 48 && b <= 57 {
                 d = b - 48
-            } else if b >= 97 && b <= 102 {
-                d = b - 87
-            } else if b >= 65 && b <= 70 {
-                d = b - 55
+            } else {
+                if b >= 97 && b <= 102 {
+                    d = b - 87
+                } else {
+                    if b >= 65 && b <= 70 {
+                        d = b - 55
+                    }
+                }
             }
             if d < 0 {
                 return false

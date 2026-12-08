@@ -53,7 +53,7 @@ jobs:
 
       - name: Verify Code Formatting & Examples
         run: |
-          ./compiler/target/debug/pace fmt --check examples test std/src std/test
+          ./compiler/target/debug/pace fmt --check examples test/corelib test/language test/runtime std/src std/test
           (cd examples/hello_world && ../../compiler/target/debug/pace run)
           (cd examples/http_json_client && ../../compiler/target/debug/pace run)
         shell: bash

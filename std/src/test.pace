@@ -1,7 +1,11 @@
 var __paceTestCurrentFailed = false
+
 var __paceTestAnyFailed = false
+
 var __paceTestBeforeEachStack: List<List<() -> Unit>> = List<List<() -> Unit>>()
+
 var __paceTestAfterEachStack: List<List<() -> Unit>> = List<List<() -> Unit>>()
+
 var __paceTestAfterAllStack: List<List<() -> Unit>> = List<List<() -> Unit>>()
 
 fn recordPaceTestFailure(message: string) -> Unit {
@@ -96,16 +100,14 @@ fn afterEach(hook: () -> Unit) -> Unit {
 
 fn group(name: string, body: () -> Unit) -> Unit {
     pace_test_mark_used()
-    println("  $name")
+    println("  ${name}")
     let beFrame: List<() -> Unit> = []
     let aeFrame: List<() -> Unit> = []
     let aaFrame: List<() -> Unit> = []
     __paceTestBeforeEachStack.push(beFrame)
     __paceTestAfterEachStack.push(aeFrame)
     __paceTestAfterAllStack.push(aaFrame)
-
     body()
-
     let emptyHooks: List<() -> Unit> = []
     let afterAllHooks = __paceTestAfterAllStack.pop() ?? emptyHooks
     var i = afterAllHooks.len - 1
@@ -121,7 +123,7 @@ fn group(name: string, body: () -> Unit) -> Unit {
 fn test(description: string, body: () -> Unit, skip: bool = false) -> Unit {
     pace_test_mark_used()
     if skip {
-        println("    ○ $description (skipped)")
+        println("    ○ ${description} (skipped)")
         return
     }
     if !_paceMatchesNameFilter(description) {
@@ -134,17 +136,17 @@ fn test(description: string, body: () -> Unit, skip: bool = false) -> Unit {
     _paceRunAfterEachHooks()
     let ms = pace_time_now_ms() - start
     if __paceTestCurrentFailed {
-        pace_eprintln("    ✗ $description (${ms}ms)")
+        pace_eprintln("    ✗ ${description} (${ms}ms)")
         __paceTestAnyFailed = true
     } else {
-        println("    ✓ $description (${ms}ms)")
+        println("    ✓ ${description} (${ms}ms)")
     }
 }
 
 async fn testAsync(description: string, body: () -> Future<Unit>, skip: bool = false) -> Future<Unit> {
     pace_test_mark_used()
     if skip {
-        println("    ○ $description (skipped)")
+        println("    ○ ${description} (skipped)")
         return
     }
     if !_paceMatchesNameFilter(description) {
@@ -157,24 +159,30 @@ async fn testAsync(description: string, body: () -> Future<Unit>, skip: bool = f
     _paceRunAfterEachHooks()
     let ms = pace_time_now_ms() - start
     if __paceTestCurrentFailed {
-        pace_eprintln("    ✗ $description (${ms}ms)")
+        pace_eprintln("    ✗ ${description} (${ms}ms)")
         __paceTestAnyFailed = true
     } else {
-        println("    ✓ $description (${ms}ms)")
+        println("    ✓ ${description} (${ms}ms)")
     }
 }
 
 fn fail(message: string) -> Unit {
-    recordPaceTestFailure("      FAIL: $message")
+    recordPaceTestFailure("      FAIL: ${message}")
 }
 
-fn _msgSuffix(message: string) -> string => if message != "" { " — $message" } else { "" }
+fn _msgSuffix(message: string) -> string {
+    return if message != "" {
+        " — ${message}"
+    } else {
+        ""
+    }
+}
 
 fn assertTrue(cond: bool, message: string = "") -> Unit {
     pace_test_mark_used()
     if !cond {
         let s = _msgSuffix(message)
-        recordPaceTestFailure("      Expected: true, Actual: false$s")
+        recordPaceTestFailure("      Expected: true, Actual: false${s}")
     }
 }
 
@@ -182,7 +190,7 @@ fn assertFalse(cond: bool, message: string = "") -> Unit {
     pace_test_mark_used()
     if cond {
         let s = _msgSuffix(message)
-        recordPaceTestFailure("      Expected: false, Actual: true$s")
+        recordPaceTestFailure("      Expected: false, Actual: true${s}")
     }
 }
 
@@ -190,7 +198,7 @@ fn assertEq<T>(actual: T, expected: T, message: string = "") -> Unit {
     pace_test_mark_used()
     if actual != expected {
         let s = _msgSuffix(message)
-        recordPaceTestFailure("      Expected: $expected, Actual: $actual$s")
+        recordPaceTestFailure("      Expected: ${expected}, Actual: ${actual}${s}")
     }
 }
 
@@ -198,7 +206,7 @@ fn assertNotEq<T>(actual: T, unexpected: T, message: string = "") -> Unit {
     pace_test_mark_used()
     if actual == unexpected {
         let s = _msgSuffix(message)
-        recordPaceTestFailure("      Expected value to differ from: $unexpected$s")
+        recordPaceTestFailure("      Expected value to differ from: ${unexpected}${s}")
     }
 }
 
@@ -206,7 +214,7 @@ fn assertNull<T>(val: T?, message: string = "") -> Unit {
     pace_test_mark_used()
     if val != null {
         let s = _msgSuffix(message)
-        recordPaceTestFailure("      Expected: null, Actual: non-null$s")
+        recordPaceTestFailure("      Expected: null, Actual: non-null${s}")
     }
 }
 
@@ -214,7 +222,7 @@ fn assertNotNull<T>(val: T?, message: string = "") -> Unit {
     pace_test_mark_used()
     if val == null {
         let s = _msgSuffix(message)
-        recordPaceTestFailure("      Expected: non-null, Actual: null$s")
+        recordPaceTestFailure("      Expected: non-null, Actual: null${s}")
     }
 }
 
@@ -222,7 +230,7 @@ fn assertOk<T, E>(res: Result<T, E>, message: string = "") -> Unit {
     pace_test_mark_used()
     res catch err {
         let s = _msgSuffix(message)
-        recordPaceTestFailure("      Expected: Result.Ok, Actual: Result.Err($err)$s")
+        recordPaceTestFailure("      Expected: Result.Ok, Actual: Result.Err(${err})${s}")
         return
     }
 }
@@ -232,7 +240,7 @@ fn assertErr<T, E>(res: Result<T, E>, message: string = "") -> Unit {
     if res.isOk() {
         let v = res!
         let s = _msgSuffix(message)
-        recordPaceTestFailure("      Expected: Result.Err, Actual: Result.Ok($v)$s")
+        recordPaceTestFailure("      Expected: Result.Err, Actual: Result.Ok(${v})${s}")
     }
 }
 
@@ -242,7 +250,7 @@ fn assertThrows<T, E>(body: () -> Result<T, E>, message: string = "") -> Unit {
     if res.isOk() {
         let v = res!
         let s = _msgSuffix(message)
-        recordPaceTestFailure("      Expected error Result.Err, got Result.Ok($v)$s")
+        recordPaceTestFailure("      Expected error Result.Err, got Result.Ok(${v})${s}")
     }
 }
 
@@ -251,7 +259,7 @@ fn assertPanics(body: () -> Unit, message: string = "") -> Unit {
     let panicMsg = pace_test_catch_panic(body)
     if panicMsg == null {
         let s = _msgSuffix(message)
-        recordPaceTestFailure("      Expected panic, but block completed normally$s")
+        recordPaceTestFailure("      Expected panic, but block completed normally${s}")
     }
 }
 
@@ -259,7 +267,7 @@ fn assertContains(haystack: string, needle: string, message: string = "") -> Uni
     pace_test_mark_used()
     if !haystack.contains(needle) {
         let s = _msgSuffix(message)
-        recordPaceTestFailure("      Expected \"$haystack\" to contain \"$needle\"$s")
+        recordPaceTestFailure("      Expected \"${haystack}\" to contain \"${needle}\"${s}")
     }
 }
 
@@ -268,7 +276,7 @@ fn assertApproxEq(actual: float, expected: float, tolerance: float, message: str
     let diff = pace_math_abs(actual - expected)
     if diff > tolerance {
         let s = _msgSuffix(message)
-        recordPaceTestFailure("      Expected: $expected (±$tolerance), Actual: $actual$s")
+        recordPaceTestFailure("      Expected: ${expected} (±${tolerance}), Actual: ${actual}${s}")
     }
 }
 

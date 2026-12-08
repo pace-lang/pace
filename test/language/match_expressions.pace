@@ -1,25 +1,25 @@
 struct Rect {
-    w: int
-    h: int
+    var w: int
+    var h: int
 }
 
 enum Shape {
-    Circle(r: float),
-    Box(r: Rect),
+    Circle(r: float)
+    Box(r: Rect)
     Empty
 }
 
 fn describe(s: Shape) -> string {
     return match s {
-        Circle(r) => "circle",
-        Box(r) => "rect",
+        Circle(r) => "circle"
+        Box(r) => "rect"
         Empty => "empty"
     }
 }
 
 fn areaOrDefault(s: Shape) -> float {
     return match s {
-        Circle(r) => r * r * 3.0,
+        Circle(r) => r * r * 3.0
         _ => 0.0
     }
 }
@@ -28,66 +28,55 @@ fn main() {
     assert(describe(Shape.Circle(r: 2.0)) == "circle", "inline enum scrutinee + string match")
     assert(describe(Shape.Box(r: Rect(w: 3, h: 4))) == "rect", "struct payload enum match")
     assert(describe(Shape.Empty) == "empty", "unit variant enum match")
-
     let a = areaOrDefault(Shape.Circle(r: 2.0))
     assert(a > 11.9 && a < 12.1, "float match return")
     let b = areaOrDefault(Shape.Empty)
     assert(b > -0.1 && b < 0.1, "catch-all float match return")
-
     let extracted = match Shape.Box(r: Rect(w: 5, h: 6)) {
-        Circle(r) => Rect(w: 0, h: 0),
-        Box(r) => r,
+        Circle(r) => Rect(w: 0, h: 0)
+        Box(r) => r
         Empty => Rect(w: 1, h: 1)
     }
     assert(extracted.w == 5 && extracted.h == 6, "struct match return")
-
     let optRadius1: float? = match Shape.Empty {
-        Empty => null,
-        Circle(r) => r,
+        Empty => null
+        Circle(r) => r
         Box(r) => 1.0
     }
     assert(optRadius1 == null, "match arm null then T")
-
     let optRadius2: float? = match Shape.Circle(r: 3.5) {
-        Circle(r) => r,
+        Circle(r) => r
         _ => null
     }
     assert(optRadius2 != null && (optRadius2 ?? 0.0) == 3.5, "match arm T then null")
-
     let optStr: string? = null
     let msg = "${optStr ?? "none"}"
     assert(msg == "none", "nested string in interpolation")
-
     assert(returnMatchOpt(Shape.Empty) == null, "return match null arm")
     assert((returnMatchOpt(Shape.Circle(r: 2.0)) ?? 0.0) > 1.9, "return match value arm")
-
     // Match on Result<T, E>, T?, bool, int, string, OR patterns, guards, and block arms
     let rOk: Result<int, string> = ok(21)
     let rErr: Result<int, string> = error("oops")
     assert(matchResult(rOk) == 42 && matchResult(rErr) == 4, "match Result<T, E>")
-
     let optA: int? = 7
     let optB: int? = null
     assert(matchOpt(optA) == 70 && matchOpt(optB) == -1, "match T?")
-
     let bScore = match true {
-        true => 100,
+        true => 100
         false => 0
     }
     assert(bScore == 100, "match bool")
-
     let numTag = match 2 {
-        1 | 2 | 3 => "small",
-        n if n < 0 => "neg",
+        1 | 2 | 3 => "small"
+        n if n < 0 => "neg"
         _ => {
             let fallback = "other"
             fallback
         }
     }
     assert(numTag == "small", "match int OR pattern")
-
     let strTag = match "hi" {
-        "hi" | "hello" => 1,
+        "hi" | "hello" => 1
         _ => 0
     }
     assert(strTag == 1, "match string OR pattern")
@@ -97,7 +86,7 @@ fn matchResult(r: Result<int, string>) -> int {
     match r {
         ok(v) => {
             return v * 2
-        },
+        }
         error(e) => {
             return e.len
         }
@@ -106,19 +95,19 @@ fn matchResult(r: Result<int, string>) -> int {
 
 fn matchOpt(x: int?) -> int {
     return match x {
-        null => -1,
+        null => -1
         v if v > 5 => {
             let scaled = v * 10
             scaled
-        },
+        }
         v => v
     }
 }
 
 fn returnMatchOpt(s: Shape) -> float? {
     return match s {
-        Empty => null,
-        Circle(r) => r,
+        Empty => null
+        Circle(r) => r
         Box(r) => 1.0
     }
 }

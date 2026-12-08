@@ -1,6 +1,6 @@
 struct Coord {
-    x: int
-    y: int
+    var x: int
+    var y: int
 }
 
 fn main() {
@@ -13,7 +13,6 @@ fn main() {
         i = i + 1
     }
     assert(m.len == 50, "Map resized to 50 entries")
-
     var j = 0
     while j < 25 {
         m.remove("k${j}")
@@ -23,16 +22,13 @@ fn main() {
     m["k0"] = 999
     assert(m.len == 26 && m.getOrDefault("k0", -1) == 999, "Map tombstone reinsert")
     assert(m.keys().len == 26 && m.values().len == 26, "Map keys/values length")
-
     // Map<int, string> and Map<string, Struct>
     let im: Map<int, string> = {1: "one", 2: "two"}
     assert(im[1] == "one" && im.getOrDefault(9, "none") == "none", "Map<int, string>")
-
     let cm: Map<string, Coord> = {"a": Coord(x: 1, y: 2)}
     cm["b"] = Coord(x: 7, y: 8)
     let c = cm["b"] ?? Coord(x: 0, y: 0)
     assert(c.x == 7 && c.y == 8, "Map<string, Struct>")
-
     // Set<int>, Set<float>, and Set<string> for-in with continue
     let s1: Set<int> = Set()
     s1.add(1)
@@ -45,12 +41,10 @@ fn main() {
     assert(s1.union(s2).len == 4, "Set<int> union")
     assert(s1.intersection(s2).len == 2, "Set<int> intersection")
     assert(s1.difference(s2).len == 1, "Set<int> difference")
-
     let ss: Set<string> = Set()
     ss.add("alpha")
     ss.add("beta")
     assert(ss.has("alpha") && !ss.has("gamma"), "Set<string> alongside Set<int>")
-
     let sf: Set<float> = Set()
     assert(sf.add(1.5) && sf.add(2.25) && !sf.add(1.5), "Set<float> add")
     assert(sf.has(1.5) && sf.has(2.25) && !sf.has(1.0), "Set<float> has")
@@ -60,12 +54,10 @@ fn main() {
         fsum = fsum + v
     }
     assert(fsum == 2.25, "Set<float> iteration")
-
     // List<float>.contains and indexOf
     let fl = [1.5, 2.5, 3.5]
     assert(fl.contains(2.5) && !fl.contains(4.5), "List<float>.contains")
     assert(fl.indexOf(2.5) == 1 && fl.indexOf(9.0) == -1, "List<float>.indexOf")
-
     // Map<float, string> and Map<float, float>
     let fm: Map<float, string> = {1.1: "a", 1.9: "b"}
     assert(fm.len == 2, "Map<float, string> distinct keys")
@@ -82,7 +74,6 @@ fn main() {
     })
     assert(ksum == 3.0 && fm.keys().len == 2, "Map<float, string> keys and forEach")
     assert((fm.remove(1.1) ?? "") == "a2" && fm.remove(9.9) == null && !fm.has(1.1) && fm.len == 1, "Map<float, string> remove")
-
     let ffm: Map<float, float> = {0.0: 10.5, 2.5: 20.5}
     assert((ffm[-0.0] ?? -1.0) == 10.5 && (ffm[2.5] ?? -1.0) == 20.5, "Map<float, float> -0.0 and boxed float values")
 }

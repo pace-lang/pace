@@ -1,6 +1,9 @@
 type UserId = int
+
 type JsonMap = Map<string, Any>
+
 type StringMap<V> = Map<string, V>
+
 type Formatter<T> = (T) -> string
 
 fn applyFormatter(id: UserId, fmt: Formatter<UserId>) -> string {

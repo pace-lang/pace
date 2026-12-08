@@ -16,11 +16,9 @@ fn main() {
         assertTrue(path.isAbsolute("/tmp/foo"), "isAbsolute unix")
         assertFalse(path.isAbsolute("rel/foo"), "isAbsolute relative")
     })
-
     test("std.url parse, query, encode/decode, toString", () => {
         assertEq(url.urlEncode("hello world!"), "hello+world%21", "urlEncode")
         assertEq(url.urlDecode("hello+world%21"), "hello world!", "urlDecode")
-
         let parsedRes = Url.parse("https://api.pace.dev:8443/v1/items?q=hello+pace&page=2#top")
         assertOk(parsedRes, "Url.parse")
         let u = parsedRes!
@@ -33,7 +31,6 @@ fn main() {
         assertEq(u.fragment ?? "", "top", "fragment")
         assertTrue(u.toString().startsWith("https://api.pace.dev:8443/v1/items?"), "toString")
     })
-
     test("std.cli parseArgs", () => {
         let argv = ["build", "--release", "--out=dist/app", "-vf", "--", "--literal"]
         let parsed = cli.parseArgs(argv)
@@ -44,13 +41,11 @@ fn main() {
         assertEq(parsed.positional(0) ?? "", "build", "positional 0")
         assertEq(parsed.positional(1) ?? "", "--literal", "positional after --")
     })
-
     test("std.log Logger", () => {
         let logger = log.Logger("test", log.LEVEL_SILENT, false)
         logger.info("suppressed")
         logger.warn("suppressed")
         assertEq(logger.name, "test", "logger name")
     })
-
     finishTests()
 }

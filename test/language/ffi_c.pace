@@ -11,7 +11,8 @@ extern fn getenv(name: string) -> string
 
 extern fn atexit(func: () -> Unit) -> int
 
-fn onExitHook() {}
+fn onExitHook() {
+}
 
 fn main() {
     assert(cos(0.0) == 1.0)
@@ -21,5 +22,6 @@ fn main() {
     let missing = getenv("PACE_NONEXISTENT_FFI_ENV_VAR_12345")
     assert(missing == "")
     assert(atexit(onExitHook) == 0)
-    assert(atexit(() => {}) == 0)
+    assert(atexit(() => {
+    }) == 0)
 }

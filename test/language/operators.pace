@@ -6,9 +6,9 @@ fn bumpGlobal(val: bool) -> bool {
 }
 
 class Tracker {
-    count: int
+    var count: int
 
-    init() {
+    fn init() {
         self.count = 0
     }
 }
@@ -26,41 +26,34 @@ fn main() {
     assert(20 % 3 == 2, "modulo")
     let intMin = -9223372036854775807 - 1
     let negOne = -1
-    assert((intMin % negOne) == 0, "INT64_MIN % -1 does not trap or UB")
-
+    assert(intMin % negOne == 0, "INT64_MIN % -1 does not trap or UB")
     // Float arithmetic
     let f = 1.5 + 2.5 * 2.0
-    assert((f > 6.4) && (f < 6.6), "float precedence")
-    assert((7.5 / 2.5 > 2.9) && (7.5 / 2.5 < 3.1), "float division")
+    assert(f > 6.4 && f < 6.6, "float precedence")
+    assert(7.5 / 2.5 > 2.9 && 7.5 / 2.5 < 3.1, "float division")
     let fmodRes = 7.5 % 2.0
-    assert((fmodRes > 1.4) && (fmodRes < 1.6), "float modulo")
-
+    assert(fmodRes > 1.4 && fmodRes < 1.6, "float modulo")
     // Comparisons
     assert(5 > 3 && 3 >= 3, "gt and gte")
     assert(2 < 4 && 4 <= 4, "lt and lte")
     assert(5 != 6 && 5 == 5, "eq and neq")
-
     // Logical short-circuiting
     let t = Tracker()
     let a = false && bumpAndReturn(t, true)
     assert(!a, "false && ... is false")
     assert(t.count == 0, "&& short-circuited RHS")
-
     let b = true || bumpAndReturn(t, false)
     assert(b, "true || ... is true")
     assert(t.count == 0, "|| short-circuited RHS")
-
     let c = true && bumpAndReturn(t, true)
     assert(c, "true && true is true")
     assert(t.count == 1, "&& evaluated RHS when LHS is true")
-
     // Global var read & write with short-circuiting
     globalHits = 0
     let g1 = false && bumpGlobal(true)
     assert(!g1 && globalHits == 0, "global && short-circuit")
     let g2 = true && bumpGlobal(true)
     assert(g2 && globalHits == 1, "global && evaluated")
-
     // Compound assignment operators
     var n = 10
     n += 5
@@ -73,20 +66,16 @@ fn main() {
     assert(n == 6, "/= int")
     n %= 4
     assert(n == 2, "%= int")
-
     var f = 1.5
     f += 2.5
     f *= 2.0
     assert(f > 7.9 && f < 8.1, "+= and *= float")
-
     var t2 = Tracker()
     t2.count += 10
     assert(t2.count == 10, "+= class field")
-
     var nums = [1, 2, 3]
     nums[1] += 8
     assert(nums[1] == 10, "+= list index")
-
     // Zero-alloc range loops (.. and ..=)
     var sum = 0
     for i in 0..5 {
@@ -96,7 +85,6 @@ fn main() {
         sum += i
     }
     assert(sum == 8, "for i in 0..5 with continue")
-
     var prod = 1
     for i in 1..=4 {
         prod *= i

@@ -12,7 +12,6 @@ fn checkCalendarAndIso() -> Result<Unit, string> {
     assertEq<string>(epoch0.toDateString(), "1970-01-01")
     assertEq<string>(epoch0.toTimeString(), "00:00:00")
     assertEq<string>(epoch0.toIsoString(), "1970-01-01T00:00:00.000Z")
-
     let leap = DateTime.utc(2024, 2, 29, 14, 30, 45, 123)?
     assertEq<string>(leap.toIsoString(), "2024-02-29T14:30:45.123Z")
     let nextDay = leap.add(Duration.fromHours(12))
@@ -21,7 +20,6 @@ fn checkCalendarAndIso() -> Result<Unit, string> {
     assertEq<int>(nextDay.hour, 2)
     let delta = nextDay.diff(leap)
     assertEq<int>(delta.inHours(), 12)
-
     let parsedZ = DateTime.parseIso("2026-12-04T10:15:30.45Z")?
     assertEq<int>(parsedZ.year, 2026)
     assertEq<int>(parsedZ.month, 12)
@@ -30,14 +28,11 @@ fn checkCalendarAndIso() -> Result<Unit, string> {
     assertEq<int>(parsedZ.minute, 15)
     assertEq<int>(parsedZ.second, 30)
     assertEq<int>(parsedZ.millisecond, 450)
-
     let parsedOffset = DateTime.parseIso("2026-12-04T15:45:30+05:30")?
     assertEq<int>(parsedOffset.hour, 10)
     assertEq<int>(parsedOffset.minute, 15)
-
     let parsedDateOnly = DateTime.parseIso("2025-07-04")?
     assertEq<string>(parsedDateOnly.toIsoString(), "2025-07-04T00:00:00.000Z")
-
     let localDt = DateTime.local(2026, 6, 15, 12, 0, 0, 0)?
     assertFalse(localDt.isUtc)
     let utcConverted = localDt.toUtc()

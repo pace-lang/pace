@@ -11,9 +11,7 @@ class NotePayload extends JsonSerializable {
 
     @override
     fn toJson() -> Any {
-        let m: Map<string, JsonValue> = {
-            "title": json.stringVal(self.title)
-        }
+        let m: Map<string, JsonValue> = {"title": json.stringVal(self.title)}
         return json.objectVal(m)
     }
 }
@@ -38,21 +36,17 @@ async fn exerciseRoundtrip() -> Future<Result<Unit, string>> {
         out["title"] = json.stringVal(title)
         return HttpServerResponse.json(201, json.objectVal(out))
     })
-
     let srv = HttpServer.bind("127.0.0.1", 0, router)?
     let port = srv.localPort()?
     let _f = runServer(srv)
-
     let r1 = Http.get("http://127.0.0.1:${port}/ping")?
     assertEq(r1.status, 200)
     let j1 = json.parse(r1.body)?
     assert(j1.get("pong")?.asBool() ?? false, "pong true")
-
     let r2 = Http.postJson("http://127.0.0.1:${port}/echo", NotePayload(title: "hello"))?
     assertEq(r2.status, 201)
     let j2 = json.parse(r2.body)?
     assertEq(j2.get("title")?.asString() ?? "", "hello")
-
     srv.close()
     return ok()
 }
@@ -62,6 +56,5 @@ async fn main() -> Future<Unit> {
     test("http_json_client roundtrip", () => {
         assertOk(res)
     })
-
     finishTests()
 }

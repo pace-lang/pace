@@ -8,13 +8,10 @@ fn shadowNames(List: int, Map: int) -> int {
 fn main() {
     var x = 10
     x = 20
-    
     var y = 100
     y = 200
-    
     println(x)
     println(y)
-
     assert(TOP_CONST == 42, "top-level const")
     assert(shadowNames(10, 20) == 33, "local/param named List/Map/Set")
 }

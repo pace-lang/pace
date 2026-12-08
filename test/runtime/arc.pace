@@ -1,7 +1,7 @@
 class Box {
-    val: int,
+    var val: int
 
-    init(val: int) {
+    fn init(val: int) {
         self.val = val
     }
 }
@@ -12,16 +12,17 @@ fn createBox() -> Box {
 }
 
 class Point {
-    x: int
-    y: int
-    init(x: int, y: int) {
+    var x: int
+    var y: int
+
+    fn init(x: int, y: int) {
         self.x = x
         self.y = y
     }
 }
 
 class Holder {
-    pt: Point
+    var pt: Point
 }
 
 fn makePoint(flag: bool) -> Point {
@@ -43,7 +44,7 @@ fn makeHolder() -> Holder {
 }
 
 class ListHolder {
-    items: List<int>
+    var items: List<int>
 }
 
 fn getItemsLen(lh: ListHolder) -> int {
@@ -57,18 +58,23 @@ fn useBox(b2: Box) {
 var globalTrackCount = 0
 
 class GlobalItem {
-    val: int
-    init(val: int) {
+    var val: int
+
+    fn init(val: int) {
         self.val = val
     }
+
     fn deinit() {
         globalTrackCount = globalTrackCount + 1
     }
 }
 
 let globalCfgBox = Box(77)
+
 let globalNumbers: List<int> = [10, 20, 30]
+
 let globalClosureFn = () -> int => 99
+
 var globalItem = GlobalItem(1)
 
 fn readGlobalTwice() -> int {
@@ -89,18 +95,14 @@ fn main() {
     useBox(myBox)
     let myBoxCopy = myBox
     println(myBoxCopy.val)
-
     let p1 = makePoint(false)
     let p2 = makePoint(true)
     assert(p1.x == 10 && p1.y == 20, "reassigned trivial class escape false branch")
     assert(p2.x == 30 && p2.y == 40, "reassigned trivial class escape true branch")
-
     let localPt = Point(3, 4)
     assert(readWithCopy(localPt) == 7, "callee Retain/Release on passed trivial class")
-
     let h = makeHolder()
     assert(h.pt.x == 7 && h.pt.y == 8, "trivial class escaping through wrapper constructor")
-
     // List<Class> indexing, for-in iteration, get, first/last, and higher-order callbacks
     let boxes = [Box(10), Box(20), Box(30)]
     var sum = 0
@@ -115,14 +117,12 @@ fn main() {
         hoSum = hoSum + b.val
     })
     assert(hoSum == 60, "forEach over List<Class>")
-
     // Non-Class RC field reads (List<int> field read without UAF)
     let rawItems = [10, 20, 30]
     let lh = ListHolder(items: rawItems)
     assert(getItemsLen(lh) == 3, "first read of List field")
     assert(getItemsLen(lh) == 3, "second read of List field")
     assert(lh.items[0] == 10, "List field index still valid")
-
     // Map<string, Class> getOrDefault and forEach
     let boxMap: Map<string, Box> = {"a": Box(11), "b": Box(22)}
     let gotA = boxMap.getOrDefault("a", Box(99))
@@ -134,7 +134,6 @@ fn main() {
     })
     assert(mapSum == 33, "Map.forEach with Class values")
     assert(boxMap.getOrDefault("a", Box(0)).val == 11, "Map entry preserved after forEach")
-
     // Module-level RC globals survive pace_init() and multiple GlobalRead / GlobalWrite
     assert(globalCfgBox.val == 77, "global class survives pace_init")
     assert(globalNumbers.len == 3 && globalNumbers[2] == 30, "global list survives pace_init")

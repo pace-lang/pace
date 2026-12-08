@@ -15,6 +15,7 @@ fn writeTextFile(path: string, contents: string) -> Result<Unit, string> {
 }
 
 class File {
+
     static fn exists(path: string) -> bool {
         return pace_file_exists(path)
     }
@@ -135,6 +136,7 @@ class FileHandle {
 }
 
 class Directory {
+
     static fn exists(path: string) -> bool {
         return pace_dir_exists(path)
     }
@@ -157,6 +159,7 @@ class Directory {
 }
 
 class Path {
+
     static fn join(a: string, b: string) -> string {
         return pace_path_join(a, b)
     }
@@ -173,4 +176,3 @@ class Path {
         return pace_path_ext(path)
     }
 }
-

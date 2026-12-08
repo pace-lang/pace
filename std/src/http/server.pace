@@ -1,7 +1,7 @@
+import std.http.types
 import std.io
 import std.net
 import std.ws
-import std.http.types
 
 class _HttpRoute {
     var method: string

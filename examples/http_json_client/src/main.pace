@@ -16,22 +16,18 @@ class CreateNoteRequest extends JsonSerializable {
 
     @override
     fn toJson() -> Any {
-        let m: Map<string, JsonValue> = {
-            "title": json.stringVal(self.title),
-            "body": json.stringVal(self.body)
-        }
+        let m: Map<string, JsonValue> = {"title": json.stringVal(self.title), "body": json.stringVal(self.body)}
         return json.objectVal(m)
     }
 }
 
 fn defaultHeaders(token: string) -> ApiHeaders {
-    return {
-        "Accept": "application/json",
-        "Authorization": "Bearer ${token}"
-    }
+    return {"Accept": "application/json", "Authorization": "Bearer ${token}"}
 }
 
-fn formatUrl(baseUrl: string, path: string) -> string => "${baseUrl}${path}"
+fn formatUrl(baseUrl: string, path: string) -> string {
+    return "${baseUrl}${path}"
+}
 
 async fn serveMockApi(server: HttpServer) -> Future<Result<Unit, string>> {
     return server.serveN(4)
@@ -81,7 +77,6 @@ async fn runClientFlow() -> Future<Result<Unit, string>> {
     let token = env.get("API_TOKEN") ?? "demo-token"
     let headers = defaultHeaders(token)
     let envBase = env.get("API_BASE_URL")
-
     var baseUrl = envBase ?? ""
     var serverOpt: HttpServer? = null
     if baseUrl == "" {
@@ -91,26 +86,21 @@ async fn runClientFlow() -> Future<Result<Unit, string>> {
         serverOpt = srv
         let _srvFut = serveMockApi(srv)
     }
-
     // 1. GET /health
     let healthRes = Http.get(formatUrl(baseUrl, "/health"), headers)?
     let healthJson = json.parse(healthRes.body)?
     println("GET /health -> ${healthRes.status}: ${healthJson.get("status")?.asString() ?? "unknown"}")
-
     // 2. POST /notes using JsonSerializable
     let createReq = CreateNoteRequest(title: "Pace v0.7", body: "Http & JSON client")
     let postRes = Http.postJson(formatUrl(baseUrl, "/notes"), createReq, headers)?
     let postJson = json.parse(postRes.body)?
     println("POST /notes -> ${postRes.status}: title=${postJson.get("title")?.asString() ?? ""}")
-
     // 3. PUT /notes/1
     let putRes = Http.putJson(formatUrl(baseUrl, "/notes/1"), {"title": "Pace v0.7 Updated"}, headers)?
     println("PUT /notes/1 -> ${putRes.status}: ${putRes.body}")
-
     // 4. DELETE /notes/1
     let delRes = Http.delete(formatUrl(baseUrl, "/notes/1"), headers)?
     println("DELETE /notes/1 -> ${delRes.status}: ${delRes.body}")
-
     if serverOpt != null {
         serverOpt.close()
     }

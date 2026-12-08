@@ -1,12 +1,12 @@
 struct Pair<A, B> {
-    first: A
-    second: B
+    var first: A
+    var second: B
 }
 
 class Wrapper<T> {
-    value: T
+    var value: T
 
-    init(value: T) {
+    fn init(value: T) {
         self.value = value
     }
 
@@ -27,11 +27,12 @@ fn swapPair<A, B>(p: Pair<A, B>) -> Pair<B, A> {
 }
 
 trait Printable {
-    fn label() -> string
+    fn label() -> string {
+    }
 }
 
 struct ValStruct<T> {
-    v: T
+    var v: T
 
     fn get() -> T {
         return self.v
@@ -39,12 +40,12 @@ struct ValStruct<T> {
 }
 
 class BaseEntity {
-    id: int
+    var id: int
 }
 
 class TaggedNode<T> extends BaseEntity with Printable {
-    val: T
-    next: TaggedNode<T>?
+    var val: T
+    var next: TaggedNode<T>?
 
     fn label() -> string {
         return "node"
@@ -58,24 +59,18 @@ fn readLabel<T: Printable>(item: T) -> string {
 fn main() {
     let p = Pair<int, string>(first: 42, second: "pace")
     assert(p.first == 42 && p.second == "pace", "multi-type-param struct")
-
     let swapped = swapPair<int, string>(p)
     assert(swapped.first == "pace" && swapped.second == 42, "generic swapPair")
-
     let w = Wrapper<string>("hello")
     assert(w.get() == "hello", "generic class wrapper")
-
     let a = firstOrNull<int>([10, 20])
     let b = firstOrNull<string>([])
     assert((a ?? -1) == 10, "firstOrNull present")
     assert((b ?? "none") == "none", "firstOrNull empty")
-
     let vs = ValStruct<int>(v: 77)
     assert(vs.get() == 77, "generic struct method")
-
     let wm = Wrapper<Map<string, int>>({"k": 5})
     assert(wm.get()["k"] == 5, "generic with Map<string, int> C identifier")
-
     let n2 = TaggedNode<int>(id: 2, val: 20, next: null)
     let n1 = TaggedNode<int>(id: 1, val: 10, next: n2)
     assert(n1.id == 1 && n1.val == 10, "generic class extends BaseEntity")

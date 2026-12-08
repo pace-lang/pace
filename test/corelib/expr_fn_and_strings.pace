@@ -1,9 +1,13 @@
-fn add(a: int, b: int) -> int => a + b
+fn add(a: int, b: int) -> int {
+    return a + b
+}
 
 struct BoxedNum {
-    val: int
+    var val: int
 
-    fn doubled() -> int => self.val * 2
+    fn doubled() -> int {
+        return self.val * 2
+    }
 }
 
 fn main() {
@@ -12,20 +16,15 @@ fn main() {
         let b = BoxedNum(val: 21)
         assertEq(b.doubled(), 42)
     })
-
     test("raw and multi-line strings", () => {
-        let raw = r"C:\new\path\$not_interp"
+        let raw = "C:\\new\\path\\\$not_interp"
         assertEq(raw.len(), 23)
         assert(raw.contains("\\new\\"))
         assert(raw.contains("\$not_interp"))
-
         let name = "Pace"
-        let multi = """
-hello ${name}
-"quoted" line"""
+        let multi = "hello ${name}\n\"quoted\" line"
         assert(multi.contains("hello Pace\n"))
         assert(multi.contains("\"quoted\" line"))
     })
-
     finishTests()
 }

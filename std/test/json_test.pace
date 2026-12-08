@@ -12,10 +12,7 @@ class PointDto extends JsonSerializable {
 
     @override
     fn toJson() -> Any {
-        let m: Map<string, JsonValue> = {
-            "x": JsonValue.intVal(self.x),
-            "y": JsonValue.intVal(self.y)
-        }
+        let m: Map<string, JsonValue> = {"x": JsonValue.intVal(self.x), "y": JsonValue.intVal(self.y)}
         return JsonValue.objectVal(m)
     }
 }
@@ -31,19 +28,16 @@ fn main() {
         let items = root.get("items")?.asArray() ?? emptyItems
         assertEq(items.len, 3)
         assertEq(items[2].asString() ?? "", "three")
-
         let raw = json.encode({"a": 1, "b": 2})
         assert(raw.contains("\"a\":1"), "encode map")
         let pretty = json.encodePretty({"a": 1})
         assert(pretty.contains("\n"), "encodePretty has newline")
     })
-
     test("std.json JsonSerializable toJson hook", () => {
         let dto = PointDto(x: 10, y: 20)
         let encoded = json.encode(dto)
         assert(encoded.contains("\"x\":10"), "dto x")
         assert(encoded.contains("\"y\":20"), "dto y")
     })
-
     finishTests()
 }

@@ -10,10 +10,8 @@ fn main() {
     assert(moduleCounter == 10, "imported top-level var")
     assert(h.moduleCounter == 10, "aliased top-level var")
     assertEq<int>(doubleVal(7), 14)
-
     let cfg = Config(port: 8080)
     assert(cfg.port == 8080, "imported struct")
-
     let cfg2: h.Config = h.Config(port: 9090)
     assert(cfg2.port == 9090, "alias.Type annotation on let")
     let optCfg: h.Config? = cfg2
