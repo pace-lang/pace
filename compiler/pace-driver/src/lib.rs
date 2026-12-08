@@ -1046,7 +1046,7 @@ fn write_preparse_cache_deps(
 ) {
     let mut paths: Vec<String> = source_map
         .iter_files()
-        .filter_map(|(_, p)| Path::new(p).is_file().then(|| p.to_string()))
+        .filter(|&(_, p)| Path::new(p).is_file()).map(|(_, p)| p.to_string())
         .collect();
     paths.sort();
     paths.dedup();
@@ -1680,7 +1680,7 @@ mod tests {
 
         for file in files {
             let src = fs::read_to_string(&file).unwrap();
-            let expected: Vec<String> = src
+            let expected_errors: Vec<String> = src
                 .lines()
                 .filter_map(|line| {
                     line.trim()
@@ -1688,9 +1688,17 @@ mod tests {
                         .map(|s| s.trim().to_string())
                 })
                 .collect();
+            let expected_warnings: Vec<String> = src
+                .lines()
+                .filter_map(|line| {
+                    line.trim()
+                        .strip_prefix("// expect-warning:")
+                        .map(|s| s.trim().to_string())
+                })
+                .collect();
             assert!(
-                !expected.is_empty(),
-                "Negative test {} must declare at least one `// expect-error:` comment",
+                !expected_errors.is_empty() || !expected_warnings.is_empty(),
+                "Negative test {} must declare at least one `// expect-error:` or `// expect-warning:` comment",
                 file.display()
             );
 
@@ -1735,16 +1743,18 @@ mod tests {
                 }
             }
 
-            assert!(
-                failed,
-                "Negative test {} unexpectedly succeeded; diagnostics={:?}",
-                file.display(),
-                rendered
-            );
-            let joined = rendered.join("\n");
-            for exp in expected {
+            if !expected_errors.is_empty() {
                 assert!(
-                    joined.contains(&exp),
+                    failed,
+                    "Negative test {} unexpectedly succeeded; diagnostics={:?}",
+                    file.display(),
+                    rendered
+                );
+            }
+            let joined = rendered.join("\n");
+            for exp in expected_errors.iter().chain(expected_warnings.iter()) {
+                assert!(
+                    joined.contains(exp.as_str()),
                     "Negative test {} missing expected error '{}'. Actual diagnostics:\n{}",
                     file.display(),
                     exp,

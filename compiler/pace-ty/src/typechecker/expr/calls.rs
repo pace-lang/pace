@@ -358,10 +358,10 @@ impl TypeChecker {
                             params.len()
                         ));
                     }
-                    if !self.is_assignable(&params[0], &elem_ty) {
+                    if !self.is_assignable(&params[0], elem_ty) {
                         return Err(format!(
                             "Set.map() callback parameter type mismatch: expected {}, found {}",
-                            self.display_ty(&elem_ty),
+                            self.display_ty(elem_ty),
                             self.display_ty(&params[0])
                         ));
                     }
@@ -419,11 +419,11 @@ impl TypeChecker {
                             params.len()
                         ));
                     }
-                    if !self.is_assignable(&params[0], &k_ty) || !self.is_assignable(&params[1], &v_ty) {
+                    if !self.is_assignable(&params[0], k_ty) || !self.is_assignable(&params[1], v_ty) {
                         return Err(format!(
                             "Map.mapValues() callback parameter type mismatch: expected ({}, {}), found ({}, {})",
-                            self.display_ty(&k_ty),
-                            self.display_ty(&v_ty),
+                            self.display_ty(k_ty),
+                            self.display_ty(v_ty),
                             self.display_ty(&params[0]),
                             self.display_ty(&params[1])
                         ));
@@ -457,11 +457,11 @@ impl TypeChecker {
                             params.len()
                         ));
                     }
-                    if !self.is_assignable(&params[0], &k_ty) || !self.is_assignable(&params[1], &v_ty) {
+                    if !self.is_assignable(&params[0], k_ty) || !self.is_assignable(&params[1], v_ty) {
                         return Err(format!(
                             "Map.mapKeys() callback parameter type mismatch: expected ({}, {}), found ({}, {})",
-                            self.display_ty(&k_ty),
-                            self.display_ty(&v_ty),
+                            self.display_ty(k_ty),
+                            self.display_ty(v_ty),
                             self.display_ty(&params[0]),
                             self.display_ty(&params[1])
                         ));

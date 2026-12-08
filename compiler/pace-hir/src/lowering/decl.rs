@@ -207,7 +207,7 @@ impl LoweringContext {
                                 },
                                 None,
                             )),
-                            member: field_name.clone(),
+                            member: *field_name,
                             span: field_name.span,
                         };
                         let stmt = ast::Stmt::ExprStmt(
@@ -227,7 +227,7 @@ impl LoweringContext {
                     let mut has_init = false;
                     for method in &mut methods {
                         if let ast::Decl::Function {
-                            name: m_name, body, is_async: _, ..
+                            name: m_name, body, ..
                         } = method
                             && m_name.name == "init"
                         {
@@ -287,7 +287,7 @@ impl LoweringContext {
                                     name: pace_span::intern("self"),
                                     span: m_name.span,
                                 },
-                                ast::Type::Named(name.clone()),
+                                ast::Type::Named(name),
                             ));
                             new_defaults.push(None);
                         }
@@ -423,7 +423,7 @@ impl LoweringContext {
                                 },
                                 None,
                             )),
-                            member: field_name.clone(),
+                            member: *field_name,
                             span: field_name.span,
                         };
                         let stmt = ast::Stmt::ExprStmt(
@@ -513,7 +513,7 @@ impl LoweringContext {
                                     name: pace_span::intern("self"),
                                     span: m_name.span,
                                 },
-                                ast::Type::Named(name.clone()),
+                                ast::Type::Named(name),
                             ));
                             new_defaults.push(None);
                         }
@@ -618,7 +618,7 @@ impl LoweringContext {
                                 },
                                 None,
                             )),
-                            member: field_name.clone(),
+                            member: *field_name,
                             span: field_name.span,
                         };
                         let stmt = ast::Stmt::ExprStmt(
@@ -686,7 +686,6 @@ impl LoweringContext {
                         is_static,
                         annotations,
                         is_private: is_method_private,
-                        is_async: _,
                         ..
                     } = method
                     {
@@ -698,7 +697,7 @@ impl LoweringContext {
                                     name: pace_span::intern("self"),
                                     span: m_name.span,
                                 },
-                                ast::Type::Named(name.clone()),
+                                ast::Type::Named(name),
                             ));
                             new_defaults.push(None);
                         }
@@ -806,7 +805,7 @@ impl LoweringContext {
                                     name: pace_span::intern("self"),
                                     span: m_name.span,
                                 },
-                                ast::Type::Named(name.clone()),
+                                ast::Type::Named(name),
                             ));
                             new_defaults.push(None);
                         }

@@ -14,8 +14,11 @@ target/
 
 # Ignore all markdown files in the repository
 *.md
-# But explicitly allow README.md and benchmark results
+# But explicitly allow README.md, CHANGELOG.md, and benchmark results
 !README.md
+!**/README.md
+!CHANGELOG.md
+!**/CHANGELOG.md
 !benchmarks/BENCHMARK_RESULTS.md
 
 # Ignore IDE configs
@@ -30,6 +33,13 @@ editors/vscode/out/
 # Local examples and test projects
 build/
 test_output_dir/
+/.pace/
+**/.pace/
+.env
+.env.*
+!.env.example
+.DS_Store
+*.exe
 
 # Benchmark build artifacts
 benchmarks/**/build/

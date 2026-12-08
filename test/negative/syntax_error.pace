@@ -1,0 +1,4 @@
+// expect-error: Expected
+fn main() {
+    let x = 1 +
+}

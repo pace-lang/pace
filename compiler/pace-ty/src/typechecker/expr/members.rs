@@ -62,7 +62,7 @@ impl TypeChecker {
             }
             other => {
                 let msg = format!("Cannot index into type '{}'", self.display_ty(&other));
-                return Err(self.report_err(msg, span, ErrorCode::TypeMismatch));
+                Err(self.report_err(msg, span, ErrorCode::TypeMismatch))
             }
         }
     }

@@ -216,14 +216,13 @@ impl LicmOptimizer {
                                     mutated_colls.insert(*a);
                                 }
                             }
-                            Rvalue::BuiltinCall(name, args) => {
-                                if !Self::is_readonly_len_builtin(name) {
+                            Rvalue::BuiltinCall(name, args)
+                                if !Self::is_readonly_len_builtin(name) => {
                                     has_call_or_field_write = true;
                                     for a in args {
                                         mutated_colls.insert(*a);
                                     }
                                 }
-                            }
                             _ => {}
                         }
                     }

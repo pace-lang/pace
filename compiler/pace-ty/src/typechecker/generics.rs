@@ -150,7 +150,7 @@ impl TypeChecker {
             }),
         );
 
-        let short_template_name = template_name.split('_').next_back().unwrap_or(&template_name).to_string();
+        let short_template_name = template_name.split('_').next_back().unwrap_or(template_name).to_string();
         mapping.insert(
             pace_span::intern(&short_template_name),
             pace_ast::Type::Named(pace_ast::Ident {

@@ -205,8 +205,8 @@ pub(crate) fn analyze_uri_context(
 
     let mut dependencies = std::collections::HashMap::new();
     let mut workspace_root = None;
-    if let Some(manifest_path) = pace_pkg::find_manifest(&file_path) {
-        if let Some(root) = manifest_path.parent() {
+    if let Some(manifest_path) = pace_pkg::find_manifest(&file_path)
+        && let Some(root) = manifest_path.parent() {
             workspace_root = Some(root.to_path_buf());
             if let Ok(toml) = pace_pkg::parse_manifest(&manifest_path) {
                 dependencies.insert(toml.package.name.clone(), root.to_path_buf());
@@ -253,7 +253,6 @@ pub(crate) fn analyze_uri_context(
                 }
             }
         }
-    }
 
     let ctx = pace_driver::analyze_file_in_context(
         &file_path,

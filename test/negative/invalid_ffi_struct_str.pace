@@ -1,0 +1,8 @@
+// expect-error: [E008]
+struct Named {
+    name: string
+}
+
+extern fn bad_struct_str(n: Named)
+
+fn main() {}

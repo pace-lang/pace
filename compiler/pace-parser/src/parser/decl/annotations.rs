@@ -44,7 +44,7 @@ impl<'a> Parser<'a> {
                         if self.check(&TokenKind::Colon) {
                             self.advance();
                             Some(Ident {
-                                name: pace_span::intern(&lbl),
+                                name: pace_span::intern(lbl),
                                 span: lbl_span,
                             })
                         } else {

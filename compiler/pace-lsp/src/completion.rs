@@ -41,7 +41,7 @@ impl Backend {
                         }
                         if prev_offset > 0
                             && let Some(id) =
-                                find_node::find_ident_at_offset(&hir, file_id, prev_offset - 1)
+                                find_node::find_ident_at_offset(hir, file_id, prev_offset - 1)
                             && let Some(ty) = tc.local_types.get(&id)
                         {
                             let mut add_fields = |fields: &Vec<pace_ty::ResolvedField>| {
@@ -97,11 +97,10 @@ impl Backend {
                                 }
                                 pace_ty::Ty::Class(cid) | pace_ty::Ty::Actor(cid) => {
                                     let is_actor = matches!(ty, pace_ty::Ty::Actor(_));
-                                    if let Some(fields) = tc.class_defs.get(cid) {
-                                        if !is_actor {
+                                    if let Some(fields) = tc.class_defs.get(cid)
+                                        && !is_actor {
                                             add_fields(fields);
                                         }
-                                    }
                                     if let Some(class_name) =
                                         tc.named_types.iter().find_map(|(k, &(vid, _))| {
                                             if vid == *cid { Some(k) } else { None }

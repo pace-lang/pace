@@ -254,7 +254,7 @@ impl LoweringContext {
                         cond: Box::new(cond),
                         body: Block {
                             statements: loop_stmts,
-                            span: span,
+                            span,
                         },
                         span,
                     };

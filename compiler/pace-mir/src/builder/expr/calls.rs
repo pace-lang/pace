@@ -258,8 +258,8 @@ impl<'a> MirBuilder<'a> {
                             is_static_method = true;
                             is_global = true;
                             global_name = possible_global;
-                        } else if let Some(&(nid, kind)) = self.named_types.get(&possible_global) {
-                            if kind == 0 || kind == 1 || kind == 3 {
+                        } else if let Some(&(nid, kind)) = self.named_types.get(&possible_global)
+                            && (kind == 0 || kind == 1 || kind == 3) {
                                 is_instantiation = true;
                                 inst_ty = Some(if kind == 0 {
                                     Ty::Struct(nid)
@@ -270,7 +270,6 @@ impl<'a> MirBuilder<'a> {
                                 });
                                 struct_name = possible_global;
                             }
-                        }
                     }
                     let mut ty_opt = self.global_env.get(id).cloned();
                     if ty_opt.is_none() {

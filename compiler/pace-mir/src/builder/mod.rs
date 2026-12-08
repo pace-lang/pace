@@ -70,9 +70,7 @@ pub(super) fn resolve_ast_type(
                             mono_name.push_str(
                                 &format!("_{:?}", arg_ty)
                                     .replace(' ', "")
-                                    .replace('(', "_")
-                                    .replace(')', "_")
-                                    .replace(':', "_"),
+                                    .replace(['(', ')', ':'], "_"),
                             );
                         }
                         named_types.get(&mono_name).map(|&(hir_id, kind)| match kind {

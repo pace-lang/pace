@@ -38,7 +38,7 @@ impl Backend {
 
                     if target_span.is_none() {
                         // Fallback to older lookup methods if not found in definition_info
-                        if let Some(id) = find_node::find_ident_at_offset(&hir, file_id, offset) {
+                        if let Some(id) = find_node::find_ident_at_offset(hir, file_id, offset) {
                             // 1. Check local bindings
                             for (decl_id, _, span) in &tc.declared_bindings {
                                 if *decl_id == id {

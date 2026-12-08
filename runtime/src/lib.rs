@@ -283,6 +283,7 @@ const fn make_ascii_bytes() -> [[u8; 2]; 128] {
 static ASCII_STR_BYTES: [[u8; 2]; 128] = make_ascii_bytes();
 
 const fn make_ascii_strings() -> [StaticPaceString; 128] {
+    #[allow(clippy::declare_interior_mutable_const)]
     const INIT: StaticPaceString = StaticPaceString {
         header: ArcHeader {
             ref_count: AtomicUsize::new(usize::MAX),
@@ -400,5 +401,45 @@ pub extern "C" fn pace_string_equals(a: *const PaceString, b: *const PaceString)
             (*a).length,
         );
         if res == 0 { 1 } else { 0 }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use core::sync::atomic::AtomicUsize;
+
+    static DEINIT_COUNT: AtomicUsize = AtomicUsize::new(0);
+
+    extern "C" fn test_deinit(_ptr: *mut c_void) {
+        DEINIT_COUNT.fetch_add(1, Ordering::SeqCst);
+    }
+
+    #[test]
+    fn test_arc_alloc_retain_release_and_deinit() {
+        let before = DEINIT_COUNT.load(Ordering::SeqCst);
+        let obj = pace_alloc(16, Some(test_deinit));
+        assert!(!obj.is_null());
+        pace_retain(obj);
+        pace_release(obj);
+        assert_eq!(DEINIT_COUNT.load(Ordering::SeqCst), before);
+        pace_release(obj);
+        assert_eq!(DEINIT_COUNT.load(Ordering::SeqCst), before + 1);
+    }
+
+    #[test]
+    fn test_string_new_and_binary_safe_equals() {
+        let s1 = pace_string_new(c"hello".as_ptr());
+        let s2 = pace_string_from_len(c"hello".as_ptr(), 5);
+        assert_eq!(pace_string_equals(s1, s2), 1);
+
+        let b1 = pace_string_from_len(b"a\0b".as_ptr() as *const c_char, 3);
+        let b2 = pace_string_from_len(b"a\0c".as_ptr() as *const c_char, 3);
+        assert_eq!(pace_string_equals(b1, b2), 0);
+
+        pace_release(s1 as *mut c_void);
+        pace_release(s2 as *mut c_void);
+        pace_release(b1 as *mut c_void);
+        pace_release(b2 as *mut c_void);
     }
 }

@@ -274,7 +274,7 @@ impl TypeChecker {
                         self.local_types.insert(*id, inst_ty.clone());
                         return Ok(inst_ty);
                     }
-                    return Err("List requires a type parameter, e.g. List<int>".to_string());
+                    Err("List requires a type parameter, e.g. List<int>".to_string())
                 } else if name == "Map" {
                     if let Some(args) = generic_args && args.len() == 2 {
                         let k = self.resolve_type(&args[0])?;
@@ -290,7 +290,7 @@ impl TypeChecker {
                         self.local_types.insert(*id, inst_ty.clone());
                         return Ok(inst_ty);
                     }
-                    return Err("Map requires two type parameters, e.g. Map<int, int>".to_string());
+                    Err("Map requires two type parameters, e.g. Map<int, int>".to_string())
                 } else if name == "Set" {
                     if let Some(args) = generic_args && args.len() == 1 {
                         let inner = self.resolve_type(&args[0])?;
@@ -305,12 +305,12 @@ impl TypeChecker {
                         self.local_types.insert(*id, inst_ty.clone());
                         return Ok(inst_ty);
                     }
-                    return Err("Set requires a type parameter, e.g. Set<int>".to_string());
+                    Err("Set requires a type parameter, e.g. Set<int>".to_string())
                 } else if name == "StringBuilder" {
                     let inst_ty = Ty::StringBuilder;
                     self.env_insert(*id, inst_ty.clone());
                     self.local_types.insert(*id, inst_ty.clone());
-                    return Ok(inst_ty);
+                    Ok(inst_ty)
                 } else {
                     let err_msg = format!("Cannot find value '{}' in this scope", name);
                     self.reporter.report(
@@ -696,7 +696,7 @@ impl TypeChecker {
                         } else if else_diverges {
                             then_ty
                         } else {
-                            self.unify_types(&then_ty, &e_ty).unwrap_or_else(|| {
+                            self.unify_types(&then_ty, &e_ty).unwrap_or({
                                 if matches!(&self.current_expected_ty, Some(Ty::Any)) {
                                     Ty::Any
                                 } else {
@@ -842,8 +842,8 @@ impl TypeChecker {
                     );
                     return Ok(target_ty); // Return target type to continue checking gracefully
                 }
-                if let Expr::Ident(id, _, _, _) = &**target {
-                    if matches!(target_ty, Ty::Optional(_)) {
+                if let Expr::Ident(id, _, _, _) = &**target
+                    && matches!(target_ty, Ty::Optional(_)) {
                         if !matches!(val_ty, Ty::Optional(_))
                             && !self.captured_vars.contains(id)
                         {
@@ -852,7 +852,6 @@ impl TypeChecker {
                             self.env_insert(*id, target_ty.clone());
                         }
                     }
-                }
                 Ok(target_ty)
             }
             Expr::CompoundAssign {
@@ -1288,13 +1287,12 @@ impl TypeChecker {
         span: pace_span::Span,
     ) -> Result<Ty, String> {
         self.check_expr(expr)?;
-        let target_ty = self.resolve_type(ty).map_err(|e| {
+        let target_ty = self.resolve_type(ty).inspect_err(|e| {
             self.reporter.report(
                 Diagnostic::error(e.clone())
                     .with_span(ty.span())
                     .with_code(ErrorCode::UndefinedType),
             );
-            e
         })?;
         self.resolved_type_casts.insert(span, target_ty.clone());
         Ok(target_ty)

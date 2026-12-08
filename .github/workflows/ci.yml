@@ -6,17 +6,60 @@ on:
       - main
       - dev
       - stable
-      - 'patches/*'
+      - "patches/*"
   pull_request:
     branches:
       - main
       - dev
       - stable
-      - 'patches/*'
+      - "patches/*"
 
 jobs:
   test:
-    name: Test and Check
+    name: Test (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: Check & Clippy
+        run: |
+          cargo check --workspace
+          cargo clippy --workspace --all-targets
+        working-directory: compiler
+
+      - name: Rust Unit Tests (Compiler & Runtime)
+        run: |
+          cargo test --manifest-path compiler/Cargo.toml --workspace
+          cargo test --manifest-path runtime/Cargo.toml
+
+      - name: Build Pace CLI
+        run: cargo build --bin pace
+        working-directory: compiler
+
+      - name: Run Pace Test Suites (root & std)
+        run: |
+          ./compiler/target/debug/pace test
+          (cd std && ../compiler/target/debug/pace check && ../compiler/target/debug/pace test)
+        shell: bash
+
+      - name: Verify Code Formatting & Examples
+        run: |
+          ./compiler/target/debug/pace fmt --check examples test std/src std/test
+          (cd examples/hello_world && ../../compiler/target/debug/pace run)
+          (cd examples/http_json_client && ../../compiler/target/debug/pace run)
+        shell: bash
+
+  asan-ubsan:
+    name: ASan + LSan + UBSan (Linux)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -24,22 +67,39 @@ jobs:
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
 
-      - name: Check
-        run: cargo check
+      - name: Build Pace CLI
+        run: cargo build --bin pace
         working-directory: compiler
 
-      - name: Test
-        run: cargo test
-        working-directory: compiler
+      - name: Run Runtime & Corelib Tests under ASan/UBSan
+        env:
+          CFLAGS: -fsanitize=address,undefined -fno-omit-frame-pointer -g
+          ASAN_OPTIONS: detect_leaks=1
+        run: |
+          ./compiler/target/debug/pace test test/runtime
+          ./compiler/target/debug/pace test test/corelib/collections_extended.pace
+          ./compiler/target/debug/pace test test/corelib/json.pace
+          ./compiler/target/debug/pace test test/corelib/http.pace
+
+  asan-ubsan:
+    name: ASan + LSan + UBSan (Linux)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
 
       - name: Build Pace CLI
         run: cargo build --bin pace
         working-directory: compiler
 
-      - name: Run Pace Test Suite
-        run: ./compiler/target/debug/pace test
-
-      - name: Verify Code Formatting
+      - name: Run Runtime & Corelib Tests under ASan/UBSan
+        env:
+          CFLAGS: -fsanitize=address,undefined -fno-omit-frame-pointer -g
+          ASAN_OPTIONS: detect_leaks=1
         run: |
-          ./compiler/target/debug/pace fmt examples/hello_world/src/main.pace --stdout > /dev/null
-          ./compiler/target/debug/pace fmt test/language/edge_cases.pace --stdout > /dev/null
+          ./compiler/target/debug/pace test test/runtime
+          ./compiler/target/debug/pace test test/corelib/collections_extended.pace
+          ./compiler/target/debug/pace test test/corelib/json.pace
+          ./compiler/target/debug/pace test test/corelib/http.pace

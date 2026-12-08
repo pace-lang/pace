@@ -452,7 +452,7 @@ mod tests {
 
         match &block.statements[2] {
             Statement::Assign(_, Rvalue::Constant(Constant::Bool(val))) => {
-                assert_eq!(*val, false);
+                assert!(!(*val));
             }
             _ => panic!("Expected folded constant bool!"),
         }

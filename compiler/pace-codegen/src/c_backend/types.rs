@@ -136,11 +136,10 @@ impl CGenerator {
         if let Some(opt_name) = Self::is_primitive_opt(ty) {
             return opt_name.to_string();
         }
-        if let Ty::Optional(inner) = ty {
-            if Self::is_boxed_collection_ty(inner) {
+        if let Ty::Optional(inner) = ty
+            && Self::is_boxed_collection_ty(inner) {
                 return format!("{}*", self.emit_c_type(inner));
             }
-        }
         match ty {
             Ty::Int | Ty::Bool => "long long".to_string(),
             Ty::Float => "double".to_string(),
@@ -173,11 +172,10 @@ impl CGenerator {
         if Self::is_primitive_opt(ty).is_some() {
             return "{0, 0}".to_string();
         }
-        if let Ty::Optional(inner) = ty {
-            if Self::is_boxed_collection_ty(inner) {
+        if let Ty::Optional(inner) = ty
+            && Self::is_boxed_collection_ty(inner) {
                 return "NULL".to_string();
             }
-        }
         match ty {
             Ty::Int | Ty::Bool | Ty::Float => "0".to_string(),
             Ty::String | Ty::Class(_) | Ty::Actor(_) | Ty::Function(_, _) | Ty::Closure(_, _) | Ty::List(_) | Ty::Map(_, _) | Ty::Set(_) | Ty::StringBuilder | Ty::Any => "NULL".to_string(),

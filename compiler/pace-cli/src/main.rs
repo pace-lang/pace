@@ -691,13 +691,11 @@ async fn execute_test(
         let test_dir = test_file.parent().unwrap_or(&current_dir);
         if let Some(manifest_path) = pace_pkg::find_manifest(test_dir)
             && let Some(manifest_root) = manifest_path.parent()
-        {
-            if !package_deps_cache.contains_key(manifest_root) {
+            && !package_deps_cache.contains_key(manifest_root) {
                 let d =
                     resolve_package_deps_for_root(manifest_root, true, true, lock_opts).await?;
                 package_deps_cache.insert(manifest_root.to_path_buf(), d);
             }
-        }
     }
 
     let concurrency = std::thread::available_parallelism()
@@ -1245,5 +1243,104 @@ mod tests {
             }
             _ => panic!("expected Run"),
         }
+    }
+
+    #[test]
+    fn test_cli_e2e_check_run_test_and_publish_dry_run() {
+        let bin_name = if cfg!(windows) { "pace.exe" } else { "pace" };
+        let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../Cargo.toml");
+        let bin = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../target/debug")
+            .join(bin_name);
+        if !bin.exists() {
+            let status = std::process::Command::new("cargo")
+                .args(["build", "--manifest-path"])
+                .arg(&manifest)
+                .args(["--bin", "pace"])
+                .status()
+                .unwrap();
+            assert!(status.success(), "cargo build --bin pace failed");
+        }
+        let base = std::env::temp_dir().join(format!(
+            "pace_cli_e2e_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos()
+        ));
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(base.join("src")).unwrap();
+        fs::create_dir_all(base.join("test")).unwrap();
+        fs::write(
+            base.join("pace.toml"),
+            "[package]\nname = \"e2e_demo\"\nversion = \"0.1.0\"\n\n[environment]\nsdk = \">=0.6.0\"\n",
+        )
+        .unwrap();
+        fs::write(base.join("pace.lock"), "[packages]\n").unwrap();
+        fs::write(
+            base.join("CHANGELOG.md"),
+            "# Changelog\n\n## [0.1.0]\n- Initial release\n",
+        )
+        .unwrap();
+        fs::write(base.join("README.md"), "# e2e_demo\n").unwrap();
+        fs::write(base.join("LICENSE"), "MIT\n").unwrap();
+        fs::write(
+            base.join("src/main.pace"),
+            "fn main() {\n    println(\"e2e-ok\")\n}\n",
+        )
+        .unwrap();
+        fs::write(
+            base.join("test/basic_test.pace"),
+            "fn main() {\n    test(\"basic\", () => {\n        assertEq(1 + 1, 2)\n    })\n    finishTests()\n}\n",
+        )
+        .unwrap();
+
+        let check_out = std::process::Command::new(&bin)
+            .arg("check")
+            .current_dir(&base)
+            .output()
+            .unwrap();
+        assert!(
+            check_out.status.success(),
+            "pace check failed: {}",
+            String::from_utf8_lossy(&check_out.stderr)
+        );
+
+        let run_out = std::process::Command::new(&bin)
+            .arg("run")
+            .current_dir(&base)
+            .output()
+            .unwrap();
+        assert!(
+            run_out.status.success(),
+            "pace run failed: {}",
+            String::from_utf8_lossy(&run_out.stderr)
+        );
+        assert!(String::from_utf8_lossy(&run_out.stdout).contains("e2e-ok"));
+
+        let test_out = std::process::Command::new(&bin)
+            .arg("test")
+            .current_dir(&base)
+            .output()
+            .unwrap();
+        assert!(
+            test_out.status.success(),
+            "pace test failed: {}",
+            String::from_utf8_lossy(&test_out.stderr)
+        );
+
+        let pub_out = std::process::Command::new(&bin)
+            .args(["publish", "--dry-run"])
+            .current_dir(&base)
+            .output()
+            .unwrap();
+        assert!(
+            pub_out.status.success(),
+            "pace publish --dry-run failed: {}",
+            String::from_utf8_lossy(&pub_out.stderr)
+        );
+
+        let _ = fs::remove_dir_all(&base);
     }
 }

@@ -97,7 +97,7 @@ impl CGenerator {
             for (local, _) in env_layout {
                 self.output.push_str(&format!("    _{} = __env_ptr->_{};\n", local.0, local.0));
             }
-            self.output.push_str("\n");
+            self.output.push('\n');
         }
 
         for (i, block) in func.body.blocks.iter().enumerate() {
@@ -267,12 +267,11 @@ impl CGenerator {
             
             let mut is_actor_method = false;
             let mut actor_param = None;
-            if let Some(param) = func.params.first() {
-                if let Ty::Actor(_) = func.body.locals[param.0 as usize] {
+            if let Some(param) = func.params.first()
+                && let Ty::Actor(_) = func.body.locals[param.0 as usize] {
                     is_actor_method = true;
                     actor_param = Some(param.0);
                 }
-            }
 
             let env_arg = if direct_actor_self {
                 let p0 = actor_param.unwrap();
@@ -366,16 +365,14 @@ impl CGenerator {
                     self.output.push_str("    ");
 
                     let mut is_void = false;
-                    if let Lvalue::Local(local) = lval {
-                        if self.emit_c_type(&locals[local.0 as usize]) == "void" {
+                    if let Lvalue::Local(local) = lval
+                        && self.emit_c_type(&locals[local.0 as usize]) == "void" {
                             is_void = true;
                         }
-                    }
-                    if let Rvalue::BuiltinCall(name, _) = rval {
-                        if name == "print" || name == "println" || name == "assert" || name == "panic" {
+                    if let Rvalue::BuiltinCall(name, _) = rval
+                        && (name == "print" || name == "println" || name == "assert" || name == "panic") {
                             is_void = true;
                         }
-                    }
                     if matches!(rval, Rvalue::ListSet(_, _, _) | Rvalue::MapSet(_, _, _)) {
                         is_void = true;
                     }
@@ -638,25 +635,22 @@ impl CGenerator {
                             } else if matches!(dest_ty, Ty::Int | Ty::Float | Ty::Bool)
                                 && matches!(rval, Rvalue::Use(_))
                             {
-                                if let Rvalue::Use(src) = rval {
-                                    if Self::is_primitive_opt(&locals[src.0 as usize]).is_some() {
+                                if let Rvalue::Use(src) = rval
+                                    && Self::is_primitive_opt(&locals[src.0 as usize]).is_some() {
                                         writeln!(&mut self.output, "_{}.value;", src.0).unwrap();
                                         continue;
                                     }
-                                }
                             } else if Self::is_boxed_collection_ty(dest_ty)
                                 && matches!(rval, Rvalue::Use(_))
                             {
-                                if let Rvalue::Use(src) = rval {
-                                    if matches!(&locals[src.0 as usize], Ty::Optional(inner) if Self::is_boxed_collection_ty(inner)) {
+                                if let Rvalue::Use(src) = rval
+                                    && matches!(&locals[src.0 as usize], Ty::Optional(inner) if Self::is_boxed_collection_ty(inner)) {
                                         writeln!(&mut self.output, "*_{};", src.0).unwrap();
                                         continue;
                                     }
-                                }
                             } else if let Ty::Class(dest_id) = dest_ty
                                 && matches!(rval, Rvalue::Use(_))
-                            {
-                                if let Rvalue::Use(src) = rval
+                                && let Rvalue::Use(src) = rval
                                     && let Ty::Class(src_id) = &locals[src.0 as usize]
                                     && src_id != dest_id
                                 {
@@ -664,7 +658,6 @@ impl CGenerator {
                                     writeln!(&mut self.output, "({}) _{};", c_dest_ty, src.0).unwrap();
                                     continue;
                                 }
-                            }
                             if matches!(rval, Rvalue::ResultOk(_) | Rvalue::ResultErr(_)) {
                                 let c_dest_ty = self.emit_c_type(dest_ty);
                                 if c_dest_ty.contains('*') {
@@ -973,8 +966,8 @@ impl CGenerator {
                         .unwrap();
                         return;
                     }
-                    if let Ty::Optional(inner) = dty {
-                        if Self::is_boxed_collection_ty(inner) {
+                    if let Ty::Optional(inner) = dty
+                        && Self::is_boxed_collection_ty(inner) {
                             let c_fty = self.emit_c_type(inner);
                             write!(
                                 &mut self.output,
@@ -984,7 +977,6 @@ impl CGenerator {
                             .unwrap();
                             return;
                         }
-                    }
                 }
                 write!(&mut self.output, "(_{} != NULL ? {} : NULL)", obj.0, access).unwrap();
             }
@@ -1096,8 +1088,8 @@ impl CGenerator {
                     return;
                 }
 
-                if (name == "print" || name == "println") && args.len() == 1 {
-                    if Self::is_primitive_opt(&locals[args[0].0 as usize]).is_some() {
+                if (name == "print" || name == "println") && args.len() == 1
+                    && Self::is_primitive_opt(&locals[args[0].0 as usize]).is_some() {
                         let suffix = if name == "print" { "_raw" } else { "" };
                         let base_fn = match &locals[args[0].0 as usize] {
                             Ty::Optional(inner) if matches!(inner.as_ref(), Ty::Float) => "pace_print_float",
@@ -1112,7 +1104,6 @@ impl CGenerator {
                         .unwrap();
                         return;
                     }
-                }
 
                 let c_name = if name == "print" || name == "println" {
                     let is_raw = name == "print";
@@ -1767,11 +1758,10 @@ fn format_c_int_literal(raw: &str) -> String {
         if let Ok(v) = i128::from_str_radix(bin, 2) {
             return format!("{}{}", sign, v);
         }
-    } else if let Some(oct) = rest.strip_prefix("0o").or_else(|| rest.strip_prefix("0O")) {
-        if let Ok(v) = i128::from_str_radix(oct, 8) {
+    } else if let Some(oct) = rest.strip_prefix("0o").or_else(|| rest.strip_prefix("0O"))
+        && let Ok(v) = i128::from_str_radix(oct, 8) {
             return format!("{}{}", sign, v);
         }
-    }
     clean
 }
 

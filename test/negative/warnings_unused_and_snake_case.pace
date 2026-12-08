@@ -1,0 +1,7 @@
+// expect-warning: [W001]
+// expect-warning: [W002]
+fn bad_snake_case() -> int => 1
+
+fn main() {
+    let unusedVar = bad_snake_case()
+}

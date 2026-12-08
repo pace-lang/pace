@@ -128,11 +128,10 @@ impl TypeChecker {
                 } => {
                     let mangled_name = format!("{}_{}", module_name, name);
                     self.display_names.insert(mangled_name.clone(), name.to_string());
-                    if *is_private {
-                        if let Some(scope) = self.module_scopes.get_mut(module_name) {
+                    if *is_private
+                        && let Some(scope) = self.module_scopes.get_mut(module_name) {
                             scope.private_symbols.insert(name.to_string());
                         }
-                    }
                     if generic_params.is_some() {
                         self.generic_templates
                             .insert(mangled_name.clone(), decl.clone());
@@ -162,11 +161,10 @@ impl TypeChecker {
                 } => {
                     let mangled_name = format!("{}_{}", module_name, name);
                     self.display_names.insert(mangled_name.clone(), name.to_string());
-                    if *is_private {
-                        if let Some(scope) = self.module_scopes.get_mut(module_name) {
+                    if *is_private
+                        && let Some(scope) = self.module_scopes.get_mut(module_name) {
                             scope.private_symbols.insert(name.to_string());
                         }
-                    }
                     if generic_params.is_some() {
                         self.generic_templates
                             .insert(mangled_name.clone(), decl.clone());
@@ -196,11 +194,10 @@ impl TypeChecker {
                 } => {
                     let mangled_name = format!("{}_{}", module_name, name);
                     self.display_names.insert(mangled_name.clone(), name.to_string());
-                    if *is_private {
-                        if let Some(scope) = self.module_scopes.get_mut(module_name) {
+                    if *is_private
+                        && let Some(scope) = self.module_scopes.get_mut(module_name) {
                             scope.private_symbols.insert(name.to_string());
                         }
-                    }
                     if generic_params.is_some() {
                         self.generic_templates
                             .insert(mangled_name.clone(), decl.clone());
@@ -233,11 +230,10 @@ impl TypeChecker {
                 } => {
                     let mangled_name = format!("{}_{}", module_name, name);
                     self.display_names.insert(mangled_name.clone(), name.to_string());
-                    if *is_private {
-                        if let Some(scope) = self.module_scopes.get_mut(module_name) {
+                    if *is_private
+                        && let Some(scope) = self.module_scopes.get_mut(module_name) {
                             scope.private_symbols.insert(name.to_string());
                         }
-                    }
                     if generic_params.is_some() {
                         self.generic_templates
                             .insert(mangled_name.clone(), decl.clone());
@@ -266,11 +262,10 @@ impl TypeChecker {
                 } => {
                     let mangled_name = format!("{}_{}", module_name, name);
                     self.display_names.insert(mangled_name.clone(), name.to_string());
-                    if *is_private {
-                        if let Some(scope) = self.module_scopes.get_mut(module_name) {
+                    if *is_private
+                        && let Some(scope) = self.module_scopes.get_mut(module_name) {
                             scope.private_symbols.insert(name.to_string());
                         }
-                    }
                     self.type_aliases.insert(
                         mangled_name.clone(),
                         (generic_params.clone(), ty.clone(), module_name.to_string()),
@@ -722,11 +717,10 @@ impl TypeChecker {
                 if *is_extern {
                     self.extern_fn_ids.insert(*func_id);
                 }
-                if *is_private {
-                    if let Some(scope) = self.module_scopes.get_mut(module_name) {
+                if *is_private
+                    && let Some(scope) = self.module_scopes.get_mut(module_name) {
                         scope.private_symbols.insert(name.to_string());
                     }
-                }
                 if generic_params.is_some() {
                     continue;
                 }
@@ -785,11 +779,10 @@ impl TypeChecker {
                 ..
             } = decl
             {
-                if *is_private {
-                    if let Some(scope) = self.module_scopes.get_mut(module_name) {
+                if *is_private
+                    && let Some(scope) = self.module_scopes.get_mut(module_name) {
                         scope.private_symbols.insert(name.to_string());
                     }
-                }
                 let mangled_name = format!("{}_{}", module_name, name);
                 self.global_spans.insert(mangled_name.clone(), *span);
                 self.resolved_global_names.insert(*id, mangled_name.clone());

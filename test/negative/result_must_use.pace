@@ -1,0 +1,10 @@
+// expect-error: Result
+// expect-error: [E001]
+fn mightFail() -> Result<int, string> {
+    return ok(1)
+}
+
+fn main() {
+    mightFail()
+    let _bad: int = "err"
+}

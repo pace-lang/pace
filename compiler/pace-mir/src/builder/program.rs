@@ -202,12 +202,12 @@ impl<'a> MirBuilder<'a> {
                     } in static_fields
                     {
                         let global_name = format!("{}_{}", mangled_name, sf_name);
-                        let ty = tc_get_type(tc, &sf_ty).unwrap_or(Ty::Int);
+                        let ty = tc_get_type(tc, sf_ty).unwrap_or(Ty::Int);
                         global_vars.push((global_name.clone(), ty.clone()));
 
                         let prev = main_builder.current_expected_ty.take();
                         main_builder.current_expected_ty = Some(ty.clone());
-                        let rval_local = main_builder.build_expr(&sf_expr);
+                        let rval_local = main_builder.build_expr(sf_expr);
                         main_builder.current_expected_ty = prev;
                         main_builder.emit_global_write(global_name, &ty, rval_local);
                     }
@@ -219,12 +219,12 @@ impl<'a> MirBuilder<'a> {
                     } in const_fields
                     {
                         let global_name = format!("{}_{}", mangled_name, cf_name);
-                        let ty = tc_get_type(tc, &cf_ty).unwrap_or(Ty::Int);
+                        let ty = tc_get_type(tc, cf_ty).unwrap_or(Ty::Int);
                         global_vars.push((global_name.clone(), ty.clone()));
 
                         let prev = main_builder.current_expected_ty.take();
                         main_builder.current_expected_ty = Some(ty.clone());
-                        let rval_local = main_builder.build_expr(&cf_expr);
+                        let rval_local = main_builder.build_expr(cf_expr);
                         main_builder.current_expected_ty = prev;
                         main_builder.emit_global_write(global_name, &ty, rval_local);
                     }
@@ -492,7 +492,7 @@ impl<'a> MirBuilder<'a> {
         }
 
         let mut actor_defs = std::collections::HashSet::new();
-        for (_, &(tid, kind)) in &tc.named_types {
+        for &(tid, kind) in tc.named_types.values() {
             if kind == 3 {
                 actor_defs.insert(tid);
             }

@@ -450,10 +450,10 @@ impl Expr {
             Expr::InterpolatedString(_, span) => *span,
             Expr::Null(span) => *span,
             Expr::Ident(ident, type_args) => {
-                if let Some(args) = type_args {
-                    if let Some(last) = args.last() {
-                        return ident.span.merge(last.span());
-                    }
+                if let Some(args) = type_args
+                    && let Some(last) = args.last()
+                {
+                    return ident.span.merge(last.span());
                 }
                 ident.span
             }

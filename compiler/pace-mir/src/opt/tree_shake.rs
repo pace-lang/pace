@@ -202,11 +202,10 @@ impl TreeShaker {
                             Self::collect_ty_ids(k, reachable_types, type_queue);
                             Self::collect_ty_ids(v, reachable_types, type_queue);
                         }
-                        Rvalue::InstantiateEnum(id, _, _) => {
-                            if reachable_types.insert(*id) {
+                        Rvalue::InstantiateEnum(id, _, _)
+                            if reachable_types.insert(*id) => {
                                 type_queue.push_back(*id);
                             }
-                        }
                         _ => {}
                     },
                     _ => {}

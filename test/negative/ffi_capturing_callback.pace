@@ -1,0 +1,7 @@
+// expect-error: [E008]
+extern fn c_apply(x: int, cb: (int) -> int) -> int
+
+fn main() {
+    let k = 10
+    let _a = c_apply(5, (n: int) => n + k)
+}

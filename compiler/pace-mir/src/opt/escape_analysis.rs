@@ -162,11 +162,10 @@ impl EscapeAnalyzer {
                         }
                     }
                     Statement::Assign(lval, rval) => {
-                        if matches!(lval, Lvalue::FieldAccess(_, _) | Lvalue::EnumFieldAccess(_, _, _)) {
-                            if Self::rvalue_uses_any(rval, &aliases) {
+                        if matches!(lval, Lvalue::FieldAccess(_, _) | Lvalue::EnumFieldAccess(_, _, _))
+                            && Self::rvalue_uses_any(rval, &aliases) {
                                 return true;
                             }
-                        }
                         match rval {
                             Rvalue::Use(_)
                             | Rvalue::FieldAccess(_, _)
@@ -537,14 +536,13 @@ impl EscapeAnalyzer {
         let changed = !stack_inst_sites.is_empty();
         // Apply StackInstantiate and elide Retain/Release on stack_locals
         for (bi, si) in stack_inst_sites {
-            if let Statement::Assign(_, rval) = &mut body.blocks[bi].statements[si] {
-                if let Rvalue::Instantiate(ty, fields) = std::mem::replace(
+            if let Statement::Assign(_, rval) = &mut body.blocks[bi].statements[si]
+                && let Rvalue::Instantiate(ty, fields) = std::mem::replace(
                     rval,
                     Rvalue::Constant(crate::mir::Constant::Int("0".to_string())),
                 ) {
                     *rval = Rvalue::StackInstantiate(ty, fields);
                 }
-            }
         }
 
         if !stack_locals.is_empty() {
@@ -821,6 +819,12 @@ impl EscapeAnalyzer {
             changed = true;
         }
         changed
+    }
+}
+
+impl Default for EscapeAnalyzer {
+    fn default() -> Self {
+        Self::new()
     }
 }
 

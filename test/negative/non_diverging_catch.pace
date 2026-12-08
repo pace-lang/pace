@@ -1,0 +1,10 @@
+// expect-error: catch
+fn failOp() -> Result<int, string> {
+    return error("oops")
+}
+
+fn main() {
+    let _x: int = failOp() catch err {
+        let _ignored = err
+    }
+}

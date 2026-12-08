@@ -424,8 +424,8 @@ impl DependencyResolver {
         let mut expected_sources: HashMap<String, DepSource> = HashMap::new();
         let mut constraints: HashMap<String, Vec<VersionConstraint>> = HashMap::new();
         let mut local_packages: LocalResolvedMap = BTreeMap::new();
-        let mut local_queue: Vec<(String, Option<String>, Option<String>, Option<PathBuf>)> =
-            Vec::new();
+        type LocalQueueItem = (String, Option<String>, Option<String>, Option<PathBuf>);
+        let mut local_queue: Vec<LocalQueueItem> = Vec::new();
         let mut prod_roots = Vec::new();
 
         let mut root_deps: BTreeMap<String, crate::Dependency> = BTreeMap::new();

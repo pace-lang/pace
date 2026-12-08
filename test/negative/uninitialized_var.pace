@@ -1,0 +1,5 @@
+// expect-error: [E004]
+fn main() {
+    let x: int
+    let _y = x + 1
+}

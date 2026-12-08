@@ -64,13 +64,12 @@ impl TypeChecker {
     ) -> Result<(), String> {
         let mut expected_ty = None;
         if let Some(explicit) = explicit_ty {
-            expected_ty = Some(self.resolve_type(explicit).map_err(|e| {
+            expected_ty = Some(self.resolve_type(explicit).inspect_err(|e| {
                 self.reporter.report(
                     Diagnostic::error(e.clone())
                         .with_span(explicit.span())
                         .with_code(ErrorCode::UndefinedType),
                 );
-                e
             })?);
         }
 
@@ -307,7 +306,7 @@ impl TypeChecker {
                         pace_hir::MatchBody::Block(b) => self.check_exhaustive_return(b),
                     })
             }
-            pace_hir::Expr::Catch { expr, body: _, .. } => self.expr_always_returns(expr),
+            pace_hir::Expr::Catch { expr, .. } => self.expr_always_returns(expr),
             pace_hir::Expr::BuiltinCall(name, _, _) => {
                 name == "panic" || name == "pace_process_exit"
             }

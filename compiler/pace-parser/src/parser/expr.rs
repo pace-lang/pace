@@ -69,7 +69,7 @@ impl<'a> Parser<'a> {
                             && self.check(&TokenKind::Colon)
                         {
                             self.advance(); // consume `:`
-                            label = Some(ident.clone());
+                            label = Some(*ident);
                             parsed_expr = self.parse_expr()?;
                         }
                         args.push(pace_ast::CallArg {
@@ -705,7 +705,7 @@ impl<'a> Parser<'a> {
                         }
                         let end_rparen = self.expect(TokenKind::RParen)?;
                         return Ok(Pattern::Variant {
-                            name: ident.clone(),
+                            name: ident,
                             fields: Some(fields),
                             span: ident.span.merge(end_rparen.span),
                         });

@@ -881,7 +881,7 @@ impl<'a> Parser<'a> {
             }
 
             variants.push(EnumVariant {
-                name: variant_name.clone(),
+                name: variant_name,
                 fields,
                 annotations: variant_annotations,
                 span: variant_name.span.merge(v_end_span),
