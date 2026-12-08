@@ -1,8 +1,8 @@
-import JsonSerializable
 import std.env as env
 import std.http show Http, HttpRequest, HttpServer, HttpServerResponse
 import std.io show Directory, File, FileHandle
 import std.json as json
+import std.json show JsonSerializable
 
 class UserDto extends JsonSerializable {
     var name: string

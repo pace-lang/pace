@@ -1420,14 +1420,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "pace-rt"
-version = "0.6.0"
-dependencies = [
- "cc",
- "mimalloc",
-]
-
-[[package]]
 name = "pace-span"
 version = "0.6.0"
 dependencies = [

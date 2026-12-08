@@ -14,8 +14,7 @@ members = [
     "pace-lsp",
     "pace-driver",
     "pace-fmt",
-    "pace-cli",
-    "runtime"
+    "pace-cli"
 ]
 
 [profile.dev]

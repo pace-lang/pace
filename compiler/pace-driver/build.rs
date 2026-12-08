@@ -5,7 +5,7 @@ use std::process::Command;
 
 fn main() {
     let out_dir = env::var("OUT_DIR").unwrap();
-    let runtime_dir = Path::new("../runtime").canonicalize().unwrap();
+    let runtime_dir = Path::new("../../runtime").canonicalize().unwrap();
 
     // Rebuild only if runtime source/header/manifest files change.
     let rt_src = runtime_dir.join("src");
