@@ -345,6 +345,8 @@ pub(crate) fn build_c_compile_command(
                 .arg(format!("/Fe:{}", bin_file.display()))
                 .arg("/link")
                 .arg(runtime_dir.join("pace_rt.lib"))
+                .arg("ws2_32.lib")
+                .arg("userenv.lib")
                 .arg("kernel32.lib")
                 .arg("advapi32.lib")
                 .arg("bcrypt.lib");
@@ -354,6 +356,10 @@ pub(crate) fn build_c_compile_command(
                         cmd.arg(format!("/LIBPATH:{}", dir));
                     }
                     LinkItem::LibName(lib) => {
+                        // Windows UCRT includes math functions without a separate m.lib.
+                        if lib == "m" {
+                            continue;
+                        }
                         let lib_arg = if lib.ends_with(".lib") {
                             lib.clone()
                         } else {
@@ -685,7 +691,8 @@ mod tests {
             .get_args()
             .map(|a| a.to_string_lossy().to_string())
             .collect();
-        assert!(msvc_args.contains(&"m.lib".to_string()));
+        assert!(!msvc_args.contains(&"m.lib".to_string()));
+        assert!(msvc_args.contains(&"ws2_32.lib".to_string()));
         assert!(msvc_args.contains(&"sqlite3.lib".to_string()));
         assert!(msvc_args.contains(&"/LIBPATH:/opt/homebrew/lib".to_string()));
         assert!(msvc_args.contains(&"/LIBPATH:/usr/local/lib".to_string()));

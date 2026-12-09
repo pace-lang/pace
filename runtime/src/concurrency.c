@@ -175,11 +175,11 @@ typedef struct PaceFiber {
     size_t stack_alloc_size;
 #else
     LPVOID win_fiber;
+    int is_sleep;
+#endif
     void (*func)(void*);
     void* arg;
     long long sleep_ms;
-    int is_sleep;
-#endif
     volatile int is_done;
     void* result;
     struct PaceFiber* waiting_on;
@@ -601,15 +601,16 @@ void pace_fiber_set_current_result(void* result) {
 
 #ifndef _WIN32
 
-// Trampoline to run fiber func
-static void fiber_trampoline(void (*func)(void*), void* arg, PaceFiber* fiber) {
-    func(arg);
+// Trampoline to run fiber func (zero args to makecontext for macOS arm64 portability)
+static void fiber_trampoline(void) {
+    PaceFiber* fiber = current_fiber;
+    fiber->func(fiber->arg);
     fiber->is_done = 1;
     setcontext(&main_loop_ctx);
 }
 
-static void fiber_sleep_trampoline(void* arg) {
-    long long ms = (long long)arg;
+static void fiber_sleep_trampoline(void) {
+    long long ms = current_fiber->sleep_ms;
     insert_sleep_entry(current_fiber, ms);
 
     // Prevent event loop from immediately re-enqueueing this fiber
@@ -624,6 +625,8 @@ static void fiber_sleep_trampoline(void* arg) {
 
 void* pace_spawn_fiber(void (*func)(void*), void* arg) {
     PaceFiber* fiber = alloc_fiber_base();
+    fiber->func = func;
+    fiber->arg = arg;
     acquire_fiber_ctx(fiber);
     register_fiber(fiber);
 
@@ -632,7 +635,7 @@ void* pace_spawn_fiber(void (*func)(void*), void* arg) {
     fiber->ctx->uc_stack.ss_size = FIBER_STACK_SIZE;
     fiber->ctx->uc_link = &main_loop_ctx;
 
-    makecontext(fiber->ctx, (void (*)())fiber_trampoline, 3, func, arg, fiber);
+    makecontext(fiber->ctx, (void (*)())fiber_trampoline, 0);
 
     enqueue_fiber(fiber);
     return fiber;
@@ -640,6 +643,7 @@ void* pace_spawn_fiber(void (*func)(void*), void* arg) {
 
 void* pace_sleep(long long ms) {
     PaceFiber* fiber = alloc_fiber_base();
+    fiber->sleep_ms = ms;
     acquire_fiber_ctx(fiber);
     register_fiber(fiber);
 
@@ -648,7 +652,7 @@ void* pace_sleep(long long ms) {
     fiber->ctx->uc_stack.ss_size = FIBER_STACK_SIZE;
     fiber->ctx->uc_link = &main_loop_ctx;
 
-    makecontext(fiber->ctx, (void (*)())fiber_sleep_trampoline, 1, (void*)ms);
+    makecontext(fiber->ctx, (void (*)())fiber_sleep_trampoline, 0);
 
     enqueue_fiber(fiber);
     return fiber;
