@@ -1491,6 +1491,15 @@ fn build_c_compile_command(
             if !is_windows {
                 cmd.arg("-lpthread").arg("-lm");
             }
+            if cfg!(target_os = "macos")
+                && link_items.iter().any(|item| {
+                    matches!(item, LinkItem::LibName(l) if l == "ssl" || l == "crypto")
+                })
+            {
+                for dir in find_macos_openssl_lib_dirs() {
+                    cmd.arg(format!("-L{}", dir.display()));
+                }
+            }
             for item in link_items {
                 match item {
                     LinkItem::SearchPath(dir) => {
@@ -1514,6 +1523,34 @@ fn build_c_compile_command(
         }
     }
     cmd
+}
+
+fn find_macos_openssl_lib_dirs() -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    if let Ok(dir) = std::env::var("OPENSSL_LIB_DIR") {
+        let p = PathBuf::from(dir);
+        if p.is_dir() {
+            dirs.push(p);
+        }
+    }
+    if let Ok(dir) = std::env::var("OPENSSL_DIR") {
+        let p = PathBuf::from(dir).join("lib");
+        if p.is_dir() {
+            dirs.push(p);
+        }
+    }
+    for candidate in [
+        "/opt/homebrew/opt/openssl@3/lib",
+        "/opt/homebrew/opt/openssl/lib",
+        "/usr/local/opt/openssl@3/lib",
+        "/usr/local/opt/openssl/lib",
+    ] {
+        let p = PathBuf::from(candidate);
+        if p.is_dir() {
+            dirs.push(p);
+        }
+    }
+    dirs
 }
 
 fn find_windows_openssl_lib_dirs() -> Vec<PathBuf> {

@@ -20,6 +20,8 @@ target/
 !CHANGELOG.md
 !**/CHANGELOG.md
 !benchmarks/BENCHMARK_RESULTS.md
+!.github/*.md
+!.github/**/*.md
 
 # Ignore IDE configs
 .idea/

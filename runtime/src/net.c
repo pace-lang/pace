@@ -34,9 +34,11 @@ typedef int pace_sock_t;
 #define MSG_NOSIGNAL 0
 #endif
 
+#ifdef _WIN32
 static inline int pace_net_clamp_win_len(size_t n) {
     return n > (size_t)INT_MAX ? INT_MAX : (int)n;
 }
+#endif
 
 #include "../pace_runtime.h"
 

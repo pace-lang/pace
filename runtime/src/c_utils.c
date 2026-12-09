@@ -19,3 +19,20 @@ struct PaceString* pace_format_string(const char* fmt, ...) {
 
     return s;
 }
+
+int pace_rt_printf(const char* fmt, ...) {
+    va_list args;
+    va_start(args, fmt);
+    int res = vprintf(fmt, args);
+    va_end(args);
+    return res;
+}
+
+int pace_rt_eprintf(const char* fmt, ...) {
+    va_list args;
+    va_start(args, fmt);
+    int res = vfprintf(stderr, fmt, args);
+    va_end(args);
+    fflush(stderr);
+    return res;
+}

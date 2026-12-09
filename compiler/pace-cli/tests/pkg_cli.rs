@@ -285,12 +285,12 @@ fn test_fmt_check_stdout_and_test_runner_reliability_e2e() {
         "expected pace test to fail when finishTests() is omitted"
     );
 
-    // 5. `pace test` fails on 0 tests when unfiltered, succeeds when filtered intentionally
+    // 5. `pace test` fails on 0 tests (both unfiltered and filtered)
     fs::remove_dir_all(app_dir.join("test")).unwrap();
     let empty_unfiltered = run_pace(&app_dir, &["test"]);
     assert!(!empty_unfiltered.status.success());
     let empty_filtered = run_pace(&app_dir, &["test", "nonexistent_filter"]);
-    assert!(empty_filtered.status.success());
+    assert!(!empty_filtered.status.success());
 
     let _ = fs::remove_dir_all(&base);
 }

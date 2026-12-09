@@ -1,0 +1,47 @@
+name: Bug Report
+description: Report a bug in the Pace compiler, runtime, stdlib, CLI, or LSP
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug in Pace! Please include a minimal `.pace` snippet if possible.
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Describe the unexpected behavior or compiler/runtime error.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Minimal Reproduction
+      description: Provide a small `.pace` snippet or CLI command that reproduces the issue.
+      render: pace
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected Behavior
+      description: What did you expect to happen instead?
+  - type: input
+    id: version
+    attributes:
+      label: Pace Version
+      description: Output of `pace version`
+      placeholder: "e.g. pace 0.7.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating System
+      options:
+        - Linux
+        - macOS
+        - Windows
+    validations:
+      required: true

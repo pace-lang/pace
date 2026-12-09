@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Pace Documentation
+    url: https://github.com/Pace-Lang/pace#readme
+    about: Read the Pace README and language guide before opening an issue.

@@ -61,5 +61,36 @@ fn find_openssl_include_dir() -> Option<std::path::PathBuf> {
             }
         }
     }
+    #[cfg(target_os = "macos")]
+    {
+        for candidate in [
+            "/opt/homebrew/opt/openssl@3/include",
+            "/opt/homebrew/opt/openssl/include",
+            "/usr/local/opt/openssl@3/include",
+            "/usr/local/opt/openssl/include",
+            "/opt/homebrew/include",
+            "/usr/local/include",
+        ] {
+            let p = std::path::PathBuf::from(candidate);
+            if p.join("openssl/err.h").exists() {
+                return Some(p);
+            }
+        }
+    }
+    if let Ok(out) = std::process::Command::new("pkg-config")
+        .args(["--cflags-only-I", "openssl"])
+        .output()
+        && out.status.success()
+    {
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        for tok in stdout.split_whitespace() {
+            if let Some(dir) = tok.strip_prefix("-I") {
+                let p = std::path::PathBuf::from(dir);
+                if p.join("openssl/err.h").exists() {
+                    return Some(p);
+                }
+            }
+        }
+    }
     None
 }

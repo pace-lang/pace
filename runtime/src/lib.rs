@@ -12,8 +12,8 @@ use mimalloc::MiMalloc;
 static GLOBAL: MiMalloc = MiMalloc;
 
 unsafe extern "C" {
-    fn printf(format: *const c_char, ...) -> c_int;
-    fn dprintf(fd: c_int, format: *const c_char, ...) -> c_int;
+    fn pace_rt_printf(format: *const c_char, ...) -> c_int;
+    fn pace_rt_eprintf(format: *const c_char, ...) -> c_int;
     fn strlen(s: *const c_char) -> usize;
     fn abort() -> !;
     fn memcpy(dest: *mut c_void, src: *const c_void, n: usize) -> *mut c_void;
@@ -24,7 +24,7 @@ unsafe extern "C" {
 #[panic_handler]
 fn panic(_info: &core::panic::PanicInfo) -> ! {
     unsafe {
-        dprintf(2, c"Rust panic!\n".as_ptr());
+        pace_rt_eprintf(c"Rust panic!\n".as_ptr());
         abort();
     }
 }
@@ -48,7 +48,7 @@ unsafe extern "C" {
 pub extern "C" fn pace_panic(msg: *const c_char) -> ! {
     unsafe {
         pace_panic_try_longjmp(msg);
-        dprintf(2, c"Fatal error: %s\n".as_ptr(), msg);
+        pace_rt_eprintf(c"Fatal error: %s\n".as_ptr(), msg);
         abort();
     }
 }
@@ -63,10 +63,9 @@ pub extern "C" fn pace_panic_str(msg: *mut PaceString) -> ! {
         };
         pace_panic_try_longjmp(msg_ptr);
         if msg.is_null() || (*msg).data.is_null() {
-            dprintf(2, c"Fatal error: panic\n".as_ptr());
+            pace_rt_eprintf(c"Fatal error: panic\n".as_ptr());
         } else {
-            dprintf(
-                2,
+            pace_rt_eprintf(
                 c"Fatal error: %.*s\n".as_ptr(),
                 (*msg).length as c_int,
                 (*msg).data,
@@ -81,10 +80,9 @@ pub extern "C" fn pace_assert(cond: c_int, msg: *mut PaceString) {
     if cond == 0 {
         unsafe {
             if msg.is_null() {
-                dprintf(2, c"Assertion failed\n".as_ptr());
+                pace_rt_eprintf(c"Assertion failed\n".as_ptr());
             } else {
-                dprintf(
-                    2,
+                pace_rt_eprintf(
                     c"Assertion failed: %.*s\n".as_ptr(),
                     (*msg).length as c_int,
                     (*msg).data,
@@ -184,28 +182,28 @@ pub extern "C" fn pace_release_slow(obj: *mut c_void) {
 #[unsafe(no_mangle)]
 pub extern "C" fn pace_print_int_raw(val: c_longlong) {
     unsafe {
-        printf(c"%lld".as_ptr(), val);
+        pace_rt_printf(c"%lld".as_ptr(), val);
     }
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn pace_print_int(val: c_longlong) {
     unsafe {
-        printf(c"%lld\n".as_ptr(), val);
+        pace_rt_printf(c"%lld\n".as_ptr(), val);
     }
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn pace_print_float_raw(val: c_double) {
     unsafe {
-        printf(c"%f".as_ptr(), val);
+        pace_rt_printf(c"%f".as_ptr(), val);
     }
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn pace_print_float(val: c_double) {
     unsafe {
-        printf(c"%f\n".as_ptr(), val);
+        pace_rt_printf(c"%f\n".as_ptr(), val);
     }
 }
 
@@ -213,11 +211,11 @@ pub extern "C" fn pace_print_float(val: c_double) {
 pub extern "C" fn pace_print_bool_raw(val: c_int) {
     if val != 0 {
         unsafe {
-            printf(c"true".as_ptr());
+            pace_rt_printf(c"true".as_ptr());
         }
     } else {
         unsafe {
-            printf(c"false".as_ptr());
+            pace_rt_printf(c"false".as_ptr());
         }
     }
 }
@@ -226,11 +224,11 @@ pub extern "C" fn pace_print_bool_raw(val: c_int) {
 pub extern "C" fn pace_print_bool(val: c_int) {
     if val != 0 {
         unsafe {
-            printf(c"true\n".as_ptr());
+            pace_rt_printf(c"true\n".as_ptr());
         }
     } else {
         unsafe {
-            printf(c"false\n".as_ptr());
+            pace_rt_printf(c"false\n".as_ptr());
         }
     }
 }
@@ -238,7 +236,7 @@ pub extern "C" fn pace_print_bool(val: c_int) {
 #[unsafe(no_mangle)]
 pub extern "C" fn pace_println() {
     unsafe {
-        printf(c"\n".as_ptr());
+        pace_rt_printf(c"\n".as_ptr());
     }
 }
 
@@ -355,12 +353,12 @@ pub extern "C" fn pace_string_new(c_str: *const c_char) -> *mut PaceString {
 pub extern "C" fn pace_print_string_raw(val: *mut PaceString) {
     if val.is_null() {
         unsafe {
-            printf(c"null".as_ptr());
+            pace_rt_printf(c"null".as_ptr());
         }
         return;
     }
     unsafe {
-        printf(c"%.*s".as_ptr(), (*val).length as c_int, (*val).data);
+        pace_rt_printf(c"%.*s".as_ptr(), (*val).length as c_int, (*val).data);
     }
 }
 
@@ -368,12 +366,12 @@ pub extern "C" fn pace_print_string_raw(val: *mut PaceString) {
 pub extern "C" fn pace_print_string(val: *mut PaceString) {
     if val.is_null() {
         unsafe {
-            printf(c"null\n".as_ptr());
+            pace_rt_printf(c"null\n".as_ptr());
         }
         return;
     }
     unsafe {
-        printf(c"%.*s\n".as_ptr(), (*val).length as c_int, (*val).data);
+        pace_rt_printf(c"%.*s\n".as_ptr(), (*val).length as c_int, (*val).data);
     }
 }
 
