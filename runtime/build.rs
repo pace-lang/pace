@@ -31,6 +31,20 @@ fn main() {
         .file("src/tls.c")
         .file("src/any.c");
 
+    if std::env::var_os("CARGO_CFG_TARGET_OS").as_deref()
+        == Some(std::ffi::OsStr::new("macos"))
+        && std::env::var_os("MACOSX_DEPLOYMENT_TARGET").is_none()
+    {
+        let min_ver = if std::env::var_os("CARGO_CFG_TARGET_ARCH").as_deref()
+            == Some(std::ffi::OsStr::new("aarch64"))
+        {
+            "-mmacosx-version-min=11.0"
+        } else {
+            "-mmacosx-version-min=10.15"
+        };
+        build.flag_if_supported(min_ver);
+    }
+
     if let Some(inc) = find_openssl_include_dir() {
         build.include(inc);
     }
