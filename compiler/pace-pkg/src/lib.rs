@@ -362,13 +362,13 @@ mod tests {
         fs::create_dir_all(&dir).unwrap();
         let path = dir.join("pace.toml");
 
-        fs::write(&path, "[package]\nname = \"x\"\nversion = \"0.1.0\"\n\n[environment]\nsdk = \">=0.6.0\"\n").unwrap();
+        fs::write(&path, "[package]\nname = \"x\"\nversion = \"0.1.0\"\n\n[environment]\nsdk = \">=0.1.0\"\n").unwrap();
         assert!(parse_manifest(&path).is_err());
 
-        fs::write(&path, "[package]\nname = \"std\"\nversion = \"0.1.0\"\n\n[environment]\nsdk = \">=0.6.0\"\n").unwrap();
+        fs::write(&path, "[package]\nname = \"std\"\nversion = \"0.1.0\"\n\n[environment]\nsdk = \">=0.1.0\"\n").unwrap();
         assert!(parse_manifest(&path).is_err());
 
-        fs::write(&path, "[package]\nname = \"valid_pkg\"\nversion = \"not-semver\"\n\n[environment]\nsdk = \">=0.6.0\"\n").unwrap();
+        fs::write(&path, "[package]\nname = \"valid_pkg\"\nversion = \"not-semver\"\n\n[environment]\nsdk = \">=0.1.0\"\n").unwrap();
         assert!(parse_manifest(&path).is_err());
 
         fs::write(&path, "[package]\nname = \"valid_pkg\"\nversion = \"0.1.0\"\n\n[environment]\nsdk = \"bad-sdk\"\n").unwrap();

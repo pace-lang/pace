@@ -1,8 +1,13 @@
+mod commands;
+
 use clap::{Parser as ClapParser, Subcommand};
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+
+use commands::doc::execute_doc;
+use commands::fmt::execute_fmt;
+use commands::upgrade::execute_upgrade;
 
 #[global_allocator]
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
@@ -502,123 +507,6 @@ async fn execute_build_or_run(
     }
 }
 
-fn format_single_file(
-    path: &Path,
-    write: bool,
-    check: bool,
-    needs_fmt: &mut Vec<PathBuf>,
-    errors: &mut Vec<String>,
-) {
-    if check {
-        match fs::read_to_string(path)
-            .map_err(|e| format!("Failed to read {}: {}", path.display(), e))
-            .and_then(|source| {
-                pace_driver::format_source(&source, path).map(|formatted| source != formatted)
-            }) {
-            Err(e) => errors.push(format!("Error formatting {}: {}", path.display(), e)),
-            Ok(changed) => {
-                if changed {
-                    needs_fmt.push(path.to_path_buf());
-                }
-            }
-        }
-        return;
-    }
-
-    match pace_driver::format_file(path, write) {
-        Err(e) => errors.push(format!("Error formatting {}: {}", path.display(), e)),
-        Ok(changed) => {
-            if changed && write {
-                println!("Formatted {}", path.display());
-            }
-        }
-    }
-}
-
-fn format_dir_recursively(
-    dir: &Path,
-    write: bool,
-    check: bool,
-    needs_fmt: &mut Vec<PathBuf>,
-    errors: &mut Vec<String>,
-) {
-    if dir.is_dir() {
-        let entries = match fs::read_dir(dir) {
-            Ok(e) => e,
-            Err(e) => {
-                errors.push(format!("Failed to read {}: {}", dir.display(), e));
-                return;
-            }
-        };
-        for entry in entries {
-            let entry = match entry {
-                Ok(e) => e,
-                Err(e) => {
-                    errors.push(e.to_string());
-                    continue;
-                }
-            };
-            let path = entry.path();
-            if path.is_dir() {
-                format_dir_recursively(&path, write, check, needs_fmt, errors);
-            } else if path.extension().is_some_and(|ext| ext == "pace") {
-                format_single_file(&path, write, check, needs_fmt, errors);
-            }
-        }
-    }
-}
-
-fn execute_fmt(paths: Vec<String>, stdout: bool, check: bool) -> Result<(), String> {
-    if stdout && check {
-        return Err("Cannot use --stdout and --check together".to_string());
-    }
-    let mut needs_fmt = Vec::new();
-    let mut errors = Vec::new();
-
-    if paths.is_empty() {
-        let (root, _) = get_project_info()?;
-        let src_dir = root.join("src");
-        let test_dir = root.join("test");
-        if !src_dir.exists() && !test_dir.exists() {
-            return Err("No src/ or test/ directory found to format".to_string());
-        }
-        if src_dir.exists() {
-            format_dir_recursively(&src_dir, !stdout, check, &mut needs_fmt, &mut errors);
-        }
-        if test_dir.exists() {
-            format_dir_recursively(&test_dir, !stdout, check, &mut needs_fmt, &mut errors);
-        }
-    } else {
-        for p in &paths {
-            let path = Path::new(p);
-            if !path.exists() {
-                errors.push(format!("Path not found: {}", path.display()));
-            } else if path.is_dir() {
-                format_dir_recursively(path, !stdout, check, &mut needs_fmt, &mut errors);
-            } else {
-                format_single_file(path, !stdout, check, &mut needs_fmt, &mut errors);
-            }
-        }
-    }
-
-    if !errors.is_empty() {
-        for err in &errors {
-            eprintln!("{}", err);
-        }
-        return Err(format!("Formatting failed with {} error(s)", errors.len()));
-    }
-    if check && !needs_fmt.is_empty() {
-        for p in &needs_fmt {
-            eprintln!("Would reformat {}", p.display());
-        }
-        return Err(format!(
-            "Formatting check failed: {} file(s) need formatting",
-            needs_fmt.len()
-        ));
-    }
-    Ok(())
-}
-
 async fn resolve_package_deps_for_root(
     root: &Path,
     write_lock: bool,
@@ -1034,43 +922,6 @@ async fn execute_test(
     }
 }
 
-fn execute_upgrade() -> Result<(), String> {
-    println!("Upgrading Pace toolchain from GitHub...");
-    #[cfg(windows)]
-    let status = {
-        let ps_cmd =
-            "irm https://raw.githubusercontent.com/pace-lang/pace/main/installer/install.ps1 | iex";
-        Command::new("powershell")
-            .args([
-                "-NoProfile",
-                "-ExecutionPolicy",
-                "Bypass",
-                "-Command",
-                ps_cmd,
-            ])
-            .status()
-            .or_else(|_| {
-                Command::new("pwsh")
-                    .args(["-NoProfile", "-Command", ps_cmd])
-                    .status()
-            })
-            .map_err(|e| format!("Failed to invoke PowerShell for upgrade: {}", e))?
-    };
-    #[cfg(not(windows))]
-    let status = Command::new("sh")
-        .arg("-c")
-        .arg("curl -fsSL https://raw.githubusercontent.com/pace-lang/pace/main/installer/install.sh | sh")
-        .status()
-        .map_err(|e| format!("Failed to invoke sh for upgrade: {}", e))?;
-
-    if status.success() {
-        println!("Upgrade complete!");
-        Ok(())
-    } else {
-        Err("Upgrade failed.".to_string())
-    }
-}
-
 fn fatal_exit(err: impl std::fmt::Display) -> ! {
     eprintln!("{}", err);
     std::process::exit(1);
@@ -1324,108 +1175,6 @@ async fn main() {
     }
 }
 
-async fn execute_doc(
-    file: Option<String>,
-    json: bool,
-    markdown: bool,
-    output: Option<PathBuf>,
-    open: bool,
-) -> Result<(), String> {
-    let cwd = env::current_dir().map_err(|_| "Failed to get current directory")?;
-    let (entry_file, pkg_name, deps, ws_root, default_out_dir) = if let Some(f) = file {
-        let p = PathBuf::from(&f);
-        let abs_p = if p.is_absolute() { p } else { cwd.join(p) };
-        let name = abs_p
-            .file_stem()
-            .and_then(|s| s.to_str())
-            .unwrap_or("module")
-            .to_string();
-        let (ws_root, deps) = if let Some(manifest_path) = pace_pkg::find_manifest(&abs_p)
-            && let Some(root) = manifest_path.parent()
-        {
-            let root = root.to_path_buf();
-            let d = resolve_package_deps_for_root(&root, false, false, LockOptions::default()).await?;
-            (Some(root.clone()), d)
-        } else {
-            (None, std::collections::HashMap::new())
-        };
-        let out_dir = ws_root
-            .as_ref()
-            .map(|r| r.join("build/docs"))
-            .unwrap_or_else(|| cwd.join("build/docs"));
-        (abs_p, name, deps, ws_root, out_dir)
-    } else {
-        let (root, project_name) = get_project_info()?;
-        let manifest_path = root.join("pace.toml");
-        let toml = pace_pkg::parse_manifest(&manifest_path)?;
-        let deps =
-            resolve_package_deps_for_toml(&root, &toml, false, false, LockOptions::default()).await?;
-        let lib_file = root.join("src/lib.pace");
-        let main_file = root.join("src/main.pace");
-        let entry = if lib_file.exists() {
-            lib_file
-        } else if main_file.exists() {
-            main_file
-        } else {
-            return Err("Neither src/lib.pace nor src/main.pace found".to_string());
-        };
-        let out_dir = root.join("build/docs");
-        (entry, project_name, deps, Some(root), out_dir)
-    };
-
-    let pkg = pace_driver::doc::generate_docs(
-        &entry_file,
-        &pkg_name,
-        &deps,
-        ws_root.as_deref(),
-    )?;
-
-    if json {
-        let rendered = pace_driver::doc::render_docs_json(&pkg)?;
-        if let Some(out_path) = output {
-            if let Some(parent) = out_path.parent() {
-                let _ = fs::create_dir_all(parent);
-            }
-            fs::write(&out_path, rendered)
-                .map_err(|e| format!("Failed to write {}: {}", out_path.display(), e))?;
-            println!("Wrote JSON docs to {}", out_path.display());
-        } else {
-            println!("{}", rendered);
-        }
-        return Ok(());
-    }
-
-    let out_dir = output.unwrap_or(default_out_dir);
-    fs::create_dir_all(&out_dir)
-        .map_err(|e| format!("Failed to create {}: {}", out_dir.display(), e))?;
-
-    if markdown {
-        let md_path = out_dir.join("README.md");
-        let md = pace_driver::doc::render_docs_markdown(&pkg);
-        fs::write(&md_path, md)
-            .map_err(|e| format!("Failed to write {}: {}", md_path.display(), e))?;
-        println!("Generated Markdown docs at {}", md_path.display());
-    } else {
-        let html_path = out_dir.join("index.html");
-        let html = pace_driver::doc::render_docs_html(&pkg);
-        fs::write(&html_path, html)
-            .map_err(|e| format!("Failed to write {}: {}", html_path.display(), e))?;
-        println!("Generated HTML docs at {}", html_path.display());
-        if open {
-            #[cfg(target_os = "macos")]
-            let _ = std::process::Command::new("open").arg(&html_path).spawn();
-            #[cfg(target_os = "windows")]
-            let _ = std::process::Command::new("cmd")
-                .args(["/C", "start", ""])
-                .arg(&html_path)
-                .spawn();
-            #[cfg(all(unix, not(target_os = "macos")))]
-            let _ = std::process::Command::new("xdg-open").arg(&html_path).spawn();
-        }
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1433,8 +1182,8 @@ mod tests {
     #[test]
     fn test_sdk_compatibility_ranges() {
         assert!(ensure_sdk_compatible(">=0.1.0").is_ok());
-        assert!(ensure_sdk_compatible(">=0.5.0 <1.0.0").is_ok());
-        assert!(ensure_sdk_compatible("^0.6.0 || ^0.7.0").is_ok());
+        assert!(ensure_sdk_compatible(">=0.1.0 <1.0.0").is_ok());
+        assert!(ensure_sdk_compatible("^0.1.0 || ^0.7.0").is_ok());
         assert!(ensure_sdk_compatible("any").is_ok());
         assert!(ensure_sdk_compatible(">=99.0.0").is_err());
         assert!(ensure_sdk_compatible("1.0.0").is_err());
@@ -1454,17 +1203,17 @@ mod tests {
 
         fs::write(
             runtime_lib.join("pace.toml"),
-            "[package]\nname = \"runtime_lib\"\nversion = \"0.1.0\"\n\n[environment]\nsdk = \">=0.6.0\"\n",
+            "[package]\nname = \"runtime_lib\"\nversion = \"0.1.0\"\n\n[environment]\nsdk = \">=0.1.0\"\n",
         )
         .unwrap();
         fs::write(
             dev_lib.join("pace.toml"),
-            "[package]\nname = \"dev_lib\"\nversion = \"0.1.0\"\n\n[environment]\nsdk = \">=0.6.0\"\n",
+            "[package]\nname = \"dev_lib\"\nversion = \"0.1.0\"\n\n[environment]\nsdk = \">=0.1.0\"\n",
         )
         .unwrap();
         fs::write(
             app_dir.join("pace.toml"),
-            "[package]\nname = \"app\"\nversion = \"0.1.0\"\n\n[environment]\nsdk = \">=0.6.0 <1.0.0\"\n\n[dependencies]\nruntime_lib = { path = \"../runtime_lib\" }\n\n[dev-dependencies]\ndev_lib = { path = \"../dev_lib\" }\n",
+            "[package]\nname = \"app\"\nversion = \"0.1.0\"\n\n[environment]\nsdk = \">=0.1.0 <1.0.0\"\n\n[dependencies]\nruntime_lib = { path = \"../runtime_lib\" }\n\n[dev-dependencies]\ndev_lib = { path = \"../dev_lib\" }\n",
         )
         .unwrap();
 
@@ -1625,7 +1374,7 @@ mod tests {
         fs::create_dir_all(base.join("test")).unwrap();
         fs::write(
             base.join("pace.toml"),
-            "[package]\nname = \"e2e_demo\"\nversion = \"0.1.0\"\n\n[environment]\nsdk = \">=0.6.0\"\n",
+            "[package]\nname = \"e2e_demo\"\nversion = \"0.1.0\"\n\n[environment]\nsdk = \">=0.1.0\"\n",
         )
         .unwrap();
         fs::write(base.join("pace.lock"), "[packages]\n").unwrap();

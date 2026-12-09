@@ -403,7 +403,7 @@ mod tests {
 
         std::fs::write(
             root.join("pace.toml"),
-            "[package]\nname = \"lsp_lib_pkg\"\nversion = \"0.1.0\"\n\n[environment]\nsdk = \">=0.6.0\"\n",
+            "[package]\nname = \"lsp_lib_pkg\"\nversion = \"0.1.0\"\n\n[environment]\nsdk = \">=0.1.0\"\n",
         )
         .unwrap();
 

@@ -7,4 +7,4 @@ authors = ["Pace Contributors"]
 repository = "https://github.com/Pace-Lang/pace"
 
 [environment]
-sdk = ">=0.6.0"
+sdk = ">=0.1.0"

@@ -1,0 +1,1084 @@
+use super::*;
+use pace_mir::{
+    BasicBlock, Constant, Local, Lvalue, MirBody, MirProgram, Rvalue, Statement, Terminator,
+};
+use pace_ty::Ty;
+
+#[test]
+fn test_c_generation() {
+    // Construct a mock MirBody for `_0 = 42; _1 = "hello"; retain(_1); return _0;`
+    let body = MirBody {
+        locals: vec![Ty::Int, Ty::String],
+        blocks: vec![BasicBlock {
+            statements: vec![
+                Statement::Assign(
+                    Lvalue::Local(Local(0)),
+                    Rvalue::Constant(Constant::Int("42".to_string())),
+                ),
+                Statement::Assign(
+                    Lvalue::Local(Local(1)),
+                    Rvalue::Constant(Constant::String("hello".to_string())),
+                ),
+                Statement::Retain(Lvalue::Local(Local(1))),
+            ],
+            terminator: Some(Terminator::Return(Local(0))),
+        }],
+    };
+
+    let program = MirProgram {
+        extern_functions: vec![],
+        link_libs: vec![],
+        functions: vec![],
+        main_body: body,
+        struct_defs: Default::default(),
+        class_defs: Default::default(),
+        class_vtables: Default::default(),
+        enum_defs: Default::default(),
+        actor_defs: Default::default(),
+        class_parents: Default::default(),
+        global_vars: vec![],
+    };
+
+    let mut generator = CGenerator::new();
+    let code = generator.generate(&program);
+
+    assert!(code.contains("long long _0 = 0;"));
+    assert!(code.contains("struct PaceString* _1 = NULL;"));
+    assert!(code.contains("_0 = 42;"));
+    assert!(code.contains("static PaceStaticString __pace_str_lit_0"));
+    assert!(code.contains("\"hello\""));
+    assert!(code.contains("_1 = (&__pace_str_lit_0.str);"));
+    assert!(code.contains("pace_retain(_1);"));
+}
+
+#[test]
+fn test_class_deinit_releases_rc_fields_and_runs_user_deinit() {
+    use std::collections::HashMap;
+    use pace_hir::HirId;
+    use pace_mir::MirFunction;
+    use pace_ty::{ResolvedField, VTableEntry};
+
+    let class_id = HirId(10);
+    let mut class_defs = HashMap::new();
+    class_defs.insert(
+        class_id,
+        vec![
+            ResolvedField { name: "count".to_string(), ty: Ty::Int, is_mut: false, is_private: false },
+            ResolvedField { name: "name".to_string(), ty: Ty::String, is_mut: true, is_private: false },
+            ResolvedField { name: "items".to_string(), ty: Ty::List(Box::new(Ty::Int)), is_mut: false, is_private: false },
+            ResolvedField {
+                name: "scores".to_string(),
+                ty: Ty::Map(Box::new(Ty::String), Box::new(Ty::Int)),
+                is_mut: false,
+                is_private: false,
+            },
+            ResolvedField {
+                name: "tags".to_string(),
+                ty: Ty::Set(Box::new(Ty::String)),
+                is_mut: false,
+                is_private: false,
+            },
+            ResolvedField { name: "sb".to_string(), ty: Ty::StringBuilder, is_mut: false, is_private: false },
+            ResolvedField {
+                name: "child".to_string(),
+                ty: Ty::Optional(Box::new(Ty::Class(class_id))),
+                is_mut: true,
+                is_private: false,
+            },
+            ResolvedField {
+                name: "opt_int".to_string(),
+                ty: Ty::Optional(Box::new(Ty::Int)),
+                is_mut: false,
+                is_private: false,
+            },
+        ],
+    );
+
+    let mut class_vtables = HashMap::new();
+    class_vtables.insert(
+        class_id,
+        vec![VTableEntry {
+            name: "deinit".to_string(),
+            ty: Ty::Function(vec![Ty::Class(class_id)], Box::new(Ty::Void)),
+            mangled_name: "Box_deinit".to_string(),
+        }],
+    );
+
+    let deinit_fn = MirFunction {
+        name: "Box_deinit".to_string(),
+        params: vec![Local(0)],
+        return_type: Ty::Void,
+        is_async: false,
+        is_inline: false,
+        env_layout: None,
+        body: MirBody {
+            locals: vec![Ty::Class(class_id)],
+            blocks: vec![BasicBlock {
+                statements: vec![],
+                terminator: None,
+            }],
+        },
+    };
+
+    let program = MirProgram {
+        extern_functions: vec![],
+        link_libs: vec![],
+        functions: vec![deinit_fn],
+        main_body: MirBody {
+            locals: vec![],
+            blocks: vec![BasicBlock {
+                statements: vec![],
+                terminator: None,
+            }],
+        },
+        struct_defs: Default::default(),
+        class_defs,
+        class_vtables,
+        enum_defs: Default::default(),
+        actor_defs: Default::default(),
+        class_parents: Default::default(),
+        global_vars: vec![],
+    };
+
+    let mut generator = CGenerator::new();
+    let code = generator.generate(&program);
+
+    let fwd_idx = code.find("void Box_deinit(struct pace_10* _0);").expect("forward decl for Box_deinit");
+    let deinit_idx = code.find("void pace_10_deinit(void* ptr)").expect("pace_10_deinit definition");
+    assert!(fwd_idx < deinit_idx, "Box_deinit must be forward-declared before pace_10_deinit");
+
+    let user_call_idx = code.find("Box_deinit((void*)self);").expect("user deinit call");
+    let rel_name_idx = code.find("pace_release(self->name);").expect("release string field");
+    assert!(user_call_idx < rel_name_idx, "user deinit must run before releasing fields");
+
+    assert!(code.contains("pace_release(self->items);"));
+    assert!(code.contains("pace_release(self->scores);"));
+    assert!(code.contains("pace_release(self->tags);"));
+    assert!(code.contains("pace_release(self->sb);"));
+    assert!(code.contains("pace_release(self->child);"));
+    assert!(!code.contains("pace_release(self->count);"));
+    assert!(!code.contains("pace_release(self->opt_int);"));
+}
+
+#[test]
+fn test_closure_deinit_and_boxed_opt_int_sizing() {
+    use pace_mir::{MirFunction, Statement};
+
+    let closure_fn = MirFunction {
+        name: "__closure_test_1".to_string(),
+        params: vec![Local(0)],
+        return_type: Ty::Optional(Box::new(Ty::Int)),
+        is_async: false,
+        is_inline: false,
+        env_layout: Some(vec![
+            (Local(1), Ty::List(Box::new(Ty::Int))),
+            (Local(2), Ty::Optional(Box::new(Ty::Void))),
+            (Local(3), Ty::Int),
+        ]),
+        body: MirBody {
+            locals: vec![
+                Ty::Bool,
+                Ty::List(Box::new(Ty::Int)),
+                Ty::Optional(Box::new(Ty::Void)),
+                Ty::Int,
+            ],
+            blocks: vec![BasicBlock {
+                statements: vec![],
+                terminator: Some(Terminator::Return(Local(2))),
+            }],
+        },
+    };
+
+    let main_body = MirBody {
+        locals: vec![
+            Ty::List(Box::new(Ty::Int)),
+            Ty::Optional(Box::new(Ty::Void)),
+            Ty::Optional(Box::new(Ty::Int)),
+            Ty::Optional(Box::new(Ty::Void)),
+            Ty::Closure(
+                vec![Ty::Bool],
+                Box::new(Ty::Optional(Box::new(Ty::Int))),
+            ),
+        ],
+        blocks: vec![BasicBlock {
+            statements: vec![
+                Statement::Assign(
+                    Lvalue::Local(Local(1)),
+                    Rvalue::BoxNew(Local(0)),
+                ),
+                Statement::BoxSet(Local(1), Local(0)),
+                Statement::Assign(
+                    Lvalue::Local(Local(3)),
+                    Rvalue::BoxNew(Local(2)),
+                ),
+                Statement::Assign(
+                    Lvalue::Local(Local(4)),
+                    Rvalue::MakeClosure(
+                        "__closure_test_1".to_string(),
+                        vec![Local(0), Local(1)],
+                    ),
+                ),
+            ],
+            terminator: None,
+        }],
+    };
+
+    let program = MirProgram {
+        extern_functions: vec![],
+        link_libs: vec![],
+        functions: vec![closure_fn],
+        main_body,
+        struct_defs: Default::default(),
+        class_defs: Default::default(),
+        class_vtables: Default::default(),
+        enum_defs: Default::default(),
+        actor_defs: Default::default(),
+        class_parents: Default::default(),
+        global_vars: vec![],
+    };
+
+    let mut generator = CGenerator::new();
+    let code = generator.generate(&program);
+
+    assert!(code.contains("static inline void pace_closure_deinit(void* ptr)"));
+    assert!(code.contains("static inline void pace_box_rc_deinit(void* ptr)"));
+    assert!(code.contains("static inline void __Env___closure_test_1_deinit(void* ptr)"));
+    assert!(code.contains("pace_release(env->_1);"));
+    assert!(code.contains("pace_release(env->_2);"));
+    assert!(!code.contains("pace_release(env->_3);"));
+
+    // MakeClosure registers both closure and env destructors
+    assert!(code.contains("pace_alloc(sizeof(PaceClosure), pace_closure_deinit)"));
+    assert!(code.contains("pace_alloc(sizeof(struct __Env___closure_test_1), __Env___closure_test_1_deinit)"));
+
+    // BoxNew uses PaceOptInt size for PaceOptInt, and pace_box_rc_deinit for List*
+    assert!(code.contains("pace_alloc(sizeof(PaceOptInt), NULL)"));
+    assert!(code.contains("pace_alloc(sizeof(struct PaceList*), pace_box_rc_deinit)"));
+    // BoxSet on RC pointer box releases old value before overwrite
+    assert!(code.contains("pace_release(*(void**)_1);"));
+}
+
+#[test]
+fn test_global_write_releases_previous_rc_value() {
+    use pace_hir::HirId;
+    use pace_mir::Statement;
+
+    let main_body = MirBody {
+        locals: vec![Ty::Class(HirId(10)), Ty::Int],
+        blocks: vec![BasicBlock {
+            statements: vec![
+                Statement::GlobalWrite("g_cfg".to_string(), Local(0)),
+                Statement::GlobalWrite("g_count".to_string(), Local(1)),
+            ],
+            terminator: None,
+        }],
+    };
+
+    let program = MirProgram {
+        extern_functions: vec![],
+        link_libs: vec![],
+        functions: vec![],
+        main_body,
+        struct_defs: Default::default(),
+        class_defs: Default::default(),
+        class_vtables: Default::default(),
+        enum_defs: Default::default(),
+        actor_defs: Default::default(),
+        class_parents: Default::default(),
+        global_vars: vec![
+            ("g_cfg".to_string(), Ty::Class(HirId(10))),
+            ("g_count".to_string(), Ty::Int),
+        ],
+    };
+
+    let mut generator = CGenerator::new();
+    let code = generator.generate(&program);
+
+    let rel_idx = code.find("pace_release(g_cfg);").expect("release previous g_cfg");
+    let assign_idx = code.find("g_cfg = _0;").expect("assign g_cfg");
+    assert!(rel_idx < assign_idx);
+    assert!(!code.contains("pace_release(g_count);"));
+}
+
+#[test]
+fn test_collection_take_boxing_and_opt_zero_helpers() {
+    use pace_mir::Statement;
+
+    let main_body = MirBody {
+        locals: vec![
+            Ty::List(Box::new(Ty::Optional(Box::new(Ty::Int)))),
+            Ty::Int,
+            Ty::Optional(Box::new(Ty::Int)),
+            Ty::Void,
+            Ty::Float,
+            Ty::Map(Box::new(Ty::String), Box::new(Ty::Float)),
+            Ty::String,
+        ],
+        blocks: vec![BasicBlock {
+            statements: vec![
+                Statement::Assign(
+                    Lvalue::Local(Local(0)),
+                    Rvalue::ListNew(Ty::Optional(Box::new(Ty::Int)), Local(1)),
+                ),
+                Statement::Assign(
+                    Lvalue::Local(Local(3)),
+                    Rvalue::BuiltinCall(
+                        "pace_list_push".to_string(),
+                        vec![Local(0), Local(2)],
+                    ),
+                ),
+                Statement::Assign(
+                    Lvalue::Local(Local(2)),
+                    Rvalue::ListGet(Local(0), Local(1)),
+                ),
+                Statement::Assign(
+                    Lvalue::Local(Local(5)),
+                    Rvalue::MapNew(Ty::String, Ty::Float),
+                ),
+                Statement::Assign(
+                    Lvalue::Local(Local(3)),
+                    Rvalue::MapSet(Local(5), Local(6), Local(4)),
+                ),
+            ],
+            terminator: None,
+        }],
+    };
+
+    let program = MirProgram {
+        extern_functions: vec![],
+        link_libs: vec![],
+        functions: vec![],
+        main_body,
+        struct_defs: Default::default(),
+        class_defs: Default::default(),
+        class_vtables: Default::default(),
+        enum_defs: Default::default(),
+        actor_defs: Default::default(),
+        class_parents: Default::default(),
+        global_vars: vec![],
+    };
+
+    let mut generator = CGenerator::new();
+    let code = generator.generate(&program);
+
+    assert!(code.contains("pace_list_new(_1, (void (*)(void*))pace_release)"));
+    assert!(code.contains("pace_list_push_take(_0,"));
+    assert!(code.contains("pace_alloc(sizeof(long long), NULL)"));
+    assert!(code.contains("pace_opt_int_from_boxed_ptr(pace_list_get(_0, _1))"));
+    assert!(code.contains("pace_map_new(16, 1, NULL)"));
+    assert!(code.contains("pace_map_set_str(_5, _6, pace_float_to_ptr(_4))"));
+}
+
+#[test]
+fn test_float_map_key_codegen() {
+    use pace_mir::Statement;
+
+    let main_body = MirBody {
+        locals: vec![
+            Ty::Map(Box::new(Ty::Float), Box::new(Ty::Float)),
+            Ty::Float,
+            Ty::Float,
+            Ty::Optional(Box::new(Ty::Float)),
+            Ty::Void,
+        ],
+        blocks: vec![BasicBlock {
+            statements: vec![
+                Statement::Assign(
+                    Lvalue::Local(Local(0)),
+                    Rvalue::MapNew(Ty::Float, Ty::Float),
+                ),
+                Statement::Assign(
+                    Lvalue::Local(Local(4)),
+                    Rvalue::MapSet(Local(0), Local(1), Local(2)),
+                ),
+                Statement::Assign(
+                    Lvalue::Local(Local(3)),
+                    Rvalue::MapGet(Local(0), Local(1)),
+                ),
+            ],
+            terminator: None,
+        }],
+    };
+
+    let program = MirProgram {
+        extern_functions: vec![],
+        link_libs: vec![],
+        functions: vec![],
+        main_body,
+        struct_defs: Default::default(),
+        class_defs: Default::default(),
+        class_vtables: Default::default(),
+        enum_defs: Default::default(),
+        actor_defs: Default::default(),
+        class_parents: Default::default(),
+        global_vars: vec![],
+    };
+
+    let mut generator = CGenerator::new();
+    let code = generator.generate(&program);
+
+    assert!(code.contains("pace_map_new(16, 2, NULL)"));
+    assert!(code.contains("pace_map_set_float(_0, _1, pace_float_to_ptr(_2))"));
+    assert!(code.contains("pace_map_get_float(_0, _1, &__found)"));
+    assert!(code.contains("pace_opt_float_from_found(__p, __found)"));
+}
+
+#[test]
+fn test_async_fn_float_and_struct_return_boxing() {
+    use pace_hir::HirId;
+    use pace_mir::MirFunction;
+    use pace_ty::ResolvedField;
+
+    let mut struct_defs = std::collections::HashMap::new();
+    struct_defs.insert(
+        HirId(0),
+        vec![ResolvedField {
+            name: "x".to_string(),
+            ty: Ty::Int,
+            is_mut: false,
+            is_private: false,
+        }],
+    );
+
+    let async_float_fn = MirFunction {
+        name: "async_float".to_string(),
+        params: vec![],
+        return_type: Ty::Float,
+        is_async: true,
+        is_inline: false,
+        env_layout: None,
+        body: MirBody {
+            locals: vec![Ty::Float],
+            blocks: vec![BasicBlock {
+                statements: vec![Statement::Assign(
+                    Lvalue::Local(Local(0)),
+                    Rvalue::Constant(Constant::Float("3.5".to_string())),
+                )],
+                terminator: Some(Terminator::Return(Local(0))),
+            }],
+        },
+    };
+
+    let async_struct_fn = MirFunction {
+        name: "async_struct".to_string(),
+        params: vec![],
+        return_type: Ty::Struct(HirId(0)),
+        is_async: true,
+        is_inline: false,
+        env_layout: None,
+        body: MirBody {
+            locals: vec![Ty::Struct(HirId(0))],
+            blocks: vec![BasicBlock {
+                statements: vec![],
+                terminator: Some(Terminator::Return(Local(0))),
+            }],
+        },
+    };
+
+    let main_body = MirBody {
+        locals: vec![
+            Ty::Void,              // _0 fiber ptr
+            Ty::Float,             // _1 awaited float
+            Ty::Struct(HirId(0)),  // _2 awaited struct
+        ],
+        blocks: vec![BasicBlock {
+            statements: vec![
+                Statement::Assign(
+                    Lvalue::Local(Local(1)),
+                    Rvalue::BuiltinCall(
+                        "pace_await_fiber".to_string(),
+                        vec![Local(0)],
+                    ),
+                ),
+                Statement::Assign(
+                    Lvalue::Local(Local(2)),
+                    Rvalue::BuiltinCall(
+                        "pace_await_fiber".to_string(),
+                        vec![Local(0)],
+                    ),
+                ),
+            ],
+            terminator: None,
+        }],
+    };
+
+    let program = MirProgram {
+        extern_functions: vec![],
+        link_libs: vec![],
+        functions: vec![async_float_fn, async_struct_fn],
+        main_body,
+        struct_defs,
+        class_defs: Default::default(),
+        class_vtables: Default::default(),
+        enum_defs: Default::default(),
+        actor_defs: Default::default(),
+        class_parents: Default::default(),
+        global_vars: vec![],
+    };
+
+    let mut generator = CGenerator::new();
+    let code = generator.generate(&program);
+
+    assert!(code.contains("void* async_float(void);"));
+    assert!(code.contains("void* async_struct(void);"));
+    assert!(code.contains("pace_fiber_set_current_result(memcpy(pace_alloc(sizeof(double), NULL), &_0, sizeof(double)));"));
+    assert!(code.contains("pace_fiber_set_current_result(pace_struct_0_box_alloc(_0));"));
+    assert!(code.contains("_1 = *(double*)__aw; }"));
+    assert!(code.contains("_2 = *(struct pace_0*)__aw; }"));
+}
+
+#[test]
+fn test_direct_heap_object_initialization_without_memcpy() {
+    use pace_hir::HirId;
+    use pace_ty::ResolvedField;
+    use std::collections::HashMap;
+
+    let class_id = HirId(42);
+    let mut class_defs = HashMap::new();
+    class_defs.insert(
+        class_id,
+        vec![
+            ResolvedField {
+                name: "x".to_string(),
+                ty: Ty::Int,
+                is_mut: false,
+                is_private: false,
+            },
+            ResolvedField {
+                name: "y".to_string(),
+                ty: Ty::Int,
+                is_mut: false,
+                is_private: false,
+            },
+        ],
+    );
+    let mut class_vtables = HashMap::new();
+    class_vtables.insert(class_id, vec![]);
+
+    let main_body = MirBody {
+        locals: vec![Ty::Int, Ty::Int, Ty::Class(class_id)],
+        blocks: vec![BasicBlock {
+            statements: vec![
+                Statement::Assign(
+                    Lvalue::Local(Local(0)),
+                    Rvalue::Constant(Constant::Int("10".to_string())),
+                ),
+                Statement::Assign(
+                    Lvalue::Local(Local(1)),
+                    Rvalue::Constant(Constant::Int("20".to_string())),
+                ),
+                Statement::Assign(
+                    Lvalue::Local(Local(2)),
+                    Rvalue::Instantiate(Ty::Class(class_id), vec![Local(0), Local(1)]),
+                ),
+            ],
+            terminator: None,
+        }],
+    };
+
+    let program = MirProgram {
+        extern_functions: vec![],
+        link_libs: vec![],
+        functions: vec![],
+        main_body,
+        struct_defs: Default::default(),
+        class_defs,
+        class_vtables,
+        enum_defs: Default::default(),
+        actor_defs: Default::default(),
+        class_parents: Default::default(),
+        global_vars: vec![],
+    };
+
+    let mut generator = CGenerator::new();
+    let code = generator.generate(&program);
+
+    assert!(code.contains("struct pace_42* __obj = (struct pace_42*)pace_alloc(sizeof(struct pace_42), pace_42_deinit);"));
+    assert!(code.contains("__obj->vtable = &pace_42_vtable_inst;"));
+    assert!(code.contains("__obj->x = _0;"));
+    assert!(code.contains("__obj->y = _1;"));
+    assert!(!code.contains("memcpy(pace_alloc(sizeof(struct pace_42)"));
+}
+
+#[test]
+fn test_list_pop_and_remove_at_release_boxed_elements() {
+    let main_body = MirBody {
+        locals: vec![
+            Ty::List(Box::new(Ty::Float)),
+            Ty::Optional(Box::new(Ty::Float)),
+            Ty::Float,
+            Ty::Int,
+        ],
+        blocks: vec![BasicBlock {
+            statements: vec![
+                Statement::Assign(
+                    Lvalue::Local(Local(1)),
+                    Rvalue::BuiltinCall("pace_list_pop".to_string(), vec![Local(0)]),
+                ),
+                Statement::Assign(
+                    Lvalue::Local(Local(2)),
+                    Rvalue::BuiltinCall(
+                        "pace_list_remove_at".to_string(),
+                        vec![Local(0), Local(3)],
+                    ),
+                ),
+            ],
+            terminator: None,
+        }],
+    };
+
+    let program = MirProgram {
+        extern_functions: vec![],
+        link_libs: vec![],
+        functions: vec![],
+        main_body,
+        struct_defs: Default::default(),
+        class_defs: Default::default(),
+        class_vtables: Default::default(),
+        enum_defs: Default::default(),
+        actor_defs: Default::default(),
+        class_parents: Default::default(),
+        global_vars: vec![],
+    };
+
+    let mut generator = CGenerator::new();
+    let code = generator.generate(&program);
+
+    assert!(code.contains("pace_list_len(_0) > 0"));
+    assert!(code.contains("pace_opt_float_from_found(__p, __has)"));
+    assert!(code.contains("pace_ptr_to_float(pace_list_remove_at((void*)_0, _3))"));
+}
+
+#[test]
+fn test_print_vs_println_codegen() {
+    use pace_mir::Statement;
+
+    let main_body = MirBody {
+        locals: vec![Ty::Int, Ty::String, Ty::Int],
+        blocks: vec![BasicBlock {
+            statements: vec![
+                Statement::Assign(
+                    Lvalue::Local(Local(0)),
+                    Rvalue::Constant(Constant::Int("7".to_string())),
+                ),
+                Statement::Assign(
+                    Lvalue::Local(Local(1)),
+                    Rvalue::Constant(Constant::String("hi".to_string())),
+                ),
+                Statement::Assign(
+                    Lvalue::Local(Local(2)),
+                    Rvalue::BuiltinCall("print".to_string(), vec![Local(0)]),
+                ),
+                Statement::Assign(
+                    Lvalue::Local(Local(2)),
+                    Rvalue::BuiltinCall("println".to_string(), vec![Local(1)]),
+                ),
+            ],
+            terminator: None,
+        }],
+    };
+
+    let program = MirProgram {
+        extern_functions: vec![],
+        link_libs: vec![],
+        functions: vec![],
+        main_body,
+        struct_defs: Default::default(),
+        class_defs: Default::default(),
+        class_vtables: Default::default(),
+        enum_defs: Default::default(),
+        actor_defs: Default::default(),
+        class_parents: Default::default(),
+        global_vars: vec![],
+    };
+
+    let mut generator = CGenerator::new();
+    let code = generator.generate(&program);
+
+    assert!(code.contains("pace_print_int_raw(_0)"));
+    assert!(code.contains("pace_print_string((void*)_1)"));
+}
+
+#[test]
+fn test_extern_fn_prototype_and_string_marshaling() {
+    use pace_hir::HirId;
+    use pace_mir::MirExternFunction;
+    use pace_ty::ResolvedField;
+    use std::collections::HashMap;
+
+    let struct_id = HirId(1);
+    let mut struct_defs = HashMap::new();
+    struct_defs.insert(
+        struct_id,
+        vec![ResolvedField {
+            name: "x".to_string(),
+            ty: Ty::Int,
+            is_mut: false,
+            is_private: false,
+        }],
+    );
+
+    let main_body = MirBody {
+        locals: vec![Ty::String, Ty::Struct(struct_id), Ty::Ptr, Ty::String],
+        blocks: vec![BasicBlock {
+            statements: vec![
+                Statement::Assign(
+                    Lvalue::Local(Local(0)),
+                    Rvalue::Constant(Constant::String("hello".to_string())),
+                ),
+                Statement::Assign(
+                    Lvalue::Local(Local(3)),
+                    Rvalue::GlobalCall(
+                        "main_custom_c_fn".to_string(),
+                        vec![Local(0), Local(1), Local(2)],
+                    ),
+                ),
+            ],
+            terminator: None,
+        }],
+    };
+
+    let program = MirProgram {
+        extern_functions: vec![MirExternFunction {
+            c_name: "custom_c_fn".to_string(),
+            mangled_name: "main_custom_c_fn".to_string(),
+            params: vec![Ty::String, Ty::Struct(struct_id), Ty::Ptr],
+            return_type: Ty::String,
+        }],
+        link_libs: vec!["custom".to_string()],
+        functions: vec![],
+        main_body,
+        struct_defs,
+        class_defs: Default::default(),
+        class_vtables: Default::default(),
+        enum_defs: Default::default(),
+        actor_defs: Default::default(),
+        class_parents: Default::default(),
+        global_vars: vec![],
+    };
+
+    let mut generator = CGenerator::new();
+    let code = generator.generate(&program);
+
+    assert!(code.contains("extern const char* custom_c_fn(const char*, struct pace_1, void*);"));
+    assert!(code.contains("pace_ffi_cstr_to_pace(custom_c_fn(pace_ffi_pace_to_cstr(_0), _1, (void*)_2))"));
+}
+
+#[test]
+fn test_nested_struct_and_enum_c_declaration_order() {
+    use pace_mir::MirFunction;
+
+    let outer_id = pace_hir::HirId(1);
+    let inner_struct_id = pace_hir::HirId(2);
+    let inner_enum_id = pace_hir::HirId(3);
+    let leaf_id = pace_hir::HirId(4);
+
+    let mut struct_defs = std::collections::HashMap::new();
+    struct_defs.insert(
+        outer_id,
+        vec![
+            pace_ty::ResolvedField {
+                name: "inner".to_string(),
+                ty: Ty::Struct(inner_struct_id),
+                is_mut: true,
+                is_private: false,
+            },
+            pace_ty::ResolvedField {
+                name: "kind".to_string(),
+                ty: Ty::Enum(inner_enum_id),
+                is_mut: true,
+                is_private: false,
+            },
+        ],
+    );
+    struct_defs.insert(
+        inner_struct_id,
+        vec![pace_ty::ResolvedField {
+            name: "x".to_string(),
+            ty: Ty::Int,
+            is_mut: true,
+            is_private: false,
+        }],
+    );
+    struct_defs.insert(
+        leaf_id,
+        vec![pace_ty::ResolvedField {
+            name: "y".to_string(),
+            ty: Ty::Int,
+            is_mut: true,
+            is_private: false,
+        }],
+    );
+
+    let mut enum_defs = std::collections::HashMap::new();
+    enum_defs.insert(
+        inner_enum_id,
+        vec![(
+            "WithLeaf".to_string(),
+            Some(vec![("leaf".to_string(), Ty::Struct(leaf_id))]),
+        )],
+    );
+
+    let program = MirProgram {
+        extern_functions: vec![],
+        link_libs: vec![],
+        functions: vec![MirFunction {
+            name: "closure_capture".to_string(),
+            params: vec![],
+            return_type: Ty::Void,
+            is_async: false,
+            is_inline: false,
+            body: MirBody {
+                locals: vec![Ty::Void],
+                blocks: vec![BasicBlock {
+                    statements: vec![],
+                    terminator: Some(Terminator::Return(Local(0))),
+                }],
+            },
+            env_layout: Some(vec![(Local(0), Ty::Struct(outer_id))]),
+        }],
+        main_body: MirBody {
+            locals: vec![Ty::Void],
+            blocks: vec![BasicBlock {
+                statements: vec![],
+                terminator: Some(Terminator::Return(Local(0))),
+            }],
+        },
+        struct_defs,
+        class_defs: Default::default(),
+        class_vtables: Default::default(),
+        enum_defs,
+        actor_defs: Default::default(),
+        class_parents: Default::default(),
+        global_vars: vec![],
+    };
+
+    let mut generator = CGenerator::new();
+    let code = generator.generate(&program);
+
+    let leaf_pos = code.find("struct pace_4 {").expect("leaf struct");
+    let inner_struct_pos = code.find("struct pace_2 {").expect("inner struct");
+    let inner_enum_pos = code.find("struct pace_3 {").expect("inner enum");
+    let outer_pos = code.find("struct pace_1 {").expect("outer struct");
+    let env_pos = code.find("struct __Env_closure_capture {").expect("env struct");
+
+    assert!(leaf_pos < inner_enum_pos);
+    assert!(inner_struct_pos < outer_pos);
+    assert!(inner_enum_pos < outer_pos);
+    assert!(outer_pos < env_pos);
+}
+
+#[test]
+fn test_int_div_and_mod_use_guarded_helpers() {
+    use pace_ast::BinaryOp;
+    use pace_mir::Statement;
+
+    let main_body = MirBody {
+        locals: vec![Ty::Int, Ty::Int, Ty::Int, Ty::Int, Ty::Float, Ty::Float, Ty::Float, Ty::Float],
+        blocks: vec![BasicBlock {
+            statements: vec![
+                Statement::Assign(Lvalue::Local(Local(2)), Rvalue::BinaryOp(BinaryOp::Div, Local(0), Local(1))),
+                Statement::Assign(Lvalue::Local(Local(3)), Rvalue::BinaryOp(BinaryOp::Mod, Local(0), Local(1))),
+                Statement::Assign(Lvalue::Local(Local(6)), Rvalue::BinaryOp(BinaryOp::Div, Local(4), Local(5))),
+                Statement::Assign(Lvalue::Local(Local(7)), Rvalue::BinaryOp(BinaryOp::Mod, Local(4), Local(5))),
+            ],
+            terminator: None,
+        }],
+    };
+
+    let program = MirProgram {
+        extern_functions: vec![],
+        link_libs: vec![],
+        functions: vec![],
+        main_body,
+        struct_defs: Default::default(),
+        class_defs: Default::default(),
+        class_vtables: Default::default(),
+        enum_defs: Default::default(),
+        actor_defs: Default::default(),
+        class_parents: Default::default(),
+        global_vars: vec![],
+    };
+
+    let mut generator = CGenerator::new();
+    let code = generator.generate(&program);
+
+    assert!(code.contains("pace_int_div(_0, _1)"));
+    assert!(code.contains("pace_int_mod(_0, _1)"));
+    assert!(code.contains("_4 / _5"));
+    assert!(code.contains("fmod(_4, _5)"));
+}
+
+#[test]
+fn test_ffi_c_abi_types_and_stdlib_symbols() {
+    use pace_mir::MirExternFunction;
+
+    let main_body = MirBody {
+        locals: vec![Ty::Int, Ty::Bool, Ty::Int, Ty::String, Ty::Ptr],
+        blocks: vec![BasicBlock {
+            statements: vec![
+                Statement::Assign(
+                    Lvalue::Local(Local(2)),
+                    Rvalue::GlobalCall(
+                        "main_my_ffi_check".to_string(),
+                        vec![Local(0), Local(1)],
+                    ),
+                ),
+                Statement::Assign(
+                    Lvalue::Local(Local(4)),
+                    Rvalue::GlobalCall(
+                        "main_fopen".to_string(),
+                        vec![Local(3), Local(3)],
+                    ),
+                ),
+            ],
+            terminator: None,
+        }],
+    };
+
+    let program = MirProgram {
+        extern_functions: vec![
+            MirExternFunction {
+                c_name: "my_ffi_check".to_string(),
+                mangled_name: "main_my_ffi_check".to_string(),
+                params: vec![Ty::Int, Ty::Bool],
+                return_type: Ty::Bool,
+            },
+            MirExternFunction {
+                c_name: "fopen".to_string(),
+                mangled_name: "main_fopen".to_string(),
+                params: vec![Ty::String, Ty::String],
+                return_type: Ty::Ptr,
+            },
+            MirExternFunction {
+                c_name: "memcpy".to_string(),
+                mangled_name: "main_memcpy".to_string(),
+                params: vec![Ty::Ptr, Ty::Ptr, Ty::Int],
+                return_type: Ty::Ptr,
+            },
+        ],
+        link_libs: vec![],
+        functions: vec![],
+        main_body,
+        struct_defs: Default::default(),
+        class_defs: Default::default(),
+        class_vtables: Default::default(),
+        enum_defs: Default::default(),
+        actor_defs: Default::default(),
+        class_parents: Default::default(),
+        global_vars: vec![],
+    };
+
+    let mut generator = CGenerator::new();
+    let code = generator.generate(&program);
+
+    assert!(code.contains("#include <stdint.h>"));
+    assert!(code.contains("#include <stdbool.h>"));
+    assert!(code.contains("extern bool my_ffi_check(int64_t, bool);"));
+    assert!(code.contains("my_ffi_check((int64_t)_0, (bool)(_1 != 0))"));
+    assert!(!code.contains("extern void* fopen("));
+    assert!(!code.contains("extern void* memcpy("));
+}
+
+#[test]
+fn test_ffi_callback_prototype_and_trampoline() {
+    use pace_mir::{MirExternFunction, MirFunction};
+
+    let cb_ty = Ty::Closure(vec![Ty::Int, Ty::Bool], Box::new(Ty::Int));
+    let top_fn = MirFunction {
+        name: "main_my_cb".to_string(),
+        params: vec![Local(0), Local(1)],
+        return_type: Ty::Int,
+        is_async: false,
+        is_inline: false,
+        env_layout: None,
+        body: MirBody {
+            locals: vec![Ty::Int, Ty::Bool],
+            blocks: vec![BasicBlock {
+                statements: vec![],
+                terminator: Some(Terminator::Return(Local(0))),
+            }],
+        },
+    };
+    let closure_fn = MirFunction {
+        name: "__closure_1".to_string(),
+        params: vec![Local(0), Local(1)],
+        return_type: Ty::Int,
+        is_async: false,
+        is_inline: false,
+        env_layout: Some(vec![]),
+        body: MirBody {
+            locals: vec![Ty::Int, Ty::Bool],
+            blocks: vec![BasicBlock {
+                statements: vec![],
+                terminator: Some(Terminator::Return(Local(0))),
+            }],
+        },
+    };
+    let main_body = MirBody {
+        locals: vec![
+            Ty::Int,
+            Ty::Function(vec![Ty::Int, Ty::Bool], Box::new(Ty::Int)),
+            Ty::Int,
+            Ty::Function(vec![Ty::Int, Ty::Bool], Box::new(Ty::Int)),
+            Ty::Int,
+        ],
+        blocks: vec![BasicBlock {
+            statements: vec![
+                Statement::Assign(
+                    Lvalue::Local(Local(1)),
+                    Rvalue::GlobalRead("main_my_cb".to_string()),
+                ),
+                Statement::Assign(
+                    Lvalue::Local(Local(2)),
+                    Rvalue::GlobalCall(
+                        "main_apply_cb".to_string(),
+                        vec![Local(0), Local(1)],
+                    ),
+                ),
+                Statement::Assign(
+                    Lvalue::Local(Local(3)),
+                    Rvalue::GlobalRead("__closure_1".to_string()),
+                ),
+                Statement::Assign(
+                    Lvalue::Local(Local(4)),
+                    Rvalue::GlobalCall(
+                        "main_apply_cb".to_string(),
+                        vec![Local(0), Local(3)],
+                    ),
+                ),
+            ],
+            terminator: None,
+        }],
+    };
+
+    let program = MirProgram {
+        extern_functions: vec![MirExternFunction {
+            c_name: "apply_cb".to_string(),
+            mangled_name: "main_apply_cb".to_string(),
+            params: vec![Ty::Int, cb_ty],
+            return_type: Ty::Int,
+        }],
+        link_libs: vec![],
+        functions: vec![top_fn, closure_fn],
+        main_body,
+        struct_defs: Default::default(),
+        class_defs: Default::default(),
+        class_vtables: Default::default(),
+        enum_defs: Default::default(),
+        actor_defs: Default::default(),
+        class_parents: Default::default(),
+        global_vars: vec![],
+    };
+
+    let mut generator = CGenerator::new();
+    let code = generator.generate(&program);
+
+    assert!(code.contains("extern int64_t apply_cb(int64_t, int64_t (*)(int64_t, bool));"));
+    assert!(code.contains("static int64_t __pace_ffi_cb_0(int64_t _p0, bool _p1)"));
+    assert!(code.contains("main_my_cb((long long)_p0, (long long)_p1)"));
+    assert!(code.contains("static int64_t __pace_ffi_cb_1(int64_t _p0, bool _p1)"));
+    assert!(code.contains("__closure_1(NULL, (long long)_p0, (long long)_p1)"));
+    assert!(code.contains("apply_cb((int64_t)_0, __pace_ffi_cb_0)"));
+    assert!(code.contains("apply_cb((int64_t)_0, __pace_ffi_cb_1)"));
+}

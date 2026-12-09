@@ -488,7 +488,7 @@ impl<'a> Parser<'a> {
             } else if matches!(&self.current, Some(Token { kind: TokenKind::Ident("override"), .. })) {
                 let span = self.current_span();
                 return Err(Diagnostic::error(
-                    "The 'override' keyword was replaced by '@override' in v0.5.0",
+                    "The 'override' keyword is not supported; use '@override' instead",
                 )
                 .with_span(span)
                 .with_hint("Use '@override fn ...' instead of 'override fn ...'"));

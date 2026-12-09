@@ -16,7 +16,7 @@
 
 | Tool | Version |
 | :--- | :--- |
-| **Pace** | `v0.6.0` (C Backend via GCC `-O3`, mimalloc allocator) |
+| **Pace** | `v0.1.0` (C Backend via GCC `-O3`, mimalloc allocator) |
 | **Rust** | `rustc 1.100.0` (LLVM, `-O`) |
 | **Zig** | `zig 0.17.1` (`-O ReleaseFast`) |
 | **Go** | `go1.27.4` (`linux/amd64`) |

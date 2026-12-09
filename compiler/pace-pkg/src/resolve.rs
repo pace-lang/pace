@@ -1145,12 +1145,12 @@ mod tests {
 
     #[test]
     fn test_sdk_compatibility() {
-        let sdk = Version::new(0, 6, 0);
+        let sdk = Version::new(0, 1, 0);
         assert!(is_sdk_compatible(None, &sdk));
         assert!(is_sdk_compatible(Some(">=0.1.0"), &sdk));
-        assert!(is_sdk_compatible(Some(">=0.5.0 <1.0.0"), &sdk));
-        assert!(is_sdk_compatible(Some("^0.6.0"), &sdk));
-        assert!(!is_sdk_compatible(Some(">=0.7.0"), &sdk));
+        assert!(is_sdk_compatible(Some(">=0.1.0 <1.0.0"), &sdk));
+        assert!(is_sdk_compatible(Some("^0.1.0"), &sdk));
+        assert!(!is_sdk_compatible(Some(">=0.2.0"), &sdk));
         assert!(!is_sdk_compatible(Some("not-a-semver"), &sdk));
     }
 
@@ -1374,7 +1374,7 @@ mod tests {
         );
 
         let toml: PaceToml = toml::from_str(
-            "[package]\nname = \"app\"\nversion = \"0.1.0\"\n\n[environment]\nsdk = \">=0.6.0 <1.0.0\"\n\n[dependencies]\npkg_a = \"1.0.0\"\npkg_b = \"^1.0.0\"\n",
+            "[package]\nname = \"app\"\nversion = \"0.1.0\"\n\n[environment]\nsdk = \">=0.1.0 <1.0.0\"\n\n[dependencies]\npkg_a = \"1.0.0\"\npkg_b = \"^1.0.0\"\n",
         )
         .unwrap();
 
@@ -1563,7 +1563,7 @@ mod tests {
         }
 
         let toml: PaceToml = toml::from_str(
-            "[package]\nname = \"app\"\nversion = \"0.1.0\"\n\n[environment]\nsdk = \">=0.6.0\"\n\n[dependencies]\npkg_a = \"^1.0.0\"\npkg_b = \"^1.0.0\"\n",
+            "[package]\nname = \"app\"\nversion = \"0.1.0\"\n\n[environment]\nsdk = \">=0.1.0\"\n\n[dependencies]\npkg_a = \"^1.0.0\"\npkg_b = \"^1.0.0\"\n",
         )
         .unwrap();
 
@@ -1588,17 +1588,17 @@ mod tests {
 
         fs::write(
             libs_b.join("pace.toml"),
-            "[package]\nname = \"pkg_b\"\nversion = \"0.1.0\"\n\n[environment]\nsdk = \">=0.6.0\"\n",
+            "[package]\nname = \"pkg_b\"\nversion = \"0.1.0\"\n\n[environment]\nsdk = \">=0.1.0\"\n",
         )
         .unwrap();
         fs::write(
             libs_a.join("pace.toml"),
-            "[package]\nname = \"pkg_a\"\nversion = \"0.1.0\"\n\n[environment]\nsdk = \">=0.6.0\"\n\n[dependencies]\npkg_b = { path = \"../b\" }\n",
+            "[package]\nname = \"pkg_a\"\nversion = \"0.1.0\"\n\n[environment]\nsdk = \">=0.1.0\"\n\n[dependencies]\npkg_b = { path = \"../b\" }\n",
         )
         .unwrap();
         fs::write(
             app_dir.join("pace.toml"),
-            "[package]\nname = \"app\"\nversion = \"0.1.0\"\n\n[environment]\nsdk = \">=0.6.0\"\n\n[dependencies]\npkg_a = { path = \"../libs/a\" }\npkg_b = { path = \"./../libs/b\" }\n",
+            "[package]\nname = \"app\"\nversion = \"0.1.0\"\n\n[environment]\nsdk = \">=0.1.0\"\n\n[dependencies]\npkg_a = { path = \"../libs/a\" }\npkg_b = { path = \"./../libs/b\" }\n",
         )
         .unwrap();
 
@@ -1628,17 +1628,17 @@ mod tests {
         // 1. Cycle: app -> lib_a -> lib_b -> lib_a
         fs::write(
             lib_a.join("pace.toml"),
-            "[package]\nname = \"lib_a\"\nversion = \"0.1.0\"\n\n[environment]\nsdk = \">=0.6.0\"\n\n[dependencies]\nlib_b = { path = \"../lib_b\" }\n",
+            "[package]\nname = \"lib_a\"\nversion = \"0.1.0\"\n\n[environment]\nsdk = \">=0.1.0\"\n\n[dependencies]\nlib_b = { path = \"../lib_b\" }\n",
         )
         .unwrap();
         fs::write(
             lib_b.join("pace.toml"),
-            "[package]\nname = \"lib_b\"\nversion = \"0.1.0\"\n\n[environment]\nsdk = \">=0.6.0\"\n\n[dependencies]\nlib_a = { path = \"../lib_a\" }\n",
+            "[package]\nname = \"lib_b\"\nversion = \"0.1.0\"\n\n[environment]\nsdk = \">=0.1.0\"\n\n[dependencies]\nlib_a = { path = \"../lib_a\" }\n",
         )
         .unwrap();
         fs::write(
             app_dir.join("pace.toml"),
-            "[package]\nname = \"app\"\nversion = \"0.1.0\"\n\n[environment]\nsdk = \">=0.6.0\"\n\n[dependencies]\nlib_a = { path = \"../lib_a\" }\n",
+            "[package]\nname = \"app\"\nversion = \"0.1.0\"\n\n[environment]\nsdk = \">=0.1.0\"\n\n[dependencies]\nlib_a = { path = \"../lib_a\" }\n",
         )
         .unwrap();
 
@@ -1650,7 +1650,7 @@ mod tests {
         // 2. Break cycle and test fast-path hit + invalidation on local manifest edit
         fs::write(
             lib_b.join("pace.toml"),
-            "[package]\nname = \"lib_b\"\nversion = \"0.1.0\"\n\n[environment]\nsdk = \">=0.6.0\"\n",
+            "[package]\nname = \"lib_b\"\nversion = \"0.1.0\"\n\n[environment]\nsdk = \">=0.1.0\"\n",
         )
         .unwrap();
         let lock = resolver.resolve_from_dir(&toml, &app_dir, true).await.unwrap();
@@ -1663,7 +1663,7 @@ mod tests {
         // Bump lib_b version -> fast-path must invalidate
         fs::write(
             lib_b.join("pace.toml"),
-            "[package]\nname = \"lib_b\"\nversion = \"0.2.0\"\n\n[environment]\nsdk = \">=0.6.0\"\n",
+            "[package]\nname = \"lib_b\"\nversion = \"0.2.0\"\n\n[environment]\nsdk = \">=0.1.0\"\n",
         )
         .unwrap();
         assert!(try_fast_path_lock(&toml, &app_dir, &lock, &cache).is_none());
@@ -1671,7 +1671,7 @@ mod tests {
         // 3. Mismatched dep key vs package.name must fail
         fs::write(
             app_dir.join("pace.toml"),
-            "[package]\nname = \"app\"\nversion = \"0.1.0\"\n\n[environment]\nsdk = \">=0.6.0\"\n\n[dependencies]\nwrong_key = { path = \"../lib_b\" }\n",
+            "[package]\nname = \"app\"\nversion = \"0.1.0\"\n\n[environment]\nsdk = \">=0.1.0\"\n\n[dependencies]\nwrong_key = { path = \"../lib_b\" }\n",
         )
         .unwrap();
         let bad_toml = parse_manifest(&app_dir.join("pace.toml")).unwrap();

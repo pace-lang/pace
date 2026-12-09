@@ -32,7 +32,7 @@ body:
     attributes:
       label: Pace Version
       description: Output of `pace version`
-      placeholder: "e.g. pace 0.7.0"
+      placeholder: "e.g. pace 0.1.0"
     validations:
       required: true
   - type: dropdown
