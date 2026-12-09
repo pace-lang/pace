@@ -1091,10 +1091,17 @@ pub fn compile_and_capture(opts: CompileOptions) -> Result<String, String> {
         if !out.status.success() {
             let _ = fs::remove_file(&bin_file);
             let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
-            return Err(if stderr.is_empty() {
+            let stdout = String::from_utf8_lossy(&out.stdout).trim().to_string();
+            let combined = match (stdout.is_empty(), stderr.is_empty()) {
+                (true, true) => String::new(),
+                (false, true) => stdout,
+                (true, false) => stderr,
+                (false, false) => format!("{}\n{}", stdout, stderr),
+            };
+            return Err(if combined.is_empty() {
                 format!("C compilation failed ({})", compiler.display())
             } else {
-                format!("C compilation failed ({}):\n{}", compiler.display(), stderr)
+                format!("C compilation failed ({}):\n{}", compiler.display(), combined)
             });
         }
     } else {
