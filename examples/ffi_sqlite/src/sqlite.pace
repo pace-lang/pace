@@ -1,22 +1,36 @@
 extern fn calloc(count: int, size: int) -> Ptr
+
 extern fn free(ptr: Ptr)
 
 @link("pkg-config:sqlite3")
 extern fn sqlite3_open(filename: string, ppDb: Ptr) -> int
+
 extern fn sqlite3_close(db: Ptr) -> int
+
 extern fn sqlite3_errmsg(db: Ptr) -> string
+
 extern fn sqlite3_exec(db: Ptr, sql: string, callback: Ptr, arg: Ptr, errmsg: Ptr) -> int
+
 extern fn sqlite3_prepare_v2(db: Ptr, sql: string, nByte: int, ppStmt: Ptr, pzTail: Ptr) -> int
+
 extern fn sqlite3_step(stmt: Ptr) -> int
+
 extern fn sqlite3_finalize(stmt: Ptr) -> int
+
 extern fn sqlite3_bind_int64(stmt: Ptr, idx: int, value: int) -> int
+
 extern fn sqlite3_bind_text(stmt: Ptr, idx: int, value: string, nBytes: int, destructor: Ptr) -> int
+
 extern fn sqlite3_column_int64(stmt: Ptr, iCol: int) -> int
+
 extern fn sqlite3_column_text(stmt: Ptr, iCol: int) -> string
+
 extern fn sqlite3_changes(db: Ptr) -> int
 
 let SQLITE_OK = 0
+
 let SQLITE_ROW = 100
+
 let SQLITE_DONE = 101
 
 class Statement {
@@ -57,9 +71,13 @@ class Statement {
         return error("sqlite3_step failed: ${sqlite3_errmsg(self.db)}")
     }
 
-    fn columnInt(col: int) -> int => sqlite3_column_int64(self.handle, col)
+    fn columnInt(col: int) -> int {
+        return sqlite3_column_int64(self.handle, col)
+    }
 
-    fn columnText(col: int) -> string => sqlite3_column_text(self.handle, col)
+    fn columnText(col: int) -> string {
+        return sqlite3_column_text(self.handle, col)
+    }
 
     fn finalize() -> Result<Unit, string> {
         if self.finalized {
@@ -120,7 +138,9 @@ class Database {
         return ok(Statement(handle: stmt, db: self.handle))
     }
 
-    fn changes() -> int => sqlite3_changes(self.handle)
+    fn changes() -> int {
+        return sqlite3_changes(self.handle)
+    }
 
     fn close() -> Result<Unit, string> {
         if self.closed {

@@ -1,21 +1,34 @@
 extern fn calloc(count: int, size: int) -> Ptr
+
 extern fn free(ptr: Ptr)
 
 @link("pkg-config:sqlite3")
 extern fn sqlite3_open(filename: string, ppDb: Ptr) -> int
+
 extern fn sqlite3_close(db: Ptr) -> int
+
 extern fn sqlite3_exec(db: Ptr, sql: string, callback: Ptr, arg: Ptr, errmsg: Ptr) -> int
+
 extern fn sqlite3_prepare_v2(db: Ptr, sql: string, nByte: int, ppStmt: Ptr, pzTail: Ptr) -> int
+
 extern fn sqlite3_step(stmt: Ptr) -> int
+
 extern fn sqlite3_finalize(stmt: Ptr) -> int
+
 extern fn sqlite3_bind_int64(stmt: Ptr, idx: int, value: int) -> int
+
 extern fn sqlite3_bind_text(stmt: Ptr, idx: int, value: string, nBytes: int, destructor: Ptr) -> int
+
 extern fn sqlite3_column_int64(stmt: Ptr, iCol: int) -> int
+
 extern fn sqlite3_column_text(stmt: Ptr, iCol: int) -> string
+
 extern fn sqlite3_changes(db: Ptr) -> int
 
 let SQLITE_OK = 0
+
 let SQLITE_ROW = 100
+
 let SQLITE_DONE = 101
 
 fn runSqliteCrudTest() {
@@ -24,23 +37,11 @@ fn runSqliteCrudTest() {
     let db = dbBox.readPtr()
     free(dbBox)
     assert(!db.isNull(), "db handle should be non-null")
-
-    assertEq(
-        sqlite3_exec(
-            db,
-            "CREATE TABLE items (id INTEGER PRIMARY KEY, label TEXT NOT NULL, qty INTEGER NOT NULL);",
-            Ptr.zero(),
-            Ptr.zero(),
-            Ptr.zero()
-        ),
-        SQLITE_OK
-    )
-
+    assertEq(sqlite3_exec(db, "CREATE TABLE items (id INTEGER PRIMARY KEY, label TEXT NOT NULL, qty INTEGER NOT NULL);", Ptr.zero(), Ptr.zero(), Ptr.zero()), SQLITE_OK)
     let insBox = calloc(1, 8)
     assertEq(sqlite3_prepare_v2(db, "INSERT INTO items (id, label, qty) VALUES (?1, ?2, ?3);", -1, insBox, Ptr.zero()), SQLITE_OK)
     let ins = insBox.readPtr()
     free(insBox)
-
     let widget = "widget"
     assertEq(sqlite3_bind_int64(ins, 1, 10), SQLITE_OK)
     assertEq(sqlite3_bind_text(ins, 2, widget, -1, Ptr.zero()), SQLITE_OK)
@@ -48,12 +49,10 @@ fn runSqliteCrudTest() {
     assertEq(sqlite3_step(ins), SQLITE_DONE)
     assertEq(sqlite3_finalize(ins), SQLITE_OK)
     assertEq(sqlite3_changes(db), 1)
-
     let selBox = calloc(1, 8)
     assertEq(sqlite3_prepare_v2(db, "SELECT id, label, qty FROM items WHERE id = ?1;", -1, selBox, Ptr.zero()), SQLITE_OK)
     let sel = selBox.readPtr()
     free(selBox)
-
     assertEq(sqlite3_bind_int64(sel, 1, 10), SQLITE_OK)
     assertEq(sqlite3_step(sel), SQLITE_ROW)
     assertEq(sqlite3_column_int64(sel, 0), 10)
@@ -61,10 +60,8 @@ fn runSqliteCrudTest() {
     assertEq(sqlite3_column_int64(sel, 2), 4)
     assertEq(sqlite3_step(sel), SQLITE_DONE)
     assertEq(sqlite3_finalize(sel), SQLITE_OK)
-
     let badRc = sqlite3_exec(db, "SELECT * FROM nonexistent_table;", Ptr.zero(), Ptr.zero(), Ptr.zero())
     assert(badRc != SQLITE_OK, "invalid SQL should return non-zero SQLite error code")
-
     assertEq(sqlite3_close(db), SQLITE_OK)
 }
 
