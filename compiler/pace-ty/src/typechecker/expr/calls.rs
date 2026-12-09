@@ -124,6 +124,19 @@ impl TypeChecker {
                     });
                 }
             } else if let Expr::MemberAccess { object, member, .. } = callee
+                && member == "zero"
+                && let Expr::Ident(obj_id, obj_name, _, _) = object.as_ref()
+                && obj_name == "Ptr"
+            {
+                if !args.is_empty() {
+                    return Err(format!(
+                        "Ptr.zero() expects 0 arguments, got {}",
+                        args.len()
+                    ));
+                }
+                self.local_types.insert(*obj_id, Ty::Ptr);
+                return Ok(Ty::Ptr);
+            } else if let Expr::MemberAccess { object, member, .. } = callee
                 && member == "withCapacity"
                 && let Expr::Ident(obj_id, obj_name, generic_args, _) = object.as_ref()
                 && (obj_name == "List" || obj_name == "Map")

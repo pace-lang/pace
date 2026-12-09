@@ -599,6 +599,12 @@ impl TypeChecker {
                 "clear" => Ok(Ty::Function(vec![], Box::new(Ty::Void))),
                 _ => Err(format!("StringBuilder has no member '{}'", member)),
             },
+            Ty::Ptr => match member.as_str() {
+                "isNull" => Ok(Ty::Function(vec![], Box::new(Ty::Bool))),
+                "readPtr" => Ok(Ty::Function(vec![], Box::new(Ty::Ptr))),
+                "writePtr" => Ok(Ty::Function(vec![Ty::Ptr], Box::new(Ty::Void))),
+                _ => Err(format!("Ptr has no member '{}'", member)),
+            },
             Ty::Result(ok_ty, _) => match member.as_str() {
                 "isOk" | "isError" => Ok(Ty::Function(vec![], Box::new(Ty::Bool))),
                 "toOptional" => Ok(Ty::Function(

@@ -450,7 +450,7 @@ impl CGenerator {
         self.output.push_str("#ifndef _WIN32\n");
         self.output.push_str("#include <pthread.h>\n");
         self.output.push_str("#endif\n");
-        self.output.push_str("#include <math.h>\n#include <stdio.h>\n#include \"pace_runtime.h\"\n\n#if defined(__GNUC__) || defined(__clang__)\n#define pace_retain(obj) pace_retain_fast(obj)\n#define pace_release(obj) pace_release_fast(obj)\n#endif\n\nstatic inline void* pace_retain_ptr(void* p) { if (p) pace_retain(p); return p; }\nstatic inline void* pace_float_to_ptr(double d) { uintptr_t u = 0; memcpy(&u, &d, sizeof(double)); return (void*)u; }\nstatic inline double pace_ptr_to_float(void* p) { double d = 0.0; uintptr_t u = (uintptr_t)p; memcpy(&d, &u, sizeof(double)); return d; }\n\n");
+        self.output.push_str("#include <math.h>\n#include <stdio.h>\n#include \"pace_runtime.h\"\n\n#if defined(__GNUC__) || defined(__clang__)\n#define pace_retain(obj) pace_retain_fast(obj)\n#define pace_release(obj) pace_release_fast(obj)\n#endif\n\nstatic inline void* pace_retain_ptr(void* p) { if (p) pace_retain(p); return p; }\nstatic inline void* pace_float_to_ptr(double d) { uintptr_t u = 0; memcpy(&u, &d, sizeof(double)); return (void*)u; }\nstatic inline double pace_ptr_to_float(void* p) { double d = 0.0; uintptr_t u = (uintptr_t)p; memcpy(&d, &u, sizeof(double)); return d; }\nstatic inline void* pace_ptr_null(void) { return NULL; }\nstatic inline int64_t pace_ptr_is_null(void* p) { return p == NULL ? 1 : 0; }\nstatic inline void* pace_ptr_read_ptr(void* p) { return *(void**)p; }\nstatic inline void pace_ptr_write_ptr(void* p, void* val) { *(void**)p = val; }\n\n");
 
         self.output.push_str("typedef struct PaceClosure {\n");
         self.output.push_str("    void* func;\n");

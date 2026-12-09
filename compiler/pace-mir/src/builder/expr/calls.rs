@@ -195,6 +195,17 @@ impl<'a> MirBuilder<'a> {
                     return self.build_optional_method_call(obj_local, *inner_ty, member, args);
                 }
             } else if let Expr::MemberAccess { object, member, .. } = callee
+                && member == "zero"
+                && let Expr::Ident(_, obj_name, _, _) = &**object
+                && obj_name == "Ptr"
+            {
+                let temp = self.new_local(Ty::Ptr);
+                self.push_stmt(Statement::Assign(
+                    Lvalue::Local(temp),
+                    Rvalue::BuiltinCall("pace_ptr_null".to_string(), vec![]),
+                ));
+                return temp;
+            } else if let Expr::MemberAccess { object, member, .. } = callee
                 && member == "withCapacity"
                 && let Expr::Ident(obj_id, obj_name, _, _) = &**object
                 && (obj_name == "List" || obj_name == "Map")
@@ -2528,6 +2539,25 @@ impl<'a> MirBuilder<'a> {
                             self.retain_if_rc(obj_local);
                             return obj_local;
                         }
+                        if !fn_name.is_empty() {
+                            let mut call_args = vec![obj_local];
+                            for arg in args {
+                                call_args.push(self.build_expr(&arg.expr));
+                            }
+                            let temp = self.new_local(ret_ty);
+                            self.push_stmt(Statement::Assign(
+                                Lvalue::Local(temp),
+                                Rvalue::BuiltinCall(fn_name.to_string(), call_args),
+                            ));
+                            return temp;
+                        }
+                    } else if let Ty::Ptr = &obj_ty {
+                        let (fn_name, ret_ty) = match member.as_str() {
+                            "isNull" => ("pace_ptr_is_null", Ty::Bool),
+                            "readPtr" => ("pace_ptr_read_ptr", Ty::Ptr),
+                            "writePtr" => ("pace_ptr_write_ptr", Ty::Void),
+                            _ => ("", Ty::Void),
+                        };
                         if !fn_name.is_empty() {
                             let mut call_args = vec![obj_local];
                             for arg in args {

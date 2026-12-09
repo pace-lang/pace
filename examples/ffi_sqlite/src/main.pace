@@ -1,0 +1,42 @@
+import sqlite show Database
+
+fn runDemo() -> Result<Unit, string> {
+    let db = Database.open(":memory:")?
+    db.exec("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, score INTEGER NOT NULL);")?
+
+    let insertStmt = db.prepare("INSERT INTO users (id, name, score) VALUES (?1, ?2, ?3);")?
+    let alice = "Alice"
+    insertStmt.bindInt(1, 1)?
+    insertStmt.bindText(2, alice)?
+    insertStmt.bindInt(3, 95)?
+    let _ = insertStmt.step()?
+    insertStmt.finalize()?
+
+    let insertStmt2 = db.prepare("INSERT INTO users (id, name, score) VALUES (?1, ?2, ?3);")?
+    let bob = "Bob"
+    insertStmt2.bindInt(1, 2)?
+    insertStmt2.bindText(2, bob)?
+    insertStmt2.bindInt(3, 88)?
+    let _ = insertStmt2.step()?
+    insertStmt2.finalize()?
+
+    db.exec("UPDATE users SET score = score + 5 WHERE id = 2;")?
+    println("Updated rows: ${db.changes()}")
+
+    let query = db.prepare("SELECT id, name, score FROM users ORDER BY id;")?
+    while query.step()? {
+        let id = query.columnInt(0)
+        let name = query.columnText(1)
+        let score = query.columnInt(2)
+        println("User #${id}: ${name} (score=${score})")
+    }
+    query.finalize()?
+    db.close()?
+    return ok()
+}
+
+fn main() {
+    runDemo() catch err {
+        println("SQLite error: ${err}")
+    }
+}
