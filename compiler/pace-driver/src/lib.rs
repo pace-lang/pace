@@ -1,3 +1,5 @@
+pub mod doc;
+
 use sha2::{Digest, Sha256};
 use std::fs;
 use std::path::{Component, Path, PathBuf};
@@ -769,6 +771,8 @@ pub struct CompileOptions<'a> {
     pub allow_missing_main: bool,
     pub cache_dir: Option<&'a Path>,
     pub run_args: &'a [String],
+    pub emit_c: bool,
+    pub json_diagnostics: bool,
 }
 
 fn hex_digest(h: Sha256) -> String {
@@ -1544,6 +1548,15 @@ fn find_windows_openssl_lib_dirs() -> Vec<PathBuf> {
     dirs
 }
 
+const CHILD_EXIT_PREFIX: &str = "__PACE_CHILD_EXIT__:";
+
+/// Extracts the child process exit code if `compile_file` failed because the
+/// executed binary exited with a non-zero status.
+pub fn parse_child_exit_code(err: &str) -> Option<i32> {
+    err.strip_prefix(CHILD_EXIT_PREFIX)
+        .and_then(|s| s.trim().parse::<i32>().ok())
+}
+
 fn run_compiled_binary(
     bin_file: &Path,
     args: &[String],
@@ -1579,7 +1592,10 @@ fn run_compiled_binary(
             .status()
             .map_err(|e| format!("Failed to run executable: {}", e))?;
         if !run_status.success() {
-            return Err("Execution failed".to_string());
+            if let Some(code) = run_status.code() {
+                return Err(format!("{}{}", CHILD_EXIT_PREFIX, code));
+            }
+            return Err("Execution terminated by signal".to_string());
         }
         Ok(String::new())
     }
@@ -1670,7 +1686,11 @@ pub fn compile_and_capture(opts: CompileOptions) -> Result<String, String> {
             for diag in diags {
                 reporter.report(diag);
             }
-            reporter.emit_all(&source_map);
+            if opts.json_diagnostics {
+                println!("{}", reporter.to_json(&source_map));
+            } else {
+                reporter.emit_all(&source_map);
+            }
         }
         return Err("Compilation failed due to syntax errors".to_string());
     }
@@ -1722,7 +1742,11 @@ pub fn compile_and_capture(opts: CompileOptions) -> Result<String, String> {
             tc.reporter.diagnostics.retain(|d| {
                 !is_external_or_stdlib_warning(d, &source_map, opts.workspace_root, target_file_id)
             });
-            tc.reporter.emit_all(&source_map);
+            if opts.json_diagnostics {
+                println!("{}", tc.reporter.to_json(&source_map));
+            } else {
+                tc.reporter.emit_all(&source_map);
+            }
         }
         return Err("Compilation failed due to type errors.".to_string());
     }
@@ -1732,14 +1756,22 @@ pub fn compile_and_capture(opts: CompileOptions) -> Result<String, String> {
     });
     let had_warnings = !tc.reporter.diagnostics.is_empty();
     if !opts.capture_output {
-        tc.reporter.emit_all(&source_map);
+        if opts.json_diagnostics {
+            if had_warnings || opts.check_only {
+                println!("{}", tc.reporter.to_json(&source_map));
+            }
+        } else {
+            tc.reporter.emit_all(&source_map);
+        }
     }
     if tc.reporter.has_errors() {
         return Err("Compilation failed due to type errors.".to_string());
     }
 
     if opts.check_only {
-        println!("Check finished successfully.");
+        if !opts.json_diagnostics {
+            println!("Check finished successfully.");
+        }
         return Ok(String::new());
     }
 
@@ -1763,6 +1795,10 @@ pub fn compile_and_capture(opts: CompileOptions) -> Result<String, String> {
         .map_err(|e| format!("Failed to create output dir: {}", e))?;
     let c_file = opts.output_dir.join(format!("{}.c", opts.output_name));
     fs::write(&c_file, c_code).map_err(|e| format!("Failed to write C file: {}", e))?;
+    if opts.emit_c {
+        println!("Emitted C to {}", c_file.display());
+        return Ok(String::new());
+    }
 
     let cache_key_for_deps = cache_key.clone();
     let (bin_file, cache_target) = if let (Some(cache_dir), Some(key)) = (opts.cache_dir, cache_key) {

@@ -173,10 +173,87 @@ impl Reporter {
                 builder = builder.with_note(hint);
             }
 
-            builder
+            if let Err(err) = builder
                 .finish()
                 .eprint((file_name, Source::from(source_text)))
-                .unwrap();
+            {
+                eprintln!("{}: {} ({})", match diag.severity {
+                    Severity::Error => "Error",
+                    Severity::Warning => "Warning",
+                    Severity::Note => "Note",
+                }, diag.message, err);
+            }
         }
+    }
+
+    /// Formats all diagnostics as a JSON array string.
+    pub fn to_json(&self, source_map: &pace_span::SourceMap) -> String {
+        fn escape_json(s: &str) -> String {
+            let mut out = String::with_capacity(s.len() + 2);
+            for c in s.chars() {
+                match c {
+                    '"' => out.push_str("\\\""),
+                    '\\' => out.push_str("\\\\"),
+                    '\n' => out.push_str("\\n"),
+                    '\r' => out.push_str("\\r"),
+                    '\t' => out.push_str("\\t"),
+                    c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+                    c => out.push(c),
+                }
+            }
+            out
+        }
+
+        let mut items = Vec::with_capacity(self.diagnostics.len());
+        for diag in &self.diagnostics {
+            let sev = match diag.severity {
+                Severity::Error => "error",
+                Severity::Warning => "warning",
+                Severity::Note => "note",
+            };
+            let code_json = match &diag.code {
+                Some(c) => format!("\"{}\"", escape_json(c.as_str())),
+                None => "null".to_string(),
+            };
+            let hint_json = match &diag.hint {
+                Some(h) => format!("\"{}\"", escape_json(h)),
+                None => "null".to_string(),
+            };
+            let (file_json, line_json, col_json) = if let Some(span) = diag.span {
+                if let Some((path, src)) = source_map.get_file(span.file_id) {
+                    let mut offset = (span.start as usize).min(src.len());
+                    while offset > 0 && !src.is_char_boundary(offset) {
+                        offset -= 1;
+                    }
+                    let prefix = &src[..offset];
+                    let line = prefix.bytes().filter(|&b| b == b'\n').count() + 1;
+                    let col = prefix
+                        .rfind('\n')
+                        .map(|nl| prefix.len() - nl)
+                        .unwrap_or(prefix.len() + 1);
+                    (
+                        format!("\"{}\"", escape_json(path)),
+                        line.to_string(),
+                        col.to_string(),
+                    )
+                } else {
+                    ("null".to_string(), "null".to_string(), "null".to_string())
+                }
+            } else {
+                ("null".to_string(), "null".to_string(), "null".to_string())
+            };
+
+            items.push(format!(
+                "{{\"severity\":\"{}\",\"code\":{},\"message\":\"{}\",\"file\":{},\"line\":{},\"column\":{},\"hint\":{}}}",
+                sev,
+                code_json,
+                escape_json(&diag.message),
+                file_json,
+                line_json,
+                col_json,
+                hint_json
+            ));
+        }
+        format!("[{}]", items.join(","))
     }
 }

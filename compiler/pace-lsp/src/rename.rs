@@ -7,6 +7,49 @@ use crate::find_node;
 use crate::Backend;
 
 impl Backend {
+    pub(crate) async fn prepare_rename_impl(
+        &self,
+        params: TextDocumentPositionParams,
+    ) -> Result<Option<PrepareRenameResponse>> {
+        let uri = params.text_document.uri.to_string();
+        let position = params.position;
+
+        if let Some(ide) = self.analyze_for_ide(&uri, true).await {
+            let offset = find_node::position_to_offset(&ide.text, position);
+            if let Some(id) = find_node::find_ident_at_offset(&ide.hir, ide.file_id, offset) {
+                if let Some((_, _, span)) = ide
+                    .tc
+                    .declared_bindings
+                    .iter()
+                    .find(|(d_id, _, _)| *d_id == id)
+                    && span.file_id == ide.file_id
+                    && offset >= span.start as usize
+                    && offset <= span.end as usize
+                {
+                    let range = Range {
+                        start: offset_to_position(&ide.text, span.start as usize),
+                        end: offset_to_position(&ide.text, span.end as usize),
+                    };
+                    return Ok(Some(PrepareRenameResponse::Range(range)));
+                }
+                if let Some(refs) = ide.tc.symbol_references.get(&id)
+                    && let Some(span) = refs.iter().find(|s| {
+                        s.file_id == ide.file_id
+                            && offset >= s.start as usize
+                            && offset <= s.end as usize
+                    })
+                {
+                    let range = Range {
+                        start: offset_to_position(&ide.text, span.start as usize),
+                        end: offset_to_position(&ide.text, span.end as usize),
+                    };
+                    return Ok(Some(PrepareRenameResponse::Range(range)));
+                }
+            }
+        }
+        Ok(None)
+    }
+
     pub(crate) async fn rename_impl(&self, params: RenameParams) -> Result<Option<WorkspaceEdit>> {
         let uri = params.text_document_position.text_document.uri.to_string();
         let position = params.text_document_position.position;

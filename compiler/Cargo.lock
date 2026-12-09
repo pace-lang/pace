@@ -1322,6 +1322,8 @@ dependencies = [
  "pace-parser",
  "pace-span",
  "pace-ty",
+ "serde",
+ "serde_json",
  "sha2",
 ]
 

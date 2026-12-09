@@ -56,11 +56,26 @@ enum Commands {
         /// Resolve and verify from local cache without network access
         #[arg(long)]
         offline: bool,
+        /// Emit generated C code without invoking the C compiler
+        #[arg(long)]
+        emit_c: bool,
+        /// Emit diagnostics as JSON
+        #[arg(long)]
+        json: bool,
+        /// Watch for file changes and rebuild automatically
+        #[arg(long, short = 'w')]
+        watch: bool,
     },
     /// Typecheck the current package
     Check {
         /// Optional path to a specific .pace file to check in script mode
         file: Option<String>,
+        /// Emit diagnostics as JSON
+        #[arg(long)]
+        json: bool,
+        /// Watch for file changes and recheck automatically
+        #[arg(long, short = 'w')]
+        watch: bool,
     },
     /// Build and run the current package (defaults to debug)
     Run {
@@ -78,6 +93,9 @@ enum Commands {
         /// Resolve and verify from local cache without network access
         #[arg(long)]
         offline: bool,
+        /// Watch for file changes and re-run automatically
+        #[arg(long, short = 'w')]
+        watch: bool,
         /// Arguments passed to the executed Pace program (after `--`)
         #[arg(last = true, allow_hyphen_values = true)]
         args: Vec<String>,
@@ -107,6 +125,9 @@ enum Commands {
         /// Resolve and verify from local cache without network access
         #[arg(long)]
         offline: bool,
+        /// Watch for file changes and re-run tests automatically
+        #[arg(long, short = 'w')]
+        watch: bool,
     },
     /// Print the toolchain version
     Version,
@@ -194,6 +215,23 @@ enum Commands {
         #[arg(long)]
         cache: bool,
     },
+    /// Generate static documentation from /// doc comments
+    Doc {
+        /// Optional .pace file (defaults to current project)
+        file: Option<String>,
+        /// Output JSON documentation to stdout (or --output file)
+        #[arg(long)]
+        json: bool,
+        /// Output Markdown instead of HTML
+        #[arg(long)]
+        markdown: bool,
+        /// Output directory (or file path for --json)
+        #[arg(long, short = 'o')]
+        output: Option<PathBuf>,
+        /// Open generated HTML documentation in the default browser
+        #[arg(long)]
+        open: bool,
+    },
 }
 
 fn get_project_info() -> Result<(PathBuf, String), String> {
@@ -230,6 +268,93 @@ struct LockOptions {
     offline: bool,
 }
 
+#[derive(Default, Clone, Copy)]
+struct ExtraBuildOptions {
+    emit_c: bool,
+    json_diagnostics: bool,
+}
+
+fn load_dotenv_files(dir: &Path) {
+    for filename in [".env", ".env.local"] {
+        let path = dir.join(filename);
+        let Ok(content) = fs::read_to_string(&path) else {
+            continue;
+        };
+        for raw_line in content.lines() {
+            let line = raw_line.trim();
+            if line.is_empty() || line.starts_with('#') {
+                continue;
+            }
+            let line = line.strip_prefix("export ").unwrap_or(line).trim();
+            let Some((key, val)) = line.split_once('=') else {
+                continue;
+            };
+            let key = key.trim();
+            if key.is_empty() || env::var_os(key).is_some() {
+                continue;
+            }
+            let mut val = val.trim().to_string();
+            if (val.starts_with('"') && val.ends_with('"') && val.len() >= 2)
+                || (val.starts_with('\'') && val.ends_with('\'') && val.len() >= 2)
+            {
+                val = val[1..val.len() - 1].to_string();
+            }
+            // Safe here: called before spawning worker tasks / child processes.
+            unsafe {
+                env::set_var(key, val);
+            }
+        }
+    }
+}
+
+fn collect_watch_snapshot(root: &Path) -> Vec<(PathBuf, std::time::SystemTime)> {
+    let mut entries = Vec::new();
+    for entry in walkdir::WalkDir::new(root)
+        .into_iter()
+        .filter_entry(should_descend_test_scan)
+        .filter_map(|e| e.ok())
+    {
+        let path = entry.path();
+        if !path.is_file() {
+            continue;
+        }
+        let is_watched = path.extension().and_then(|e| e.to_str()) == Some("pace")
+            || path.file_name().and_then(|n| n.to_str()) == Some("pace.toml");
+        if is_watched
+            && let Ok(meta) = entry.metadata()
+            && let Ok(mtime) = meta.modified()
+        {
+            entries.push((path.to_path_buf(), mtime));
+        }
+    }
+    entries.sort_by(|a, b| a.0.cmp(&b.0));
+    entries
+}
+
+async fn watch_loop<F, Fut>(mut task: F)
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = Result<(), String>>,
+{
+    let root = env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+    let mut prev = collect_watch_snapshot(&root);
+    if let Err(e) = task().await {
+        eprintln!("{}", e);
+    }
+    println!("\n[watch] Watching for changes in {} (Ctrl+C to stop)...", root.display());
+    loop {
+        tokio::time::sleep(std::time::Duration::from_millis(350)).await;
+        let curr = collect_watch_snapshot(&root);
+        if curr != prev {
+            prev = curr;
+            println!("\n[watch] Change detected, re-running...");
+            if let Err(e) = task().await {
+                eprintln!("{}", e);
+            }
+        }
+    }
+}
+
 async fn execute_build_or_run(
     file: Option<String>,
     run: bool,
@@ -237,6 +362,7 @@ async fn execute_build_or_run(
     release: bool,
     run_args: &[String],
     lock_opts: LockOptions,
+    extra: ExtraBuildOptions,
 ) -> Result<(), String> {
     if let Some(f) = file {
         let p = PathBuf::from(&f);
@@ -282,7 +408,17 @@ async fn execute_build_or_run(
 
         let file_name = abs_p.file_name().and_then(|n| n.to_str());
         let is_lib = file_name == Some("lib.pace");
+        if run && is_lib {
+            return Err(
+                "Cannot run a library file (src/lib.pace); use `pace build` or `pace test`."
+                    .to_string(),
+            );
+        }
+        if run {
+            load_dotenv_files(pkg_root.as_deref().unwrap_or(&cwd));
+        }
         let allow_missing_main = check && file_name.is_some_and(|n| n != "main.pace");
+        let run_cache_dir = run.then(|| std::env::temp_dir().join("pace-run-cache"));
 
         pace_driver::compile_file(pace_driver::CompileOptions {
             file_path: &abs_p,
@@ -297,8 +433,10 @@ async fn execute_build_or_run(
             workspace_root: pkg_root.as_deref(),
             check_target_file: if check { Some(abs_p.as_path()) } else { None },
             allow_missing_main,
-            cache_dir: None,
+            cache_dir: run_cache_dir.as_deref(),
             run_args,
+            emit_c: extra.emit_c,
+            json_diagnostics: extra.json_diagnostics,
         })
     } else {
         let (root, project_name) = get_project_info()?;
@@ -312,6 +450,12 @@ async fn execute_build_or_run(
         let main_file = root.join("src/main.pace");
         let lib_file = root.join("src/lib.pace");
         let is_lib = !main_file.exists() && lib_file.exists();
+        if run && is_lib {
+            return Err(
+                "Cannot run a library package (no src/main.pace found; use `pace build` or `pace test`)."
+                    .to_string(),
+            );
+        }
 
         let target_file = if main_file.exists() {
             main_file
@@ -321,10 +465,25 @@ async fn execute_build_or_run(
             return Err("Neither src/main.pace nor src/lib.pace found".to_string());
         };
 
-        let build_dir = root.join("build");
+        let mut _temp_run_guard = None;
+        let output_dir = if run {
+            let tmp = std::env::temp_dir().join(format!("pace-run-{}", std::process::id()));
+            let _ = fs::create_dir_all(&tmp);
+            let tmp_clone = tmp.clone();
+            _temp_run_guard = Some(std::mem::DropGuard::new(tmp_clone, |dir| {
+                let _ = fs::remove_dir_all(&dir);
+            }));
+            tmp
+        } else {
+            root.join("build")
+        };
+        if run {
+            load_dotenv_files(&root);
+        }
+        let run_cache_dir = run.then(|| std::env::temp_dir().join("pace-run-cache"));
         pace_driver::compile_file(pace_driver::CompileOptions {
             file_path: &target_file,
-            output_dir: &build_dir,
+            output_dir: &output_dir,
             output_name: &project_name,
             run,
             check_only: check,
@@ -335,8 +494,10 @@ async fn execute_build_or_run(
             workspace_root: Some(&root),
             check_target_file: None,
             allow_missing_main: false,
-            cache_dir: None,
+            cache_dir: run_cache_dir.as_deref(),
             run_args,
+            emit_c: extra.emit_c,
+            json_diagnostics: extra.json_diagnostics,
         })
     }
 }
@@ -580,6 +741,10 @@ async fn resolve_package_deps_for_toml(
     Ok(deps)
 }
 
+fn is_negative_test_path(path: &Path) -> bool {
+    path.components().any(|c| c.as_os_str() == "negative")
+}
+
 fn should_descend_test_scan(entry: &walkdir::DirEntry) -> bool {
     if entry.depth() == 0 || !entry.file_type().is_dir() {
         return true;
@@ -606,6 +771,9 @@ fn discover_test_files(current_dir: &Path, filter: Option<&str>) -> Vec<PathBuf>
         } else {
             current_dir.join(candidate)
         };
+        if is_negative_test_path(&direct) {
+            return test_files;
+        }
         if direct.is_file() {
             test_files.push(direct);
             return test_files;
@@ -617,7 +785,7 @@ fn discover_test_files(current_dir: &Path, filter: Option<&str>) -> Vec<PathBuf>
                 .filter_map(|e| e.ok())
             {
                 let path = entry.path();
-                if pace_driver::is_test_entry_file(path) {
+                if pace_driver::is_test_entry_file(path) && !is_negative_test_path(path) {
                     test_files.push(path.to_path_buf());
                 }
             }
@@ -671,12 +839,29 @@ async fn execute_test(
     lock_opts: LockOptions,
 ) -> Result<(), String> {
     let current_dir = env::current_dir().map_err(|_| "Failed to get current directory")?;
+    let dotenv_root = pace_pkg::find_manifest(&current_dir)
+        .and_then(|p| p.parent().map(|r| r.to_path_buf()))
+        .unwrap_or_else(|| current_dir.clone());
+    load_dotenv_files(&dotenv_root);
+    if let Some(f) = &filter {
+        let candidate = PathBuf::from(f);
+        let direct = if candidate.is_absolute() {
+            candidate
+        } else {
+            current_dir.join(candidate)
+        };
+        if is_negative_test_path(&direct) {
+            return Err(format!(
+                "Cannot run negative compiler tests via `pace test`: {}",
+                f
+            ));
+        }
+    }
     let test_files = discover_test_files(&current_dir, filter.as_deref());
 
     if test_files.is_empty() {
         if let Some(f) = &filter {
-            println!("No test files matched filter '{}'.", f);
-            return Ok(());
+            return Err(format!("No test files matched filter '{}'.", f));
         }
         return Err("No test files (*.pace) found in test/.".to_string());
     }
@@ -746,7 +931,15 @@ async fn execute_test(
         };
 
         handles.push(tokio::spawn(async move {
-            let _permit = sem.acquire_owned().await.unwrap();
+            let Ok(_permit) = sem.acquire_owned().await else {
+                return (
+                    rel_path,
+                    Some((
+                        Err("Test runner semaphore closed".to_string()),
+                        std::time::Duration::ZERO,
+                    )),
+                );
+            };
             if fail_fast && aborted_flag.load(std::sync::atomic::Ordering::Relaxed) {
                 return (rel_path, None);
             }
@@ -768,6 +961,8 @@ async fn execute_test(
                     allow_missing_main: false,
                     cache_dir: Some(&test_cache),
                     run_args: &test_run_args,
+                    emit_c: false,
+                    json_diagnostics: false,
                 })
             })
             .await
@@ -908,28 +1103,43 @@ async fn main() {
             locked,
             frozen,
             offline,
+            emit_c,
+            json,
+            watch,
         } => {
-            if let Err(e) = execute_build_or_run(
-                file,
-                false,
-                false,
-                !debug,
-                &[],
-                LockOptions {
-                    locked,
-                    frozen,
-                    offline,
-                },
-            )
-            .await
+            let lock_opts = LockOptions {
+                locked,
+                frozen,
+                offline,
+            };
+            let extra = ExtraBuildOptions {
+                emit_c,
+                json_diagnostics: json,
+            };
+            if watch {
+                watch_loop(|| execute_build_or_run(file.clone(), false, false, !debug, &[], lock_opts, extra)).await;
+            } else if let Err(e) =
+                execute_build_or_run(file, false, false, !debug, &[], lock_opts, extra).await
             {
+                if let Some(code) = pace_driver::parse_child_exit_code(&e) {
+                    std::process::exit(code);
+                }
                 fatal_exit(e);
             }
         }
-        Commands::Check { file } => {
-            if let Err(e) =
-                execute_build_or_run(file, false, true, false, &[], LockOptions::default()).await
+        Commands::Check { file, json, watch } => {
+            let extra = ExtraBuildOptions {
+                emit_c: false,
+                json_diagnostics: json,
+            };
+            if watch {
+                watch_loop(|| execute_build_or_run(file.clone(), false, true, false, &[], LockOptions::default(), extra)).await;
+            } else if let Err(e) =
+                execute_build_or_run(file, false, true, false, &[], LockOptions::default(), extra).await
             {
+                if let Some(code) = pace_driver::parse_child_exit_code(&e) {
+                    std::process::exit(code);
+                }
                 fatal_exit(e);
             }
         }
@@ -939,22 +1149,30 @@ async fn main() {
             locked,
             frozen,
             offline,
+            watch,
             args,
         } => {
-            if let Err(e) = execute_build_or_run(
+            let lock_opts = LockOptions {
+                locked,
+                frozen,
+                offline,
+            };
+            if watch {
+                watch_loop(|| execute_build_or_run(file.clone(), true, false, release, &args, lock_opts, ExtraBuildOptions::default())).await;
+            } else if let Err(e) = execute_build_or_run(
                 file,
                 true,
                 false,
                 release,
                 &args,
-                LockOptions {
-                    locked,
-                    frozen,
-                    offline,
-                },
+                lock_opts,
+                ExtraBuildOptions::default(),
             )
             .await
             {
+                if let Some(code) = pace_driver::parse_child_exit_code(&e) {
+                    std::process::exit(code);
+                }
                 fatal_exit(e);
             }
         }
@@ -967,21 +1185,28 @@ async fn main() {
             locked,
             frozen,
             offline,
+            watch,
         } => {
-            if let Err(e) = execute_test(
+            let lock_opts = LockOptions {
+                locked,
+                frozen,
+                offline,
+            };
+            if watch {
+                watch_loop(|| execute_test(filter.clone(), name.clone(), fail_fast, verbose, release, lock_opts)).await;
+            } else if let Err(e) = execute_test(
                 filter,
                 name,
                 fail_fast,
                 verbose,
                 release,
-                LockOptions {
-                    locked,
-                    frozen,
-                    offline,
-                },
+                lock_opts,
             )
             .await
             {
+                if let Some(code) = pace_driver::parse_child_exit_code(&e) {
+                    std::process::exit(code);
+                }
                 fatal_exit(e);
             }
         }
@@ -1046,7 +1271,7 @@ async fn main() {
         Commands::Publish { dry_run } => {
             println!("Verifying package build and tests before publishing...");
             if let Err(e) =
-                execute_build_or_run(None, false, false, true, &[], LockOptions::default()).await
+                execute_build_or_run(None, false, false, true, &[], LockOptions::default(), ExtraBuildOptions::default()).await
             {
                 fatal_exit(format!("Pre-publish build verification failed: {}", e));
             }
@@ -1085,7 +1310,120 @@ async fn main() {
                 fatal_exit(format!("Error: {}", e));
             }
         }
+        Commands::Doc {
+            file,
+            json,
+            markdown,
+            output,
+            open,
+        } => {
+            if let Err(e) = execute_doc(file, json, markdown, output, open).await {
+                fatal_exit(e);
+            }
+        }
     }
+}
+
+async fn execute_doc(
+    file: Option<String>,
+    json: bool,
+    markdown: bool,
+    output: Option<PathBuf>,
+    open: bool,
+) -> Result<(), String> {
+    let cwd = env::current_dir().map_err(|_| "Failed to get current directory")?;
+    let (entry_file, pkg_name, deps, ws_root, default_out_dir) = if let Some(f) = file {
+        let p = PathBuf::from(&f);
+        let abs_p = if p.is_absolute() { p } else { cwd.join(p) };
+        let name = abs_p
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("module")
+            .to_string();
+        let (ws_root, deps) = if let Some(manifest_path) = pace_pkg::find_manifest(&abs_p)
+            && let Some(root) = manifest_path.parent()
+        {
+            let root = root.to_path_buf();
+            let d = resolve_package_deps_for_root(&root, false, false, LockOptions::default()).await?;
+            (Some(root.clone()), d)
+        } else {
+            (None, std::collections::HashMap::new())
+        };
+        let out_dir = ws_root
+            .as_ref()
+            .map(|r| r.join("build/docs"))
+            .unwrap_or_else(|| cwd.join("build/docs"));
+        (abs_p, name, deps, ws_root, out_dir)
+    } else {
+        let (root, project_name) = get_project_info()?;
+        let manifest_path = root.join("pace.toml");
+        let toml = pace_pkg::parse_manifest(&manifest_path)?;
+        let deps =
+            resolve_package_deps_for_toml(&root, &toml, false, false, LockOptions::default()).await?;
+        let lib_file = root.join("src/lib.pace");
+        let main_file = root.join("src/main.pace");
+        let entry = if lib_file.exists() {
+            lib_file
+        } else if main_file.exists() {
+            main_file
+        } else {
+            return Err("Neither src/lib.pace nor src/main.pace found".to_string());
+        };
+        let out_dir = root.join("build/docs");
+        (entry, project_name, deps, Some(root), out_dir)
+    };
+
+    let pkg = pace_driver::doc::generate_docs(
+        &entry_file,
+        &pkg_name,
+        &deps,
+        ws_root.as_deref(),
+    )?;
+
+    if json {
+        let rendered = pace_driver::doc::render_docs_json(&pkg)?;
+        if let Some(out_path) = output {
+            if let Some(parent) = out_path.parent() {
+                let _ = fs::create_dir_all(parent);
+            }
+            fs::write(&out_path, rendered)
+                .map_err(|e| format!("Failed to write {}: {}", out_path.display(), e))?;
+            println!("Wrote JSON docs to {}", out_path.display());
+        } else {
+            println!("{}", rendered);
+        }
+        return Ok(());
+    }
+
+    let out_dir = output.unwrap_or(default_out_dir);
+    fs::create_dir_all(&out_dir)
+        .map_err(|e| format!("Failed to create {}: {}", out_dir.display(), e))?;
+
+    if markdown {
+        let md_path = out_dir.join("README.md");
+        let md = pace_driver::doc::render_docs_markdown(&pkg);
+        fs::write(&md_path, md)
+            .map_err(|e| format!("Failed to write {}: {}", md_path.display(), e))?;
+        println!("Generated Markdown docs at {}", md_path.display());
+    } else {
+        let html_path = out_dir.join("index.html");
+        let html = pace_driver::doc::render_docs_html(&pkg);
+        fs::write(&html_path, html)
+            .map_err(|e| format!("Failed to write {}: {}", html_path.display(), e))?;
+        println!("Generated HTML docs at {}", html_path.display());
+        if open {
+            #[cfg(target_os = "macos")]
+            let _ = std::process::Command::new("open").arg(&html_path).spawn();
+            #[cfg(target_os = "windows")]
+            let _ = std::process::Command::new("cmd")
+                .args(["/C", "start", ""])
+                .arg(&html_path)
+                .spawn();
+            #[cfg(all(unix, not(target_os = "macos")))]
+            let _ = std::process::Command::new("xdg-open").arg(&html_path).spawn();
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]

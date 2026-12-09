@@ -28,7 +28,7 @@ impl Backend {
                     let mut best_len = usize::MAX;
                     for (usage_span, def_span) in &tc.definition_info {
                         if usage_span.file_id == file_id && offset >= usage_span.start as usize && offset <= usage_span.end as usize {
-                            let len = (usage_span.end - usage_span.start) as usize;
+                            let len = usage_span.end.saturating_sub(usage_span.start) as usize;
                             if len < best_len {
                                 best_len = len;
                                 target_span = Some(*def_span);
@@ -148,4 +148,62 @@ impl Backend {
         Ok(None)
     }
 
+    pub(crate) async fn references_impl(
+        &self,
+        params: ReferenceParams,
+    ) -> Result<Option<Vec<Location>>> {
+        let uri = params.text_document_position.text_document.uri.to_string();
+        let position = params.text_document_position.position;
+        let include_decl = params.context.include_declaration;
+
+        if let Some(ide) = self.analyze_for_ide(&uri, true).await {
+            let offset = find_node::position_to_offset(&ide.text, position);
+            let tc = &ide.tc;
+            let source_map = &ide.source_map;
+            if let Some(id) = find_node::find_ident_at_offset(&ide.hir, ide.file_id, offset) {
+                let mut locations = Vec::new();
+                let mut seen = std::collections::HashSet::new();
+
+                let mut push_span = |span: pace_span::Span| {
+                    let key = (span.file_id, span.start, span.end);
+                    if !seen.insert(key) {
+                        return;
+                    }
+                    let span_text = source_map.get_source(span.file_id).unwrap_or_default();
+                    let range = Range {
+                        start: offset_to_position(span_text, span.start as usize),
+                        end: offset_to_position(span_text, span.end as usize),
+                    };
+                    let target_uri = source_map
+                        .get_path(span.file_id)
+                        .and_then(|p| Url::from_file_path(p).ok())
+                        .or_else(|| Url::parse(&uri).ok());
+                    if let Some(loc_uri) = target_uri {
+                        locations.push(Location {
+                            uri: loc_uri,
+                            range,
+                        });
+                    }
+                };
+
+                if include_decl
+                    && let Some((_, _, span)) =
+                        tc.declared_bindings.iter().find(|(d_id, _, _)| *d_id == id)
+                {
+                    push_span(*span);
+                }
+
+                if let Some(refs) = tc.symbol_references.get(&id) {
+                    for span in refs {
+                        push_span(*span);
+                    }
+                }
+
+                if !locations.is_empty() {
+                    return Ok(Some(locations));
+                }
+            }
+        }
+        Ok(None)
+    }
 }

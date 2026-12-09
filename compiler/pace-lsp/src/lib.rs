@@ -17,10 +17,11 @@ mod hover;
 mod rename;
 mod symbols;
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 struct Backend {
     client: Client,
     document_map: Arc<Mutex<HashMap<String, String>>>,
+    diag_versions: Arc<Mutex<HashMap<String, u64>>>,
 }
 
 #[tower_lsp::async_trait]
@@ -35,7 +36,11 @@ impl LanguageServer for Backend {
                 document_formatting_provider: Some(OneOf::Left(true)),
                 hover_provider: Some(HoverProviderCapability::Simple(true)),
                 definition_provider: Some(OneOf::Left(true)),
-                rename_provider: Some(OneOf::Left(true)),
+                references_provider: Some(OneOf::Left(true)),
+                rename_provider: Some(OneOf::Right(RenameOptions {
+                    prepare_provider: Some(true),
+                    work_done_progress_options: WorkDoneProgressOptions::default(),
+                })),
                 document_highlight_provider: Some(OneOf::Left(true)),
                 inlay_hint_provider: Some(OneOf::Left(true)),
                 code_action_provider: Some(CodeActionProviderCapability::Simple(true)),
@@ -49,6 +54,26 @@ impl LanguageServer for Backend {
                     ..Default::default()
                 }),
                 document_symbol_provider: Some(OneOf::Left(true)),
+                workspace_symbol_provider: Some(OneOf::Left(true)),
+                semantic_tokens_provider: Some(
+                    SemanticTokensServerCapabilities::SemanticTokensOptions(
+                        SemanticTokensOptions {
+                            legend: SemanticTokensLegend {
+                                token_types: vec![
+                                    SemanticTokenType::KEYWORD,
+                                    SemanticTokenType::STRING,
+                                    SemanticTokenType::NUMBER,
+                                    SemanticTokenType::COMMENT,
+                                    SemanticTokenType::TYPE,
+                                    SemanticTokenType::VARIABLE,
+                                ],
+                                token_modifiers: vec![],
+                            },
+                            full: Some(SemanticTokensFullOptions::Bool(true)),
+                            ..Default::default()
+                        },
+                    ),
+                ),
                 ..ServerCapabilities::default()
             },
         })
@@ -85,11 +110,30 @@ impl LanguageServer for Backend {
     async fn did_change(&self, params: DidChangeTextDocumentParams) {
         let uri = params.text_document.uri.to_string();
         if let Some(change) = params.content_changes.into_iter().next() {
+            let text = change.text;
             self.document_map
                 .lock()
                 .await
-                .insert(uri.clone(), change.text.clone());
-            self.publish_diagnostics(uri, change.text).await;
+                .insert(uri.clone(), text.clone());
+
+            let version = {
+                let mut versions = self.diag_versions.lock().await;
+                let v = versions.entry(uri.clone()).or_insert(0);
+                *v += 1;
+                *v
+            };
+
+            let backend = self.clone();
+            tokio::spawn(async move {
+                tokio::time::sleep(std::time::Duration::from_millis(180)).await;
+                let is_latest = {
+                    let versions = backend.diag_versions.lock().await;
+                    versions.get(&uri).copied() == Some(version)
+                };
+                if is_latest {
+                    backend.publish_diagnostics(uri, text).await;
+                }
+            });
         }
     }
 
@@ -151,6 +195,31 @@ impl LanguageServer for Backend {
         self.goto_definition_impl(params).await
     }
 
+    async fn references(&self, params: ReferenceParams) -> Result<Option<Vec<Location>>> {
+        self.references_impl(params).await
+    }
+
+    async fn symbol(
+        &self,
+        params: WorkspaceSymbolParams,
+    ) -> Result<Option<Vec<SymbolInformation>>> {
+        self.workspace_symbol_impl(params).await
+    }
+
+    async fn semantic_tokens_full(
+        &self,
+        params: SemanticTokensParams,
+    ) -> Result<Option<SemanticTokensResult>> {
+        self.semantic_tokens_full_impl(params).await
+    }
+
+    async fn prepare_rename(
+        &self,
+        params: TextDocumentPositionParams,
+    ) -> Result<Option<PrepareRenameResponse>> {
+        self.prepare_rename_impl(params).await
+    }
+
     async fn hover(&self, params: HoverParams) -> Result<Option<Hover>> {
         self.hover_impl(params).await
     }
@@ -190,6 +259,7 @@ pub async fn start_server() {
     let (service, socket) = LspService::new(|client| Backend {
         client,
         document_map: Arc::new(Mutex::new(HashMap::new())),
+        diag_versions: Arc::new(Mutex::new(HashMap::new())),
     });
 
     Server::new(stdin, stdout, socket).serve(service).await;

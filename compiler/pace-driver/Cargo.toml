@@ -16,3 +16,5 @@ pace-errors = { path = "../pace-errors" }
 pace-span = { path = "../pace-span" }
 pace-fmt = { path = "../pace-fmt" }
 sha2 = "0.11"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
