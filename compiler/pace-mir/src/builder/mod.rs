@@ -18,6 +18,8 @@ pub(super) fn resolve_ast_type(
             "String" | "string" => Some(Ty::String),
             "StringBuilder" => Some(Ty::StringBuilder),
             "Bytes" => Some(Ty::Bytes),
+            "CStr" => Some(Ty::CStr),
+            "uint8" | "u8" => Some(Ty::UInt8),
             "Ptr" => Some(Ty::Ptr(Box::new(Ty::Void))),
             "Bool" | "bool" => Some(Ty::Bool),
             "Unit" | "Void" | "void" => Some(Ty::Void),

@@ -26,6 +26,9 @@ impl TypeChecker {
         if *target == Ty::Any {
             return true;
         }
+        if matches!((target, source), (Ty::UInt8, Ty::Int) | (Ty::Int, Ty::UInt8)) {
+            return true;
+        }
         if let (Ty::Result(ok_t, err_t), Ty::Result(ok_s, err_s)) = (target, source) {
             return self.is_assignable(ok_t, ok_s) && self.is_assignable(err_t, err_s);
         }
@@ -158,6 +161,8 @@ impl TypeChecker {
                     "String" | "string" => Ok(Ty::String),
                     "StringBuilder" => Ok(Ty::StringBuilder),
                     "Bytes" => Ok(Ty::Bytes),
+                    "CStr" => Ok(Ty::CStr),
+                    "uint8" | "u8" => Ok(Ty::UInt8),
                     "Ptr" => Ok(Ty::Ptr(Box::new(Ty::Void))),
                     "Bool" | "bool" => Ok(Ty::Bool),
                     "Unit" | "Void" | "void" => Ok(Ty::Void),
@@ -482,6 +487,8 @@ impl TypeChecker {
                     "String" | "string" => Ok(Ty::String),
                 "StringBuilder" => Ok(Ty::StringBuilder),
                 "Bytes" => Ok(Ty::Bytes),
+                "CStr" => Ok(Ty::CStr),
+                "uint8" | "u8" => Ok(Ty::UInt8),
                     "Ptr" => Ok(Ty::Ptr(Box::new(Ty::Void))),
                     "Any" => Ok(Ty::Any),
                     "Bool" | "bool" => Ok(Ty::Bool),
@@ -671,6 +678,8 @@ impl TypeChecker {
             Ty::Set(inner) => format!("Set<{}>", self.display_ty(inner)),
             Ty::StringBuilder => "StringBuilder".to_string(),
             Ty::Bytes => "Bytes".to_string(),
+            Ty::CStr => "CStr".to_string(),
+            Ty::UInt8 => "uint8".to_string(),
             Ty::Ptr(inner) => {
                 if **inner == Ty::Void {
                     "Ptr".to_string()

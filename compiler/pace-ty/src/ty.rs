@@ -18,6 +18,8 @@ pub enum Ty {
     Set(Box<Ty>),
     StringBuilder,
     Bytes,
+    CStr,
+    UInt8,
     Ptr(Box<Ty>),
     Any,
     Void,

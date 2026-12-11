@@ -254,10 +254,23 @@ impl<'a> MirBuilder<'a> {
                     _ => unreachable!(),
                 }
             } else if let Expr::MemberAccess { object, member, .. } = callee
-                && matches!(member.as_str(), "ofSize" | "fromString" | "fromList")
+                && matches!(member.as_str(), "ofSize" | "fromString" | "fromList" | "fromPtr")
                 && let Expr::Ident(_, obj_name, _, _) = &**object
                 && obj_name == "Bytes"
             {
+                if member == "fromPtr" {
+                    let ptr_local = self.build_expr(&args[0].expr);
+                    let len_local = self.build_expr(&args[1].expr);
+                    let temp = self.new_local(Ty::Bytes);
+                    self.push_stmt(Statement::Assign(
+                        Lvalue::Local(temp),
+                        Rvalue::BuiltinCall(
+                            "pace_bytes_from_raw".to_string(),
+                            vec![ptr_local, len_local],
+                        ),
+                    ));
+                    return temp;
+                }
                 let arg_local = self.build_expr(&args[0].expr);
                 let fn_name = match member.as_str() {
                     "ofSize" => "pace_bytes_with_len",
@@ -491,6 +504,7 @@ impl<'a> MirBuilder<'a> {
                             "padEnd" => ("pace_string_pad_end", Ty::String),
                             "toLower" => ("pace_string_to_lower", Ty::String),
                             "toUpper" => ("pace_string_to_upper", Ty::String),
+                            "asCStr" => ("pace_ffi_pace_to_cstr", Ty::CStr),
                             "split" => ("pace_string_split", Ty::List(Box::new(Ty::String))),
                             "lines" => ("pace_string_lines", Ty::List(Box::new(Ty::String))),
                             "toInt" => ("pace_string_to_int", Ty::Result(Box::new(Ty::Int), Box::new(Ty::String))),
@@ -607,6 +621,7 @@ impl<'a> MirBuilder<'a> {
                             "slice" => ("pace_bytes_slice", Ty::Bytes),
                             "toString" => ("pace_bytes_to_string", Ty::String),
                             "toList" => ("pace_bytes_to_list", Ty::List(Box::new(Ty::Int))),
+                            "asPtr" => ("pace_ffi_bytes_data", Ty::Ptr(Box::new(Ty::UInt8))),
                             "clear" => ("pace_bytes_clear", Ty::Void),
                             _ => ("", Ty::Void),
                         };
@@ -619,6 +634,51 @@ impl<'a> MirBuilder<'a> {
                             self.push_stmt(Statement::Assign(
                                 Lvalue::Local(temp),
                                 Rvalue::BuiltinCall(fn_name.to_string(), call_args),
+                            ));
+                            return temp;
+                        }
+                    } else if let Ty::CStr = &obj_ty {
+                        match member.as_str() {
+                            "isNull" => {
+                                let temp = self.new_local(Ty::Bool);
+                                self.push_stmt(Statement::Assign(
+                                    Lvalue::Local(temp),
+                                    Rvalue::BuiltinCall("pace_ptr_is_null".to_string(), vec![obj_local]),
+                                ));
+                                return temp;
+                            }
+                            "byteLen" => {
+                                let temp = self.new_local(Ty::Int);
+                                self.push_stmt(Statement::Assign(
+                                    Lvalue::Local(temp),
+                                    Rvalue::BuiltinCall("pace_ffi_cstr_len".to_string(), vec![obj_local]),
+                                ));
+                                return temp;
+                            }
+                            "toString" => {
+                                let temp = self.new_local(Ty::String);
+                                self.push_stmt(Statement::Assign(
+                                    Lvalue::Local(temp),
+                                    Rvalue::BuiltinCall("pace_ffi_cstr_to_pace".to_string(), vec![obj_local]),
+                                ));
+                                return temp;
+                            }
+                            "asPtr" => {
+                                let temp = self.new_local(Ty::Ptr(Box::new(Ty::Void)));
+                                self.push_stmt(Statement::Assign(
+                                    Lvalue::Local(temp),
+                                    Rvalue::PtrCast(obj_local, Ty::Ptr(Box::new(Ty::Void))),
+                                ));
+                                return temp;
+                            }
+                            _ => {}
+                        }
+                    } else if let Ty::UInt8 = &obj_ty {
+                        if member == "toInt" {
+                            let temp = self.new_local(Ty::Int);
+                            self.push_stmt(Statement::Assign(
+                                Lvalue::Local(temp),
+                                Rvalue::Use(obj_local),
                             ));
                             return temp;
                         }

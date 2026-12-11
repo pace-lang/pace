@@ -536,6 +536,7 @@ impl TypeChecker {
                 "trim" | "trimStart" | "trimEnd" | "toLower" | "toUpper" => {
                     Ok(Ty::Function(vec![], Box::new(Ty::String)))
                 }
+                "asCStr" => Ok(Ty::Function(vec![], Box::new(Ty::CStr))),
                 "repeat" => Ok(Ty::Function(vec![Ty::Int], Box::new(Ty::String))),
                 "padStart" | "padEnd" => Ok(Ty::Function(
                     vec![Ty::Int, Ty::String],
@@ -623,8 +624,64 @@ impl TypeChecker {
                 "slice" => Ok(Ty::Function(vec![Ty::Int, Ty::Int], Box::new(Ty::Bytes))),
                 "toString" => Ok(Ty::Function(vec![], Box::new(Ty::String))),
                 "toList" => Ok(Ty::Function(vec![], Box::new(Ty::List(Box::new(Ty::Int))))),
+                "asPtr" => {
+                    if !self.in_unsafe_context {
+                        let msg = "Raw pointer operation 'Bytes.asPtr()' requires an 'unsafe' block or 'unsafe fn'".to_string();
+                        self.reporter.report(
+                            Diagnostic::error(msg.clone())
+                                .with_span(span)
+                                .with_hint("Wrap this operation in 'unsafe { ... }' or mark the enclosing function 'unsafe fn'"),
+                        );
+                        return Err(msg);
+                    }
+                    Ok(Ty::Function(vec![], Box::new(Ty::Ptr(Box::new(Ty::UInt8)))))
+                }
                 "clear" => Ok(Ty::Function(vec![], Box::new(Ty::Void))),
                 _ => Err(format!("Bytes has no member '{}'", member)),
+            },
+            Ty::CStr => match member.as_str() {
+                "isNull" => Ok(Ty::Function(vec![], Box::new(Ty::Bool))),
+                "byteLen" => {
+                    if !self.in_unsafe_context {
+                        let msg = "Raw C string operation 'CStr.byteLen()' requires an 'unsafe' block or 'unsafe fn'".to_string();
+                        self.reporter.report(
+                            Diagnostic::error(msg.clone())
+                                .with_span(span)
+                                .with_hint("Wrap this operation in 'unsafe { ... }' or mark the enclosing function 'unsafe fn'"),
+                        );
+                        return Err(msg);
+                    }
+                    Ok(Ty::Function(vec![], Box::new(Ty::Int)))
+                }
+                "toString" => {
+                    if !self.in_unsafe_context {
+                        let msg = "Raw C string operation 'CStr.toString()' requires an 'unsafe' block or 'unsafe fn'".to_string();
+                        self.reporter.report(
+                            Diagnostic::error(msg.clone())
+                                .with_span(span)
+                                .with_hint("Wrap this operation in 'unsafe { ... }' or mark the enclosing function 'unsafe fn'"),
+                        );
+                        return Err(msg);
+                    }
+                    Ok(Ty::Function(vec![], Box::new(Ty::String)))
+                }
+                "asPtr" => {
+                    if !self.in_unsafe_context {
+                        let msg = "Raw pointer operation 'CStr.asPtr()' requires an 'unsafe' block or 'unsafe fn'".to_string();
+                        self.reporter.report(
+                            Diagnostic::error(msg.clone())
+                                .with_span(span)
+                                .with_hint("Wrap this operation in 'unsafe { ... }' or mark the enclosing function 'unsafe fn'"),
+                        );
+                        return Err(msg);
+                    }
+                    Ok(Ty::Function(vec![], Box::new(Ty::Ptr(Box::new(Ty::Void)))))
+                }
+                _ => Err(format!("CStr has no member '{}'", member)),
+            },
+            Ty::UInt8 => match member.as_str() {
+                "toInt" => Ok(Ty::Function(vec![], Box::new(Ty::Int))),
+                _ => Err(format!("uint8 has no member '{}'", member)),
             },
             Ty::Ptr(inner) => match member.as_str() {
                 "isNull" => Ok(Ty::Function(vec![], Box::new(Ty::Bool))),

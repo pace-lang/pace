@@ -1438,6 +1438,9 @@ c_log("hi", true)
     assert!(check("@repr(C)\nclass BadClass { let x: int = 1 }\nfn main() {}").is_err());
     assert!(check("fn main() { let _ = Ptr<int>.alloc(1) }").is_err());
     assert!(check("fn main() { let p = Ptr<int>.zero()\nlet _ = p.read() }").is_err());
+    assert!(check("fn main() { let b = Bytes()\nlet _ = b.asPtr() }").is_err());
+    assert!(check("fn main() { let p = Ptr<uint8>.zero()\nlet _ = Bytes.fromPtr(p, 0) }").is_err());
+    assert!(check("fn main() { let cs = \"hi\".asCStr()\nlet _ = cs.toString() }").is_err());
 
     // Reject non-FFI-safe parameter/return types
     assert!(check("extern fn bad_list(xs: List<int>) -> int\nfn main() {}").is_err());

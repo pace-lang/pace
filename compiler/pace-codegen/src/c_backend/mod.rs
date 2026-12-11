@@ -227,7 +227,8 @@ impl CGenerator {
             Ty::Int => "int64_t".to_string(),
             Ty::Bool => "bool".to_string(),
             Ty::Float => "double".to_string(),
-            Ty::String => "const char*".to_string(),
+            Ty::String | Ty::CStr => "const char*".to_string(),
+            Ty::UInt8 => "uint8_t".to_string(),
             Ty::Ptr(inner) => {
                 if **inner == Ty::Void {
                     "void*".to_string()
@@ -591,6 +592,8 @@ impl CGenerator {
         self.output.push_str("static inline void pace_map_set_str_take(struct PaceMap* m, struct PaceString* k, void* p) { pace_map_set_str(m, k, p); pace_release(p); }\n");
         self.output.push_str("static inline struct PaceString* pace_ffi_cstr_to_pace(const char* s) { return pace_string_new(s ? s : \"\"); }\n");
         self.output.push_str("static inline const char* pace_ffi_pace_to_cstr(struct PaceString* s) { return (s && s->data) ? s->data : \"\"; }\n");
+        self.output.push_str("static inline int64_t pace_ffi_cstr_len(const char* s) { return s ? (int64_t)strlen(s) : 0; }\n");
+        self.output.push_str("static inline uint8_t* pace_ffi_bytes_data(struct PaceBytes* b) { return (uint8_t*)pace_bytes_data(b); }\n");
         self.output.push_str("static inline long long pace_int_div(long long a, long long b) { if (b == 0) pace_panic(\"Division by zero\"); if (a == LLONG_MIN && b == -1) pace_panic(\"Integer overflow in division\"); return a / b; }\n");
         self.output.push_str("static inline long long pace_int_mod(long long a, long long b) { if (b == 0) pace_panic(\"Modulo by zero\"); if (a == LLONG_MIN && b == -1) return 0; return a % b; }\n");
         self.output.push_str("static inline PaceOptInt pace_any_as_opt_int(struct PaceAny* a) { long long v = 0; return pace_any_try_int(a, &v) ? (PaceOptInt){1, v} : (PaceOptInt){0, 0}; }\n");

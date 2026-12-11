@@ -1,0 +1,38 @@
+extern fn strlen(s: CStr) -> int
+
+extern fn getenv(name: CStr) -> CStr
+
+fn main() {
+    let s = "hello pace"
+    let cs: CStr = s.asCStr()
+    assert(!cs.isNull())
+    unsafe {
+        assert(strlen(cs) == 10)
+        assert(cs.byteLen() == 10)
+        assert(cs.toString() == "hello pace")
+        let missing = getenv("PACE_NONEXISTENT_FFI_MARSHAL_999".asCStr())
+        assert(missing.isNull() || missing.byteLen() == 0)
+    }
+    let raw = Bytes.fromList([0, 65, 0, 255, 66])
+    unsafe {
+        let p: Ptr<uint8> = raw.asPtr()
+        assert(p.read().toInt() == 0)
+        assert(p.offset(1).read().toInt() == 65)
+        assert(p.offset(2).read().toInt() == 0)
+        assert(p.offset(3).read().toInt() == 255)
+        let copy = Bytes.fromPtr(p, raw.len)
+        assert(copy == raw)
+        let buf = Ptr<uint8>.alloc(4)
+        buf.write(72)
+        buf.offset(1).write(0)
+        buf.offset(2).write(105)
+        buf.offset(3).write(33)
+        let fromBuf = Bytes.fromPtr(buf, 4)
+        assert(fromBuf.len == 4)
+        assert(fromBuf[0] == 72)
+        assert(fromBuf[1] == 0)
+        assert(fromBuf[2] == 105)
+        assert(fromBuf[3] == 33)
+        buf.free()
+    }
+}

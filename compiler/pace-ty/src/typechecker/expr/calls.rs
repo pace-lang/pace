@@ -206,10 +206,44 @@ impl TypeChecker {
                 self.local_types.insert(*obj_id, ptr_ty.clone());
                 return Ok(ptr_ty);
             } else if let Expr::MemberAccess { object, member, .. } = callee
-                && matches!(member.as_str(), "ofSize" | "fromString" | "fromList")
+                && matches!(member.as_str(), "ofSize" | "fromString" | "fromList" | "fromPtr")
                 && let Expr::Ident(obj_id, obj_name, _, _) = object.as_ref()
                 && obj_name == "Bytes"
             {
+                if member == "fromPtr" {
+                    if !self.in_unsafe_context {
+                        let msg = "Raw pointer operation 'Bytes.fromPtr()' requires an 'unsafe' block or 'unsafe fn'".to_string();
+                        self.reporter.report(
+                            Diagnostic::error(msg.clone())
+                                .with_span(span)
+                                .with_hint("Wrap this operation in 'unsafe { ... }' or mark the enclosing function 'unsafe fn'"),
+                        );
+                        return Err(msg);
+                    }
+                    if args.len() != 2 {
+                        return Err(format!(
+                            "Bytes.fromPtr() expects 2 arguments (ptr: Ptr<uint8>, len: int), got {}",
+                            args.len()
+                        ));
+                    }
+                    let ptr_ty = self.check_expr(&args[0].expr)?;
+                    let expected_ptr = Ty::Ptr(Box::new(Ty::UInt8));
+                    if ptr_ty != expected_ptr && ptr_ty != Ty::Ptr(Box::new(Ty::Void)) {
+                        return Err(format!(
+                            "Bytes.fromPtr() expects 'Ptr<uint8>' or 'Ptr', found '{}'",
+                            self.display_ty(&ptr_ty)
+                        ));
+                    }
+                    let len_ty = self.check_expr(&args[1].expr)?;
+                    if len_ty != Ty::Int {
+                        return Err(format!(
+                            "Bytes.fromPtr() expects 'int' length, found '{}'",
+                            self.display_ty(&len_ty)
+                        ));
+                    }
+                    self.local_types.insert(*obj_id, Ty::Bytes);
+                    return Ok(Ty::Bytes);
+                }
                 if args.len() != 1 {
                     return Err(format!(
                         "Bytes.{}() expects 1 argument, got {}",
@@ -1596,6 +1630,8 @@ fn ty_to_ast_type(
         Ty::Never => Some(named("Never")),
         Ty::StringBuilder => Some(named("StringBuilder")),
         Ty::Bytes => Some(named("Bytes")),
+        Ty::CStr => Some(named("CStr")),
+        Ty::UInt8 => Some(named("uint8")),
         Ty::Ptr(inner) => {
             if **inner == Ty::Void {
                 Some(named("Ptr"))

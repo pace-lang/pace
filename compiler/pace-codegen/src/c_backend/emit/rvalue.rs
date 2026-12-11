@@ -757,7 +757,7 @@ impl CGenerator {
                 let src_ty = &locals[src.0 as usize];
                 match src_ty {
                     Ty::Void | Ty::Never => { let _ = write!(&mut self.output, "pace_any_from_unit()"); },
-                    Ty::Int => { let _ = write!(&mut self.output, "pace_any_from_int(_{})", src.0); },
+                    Ty::Int | Ty::UInt8 => { let _ = write!(&mut self.output, "pace_any_from_int((long long)_{})", src.0); },
                     Ty::Float => { let _ = write!(&mut self.output, "pace_any_from_float(_{})", src.0); },
                     Ty::Bool => { let _ = write!(&mut self.output, "pace_any_from_bool(_{})", src.0); },
                     Ty::Struct(id) => {
@@ -951,7 +951,8 @@ impl CGenerator {
             Ty::Struct(id) => ("PACE_ANY_STRUCT", id.0),
             Ty::Enum(id) => ("PACE_ANY_ENUM", id.0),
             Ty::Actor(id) => ("PACE_ANY_ACTOR", id.0),
-            Ty::Ptr(_) => ("PACE_ANY_PTR", 0),
+            Ty::Ptr(_) | Ty::CStr => ("PACE_ANY_PTR", 0),
+            Ty::UInt8 => ("PACE_ANY_INT", 0),
             Ty::Any | Ty::Optional(_) | Ty::Future(_) | Ty::Result(_, _) => ("PACE_ANY_UNIT", 0),
         }
     }
@@ -977,6 +978,8 @@ impl CGenerator {
                 Ty::StringBuilder => mix(h, 7),
                 Ty::Bytes => mix(h, 16),
                 Ty::Ptr(_) => mix(h, 8),
+                Ty::CStr => mix(h, 17),
+                Ty::UInt8 => mix(h, 18),
                 Ty::Any => mix(h, 9),
                 Ty::List(inner) => {
                     mix(h, 10);
@@ -1140,10 +1143,10 @@ impl CGenerator {
         }
 
         match raw_ty {
-            Ty::Int => {
+            Ty::Int | Ty::UInt8 => {
                 let _ = writeln!(
                     &mut self.output,
-                    "        pace_sb_append_int({}, {});",
+                    "        pace_sb_append_int({}, (long long)({}));",
                     sb, expr
                 );
             }
@@ -1200,7 +1203,7 @@ impl CGenerator {
                     tmp, expr, sb, tmp, tmp
                 );
             }
-            Ty::Ptr(_) | Ty::Function(_, _) => {
+            Ty::Ptr(_) | Ty::CStr | Ty::Function(_, _) => {
                 let tmp = format!("__fmt_ptr_{}", id);
                 let _ = writeln!(
                     &mut self.output,

@@ -640,6 +640,29 @@ fn collect_type_completions(
                 });
             }
         }
+        Ty::CStr => {
+            for (label, detail) in [
+                ("isNull", "() -> bool"),
+                ("byteLen", "() -> int"),
+                ("toString", "() -> string"),
+                ("asPtr", "() -> Ptr"),
+            ] {
+                items.push(CompletionItem {
+                    label: label.to_string(),
+                    kind: Some(CompletionItemKind::METHOD),
+                    detail: Some(detail.to_string()),
+                    ..Default::default()
+                });
+            }
+        }
+        Ty::UInt8 => {
+            items.push(CompletionItem {
+                label: "toInt".to_string(),
+                kind: Some(CompletionItemKind::METHOD),
+                detail: Some("() -> int".to_string()),
+                ..Default::default()
+            });
+        }
         Ty::Ptr(inner) => {
             let inner_s = tc.display_ty(inner);
             for (label, detail) in [
@@ -797,6 +820,7 @@ fn collect_type_completions(
                 ("slice", "(int, int) -> Bytes", false),
                 ("toString", "() -> string", false),
                 ("toList", "() -> List<int>", false),
+                ("asPtr", "() -> Ptr<uint8>", false),
                 ("clear", "() -> Unit", false),
             ] {
                 items.push(CompletionItem {
