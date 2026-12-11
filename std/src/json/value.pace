@@ -39,10 +39,7 @@ class JsonValue {
     }
 
     static fn intVal(v: int) -> JsonValue {
-        let f = "${v}".toFloat() catch _ {
-            0.0
-        }
-        return JsonValue(2, false, f, v, true, "", [], {})
+        return JsonValue(2, false, v.toFloat(), v, true, "", [], {})
     }
 
     static fn stringVal(v: string) -> JsonValue {
