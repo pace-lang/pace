@@ -1,7 +1,7 @@
 var g_deinit_count: int = 0
 
 class Tracked {
-    id: int
+    var id: int
 
     fn init(id: int) {
         self.id = id
@@ -13,8 +13,8 @@ class Tracked {
 }
 
 struct Holder {
-    label: string
-    item: Tracked
+    var label: string
+    var item: Tracked
 }
 
 enum Payload {
@@ -72,7 +72,7 @@ fn testResultLifecycle() {
         // Copied and overwritten
         var r = makeOkTracked(101)
         let _r_copy = r
-        let _ = (r = makeErrTracked())
+        let _ = r = makeErrTracked()
         let _prop = propagateErr()
         // Unwrapped with catch
         let val = makeOkTracked(102) catch {
