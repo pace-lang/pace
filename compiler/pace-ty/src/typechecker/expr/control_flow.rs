@@ -33,6 +33,33 @@ impl MatchCoverage {
 }
 
 impl TypeChecker {
+    pub(super) fn check_member_target_mutability(
+        &mut self,
+        object: &Expr,
+        member: &str,
+        span: pace_span::Span,
+    ) {
+        let mut root = object;
+        while let Expr::MemberAccess { object: inner, .. } = root {
+            root = inner;
+        }
+        if let Expr::Ident(id, _, _, _) = root
+            && let Some(&is_mut) = self.mutability_env.get(id)
+            && !is_mut
+            && matches!(self.env.get(id), Some(Ty::Struct(_)))
+        {
+            self.reporter.report(
+                Diagnostic::error(format!(
+                    "Cannot mutate field '{}' of immutable variable",
+                    member
+                ))
+                .with_span(span)
+                .with_code(ErrorCode::ImmutableAssignment)
+                .with_hint("Declare this variable with 'var' instead of 'let' to make it mutable"),
+            );
+        }
+    }
+
     pub(super) fn check_compound_assign_expr(
         &mut self,
         target: &Expr,
@@ -51,16 +78,8 @@ impl TypeChecker {
                     .with_code(ErrorCode::ImmutableAssignment)
                     .with_hint("Declare this variable with 'var' instead of 'let' to make it mutable"),
             );
-        } else if let Expr::MemberAccess { object, member, .. } = target
-            && let Expr::Ident(id, _, _, _) = &**object
-            && let Some(&is_mut) = self.mutability_env.get(id)
-            && !is_mut
-        {
-            self.reporter.report(
-                Diagnostic::error(format!("Cannot mutate field '{}' of immutable variable", member))
-                    .with_span(span)
-                    .with_code(ErrorCode::ImmutableAssignment),
-            );
+        } else if let Expr::MemberAccess { object, member, .. } = target {
+            self.check_member_target_mutability(object, member, span);
         }
 
         let prev_exp = self.current_expected_ty.take();

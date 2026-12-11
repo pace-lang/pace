@@ -1834,3 +1834,58 @@ fn main() {}
         diags
     );
 }
+
+#[test]
+fn test_rejects_mutating_immutable_struct_bindings_and_params() {
+    let check_src = |src: &str| {
+        let mut sm = pace_span::SourceMap::new();
+        let fid = sm.add_file("test.pace".to_string(), src.to_string());
+        let mut p = Parser::new(Lexer::new(src, fid));
+        let (decls, pdiags, _) = p.parse_program();
+        assert!(pdiags.is_empty(), "parse error: {:?}", pdiags);
+        let mut modules = std::collections::HashMap::new();
+        modules.insert(
+            pace_span::intern("main"),
+            pace_ast::Module {
+                name: pace_span::intern("main"),
+                file_id: fid,
+                declarations: decls,
+                comments: vec![],
+            },
+        );
+        let prog = pace_ast::Program {
+            modules,
+            module_order: vec![pace_span::intern("main")],
+            span: pace_span::Span::DUMMY,
+        };
+        let hir = LoweringContext::new().lower_program(prog).unwrap();
+        let mut tc = TypeChecker::new();
+        let res = tc.check_program(&hir);
+        (res, tc.reporter.diagnostics)
+    };
+
+    // 1. Immutable function parameter struct field mutation
+    let (res1, diags1) = check_src(
+        "struct Point { var x: int }\nfn f(p: Point) { p.x = 10 }\nfn main() {}\n",
+    );
+    assert!(res1.is_err() || diags1.iter().any(|d| d.code == Some(pace_errors::ErrorCode::ImmutableAssignment)));
+    assert!(diags1.iter().any(|d| d.code == Some(pace_errors::ErrorCode::ImmutableAssignment)));
+
+    // 2. Nested field mutation on `let` struct binding
+    let (_, diags2) = check_src(
+        "struct Inner { var x: int }\nstruct Outer { var inner: Inner }\nfn main() { let o = Outer(inner: Inner(x: 1))\no.inner.x = 2 }\n",
+    );
+    assert!(diags2.iter().any(|d| d.code == Some(pace_errors::ErrorCode::ImmutableAssignment)));
+
+    // 3. Compound assignment on `let` struct binding
+    let (_, diags3) = check_src(
+        "struct Point { var x: int }\nfn main() { let p = Point(x: 1)\np.x += 1 }\n",
+    );
+    assert!(diags3.iter().any(|d| d.code == Some(pace_errors::ErrorCode::ImmutableAssignment)));
+
+    // 4. Mutable `var` struct binding works
+    let (res4, diags4) = check_src(
+        "struct Point { var x: int }\nfn main() { var p = Point(x: 1)\np.x = 2\np.x += 3 }\n",
+    );
+    assert!(res4.is_ok(), "unexpected error: {:?}", diags4);
+}

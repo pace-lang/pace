@@ -610,6 +610,9 @@ impl TypeChecker {
                 self.current_fn_name = Some(mangled_name.clone());
                 for (param_id, param_name, pty) in params {
                     let ty = self.resolve_type(pty)?;
+                    let is_mut_param =
+                        param_name == "self" && matches!(ty, Ty::Class(_) | Ty::Actor(_));
+                    self.mutability_env.insert(*param_id, is_mut_param);
                     self.env_insert(*param_id, ty.clone());
                     self.local_types.insert(*param_id, ty);
                     let param_span = self.name_spans.get(param_id).copied().unwrap_or(*span);

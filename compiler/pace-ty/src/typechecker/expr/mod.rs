@@ -773,15 +773,7 @@ impl TypeChecker {
                                 .with_hint("Declare this variable with 'var' instead of 'let' to make it mutable"));
                     }
                 } else if let Expr::MemberAccess { object, member, .. } = &**target {
-                    if let Expr::Ident(id, _, _, _) = &**object
-                        && let Some(&is_mut) = self.mutability_env.get(id)
-                        && !is_mut
-                    {
-                        self.reporter.report(Diagnostic::error("Cannot mutate field of immutable variable")
-                                    .with_span(*span)
-                                    .with_code(ErrorCode::ImmutableAssignment)
-                                    .with_hint("Declare this variable with 'var' instead of 'let' to make it mutable"));
-                    }
+                    self.check_member_target_mutability(object, member, *span);
 
                     let obj_ty = self.check_expr(object)?;
                     let mut field_is_mut = true;
