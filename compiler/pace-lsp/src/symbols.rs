@@ -127,70 +127,15 @@ impl Backend {
             return Ok(None);
         };
 
-        let tokens: Vec<_> = pace_lexer::Lexer::new(&source, pace_span::FileId(0))
-            .filter_map(|r| r.ok())
-            .collect();
+        let mut raw_tokens: Vec<(usize, usize, u32)> = Vec::new();
+        collect_semantic_tokens_for_slice(&source, 0, &mut raw_tokens);
+        raw_tokens.sort_by_key(|(start, _, _)| *start);
+
         let mut sem_tokens = Vec::new();
         let mut prev_line: u32 = 0;
         let mut prev_char: u32 = 0;
 
-        for tok in tokens {
-            let token_type = match tok.kind {
-                pace_lexer::TokenKind::Let
-                | pace_lexer::TokenKind::Const
-                | pace_lexer::TokenKind::Var
-                | pace_lexer::TokenKind::Fn
-                | pace_lexer::TokenKind::Struct
-                | pace_lexer::TokenKind::Class
-                | pace_lexer::TokenKind::Actor
-                | pace_lexer::TokenKind::Trait
-                | pace_lexer::TokenKind::Enum
-                | pace_lexer::TokenKind::Type
-                | pace_lexer::TokenKind::Static
-                | pace_lexer::TokenKind::If
-                | pace_lexer::TokenKind::Else
-                | pace_lexer::TokenKind::While
-                | pace_lexer::TokenKind::For
-                | pace_lexer::TokenKind::In
-                | pace_lexer::TokenKind::Match
-                | pace_lexer::TokenKind::Break
-                | pace_lexer::TokenKind::Continue
-                | pace_lexer::TokenKind::Return
-                | pace_lexer::TokenKind::Is
-                | pace_lexer::TokenKind::As
-                | pace_lexer::TokenKind::With
-                | pace_lexer::TokenKind::Extends
-                | pace_lexer::TokenKind::Super
-                | pace_lexer::TokenKind::Import
-                | pace_lexer::TokenKind::Throw
-                | pace_lexer::TokenKind::Try
-                | pace_lexer::TokenKind::Catch
-                | pace_lexer::TokenKind::Async
-                | pace_lexer::TokenKind::Await
-                | pace_lexer::TokenKind::Extern
-                | pace_lexer::TokenKind::Unsafe
-                | pace_lexer::TokenKind::Null
-                | pace_lexer::TokenKind::Private => Some(0), // KEYWORD
-                pace_lexer::TokenKind::String(_)
-                | pace_lexer::TokenKind::RawString(_)
-                | pace_lexer::TokenKind::MultiLineString(_) => Some(1), // STRING
-                pace_lexer::TokenKind::Int(_) | pace_lexer::TokenKind::Float(_) => Some(2), // NUMBER
-                pace_lexer::TokenKind::Comment(_) | pace_lexer::TokenKind::DocComment(_) => Some(3), // COMMENT
-                pace_lexer::TokenKind::Ident(s) => {
-                    if s.chars().next().is_some_and(|c| c.is_ascii_uppercase()) {
-                        Some(4) // TYPE
-                    } else {
-                        Some(5) // VARIABLE
-                    }
-                }
-                _ => None,
-            };
-
-            let Some(tt) = token_type else {
-                continue;
-            };
-            let start = (tok.span.start as usize).min(source.len());
-            let end = (tok.span.end as usize).min(source.len());
+        for (start, end, tt) in raw_tokens {
             if start >= end || !source.is_char_boundary(start) || !source.is_char_boundary(end) {
                 continue;
             }
@@ -554,5 +499,183 @@ pub(crate) fn decl_to_document_symbol(
             })
         }
         _ => None,
+    }
+}
+
+fn collect_semantic_tokens_for_slice(
+    slice: &str,
+    base_offset: usize,
+    out: &mut Vec<(usize, usize, u32)>,
+) {
+    let tokens: Vec<_> = pace_lexer::Lexer::new(slice, pace_span::FileId(0))
+        .filter_map(|r| r.ok())
+        .collect();
+
+    for (idx, tok) in tokens.iter().enumerate() {
+        let start = base_offset + (tok.span.start as usize).min(slice.len());
+        let end = base_offset + (tok.span.end as usize).min(slice.len());
+        if start >= end {
+            continue;
+        }
+
+        match &tok.kind {
+            pace_lexer::TokenKind::String(_) | pace_lexer::TokenKind::MultiLineString(_) => {
+                let raw = &slice[(tok.span.start as usize).min(slice.len())..(tok.span.end as usize).min(slice.len())];
+                collect_interpolated_string_tokens(raw, start, out);
+            }
+            pace_lexer::TokenKind::RawString(_) => {
+                out.push((start, end, 1)); // STRING
+            }
+            pace_lexer::TokenKind::Let
+            | pace_lexer::TokenKind::Const
+            | pace_lexer::TokenKind::Var
+            | pace_lexer::TokenKind::Fn
+            | pace_lexer::TokenKind::Struct
+            | pace_lexer::TokenKind::Class
+            | pace_lexer::TokenKind::Actor
+            | pace_lexer::TokenKind::Trait
+            | pace_lexer::TokenKind::Enum
+            | pace_lexer::TokenKind::Type
+            | pace_lexer::TokenKind::Static
+            | pace_lexer::TokenKind::If
+            | pace_lexer::TokenKind::Else
+            | pace_lexer::TokenKind::While
+            | pace_lexer::TokenKind::For
+            | pace_lexer::TokenKind::In
+            | pace_lexer::TokenKind::Match
+            | pace_lexer::TokenKind::Break
+            | pace_lexer::TokenKind::Continue
+            | pace_lexer::TokenKind::Return
+            | pace_lexer::TokenKind::Is
+            | pace_lexer::TokenKind::As
+            | pace_lexer::TokenKind::With
+            | pace_lexer::TokenKind::Extends
+            | pace_lexer::TokenKind::Super
+            | pace_lexer::TokenKind::Import
+            | pace_lexer::TokenKind::Throw
+            | pace_lexer::TokenKind::Try
+            | pace_lexer::TokenKind::Catch
+            | pace_lexer::TokenKind::Async
+            | pace_lexer::TokenKind::Await
+            | pace_lexer::TokenKind::Extern
+            | pace_lexer::TokenKind::Unsafe
+            | pace_lexer::TokenKind::Null
+            | pace_lexer::TokenKind::Private => {
+                out.push((start, end, 0)); // KEYWORD
+            }
+            pace_lexer::TokenKind::Int(_) | pace_lexer::TokenKind::Float(_) => {
+                out.push((start, end, 2)); // NUMBER
+            }
+            pace_lexer::TokenKind::Comment(_) | pace_lexer::TokenKind::DocComment(_) => {
+                out.push((start, end, 3)); // COMMENT
+            }
+            pace_lexer::TokenKind::Ident(s) => {
+                let is_call = tokens
+                    .get(idx + 1)
+                    .is_some_and(|next| matches!(next.kind, pace_lexer::TokenKind::LParen));
+                let tt = if is_call {
+                    6 // FUNCTION
+                } else if s.chars().next().is_some_and(|c| c.is_ascii_uppercase()) {
+                    4 // TYPE
+                } else {
+                    5 // VARIABLE
+                };
+                out.push((start, end, tt));
+            }
+            _ => {}
+        }
+    }
+}
+
+fn collect_interpolated_string_tokens(
+    raw: &str,
+    base_offset: usize,
+    out: &mut Vec<(usize, usize, u32)>,
+) {
+    let bytes = raw.as_bytes();
+    let mut seg_start = 0usize;
+    let mut i = 0usize;
+
+    while i < bytes.len() {
+        if bytes[i] == b'\\' {
+            i = (i + 2).min(bytes.len());
+            continue;
+        }
+        if bytes[i] == b'$' && i + 1 < bytes.len() && bytes[i + 1] == b'{' {
+            if seg_start < i {
+                out.push((base_offset + seg_start, base_offset + i, 1)); // STRING
+            }
+            let expr_start = i + 2;
+            let mut j = expr_start;
+            let mut depth = 1usize;
+            let mut in_quote = false;
+            while j < bytes.len() && depth > 0 {
+                if bytes[j] == b'\\' && in_quote {
+                    j = (j + 2).min(bytes.len());
+                    continue;
+                }
+                if bytes[j] == b'"' {
+                    in_quote = !in_quote;
+                } else if !in_quote {
+                    if bytes[j] == b'{' {
+                        depth += 1;
+                    } else if bytes[j] == b'}' {
+                        depth -= 1;
+                        if depth == 0 {
+                            break;
+                        }
+                    }
+                }
+                j += 1;
+            }
+            if depth == 0 {
+                let expr_slice = &raw[expr_start..j];
+                collect_semantic_tokens_for_slice(expr_slice, base_offset + expr_start, out);
+                i = j + 1;
+                seg_start = i;
+                continue;
+            }
+        }
+        i += 1;
+    }
+
+    if seg_start < raw.len() {
+        out.push((base_offset + seg_start, base_offset + raw.len(), 1)); // STRING
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_semantic_tokens_highlight_function_in_interpolation() {
+        let src = "fn main() {\n    println(\"2 + 3 = ${add(2, 3)}\")\n}\n";
+        let mut raw_tokens = Vec::new();
+        collect_semantic_tokens_for_slice(src, 0, &mut raw_tokens);
+
+        let add_start = src.find("add").unwrap();
+        let add_end = add_start + 3;
+        let println_start = src.find("println").unwrap();
+        let println_end = println_start + 7;
+
+        assert!(
+            raw_tokens.contains(&(println_start, println_end, 6)),
+            "expected println to be FUNCTION (6): {:?}",
+            raw_tokens
+        );
+        assert!(
+            raw_tokens.contains(&(add_start, add_end, 6)),
+            "expected add inside interpolation to be FUNCTION (6): {:?}",
+            raw_tokens
+        );
+        // Ensure no single STRING token covers the `add` span
+        assert!(
+            !raw_tokens
+                .iter()
+                .any(|&(s, e, tt)| tt == 1 && s <= add_start && e >= add_end),
+            "STRING token should not cover interpolated function call: {:?}",
+            raw_tokens
+        );
     }
 }

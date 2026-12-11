@@ -118,9 +118,14 @@ impl Backend {
         Ok(None)
     }
 
-
     pub(crate) async fn code_action_impl(&self, params: CodeActionParams) -> Result<Option<CodeActionResponse>> {
         let mut actions = Vec::new();
+        let doc_uri_str = params.text_document.uri.to_string();
+        let doc_text = {
+            let docs = self.document_map.lock().await;
+            docs.get(&doc_uri_str).cloned().unwrap_or_default()
+        };
+        let file_path = crate::diagnostics::uri_to_path(&doc_uri_str);
 
         for diag in params.context.diagnostics {
             if diag
@@ -133,45 +138,43 @@ impl Backend {
                 // Type mismatch
             }
 
-            // Unused variables often have "unused variable: `x`" (if rustc-like)
-            // but in pace we don't have unused var warnings yet from typechecker.
-
-            // As a simple placeholder Code Action for Phase 4:
-            // Let's suggest adding an import if we see "Cannot find value 'xyz'"
+            // Suggest importing a dependency or local module that actually exports the missing symbol
             if diag.message.starts_with("Cannot find value '")
                 && let Some(start) = diag.message.find('\'')
                 && let Some(end) = diag.message[start + 1..].find('\'')
+                && let Some(ref fp) = file_path
             {
                 let var_name = &diag.message[start + 1..start + 1 + end];
-
-                let mut changes = HashMap::new();
-                let uri = params.text_document.uri.clone();
-                let edit = TextEdit {
-                    range: Range {
-                        start: Position {
-                            line: 0,
-                            character: 0,
+                for mod_name in find_import_candidates(fp, var_name, &doc_text) {
+                    let mut changes = HashMap::new();
+                    let uri = params.text_document.uri.clone();
+                    let edit = TextEdit {
+                        range: Range {
+                            start: Position {
+                                line: 0,
+                                character: 0,
+                            },
+                            end: Position {
+                                line: 0,
+                                character: 0,
+                            },
                         },
-                        end: Position {
-                            line: 0,
-                            character: 0,
-                        },
-                    },
-                    new_text: format!("import {}\n", var_name),
-                };
-                changes.insert(uri, vec![edit]);
+                        new_text: format!("import {}\n", mod_name),
+                    };
+                    changes.insert(uri, vec![edit]);
 
-                actions.push(CodeActionOrCommand::CodeAction(CodeAction {
-                    title: format!("Import '{}'", var_name),
-                    kind: Some(CodeActionKind::QUICKFIX),
-                    diagnostics: Some(vec![diag.clone()]),
-                    edit: Some(WorkspaceEdit {
-                        changes: Some(changes),
-                        document_changes: None,
-                        change_annotations: None,
-                    }),
-                    ..Default::default()
-                }));
+                    actions.push(CodeActionOrCommand::CodeAction(CodeAction {
+                        title: format!("Import '{}'", mod_name),
+                        kind: Some(CodeActionKind::QUICKFIX),
+                        diagnostics: Some(vec![diag.clone()]),
+                        edit: Some(WorkspaceEdit {
+                            changes: Some(changes),
+                            document_changes: None,
+                            change_annotations: None,
+                        }),
+                        ..Default::default()
+                    }));
+                }
             }
 
             if diag.message.starts_with("unused variable or function: `")
@@ -207,5 +210,137 @@ impl Backend {
         } else {
             Ok(Some(actions))
         }
+    }
+}
+
+fn file_exports_symbol(path: &std::path::Path, symbol: &str) -> bool {
+    let Ok(src) = std::fs::read_to_string(path) else {
+        return false;
+    };
+    let lexer = pace_lexer::Lexer::new(&src, pace_span::FileId::DUMMY);
+    let mut parser = pace_parser::Parser::new(lexer);
+    let (ast, _, _) = parser.parse_program();
+    ast.iter().any(|decl| match decl {
+        pace_ast::Decl::Function { name, is_private, .. }
+        | pace_ast::Decl::Struct { name, is_private, .. }
+        | pace_ast::Decl::Class { name, is_private, .. }
+        | pace_ast::Decl::Actor { name, is_private, .. }
+        | pace_ast::Decl::Trait { name, is_private, .. }
+        | pace_ast::Decl::Enum { name, is_private, .. }
+        | pace_ast::Decl::TypeAlias { name, is_private, .. }
+        | pace_ast::Decl::Const { name, is_private, .. }
+        | pace_ast::Decl::Let { name, is_private, .. }
+        | pace_ast::Decl::Var { name, is_private, .. } => !is_private && name.name == symbol,
+        _ => false,
+    })
+}
+
+fn find_import_candidates(
+    file_path: &std::path::Path,
+    symbol: &str,
+    doc_text: &str,
+) -> Vec<String> {
+    let (dependencies, _workspace_root, current_pkg_name) =
+        crate::diagnostics::resolve_dependencies_for_file(file_path);
+
+    let mut candidates = std::collections::BTreeSet::new();
+
+    for (pkg_name, pkg_root) in &dependencies {
+        if current_pkg_name.as_deref() == Some(pkg_name.as_str()) {
+            let src_dir = pkg_root.join("src");
+            if let Ok(entries) = std::fs::read_dir(&src_dir) {
+                for entry in entries.flatten() {
+                    let path = entry.path();
+                    if path.extension().and_then(|e| e.to_str()) == Some("pace")
+                        && path != file_path
+                        && let Some(stem) = path.file_stem().and_then(|s| s.to_str())
+                        && stem != "main"
+                        && stem != "lib"
+                        && file_exports_symbol(&path, symbol)
+                    {
+                        candidates.insert(stem.to_string());
+                    }
+                }
+            }
+        } else {
+            let lib_path = pkg_root.join("src/lib.pace");
+            if file_exports_symbol(&lib_path, symbol) {
+                candidates.insert(pkg_name.clone());
+            }
+        }
+    }
+
+    if dependencies.is_empty()
+        && let Some(parent) = file_path.parent()
+        && let Ok(entries) = std::fs::read_dir(parent)
+    {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.extension().and_then(|e| e.to_str()) == Some("pace")
+                && path != file_path
+                && let Some(stem) = path.file_stem().and_then(|s| s.to_str())
+                && file_exports_symbol(&path, symbol)
+            {
+                candidates.insert(stem.to_string());
+            }
+        }
+    }
+
+    let existing_imports: std::collections::HashSet<&str> = doc_text
+        .lines()
+        .filter_map(|l| l.trim().strip_prefix("import "))
+        .filter_map(|rest| rest.split_whitespace().next())
+        .collect();
+
+    candidates
+        .into_iter()
+        .filter(|mod_name| !existing_imports.contains(mod_name.as_str()))
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_quick_import_finds_dependency_package_not_symbol_name() {
+        let root = std::env::temp_dir().join("pace_lsp_quick_import_test");
+        let _ = std::fs::remove_dir_all(&root);
+        let pkg_dir = root.join("hello_pace");
+        let app_dir = root.join("app");
+        std::fs::create_dir_all(pkg_dir.join("src")).unwrap();
+        std::fs::create_dir_all(app_dir.join("src")).unwrap();
+
+        std::fs::write(
+            pkg_dir.join("pace.toml"),
+            "[package]\nname = \"hello_pace\"\nversion = \"0.1.0\"\n\n[environment]\nsdk = \">=0.1.0\"\n",
+        )
+        .unwrap();
+        std::fs::write(
+            pkg_dir.join("src/lib.pace"),
+            "fn sayHello(name: string) {\n    println(\"Hello, ${name}!\")\n}\nprivate fn secretHelper() {}\n",
+        )
+        .unwrap();
+
+        std::fs::write(
+            app_dir.join("pace.toml"),
+            "[package]\nname = \"app\"\nversion = \"0.1.0\"\n\n[environment]\nsdk = \">=0.1.0\"\n\n[dependencies]\nhello_pace = { path = \"../hello_pace\" }\n",
+        )
+        .unwrap();
+        let main_path = app_dir.join("src/main.pace");
+        let main_src = "fn main() {\n    sayHello(\"World\")\n}\n";
+        std::fs::write(&main_path, main_src).unwrap();
+
+        let found = find_import_candidates(&main_path, "sayHello", main_src);
+        let hidden = find_import_candidates(&main_path, "secretHelper", main_src);
+        let unknown = find_import_candidates(&main_path, "doesNotExist", main_src);
+        let already = find_import_candidates(&main_path, "sayHello", "import hello_pace\nfn main() {}");
+
+        let _ = std::fs::remove_dir_all(&root);
+
+        assert_eq!(found, vec!["hello_pace".to_string()]);
+        assert!(hidden.is_empty(), "private symbol should not be suggested");
+        assert!(unknown.is_empty(), "unknown symbol should not suggest anything");
+        assert!(already.is_empty(), "already-imported package should not be suggested again");
     }
 }

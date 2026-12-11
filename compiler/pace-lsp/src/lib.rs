@@ -66,6 +66,7 @@ impl LanguageServer for Backend {
                                     SemanticTokenType::COMMENT,
                                     SemanticTokenType::TYPE,
                                     SemanticTokenType::VARIABLE,
+                                    SemanticTokenType::FUNCTION,
                                 ],
                                 token_modifiers: vec![],
                             },

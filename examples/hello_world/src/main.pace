@@ -1,7 +1,11 @@
+import hello_pace
+
 fn greet(name: string) -> string {
     return "Hello, ${name}!"
 }
 
 fn main() {
     println(greet("Pace"))
+    sayHello("World")
+    println("2 + 3 = ${add(2, 3)}")
 }

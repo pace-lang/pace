@@ -10,11 +10,19 @@ impl TypeChecker {
         expected_ret_ty: Option<&Ty>,
     ) -> Result<(), String> {
         let outer_env = self.push_env_scope();
+        let mut first_err: Option<String> = None;
         for stmt in &block.statements {
-            self.check_stmt(stmt, expected_ret_ty)?;
+            if let Err(e) = self.check_stmt(stmt, expected_ret_ty)
+                && first_err.is_none()
+            {
+                first_err = Some(e);
+            }
         }
         self.pop_env_scope(outer_env);
-        Ok(())
+        match first_err {
+            Some(e) => Err(e),
+            None => Ok(()),
+        }
     }
 
     pub(super) fn check_block_value(
@@ -29,28 +37,35 @@ impl TypeChecker {
             return Ok(Ty::Void);
         }
         let last_idx = block.statements.len() - 1;
+        let mut first_err: Option<String> = None;
         for stmt in &block.statements[..last_idx] {
-            self.check_stmt(stmt, expected_ret_ty)?;
+            if let Err(e) = self.check_stmt(stmt, expected_ret_ty)
+                && first_err.is_none()
+            {
+                first_err = Some(e);
+            }
         }
-        let val_ty = match &block.statements[last_idx] {
+        let val_res = match &block.statements[last_idx] {
             pace_hir::Stmt::ExprStmt(expr, _) => {
                 let prev = self.current_expected_ty.take();
                 self.current_expected_ty = expected_val_ty;
                 let res = self.check_expr(expr);
                 self.current_expected_ty = prev;
-                res?
+                res
             }
-            last_stmt => {
-                self.check_stmt(last_stmt, expected_ret_ty)?;
+            last_stmt => self.check_stmt(last_stmt, expected_ret_ty).map(|_| {
                 if self.block_always_diverges(block) {
                     Ty::Never
                 } else {
                     Ty::Void
                 }
-            }
+            }),
         };
         self.pop_env_scope(outer_env);
-        Ok(val_ty)
+        if let Some(e) = first_err {
+            return Err(e);
+        }
+        val_res
     }
 
     fn check_binding(

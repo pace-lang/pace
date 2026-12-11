@@ -30,9 +30,17 @@ impl Backend {
     pub(crate) async fn publish_diagnostics(&self, uri: String, text: String) {
         let analysis = {
             let docs = self.document_map.lock().await.clone();
-            analyze_uri_context(&docs, &uri)
+            analyze_uri_context_with_error(&docs, &uri)
         };
-        let lsp_diags = collect_diagnostics(&uri, &text, analysis);
+        let lsp_diags = match analysis {
+            Ok(a) => collect_diagnostics(&uri, &text, Some(a)),
+            Err(err_msg) => vec![Diagnostic {
+                range: find_import_error_range(&text, &err_msg),
+                severity: Some(DiagnosticSeverity::ERROR),
+                message: err_msg,
+                ..Default::default()
+            }],
+        };
 
         if let Ok(url) = Url::parse(&uri) {
             self.client.publish_diagnostics(url, lsp_diags, None).await;
@@ -187,11 +195,129 @@ pub(crate) fn collect_diagnostics(
     lsp_diags
 }
 
+fn find_import_error_range(text: &str, err_msg: &str) -> Range {
+    // Try to locate the offending `import ...` line when an import fails to resolve
+    if err_msg.contains("import") {
+        let target_ident = err_msg
+            .split('\'')
+            .nth(1)
+            .or_else(|| err_msg.split('"').nth(1));
+
+        for (line_idx, line) in text.lines().enumerate() {
+            let trimmed = line.trim_start();
+            if trimmed.starts_with("import ") {
+                let matches = match target_ident {
+                    Some(ident) => trimmed.contains(ident),
+                    None => true,
+                };
+                if matches {
+                    let end_col = line.encode_utf16().count() as u32;
+                    return Range {
+                        start: Position {
+                            line: line_idx as u32,
+                            character: 0,
+                        },
+                        end: Position {
+                            line: line_idx as u32,
+                            character: end_col,
+                        },
+                    };
+                }
+            }
+        }
+    }
+
+    Range {
+        start: Position {
+            line: 0,
+            character: 0,
+        },
+        end: Position {
+            line: 0,
+            character: 1,
+        },
+    }
+}
+
+pub(crate) fn resolve_dependencies_for_file(
+    file_path: &std::path::Path,
+) -> (
+    std::collections::HashMap<String, std::path::PathBuf>,
+    Option<std::path::PathBuf>,
+    Option<String>,
+) {
+    let mut dependencies = std::collections::HashMap::new();
+    let mut workspace_root = None;
+    let mut current_pkg_name = None;
+
+    if let Some(manifest_path) = pace_pkg::find_manifest(file_path)
+        && let Some(root) = manifest_path.parent()
+    {
+        workspace_root = Some(root.to_path_buf());
+        if let Ok(toml) = pace_pkg::parse_manifest(&manifest_path) {
+            current_pkg_name = Some(toml.package.name.clone());
+            dependencies.insert(toml.package.name.clone(), root.to_path_buf());
+
+            // Collect local path dependencies directly from pace.toml so IDE features
+            // work even before `pace.lock` is generated.
+            let mut local_queue: Vec<(std::path::PathBuf, pace_pkg::PaceToml)> = Vec::new();
+            let mut visited_roots = std::collections::HashSet::new();
+            visited_roots.insert(root.canonicalize().unwrap_or_else(|_| root.to_path_buf()));
+            local_queue.push((root.to_path_buf(), toml));
+            let mut idx = 0;
+            while idx < local_queue.len() {
+                let (curr_root, curr_toml) = local_queue[idx].clone();
+                idx += 1;
+                for (dep_name, dep) in curr_toml
+                    .dependencies
+                    .iter()
+                    .chain(curr_toml.dev_dependencies.iter())
+                {
+                    if let Some(rel_path) = dep.path() {
+                        let dep_root = curr_root.join(rel_path);
+                        let canon = dep_root.canonicalize().unwrap_or_else(|_| dep_root.clone());
+                        dependencies
+                            .entry(dep_name.clone())
+                            .or_insert_with(|| dep_root.clone());
+                        if visited_roots.insert(canon)
+                            && let Ok(dep_toml) = pace_pkg::parse_manifest(&dep_root.join("pace.toml"))
+                        {
+                            local_queue.push((dep_root, dep_toml));
+                        }
+                    }
+                }
+            }
+        }
+        let lockfile_path = root.join("pace.lock");
+        if let Ok(lock) = pace_pkg::resolve::DependencyResolver::read_lockfile(&lockfile_path) {
+            let cache = pace_pkg::cache::CacheManager::new();
+            for (pkg_name, pkg_info) in &lock.packages {
+                let mut pkg_path = cache.get_package_path(pkg_name, &pkg_info.version);
+                if let Some(source) = &pkg_info.source
+                    && let Some(local_path) = source.strip_prefix("local+")
+                {
+                    pkg_path = root.join(local_path);
+                }
+                dependencies.insert(pkg_name.clone(), pkg_path);
+            }
+        }
+    }
+
+    (dependencies, workspace_root, current_pkg_name)
+}
+
 pub(crate) fn analyze_uri_context(
     docs: &std::collections::HashMap<String, String>,
     uri: &str,
 ) -> Option<LspAnalysis> {
-    let file_path = uri_to_path(uri)?;
+    analyze_uri_context_with_error(docs, uri).ok()
+}
+
+pub(crate) fn analyze_uri_context_with_error(
+    docs: &std::collections::HashMap<String, String>,
+    uri: &str,
+) -> Result<LspAnalysis, String> {
+    let file_path = uri_to_path(uri).ok_or_else(|| "Invalid document URI".to_string())?;
 
     let text = docs.get(uri).cloned().unwrap_or_default();
     let mut overrides = std::collections::HashMap::new();
@@ -203,64 +329,14 @@ pub(crate) fn analyze_uri_context(
         }
     }
 
-    let mut dependencies = std::collections::HashMap::new();
-    let mut workspace_root = None;
-    if let Some(manifest_path) = pace_pkg::find_manifest(&file_path)
-        && let Some(root) = manifest_path.parent() {
-            workspace_root = Some(root.to_path_buf());
-            if let Ok(toml) = pace_pkg::parse_manifest(&manifest_path) {
-                dependencies.insert(toml.package.name.clone(), root.to_path_buf());
-
-                // Collect local path dependencies directly from pace.toml so IDE features
-                // work even before `pace.lock` is generated.
-                let mut local_queue: Vec<(std::path::PathBuf, pace_pkg::PaceToml)> = Vec::new();
-                let mut visited_roots = std::collections::HashSet::new();
-                visited_roots.insert(root.canonicalize().unwrap_or_else(|_| root.to_path_buf()));
-                local_queue.push((root.to_path_buf(), toml));
-                let mut idx = 0;
-                while idx < local_queue.len() {
-                    let (curr_root, curr_toml) = local_queue[idx].clone();
-                    idx += 1;
-                    for (dep_name, dep) in curr_toml
-                        .dependencies
-                        .iter()
-                        .chain(curr_toml.dev_dependencies.iter())
-                    {
-                        if let Some(rel_path) = dep.path() {
-                            let dep_root = curr_root.join(rel_path);
-                            let canon = dep_root.canonicalize().unwrap_or_else(|_| dep_root.clone());
-                            dependencies.entry(dep_name.clone()).or_insert_with(|| dep_root.clone());
-                            if visited_roots.insert(canon)
-                                && let Ok(dep_toml) = pace_pkg::parse_manifest(&dep_root.join("pace.toml"))
-                            {
-                                local_queue.push((dep_root, dep_toml));
-                            }
-                        }
-                    }
-                }
-            }
-            let lockfile_path = root.join("pace.lock");
-            if let Ok(lock) = pace_pkg::resolve::DependencyResolver::read_lockfile(&lockfile_path) {
-                let cache = pace_pkg::cache::CacheManager::new();
-                for (pkg_name, pkg_info) in &lock.packages {
-                    let mut pkg_path = cache.get_package_path(pkg_name, &pkg_info.version);
-                    if let Some(source) = &pkg_info.source
-                        && let Some(local_path) = source.strip_prefix("local+")
-                    {
-                        pkg_path = root.join(local_path);
-                    }
-                    dependencies.insert(pkg_name.clone(), pkg_path);
-                }
-            }
-        }
+    let (dependencies, workspace_root, _) = resolve_dependencies_for_file(&file_path);
 
     let ctx = pace_driver::analyze_file_in_context(
         &file_path,
         &overrides,
         &dependencies,
         workspace_root.as_deref(),
-    )
-    .ok()?;
+    )?;
     let allow_missing_main = file_path.file_name().is_some_and(|n| n != "main.pace");
     let is_std_source = file_path
         .components()
@@ -269,7 +345,7 @@ pub(crate) fn analyze_uri_context(
             .components()
             .any(|c| matches!(c, std::path::Component::Normal(n) if n == "src" || n == "pace-driver"));
 
-    Some(LspAnalysis {
+    Ok(LspAnalysis {
         program: ctx.program,
         source_map: ctx.source_map,
         diagnostics: ctx.diagnostics,
@@ -480,6 +556,69 @@ mod tests {
             orphan_diags.iter().any(|d| d.message.contains("`orphanFn`")),
             "unimported module function should still warn unused: {:?}",
             orphan_diags
+        );
+    }
+
+    #[test]
+    fn test_unresolved_import_surfaces_error_on_import_line() {
+        let root = std::env::temp_dir().join("pace_lsp_unresolved_import_test");
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("src")).unwrap();
+        std::fs::write(
+            root.join("pace.toml"),
+            "[package]\nname = \"app\"\nversion = \"0.1.0\"\n\n[environment]\nsdk = \">=0.1.0\"\n",
+        )
+        .unwrap();
+
+        let main_path = root.join("src/main.pace");
+        let main_src = "import sayHello\n\nfn main() {\n    println(\"hi\")\n}\n";
+        std::fs::write(&main_path, main_src).unwrap();
+
+        let uri = Url::from_file_path(&main_path).unwrap().to_string();
+        let mut docs = HashMap::new();
+        docs.insert(uri.clone(), main_src.to_string());
+
+        let err = analyze_uri_context_with_error(&docs, &uri)
+            .err()
+            .expect("unresolved import should return Err");
+        let range = find_import_error_range(main_src, &err);
+        let _ = std::fs::remove_dir_all(&root);
+
+        assert_eq!(range.start.line, 0);
+        assert!(err.contains("Could not resolve import"));
+    }
+
+    #[test]
+    fn test_multiple_errors_in_same_block_all_reported() {
+        let root = std::env::temp_dir().join("pace_lsp_multi_err_block_test");
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("src")).unwrap();
+        std::fs::write(
+            root.join("pace.toml"),
+            "[package]\nname = \"app\"\nversion = \"0.1.0\"\n\n[environment]\nsdk = \">=0.1.0\"\n",
+        )
+        .unwrap();
+
+        let main_path = root.join("src/main.pace");
+        let main_src = "fn main() {\n    sayHello(\"World\")\n    println(\"2 + 3 = ${add(2, 3)}\")\n}\n";
+        std::fs::write(&main_path, main_src).unwrap();
+
+        let uri = Url::from_file_path(&main_path).unwrap().to_string();
+        let mut docs = HashMap::new();
+        docs.insert(uri.clone(), main_src.to_string());
+
+        let diags = collect_diagnostics(&uri, main_src, analyze_uri_context(&docs, &uri));
+        let _ = std::fs::remove_dir_all(&root);
+
+        assert!(
+            diags.iter().any(|d| d.message.contains("sayHello")),
+            "expected error for sayHello: {:?}",
+            diags
+        );
+        assert!(
+            diags.iter().any(|d| d.message.contains("add")),
+            "expected error for add in the same block: {:?}",
+            diags
         );
     }
 }
