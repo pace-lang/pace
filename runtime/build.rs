@@ -54,6 +54,12 @@ fn main() {
         build.define("PACE_SYSTEM_ALLOC", None);
     }
     println!("cargo:rerun-if-env-changed=CARGO_FEATURE_SYSTEM_ALLOC");
+    if let Ok(rt_cflags) = std::env::var("PACE_RT_CFLAGS") {
+        for flag in rt_cflags.split_whitespace() {
+            build.flag(flag);
+        }
+    }
+    println!("cargo:rerun-if-env-changed=PACE_RT_CFLAGS");
 
     build.compile("c_utils");
 }

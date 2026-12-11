@@ -91,6 +91,8 @@ jobs:
             runtime
 
       - name: Build Pace CLI (system-alloc)
+        env:
+          PACE_RT_CFLAGS: -fsanitize=address,undefined
         run: cargo build --bin pace --features pace-driver/system-alloc
         working-directory: compiler
 
@@ -124,6 +126,8 @@ jobs:
             runtime
 
       - name: Build Pace CLI (system-alloc)
+        env:
+          PACE_RT_CFLAGS: -fsanitize=thread
         run: cargo build --bin pace --features pace-driver/system-alloc
         working-directory: compiler
 

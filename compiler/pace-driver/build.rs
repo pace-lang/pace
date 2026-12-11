@@ -40,6 +40,7 @@ fn main() {
         args.push("system-alloc");
     }
     println!("cargo:rerun-if-env-changed=CARGO_FEATURE_SYSTEM_ALLOC");
+    println!("cargo:rerun-if-env-changed=PACE_RT_CFLAGS");
 
     let status = Command::new("cargo")
         .current_dir(&runtime_dir)

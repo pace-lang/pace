@@ -90,12 +90,28 @@ static void platform_wait_cond(volatile int* done_flag, long long timeout_ms) {
     pthread_mutex_unlock(&sched_mutex);
 }
 
+static inline int fiber_is_done(volatile int* flag) {
+#ifdef _MSC_VER
+    return *flag;
+#else
+    return __atomic_load_n(flag, __ATOMIC_ACQUIRE);
+#endif
+}
+
+static inline void fiber_set_done(volatile int* flag) {
+#ifdef _MSC_VER
+    *flag = 1;
+#else
+    __atomic_store_n(flag, 1, __ATOMIC_RELEASE);
+#endif
+}
+
 static inline void platform_notify_done(volatile int* done_flag) {
 #ifndef __APPLE__
     pthread_once(&sched_cond_once, init_sched_cond);
 #endif
     pthread_mutex_lock(&sched_mutex);
-    *done_flag = 1;
+    fiber_set_done(done_flag);
     pthread_cond_broadcast(&sched_cond);
     pthread_mutex_unlock(&sched_mutex);
 }
@@ -490,9 +506,9 @@ void* pace_await_fiber(void* fiber_ptr) {
         return target->result;
     }
 
-    if (!target->is_done) {
+    if (!fiber_is_done(&target->is_done)) {
         if (in_actor_worker) {
-            while (!target->is_done) {
+            while (!fiber_is_done(&target->is_done)) {
                 platform_wait_cond(&target->is_done, -1);
             }
             target->awaited = 1;
@@ -502,11 +518,11 @@ void* pace_await_fiber(void* fiber_ptr) {
             current_fiber->waiting_on = target;
             platform_yield_to_main();
         } else {
-            while (!target->is_done) {
+            while (!fiber_is_done(&target->is_done)) {
                 pace_check_sleep_queue();
                 PaceFiber* next_f = dequeue_fiber();
                 if (platform_can_run_fiber(next_f)) {
-                    if (next_f->waiting_on && next_f->waiting_on != (void*)1 && !next_f->waiting_on->is_done) {
+                    if (next_f->waiting_on && next_f->waiting_on != (void*)1 && !fiber_is_done(&next_f->waiting_on->is_done)) {
                         enqueue_fiber(next_f);
                         if (ready_queue_head == next_f) {
                             long long wait_ms = -1;
@@ -523,7 +539,7 @@ void* pace_await_fiber(void* fiber_ptr) {
                     current_fiber = next_f;
                     platform_switch_to_fiber(next_f);
                     current_fiber = NULL;
-                    if (next_f->is_done) {
+                    if (fiber_is_done(&next_f->is_done)) {
                         reclaim_fiber_ctx(next_f);
                     } else if (next_f->waiting_on != (void*)1) {
                         enqueue_fiber(next_f);
@@ -556,7 +572,7 @@ void pace_event_loop_run(void) {
 
         PaceFiber* f = dequeue_fiber();
         if (f) {
-            if (f->waiting_on && f->waiting_on != (void*)1 && !f->waiting_on->is_done) {
+            if (f->waiting_on && f->waiting_on != (void*)1 && !fiber_is_done(&f->waiting_on->is_done)) {
                 enqueue_fiber(f);
                 if (ready_queue_head == f) {
                     long long wait_ms = -1;
@@ -575,7 +591,7 @@ void pace_event_loop_run(void) {
             platform_switch_to_fiber(f);
             current_fiber = NULL;
 
-            if (f->is_done) {
+            if (fiber_is_done(&f->is_done)) {
                 reclaim_fiber_ctx(f);
             } else if (f->waiting_on != (void*)1) {
                 enqueue_fiber(f);
@@ -723,7 +739,7 @@ static void* worker_thread_main(void* arg) {
                     mi_free(msg);
                 }
             }
-            pace_release(actor);
+            pace_release_fast(actor);
         }
     }
     return NULL;
@@ -773,7 +789,7 @@ static void pace_enqueue_actor_msg(
     pthread_mutex_unlock(&actor->mailbox_mutex);
 
     if (should_spawn) {
-        pace_retain(actor);
+        pace_retain_fast(actor);
         ThreadTask* task = (ThreadTask*)pace_xmalloc(sizeof(ThreadTask));
         task->actor = actor;
         task->next = NULL;
