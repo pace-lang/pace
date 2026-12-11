@@ -362,7 +362,7 @@ impl<'a> MirBuilder<'a> {
                         if matches!(rhs_ty, Ty::Optional(_)) && !matches!(inner_ty, Ty::Optional(_)) {
                             let wrapped = Self::wrap_optional(&inner_ty);
                             self.locals[res.0 as usize] = wrapped.clone();
-                            if Self::is_rc_ty(&wrapped) {
+                            if self.has_rc_ownership(&wrapped) {
                                 self.register_scope_managed_local_at(
                                     res,
                                     self.scope_stack.len().saturating_sub(2),
@@ -421,7 +421,7 @@ impl<'a> MirBuilder<'a> {
                         if matches!(rhs_ty, Ty::Optional(_)) && !matches!(inner_ty, Ty::Optional(_)) {
                             let wrapped = Self::wrap_optional(&inner_ty);
                             self.locals[res.0 as usize] = wrapped.clone();
-                            if Self::is_rc_ty(&wrapped) {
+                            if self.has_rc_ownership(&wrapped) {
                                 self.register_scope_managed_local_at(
                                     res,
                                     self.scope_stack.len().saturating_sub(2),
@@ -1382,7 +1382,7 @@ impl<'a> MirBuilder<'a> {
                         Rvalue::ResultErr(lhs),
                     ));
                     self.retain_if_rc(err_local);
-                    if Self::is_rc_ty(&err_ty) {
+                    if self.has_rc_ownership(&err_ty) {
                         self.register_scope_managed_local(err_local);
                     }
                 }
@@ -1392,7 +1392,7 @@ impl<'a> MirBuilder<'a> {
                     if matches!(val_ty, Ty::Optional(_)) && !matches!(inner_ty, Ty::Optional(_)) {
                         let wrapped = Self::wrap_optional(&inner_ty);
                         this.locals[res.0 as usize] = wrapped.clone();
-                        if Self::is_rc_ty(&wrapped) {
+                        if this.has_rc_ownership(&wrapped) {
                             this.register_scope_managed_local_at(res, outer_scope_idx);
                         }
                     }

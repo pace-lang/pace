@@ -461,6 +461,12 @@ impl CGenerator {
                         })
                     })
                 }
+                Ty::Result(ok, err) => {
+                    CGenerator::is_result_payload_arc_ptr(ok)
+                        || CGenerator::is_result_payload_arc_ptr(err)
+                        || inner(cg, ok, visited)
+                        || inner(cg, err, visited)
+                }
                 Ty::Optional(opt_inner) => inner(cg, opt_inner, visited),
                 _ => false,
             }
@@ -481,6 +487,26 @@ impl CGenerator {
             Ty::Enum(id) if self.ty_has_rc_ownership(ty) => {
                 let op = if is_retain { "retain_val" } else { "release_val" };
                 format!("{}pace_enum_{}_{}({});\n", indent, id.0, op, expr)
+            }
+            Ty::Result(ok, err) => {
+                let ok_rc = Self::is_result_payload_arc_ptr(ok);
+                let err_rc = Self::is_result_payload_arc_ptr(err);
+                if !ok_rc && !err_rc {
+                    return String::new();
+                }
+                let op = if is_retain { "pace_retain" } else { "pace_release" };
+                let mut s = format!("{}{{ PaceResult __r = {}; ", indent, expr);
+                if ok_rc && err_rc {
+                    s.push_str(&format!(
+                        "if (__r.is_ok) {{ {}(__r.value); }} else {{ {}(__r.error); }} }}\n",
+                        op, op
+                    ));
+                } else if ok_rc {
+                    s.push_str(&format!("if (__r.is_ok) {{ {}(__r.value); }} }}\n", op));
+                } else {
+                    s.push_str(&format!("if (!__r.is_ok) {{ {}(__r.error); }} }}\n", op));
+                }
+                s
             }
             _ => String::new(),
         }

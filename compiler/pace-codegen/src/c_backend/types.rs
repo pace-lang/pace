@@ -60,6 +60,7 @@ impl CGenerator {
         matches!(
             ty,
             Ty::Class(_)
+                | Ty::Actor(_)
                 | Ty::String
                 | Ty::List(_)
                 | Ty::Map(_, _)
@@ -88,6 +89,7 @@ impl CGenerator {
                     | Ty::Actor(_)
                     | Ty::Struct(_)
                     | Ty::Enum(_)
+                    | Ty::Result(_, _)
                     | Ty::String
                     | Ty::List(_)
                     | Ty::Map(_, _)
@@ -98,6 +100,13 @@ impl CGenerator {
             ),
             _ => false,
         }
+    }
+
+    pub(super) fn is_result_payload_arc_ptr(ty: &Ty) -> bool {
+        Self::is_class_deinit_release_ty(ty)
+            || Self::is_boxed_collection_ty(ty)
+            || Self::is_primitive_opt(ty).is_some()
+            || matches!(ty, Ty::Float)
     }
 
     pub(super) fn is_closure_env_release_ty(ty: &Ty) -> bool {

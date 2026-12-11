@@ -51,8 +51,41 @@ fn testEnumLifecycle() {
     assert(g_deinit_count == before + 2, "both Tracked(10) and Tracked(11) should be deinitialized")
 }
 
+fn makeOkTracked(n: int) -> Result<Tracked, string> {
+    return ok(Tracked(id: n))
+}
+
+fn makeErrTracked() -> Result<Tracked, string> {
+    return error("err-${99}")
+}
+
+fn propagateErr() -> Result<Tracked, string> {
+    let t = makeErrTracked()?
+    return ok(t)
+}
+
+fn testResultLifecycle() {
+    let before = g_deinit_count
+    if true {
+        // Dropped without unwrapping
+        let _unused = makeOkTracked(100)
+        // Copied and overwritten
+        var r = makeOkTracked(101)
+        let _r_copy = r
+        let _ = (r = makeErrTracked())
+        let _prop = propagateErr()
+        // Unwrapped with catch
+        let val = makeOkTracked(102) catch {
+            Tracked(id: 0)
+        }
+        assert(val.id == 102, "unwrapped id should be 102")
+    }
+    assert(g_deinit_count == before + 3, "Tracked(100), Tracked(101), and Tracked(102) should all be deinitialized")
+}
+
 fn main() {
     testStructLifecycle()
     testEnumLifecycle()
+    testResultLifecycle()
     println("struct_enum_arc ok")
 }

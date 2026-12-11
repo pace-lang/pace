@@ -702,6 +702,12 @@ impl CGenerator {
                             self.generate_lvalue(lval, locals);
                             self.output.push_str(");\n");
                         }
+                        Some(Ty::Result(ok, err))
+                            if Self::is_result_payload_arc_ptr(&ok)
+                                || Self::is_result_payload_arc_ptr(&err) =>
+                        {
+                            self.emit_result_rc_op(lval, locals, &ok, &err, true);
+                        }
                         _ => {
                             self.output.push_str("    pace_retain(");
                             self.generate_lvalue(lval, locals);
@@ -720,6 +726,12 @@ impl CGenerator {
                             let _ = write!(&mut self.output, "    pace_enum_{}_release_val(", id.0);
                             self.generate_lvalue(lval, locals);
                             self.output.push_str(");\n");
+                        }
+                        Some(Ty::Result(ok, err))
+                            if Self::is_result_payload_arc_ptr(&ok)
+                                || Self::is_result_payload_arc_ptr(&err) =>
+                        {
+                            self.emit_result_rc_op(lval, locals, &ok, &err, false);
                         }
                         _ => {
                             self.output.push_str("    pace_release(");
@@ -744,6 +756,33 @@ impl CGenerator {
                     let _ = writeln!(&mut self.output, "    *({}*)_{} = _{};", c_ty, cell.0, val.0);
                 }
             }
+        }
+    }
+
+    fn emit_result_rc_op(
+        &mut self,
+        lval: &Lvalue,
+        locals: &[Ty],
+        ok: &Ty,
+        err: &Ty,
+        is_retain: bool,
+    ) {
+        let ok_rc = Self::is_result_payload_arc_ptr(ok);
+        let err_rc = Self::is_result_payload_arc_ptr(err);
+        let op = if is_retain { "pace_retain" } else { "pace_release" };
+        self.output.push_str("    { PaceResult __r = ");
+        self.generate_lvalue(lval, locals);
+        self.output.push_str("; ");
+        if ok_rc && err_rc {
+            let _ = writeln!(
+                &mut self.output,
+                "if (__r.is_ok) {{ {}(__r.value); }} else {{ {}(__r.error); }} }}",
+                op, op
+            );
+        } else if ok_rc {
+            let _ = writeln!(&mut self.output, "if (__r.is_ok) {{ {}(__r.value); }} }}", op);
+        } else {
+            let _ = writeln!(&mut self.output, "if (!__r.is_ok) {{ {}(__r.error); }} }}", op);
         }
     }
 

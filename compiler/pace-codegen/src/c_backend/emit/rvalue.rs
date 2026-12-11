@@ -664,7 +664,19 @@ impl CGenerator {
                 let _ = write!(&mut self.output, "_{}.error", res.0);
             }
             Rvalue::ResultPropagateErr(res) => {
-                let _ = write!(&mut self.output, "(PaceResult){{0, NULL, _{}.error}}", res.0);
+                let err_is_arc = matches!(
+                    &locals[res.0 as usize],
+                    Ty::Result(_, err_ty) if Self::is_result_payload_arc_ptr(err_ty)
+                );
+                if err_is_arc {
+                    let _ = write!(
+                        &mut self.output,
+                        "(PaceResult){{0, NULL, pace_retain_ptr(_{}.error)}}",
+                        res.0
+                    );
+                } else {
+                    let _ = write!(&mut self.output, "(PaceResult){{0, NULL, _{}.error}}", res.0);
+                }
             }
             Rvalue::OptionIsSome(opt) => {
                 if Self::is_primitive_opt(&locals[opt.0 as usize]).is_some() {

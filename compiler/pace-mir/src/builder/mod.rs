@@ -243,6 +243,20 @@ impl<'a> MirBuilder<'a> {
         }
     }
 
+    pub(super) fn result_payload_is_arc_ptr(ty: &Ty) -> bool {
+        if Self::is_rc_ty(ty) {
+            return true;
+        }
+        match ty {
+            Ty::Struct(_) | Ty::Enum(_) | Ty::Float | Ty::Result(_, _) => true,
+            Ty::Optional(inner) => matches!(
+                inner.as_ref(),
+                Ty::Struct(_) | Ty::Enum(_) | Ty::Result(_, _) | Ty::Int | Ty::Float | Ty::Bool
+            ) || Self::is_rc_ty(inner),
+            _ => false,
+        }
+    }
+
     pub(super) fn has_rc_ownership(&self, ty: &Ty) -> bool {
         fn inner(
             builder: &MirBuilder<'_>,
@@ -276,6 +290,12 @@ impl<'a> MirBuilder<'a> {
                             })
                         })
                     })
+                }
+                Ty::Result(ok, err) => {
+                    MirBuilder::result_payload_is_arc_ptr(ok)
+                        || MirBuilder::result_payload_is_arc_ptr(err)
+                        || inner(builder, ok, visited)
+                        || inner(builder, err, visited)
                 }
                 Ty::Optional(opt_inner) => inner(builder, opt_inner, visited),
                 _ => false,
