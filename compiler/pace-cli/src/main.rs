@@ -152,12 +152,11 @@ enum Commands {
     /// Start the Language Server (Internal use by editors)
     #[command(hide = true)]
     Lsp,
-    /// Add a dependency to the project
+    /// Add one or more dependencies to the project
     Add {
-        /// Name of the package
-        name: String,
-        /// Optional version constraint (e.g. "^1.0.0", ">=1.0.0 <2.0.0")
-        version: Option<String>,
+        /// Package specifiers (e.g. "http_client", "http_client@^0.1.0", or "http_client ^0.1.0")
+        #[arg(required = true)]
+        packages: Vec<String>,
         /// Optional local path to the dependency directory
         #[arg(long)]
         path: Option<String>,
@@ -181,6 +180,12 @@ enum Commands {
         /// Update to the absolute latest versions, modifying pace.toml
         #[arg(long)]
         latest: bool,
+        /// Preview updates without writing pace.lock or pace.toml
+        #[arg(long, short = 'n')]
+        dry_run: bool,
+        /// Update lockfile using only the local cache without network access
+        #[arg(long)]
+        offline: bool,
     },
     /// Install dependencies from pace.toml and pace.lock
     Install {
@@ -193,6 +198,9 @@ enum Commands {
         /// Install solely from local cache without network access
         #[arg(long)]
         offline: bool,
+        /// Skip dev-dependencies (useful for production/CI builds)
+        #[arg(long, alias = "production")]
+        no_dev: bool,
     },
     /// List outdated dependencies
     Outdated {
@@ -202,17 +210,57 @@ enum Commands {
         /// Exit with non-zero status when outdated dependencies exist
         #[arg(long)]
         exit_code: bool,
+        /// Show only direct dependencies declared in pace.toml
+        #[arg(long)]
+        direct: bool,
     },
     /// Publish the package
     Publish {
         /// Validate, typecheck, and bundle without uploading to the registry
         #[arg(long, short = 'n')]
         dry_run: bool,
+        /// Allow publishing when the git working tree has uncommitted changes
+        #[arg(long)]
+        allow_dirty: bool,
     },
     /// Login to the registry
     Login {
-        /// Authentication token
-        token: String,
+        /// Authentication token (omit to enter interactively)
+        token: Option<String>,
+        /// Read authentication token from stdin
+        #[arg(long)]
+        with_stdin: bool,
+    },
+    /// Log out and remove saved registry credentials
+    Logout,
+    /// Show the currently authenticated registry user
+    Whoami,
+    /// Search packages on the Pace Registry
+    Search {
+        /// Search query (package name, description, or keyword)
+        query: String,
+        /// Maximum number of results to show
+        #[arg(long, default_value_t = 20)]
+        limit: usize,
+        /// Output machine-readable JSON
+        #[arg(long)]
+        json: bool,
+    },
+    /// Show detailed metadata for a registry package
+    Info {
+        /// Package name or <name>@<version>
+        package: String,
+        /// Output machine-readable JSON
+        #[arg(long)]
+        json: bool,
+    },
+    /// Yank or unyank a published package version
+    Yank {
+        /// Package and version (e.g. my_pkg@0.1.0)
+        package: String,
+        /// Undo a yank (re-enable the version)
+        #[arg(long)]
+        undo: bool,
     },
     /// Clean the build artifacts and cache
     Clean {
@@ -1079,87 +1127,98 @@ async fn main() {
             }
         }
         Commands::Add {
-            name,
-            version,
+            packages,
             path,
             dev,
             offline,
         } => {
-            if let Err(e) = pace_pkg::commands::add_dependency_with_options(
-                &name,
-                version.as_deref(),
-                path.as_deref(),
-                dev,
-                offline,
-            )
-            .await
-            {
-                fatal_exit(format!("Error: {}", e));
-            }
+            commands::pkg::unwrap_pkg_result(
+                pace_pkg::commands::add_dependencies_with_options(
+                    &packages,
+                    path.as_deref(),
+                    dev,
+                    offline,
+                )
+                .await,
+            );
         }
         Commands::Install {
             locked,
             frozen,
             offline,
+            no_dev,
         } => {
-            if let Err(e) = pace_pkg::commands::install_dependencies(locked, frozen, offline).await {
-                fatal_exit(format!("Error: {}", e));
-            }
+            commands::pkg::unwrap_pkg_result(
+                pace_pkg::commands::install_dependencies_with_options(
+                    locked, frozen, offline, no_dev,
+                )
+                .await,
+            );
         }
-        Commands::Update { package, latest } => {
-            if let Err(e) =
-                pace_pkg::commands::update_dependencies_with_options(package.as_deref(), latest)
-                    .await
-            {
-                fatal_exit(format!("Error: {}", e));
-            }
+        Commands::Update {
+            package,
+            latest,
+            dry_run,
+            offline,
+        } => {
+            commands::pkg::unwrap_pkg_result(
+                pace_pkg::commands::update_dependencies_full(
+                    package.as_deref(),
+                    latest,
+                    dry_run,
+                    offline,
+                )
+                .await,
+            );
         }
-        Commands::Outdated { json, exit_code } => {
-            if let Err(e) = pace_pkg::commands::list_outdated_with_options(json, exit_code).await {
-                fatal_exit(format!("Error: {}", e));
-            }
+        Commands::Outdated {
+            json,
+            exit_code,
+            direct,
+        } => {
+            commands::pkg::unwrap_pkg_result(
+                pace_pkg::commands::list_outdated_full(json, exit_code, direct).await,
+            );
         }
-        Commands::Publish { dry_run } => {
-            println!("Verifying package build and tests before publishing...");
-            if let Err(e) =
-                execute_build_or_run(None, false, false, true, &[], LockOptions::default(), ExtraBuildOptions::default()).await
-            {
-                fatal_exit(format!("Pre-publish build verification failed: {}", e));
-            }
-            if let Ok((root, _)) = get_project_info() {
-                let test_dir = root.join("test");
-                if test_dir.is_dir()
-                    && let Err(e) = execute_test(
-                        Some(test_dir.to_string_lossy().to_string()),
-                        None,
-                        true,
-                        false,
-                        false,
-                        LockOptions::default(),
-                    )
-                    .await
-                {
-                    fatal_exit(format!("Pre-publish test verification failed: {}", e));
-                }
-            }
-            if let Err(e) = pace_pkg::commands::publish_with_options(dry_run).await {
-                fatal_exit(format!("Error: {}", e));
-            }
+        Commands::Publish {
+            dry_run,
+            allow_dirty,
+        } => {
+            commands::pkg::execute_publish(dry_run, allow_dirty).await;
         }
-        Commands::Login { token } => {
-            if let Err(e) = pace_pkg::commands::login(&token) {
-                fatal_exit(format!("Error: {}", e));
-            }
+        Commands::Login { token, with_stdin } => {
+            commands::pkg::unwrap_pkg_result(
+                pace_pkg::commands::login_with_options(token.as_deref(), with_stdin).await,
+            );
+        }
+        Commands::Logout => {
+            commands::pkg::unwrap_pkg_result(pace_pkg::commands::logout());
+        }
+        Commands::Whoami => {
+            commands::pkg::unwrap_pkg_result(pace_pkg::commands::whoami().await);
+        }
+        Commands::Search { query, limit, json } => {
+            commands::pkg::unwrap_pkg_result(
+                pace_pkg::commands::search_packages(&query, limit, json).await,
+            );
+        }
+        Commands::Info { package, json } => {
+            commands::pkg::unwrap_pkg_result(
+                pace_pkg::commands::package_info(&package, json).await,
+            );
+        }
+        Commands::Yank { package, undo } => {
+            commands::pkg::unwrap_pkg_result(
+                pace_pkg::commands::yank_package(&package, undo).await,
+            );
         }
         Commands::Remove { names } => {
-            if let Err(e) = pace_pkg::commands::remove_dependencies(&names).await {
-                fatal_exit(format!("Error: {}", e));
-            }
+            commands::pkg::unwrap_pkg_result(
+                pace_pkg::commands::remove_dependencies(&names).await,
+            );
         }
         Commands::Clean { cache } => {
-            if let Err(e) = pace_pkg::commands::clean(cache) {
-                fatal_exit(format!("Error: {}", e));
-            }
+            commands::pkg::unwrap_pkg_result(pace_pkg::commands::clean(cache));
         }
         Commands::Doc {
             file,

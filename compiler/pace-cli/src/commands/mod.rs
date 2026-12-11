@@ -1,3 +1,4 @@
 pub mod doc;
 pub mod fmt;
+pub mod pkg;
 pub mod upgrade;
