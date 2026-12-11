@@ -84,15 +84,36 @@ class _JsonParser {
             return error("Expected '\"' at position ${self.pos}")
         }
         self.pos = self.pos + 1
-        var sb = StringBuilder()
-        var chunkStart = self.pos
+        let fastStart = self.pos
         while self.pos < self.len {
             let b = self.src.byteAt(self.pos)
             if b == 34 {
-                if self.pos > chunkStart {
-                    sb.append(self.src.slice(chunkStart, self.pos))
-                }
+                let endPos = self.pos
                 self.pos = self.pos + 1
+                return ok(self.src.sliceBytes(fastStart, endPos))
+            }
+            if b < 32 {
+                return error("Unescaped control character in string at position ${self.pos}")
+            }
+            if b == 92 {
+                return self.parseEscapedString(fastStart)
+            }
+            self.pos = self.pos + 1
+        }
+        return error("Unterminated string literal")
+    }
+
+    fn parseEscapedString(fastStart: int) -> Result<string, string> {
+        let sb = StringBuilder()
+        var chunkStart = fastStart
+        while self.pos < self.len {
+            let b = self.src.byteAt(self.pos)
+            if b == 34 {
+                let endPos = self.pos
+                self.pos = self.pos + 1
+                if endPos > chunkStart {
+                    sb.append(self.src.sliceBytes(chunkStart, endPos))
+                }
                 return ok(sb.toString())
             }
             if b < 32 {
@@ -100,7 +121,7 @@ class _JsonParser {
             }
             if b == 92 {
                 if self.pos > chunkStart {
-                    sb.append(self.src.slice(chunkStart, self.pos))
+                    sb.append(self.src.sliceBytes(chunkStart, self.pos))
                 }
                 self.pos = self.pos + 1
                 if self.pos >= self.len {
@@ -233,7 +254,7 @@ class _JsonParser {
                 }
             }
         }
-        let slice = self.src.slice(start, self.pos)
+        let slice = self.src.sliceBytes(start, self.pos)
         if !isFloat {
             let iv = slice.toInt() catch _ {
                 let fv = slice.toFloat()?
@@ -343,21 +364,21 @@ class _JsonParser {
             return self.parseArray()
         }
         if b == 116 {
-            if self.pos + 4 <= self.len && self.src.slice(self.pos, self.pos + 4) == "true" {
+            if self.src.startsWithAt("true", self.pos) {
                 self.pos = self.pos + 4
                 return ok(JsonValue.boolVal(true))
             }
             return error("Invalid literal at position ${self.pos}")
         }
         if b == 102 {
-            if self.pos + 5 <= self.len && self.src.slice(self.pos, self.pos + 5) == "false" {
+            if self.src.startsWithAt("false", self.pos) {
                 self.pos = self.pos + 5
                 return ok(JsonValue.boolVal(false))
             }
             return error("Invalid literal at position ${self.pos}")
         }
         if b == 110 {
-            if self.pos + 4 <= self.len && self.src.slice(self.pos, self.pos + 4) == "null" {
+            if self.src.startsWithAt("null", self.pos) {
                 self.pos = self.pos + 4
                 return ok(JsonValue.nullVal())
             }

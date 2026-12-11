@@ -39,5 +39,15 @@ fn main() {
         assert(encoded.contains("\"x\":10"), "dto x")
         assert(encoded.contains("\"y\":20"), "dto y")
     })
+    test("std.json utf8 strings and trailing fields", () => {
+        let parsed = json.parse("{\"name\":\"café\",\"lang\":\"日本語\",\"escaped\":\"café\\n\\u0041\",\"score\":4.25,\"active\":true}")
+        assertOk(parsed)
+        let root = parsed!
+        assertEq(root.get("name")?.asString() ?? "", "café")
+        assertEq(root.get("lang")?.asString() ?? "", "日本語")
+        assertEq(root.get("escaped")?.asString() ?? "", "café\nA")
+        assertEq(root.get("score")?.asFloat() ?? 0.0, 4.25)
+        assert(root.get("active")?.asBool() ?? false, "active bool")
+    })
     finishTests()
 }
