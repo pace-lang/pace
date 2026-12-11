@@ -136,6 +136,12 @@ impl CGenerator {
                                 } else if !matches!(loc_ty, Ty::Optional(_)) && Self::is_boxed_collection_ty(loc_ty) {
                                     let boxed = self.emit_box_for_collection(*local, loc_ty);
                                     self.output.push_str(&format!("    pace_fiber_set_current_result({});\n", boxed));
+                                    if matches!(loc_ty, Ty::Struct(_) | Ty::Enum(_))
+                                        && self.ty_has_rc_ownership(loc_ty)
+                                    {
+                                        let rel = self.emit_val_rc_op(&format!("_{}", local.0), loc_ty, false, "    ");
+                                        self.output.push_str(&rel);
+                                    }
                                 } else {
                                     let boxed = self.emit_box_for_ptr(*local, inner_ret_ty);
                                     self.output.push_str(&format!("    pace_fiber_set_current_result({});\n", boxed));
@@ -143,6 +149,12 @@ impl CGenerator {
                             } else {
                                 let boxed = self.emit_box_for_ptr(*local, inner_ret_ty);
                                 self.output.push_str(&format!("    pace_fiber_set_current_result({});\n", boxed));
+                                if matches!(inner_ret_ty, Ty::Struct(_) | Ty::Enum(_))
+                                    && self.ty_has_rc_ownership(inner_ret_ty)
+                                {
+                                    let rel = self.emit_val_rc_op(&format!("_{}", local.0), inner_ret_ty, false, "    ");
+                                    self.output.push_str(&rel);
+                                }
                             }
                         }
                         if func.is_async {
@@ -443,11 +455,6 @@ impl CGenerator {
                                 let _ = write!(&mut self.output, " = ({})", c_dest_ty);
                                 self.generate_rvalue(rval, locals, None);
                                 self.output.push_str(";\n");
-                                if Self::is_class_deinit_release_ty(dest_ty) {
-                                    self.output.push_str("    pace_retain((void*)");
-                                    self.generate_lvalue(lval, locals);
-                                    self.output.push_str(");\n");
-                                }
                             } else if Self::is_boxed_collection_ty(dest_ty)
                                 || Self::is_primitive_opt(dest_ty).is_some()
                                 || matches!(dest_ty, Ty::Float | Ty::Result(_, _))
@@ -456,7 +463,19 @@ impl CGenerator {
                                 self.generate_rvalue(rval, locals, None);
                                 self.output.push_str("; ");
                                 self.generate_lvalue(lval, locals);
-                                let _ = writeln!(&mut self.output, " = *({}*)__aw; }}", c_dest_ty);
+                                let _ = writeln!(&mut self.output, " = *({}*)__aw;", c_dest_ty);
+                                if matches!(dest_ty, Ty::Struct(_) | Ty::Enum(_))
+                                    && self.ty_has_rc_ownership(dest_ty)
+                                {
+                                    let mut lval_expr = String::new();
+                                    let prev_len = self.output.len();
+                                    self.generate_lvalue(lval, locals);
+                                    lval_expr.push_str(&self.output[prev_len..]);
+                                    self.output.truncate(prev_len);
+                                    let retain_code = self.emit_val_rc_op(&lval_expr, dest_ty, true, "    ");
+                                    self.output.push_str(&retain_code);
+                                }
+                                self.output.push_str("    pace_release(__aw); }\n");
                             } else {
                                 self.generate_lvalue(lval, locals);
                                 let _ = write!(&mut self.output, " = ({})(intptr_t)", c_dest_ty);

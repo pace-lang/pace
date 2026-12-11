@@ -83,9 +83,38 @@ fn testResultLifecycle() {
     assert(g_deinit_count == before + 3, "Tracked(100), Tracked(101), and Tracked(102) should all be deinitialized")
 }
 
-fn main() {
+async fn asyncTracked(n: int) -> Future<Tracked> {
+    return Tracked(id: n)
+}
+
+async fn asyncHolder(n: int) -> Future<Holder> {
+    return Holder(label: "async-${n}", item: Tracked(id: n))
+}
+
+async fn asyncResult(n: int) -> Future<Result<Tracked, string>> {
+    return ok(Tracked(id: n))
+}
+
+async fn runAsyncTests() -> Future<int> {
+    let t = await asyncTracked(200)
+    assert(t.id == 200, "async Tracked id should be 200")
+    let h = await asyncHolder(201)
+    assert(h.item.id == 201, "async Holder id should be 201")
+    let r = await asyncResult(202)
+    let unwrapped = r catch {
+        Tracked(id: 0)
+    }
+    assert(unwrapped.id == 202, "async Result id should be 202")
+    return 1
+}
+
+async fn main() -> Future<void> {
     testStructLifecycle()
     testEnumLifecycle()
     testResultLifecycle()
+    let before = g_deinit_count
+    let ok_flag = await runAsyncTests()
+    assert(ok_flag == 1, "async tests should succeed")
+    assert(g_deinit_count == before + 3, "all 3 async Tracked objects should be deinitialized")
     println("struct_enum_arc ok")
 }
