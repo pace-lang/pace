@@ -362,7 +362,7 @@ fn parse_file_and_imports(
         let is_synthetic_auto_test = injected_auto_test && decl_idx == 0;
         module_decls.push(decl.clone());
 
-        if let pace_ast::Decl::Import { path, .. } = &decl {
+        if let pace_ast::Decl::Import { path, span, .. } = &decl {
             let first_ident = &path[0].name;
 
             let mut is_stdlib_import = false;
@@ -379,10 +379,18 @@ fn parse_file_and_imports(
                     import_path = PathBuf::from(format!("__pace_std__/{}.pace", sub_name));
                     is_stdlib_import = true;
                 } else {
-                    return Err(format!(
-                        "Unknown standard library module 'std.{}'",
-                        sub_name.replace('/', ".")
-                    ));
+                    state.all_diags.push(
+                        pace_errors::Diagnostic::error(format!(
+                            "Unknown standard library module 'std.{}'",
+                            sub_name.replace('/', ".")
+                        ))
+                        .with_span(*span)
+                        .with_code(pace_errors::ErrorCode::UnresolvedImport)
+                        .with_hint(
+                            "check the standard library module name (e.g., 'std.io', 'std.json', 'std.http')",
+                        ),
+                    );
+                    continue;
                 }
             } else {
                 // Try to resolve locally relative to current file
@@ -448,19 +456,35 @@ fn parse_file_and_imports(
                 if !resolved_path_exists {
                     if path.len() == 1 && get_virtual_stdlib_module(first_ident.as_str()).is_some()
                     {
-                        return Err(format!(
-                            "Could not resolve import '{}'. Built-in standard library modules must use the 'std.' prefix (e.g., 'import std.{}').",
-                            first_ident, first_ident
-                        ));
+                        state.all_diags.push(
+                            pace_errors::Diagnostic::error(format!(
+                                "Could not resolve import '{}'",
+                                first_ident
+                            ))
+                            .with_span(*span)
+                            .with_code(pace_errors::ErrorCode::UnresolvedImport)
+                            .with_hint(format!(
+                                "built-in standard library modules must use the 'std.' prefix: 'import std.{}'",
+                                first_ident
+                            )),
+                        );
+                        continue;
                     }
-                    return Err(format!(
-                        "Could not resolve import {:?} (tried {})",
-                        path.iter()
-                            .map(|i| i.name.as_str())
-                            .collect::<Vec<_>>()
-                            .join("."),
-                        import_path.display()
-                    ));
+                    let import_name = path
+                        .iter()
+                        .map(|i| i.name.as_str())
+                        .collect::<Vec<_>>()
+                        .join(".");
+                    state.all_diags.push(
+                        pace_errors::Diagnostic::error(format!(
+                            "Could not resolve import '{}' (tried {})",
+                            import_name,
+                            import_path.display()
+                        ))
+                        .with_span(*span)
+                        .with_code(pace_errors::ErrorCode::UnresolvedImport),
+                    );
+                    continue;
                 }
             }
 
@@ -485,12 +509,22 @@ fn parse_file_and_imports(
                 base_imported_name.clone()
             };
 
-            let actual_imported_mod = parse_file_and_imports(
+            let actual_imported_mod = match parse_file_and_imports(
                 &import_path,
                 Some(imported_module_name.clone()),
                 next_pkg,
                 state,
-            )?;
+            ) {
+                Ok(m) => m,
+                Err(err) => {
+                    state.all_diags.push(
+                        pace_errors::Diagnostic::error(err)
+                            .with_span(*span)
+                            .with_code(pace_errors::ErrorCode::UnresolvedImport),
+                    );
+                    continue;
+                }
+            };
             state.deps.add_edge(module_name.clone(), actual_imported_mod.clone());
             if actual_imported_mod != base_imported_name
                 && let Some(pace_ast::Decl::Import { path, .. }) = module_decls.last_mut()
@@ -553,7 +587,18 @@ pub fn analyze_workspace(
 
     let module_names: Vec<pace_span::Symbol> = modules.keys().cloned().collect();
     let module_names_str: Vec<String> = module_names.iter().map(|n| n.to_string()).collect();
-    let module_order_str = deps.topological_sort(&module_names_str)?;
+    let module_order_str = match deps.topological_sort(&module_names_str) {
+        Ok(order) => order,
+        Err(err) => {
+            all_diags.push(
+                pace_errors::Diagnostic::error(err)
+                    .with_code(pace_errors::ErrorCode::CircularImport),
+            );
+            let mut fallback = module_names_str;
+            fallback.sort();
+            fallback
+        }
+    };
     let module_order: Vec<pace_span::Symbol> = module_order_str
         .into_iter()
         .map(|s| pace_span::intern(&s))
@@ -1494,13 +1539,21 @@ mod tests {
 
         let main_only_std = base.join("main_bare.pace");
         fs::write(&main_only_std, "import io\nfn main() {}\n").unwrap();
-        let err = analyze_workspace(
+        let (_ast, _sm, diags) = analyze_workspace(
             &main_only_std,
             &std::collections::HashMap::new(),
             &std::collections::HashMap::new(),
         )
-        .unwrap_err();
-        assert!(err.contains("import std.io"), "{}", err);
+        .unwrap();
+        assert!(
+            diags.iter().any(|d| {
+                d.code == Some(pace_errors::ErrorCode::UnresolvedImport)
+                    && d.span.is_some()
+                    && d.hint.as_deref().is_some_and(|h| h.contains("import std.io"))
+            }),
+            "expected spanned UnresolvedImport diagnostic with std.io hint, got: {:?}",
+            diags
+        );
 
         // Local `io.pace` coexists with `import std.io`
         fs::write(base.join("io.pace"), "fn localIo() -> int { return 99 }\n").unwrap();
@@ -1524,6 +1577,49 @@ mod tests {
         tc.check_program(&hir).unwrap();
 
         let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn test_multiple_unresolved_imports_all_reported_with_spans() {
+        let base = std::env::temp_dir().join(format!("pace_multi_import_err_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(&base).unwrap();
+
+        let main_path = base.join("main.pace");
+        fs::write(
+            &main_path,
+            "import missing_one\nimport std.does_not_exist\nimport io\nfn main() {}\n",
+        )
+        .unwrap();
+
+        let (_ast, _sm, diags) = analyze_workspace(
+            &main_path,
+            &std::collections::HashMap::new(),
+            &std::collections::HashMap::new(),
+        )
+        .unwrap();
+
+        let _ = fs::remove_dir_all(&base);
+
+        let import_errs: Vec<_> = diags
+            .iter()
+            .filter(|d| d.code == Some(pace_errors::ErrorCode::UnresolvedImport))
+            .collect();
+        assert_eq!(
+            import_errs.len(),
+            3,
+            "expected all 3 unresolved imports to be reported, got: {:?}",
+            diags
+        );
+        assert!(import_errs.iter().all(|d| d.span.is_some()));
+        assert!(import_errs[0].message.contains("missing_one"));
+        assert!(import_errs[1].message.contains("std.does_not_exist"));
+        assert!(
+            import_errs[2]
+                .hint
+                .as_deref()
+                .is_some_and(|h| h.contains("import std.io"))
+        );
     }
 }
 

@@ -46,12 +46,17 @@ impl TypeChecker {
                         .map(|s| s.as_str())
                         .collect::<Vec<_>>()
                         .join(".");
-                    scope.import_decls.push((display_path, *span, *is_export));
                     let target_module = path
                         .iter()
                         .map(|s| s.as_str())
                         .collect::<Vec<_>>()
                         .join("_");
+                    scope.import_decls.push((
+                        display_path,
+                        target_module.clone(),
+                        *span,
+                        *is_export,
+                    ));
                     if let Some(a) = alias {
                         scope
                             .aliases
@@ -1015,9 +1020,14 @@ impl TypeChecker {
             }
         }
 
+        let mut first_decl_err: Option<String> = None;
         for (module_name, decl) in &declarations {
             self.current_module = Some(module_name.to_string());
-            self.check_decl(decl)?;
+            if let Err(e) = self.check_decl(decl)
+                && first_decl_err.is_none()
+            {
+                first_decl_err = Some(e);
+            }
         }
 
         // Pass 4: Unused Variables, Functions, and Imports Linter Sweep
@@ -1050,9 +1060,10 @@ impl TypeChecker {
             if module_name == "std" || module_name.starts_with("std_") {
                 continue;
             }
-            for (target_display, span, is_export) in &scope.import_decls {
+            for (target_display, target_module, span, is_export) in &scope.import_decls {
                 if !*is_export
                     && *span != pace_span::Span::DUMMY
+                    && self.module_scopes.contains_key(target_module)
                     && !used_imports.contains(&(module_name.clone(), *span))
                 {
                     import_warnings.push((target_display.clone(), *span));
@@ -1068,7 +1079,10 @@ impl TypeChecker {
             );
         }
 
-        Ok(())
+        match first_decl_err {
+            Some(e) => Err(e),
+            None => Ok(()),
+        }
     }
 
     fn collect_library_exports(&mut self, program: &Program) {

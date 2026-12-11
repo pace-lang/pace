@@ -106,12 +106,24 @@ pub(crate) fn analyze_uri_with_docs(
     Some((a.program, a.source_map, a.diagnostics, a.text))
 }
 
+fn format_diag_message(message: &str, hint: Option<&str>) -> String {
+    match hint {
+        Some(h) if !h.is_empty() => format!("{}\nhint: {}", message, h),
+        _ => message.to_string(),
+    }
+}
+
+fn to_lsp_code(code: Option<pace_errors::ErrorCode>) -> Option<NumberOrString> {
+    code.map(|c| NumberOrString::String(c.as_str().to_string()))
+}
+
 pub(crate) fn collect_diagnostics(
     uri: &str,
     text: &str,
     analysis: Option<LspAnalysis>,
 ) -> Vec<Diagnostic> {
     let mut lsp_diags = Vec::new();
+    let mut has_parse_error = false;
 
     if let Some(analysis) = analysis {
         let current_file_id = uri_to_path(uri).and_then(|file_path| {
@@ -119,6 +131,25 @@ pub(crate) fn collect_diagnostics(
         });
 
         for diag in analysis.diagnostics {
+            let is_import_diag = matches!(
+                diag.code,
+                Some(
+                    pace_errors::ErrorCode::UnresolvedImport
+                        | pace_errors::ErrorCode::CircularImport
+                )
+            );
+            if !is_import_diag && diag.severity == pace_errors::Severity::Error {
+                has_parse_error = true;
+            }
+
+            let severity = match diag.severity {
+                pace_errors::Severity::Warning => DiagnosticSeverity::WARNING,
+                pace_errors::Severity::Note => DiagnosticSeverity::HINT,
+                pace_errors::Severity::Error => DiagnosticSeverity::ERROR,
+            };
+            let message = format_diag_message(&diag.message, diag.hint.as_deref());
+            let code = to_lsp_code(diag.code);
+
             if let Some(span) = diag.span {
                 if let Some(cf_id) = current_file_id
                     && span.file_id != cf_id
@@ -130,14 +161,32 @@ pub(crate) fn collect_diagnostics(
                 let end = offset_to_position(text, span.end as usize);
                 lsp_diags.push(Diagnostic {
                     range: Range { start, end },
-                    severity: Some(DiagnosticSeverity::ERROR),
-                    message: diag.message,
+                    severity: Some(severity),
+                    code,
+                    message,
+                    ..Default::default()
+                });
+            } else {
+                lsp_diags.push(Diagnostic {
+                    range: Range {
+                        start: Position {
+                            line: 0,
+                            character: 0,
+                        },
+                        end: Position {
+                            line: 0,
+                            character: 1,
+                        },
+                    },
+                    severity: Some(severity),
+                    code,
+                    message,
                     ..Default::default()
                 });
             }
         }
 
-        if lsp_diags.is_empty() {
+        if !has_parse_error {
             let mut lowerer = pace_hir::LoweringContext::new();
             if let Ok(mut hir) = lowerer.lower_program(analysis.program) {
                 let mut tc = pace_ty::TypeChecker::new();
@@ -161,7 +210,8 @@ pub(crate) fn collect_diagnostics(
                         lsp_diags.push(Diagnostic {
                             range: Range { start, end },
                             severity: Some(severity),
-                            message: diag.message.clone(),
+                            code: to_lsp_code(diag.code),
+                            message: format_diag_message(&diag.message, diag.hint.as_deref()),
                             ..Default::default()
                         });
                     }
@@ -578,14 +628,18 @@ mod tests {
         let mut docs = HashMap::new();
         docs.insert(uri.clone(), main_src.to_string());
 
-        let err = analyze_uri_context_with_error(&docs, &uri)
-            .err()
-            .expect("unresolved import should return Err");
-        let range = find_import_error_range(main_src, &err);
+        let diags = collect_diagnostics(&uri, main_src, analyze_uri_context(&docs, &uri));
         let _ = std::fs::remove_dir_all(&root);
 
-        assert_eq!(range.start.line, 0);
-        assert!(err.contains("Could not resolve import"));
+        assert!(
+            diags.iter().any(|d| {
+                d.range.start.line == 0
+                    && d.message.contains("Could not resolve import")
+                    && d.code == Some(NumberOrString::String("E010".to_string()))
+            }),
+            "expected E010 unresolved import diagnostic on line 0: {:?}",
+            diags
+        );
     }
 
     #[test]
@@ -618,6 +672,49 @@ mod tests {
         assert!(
             diags.iter().any(|d| d.message.contains("add")),
             "expected error for add in the same block: {:?}",
+            diags
+        );
+    }
+
+    #[test]
+    fn test_unresolved_import_still_reports_body_errors_without_unused_import_warning() {
+        let root = std::env::temp_dir().join("pace_lsp_import_and_body_errs_test");
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("src")).unwrap();
+        std::fs::write(
+            root.join("pace.toml"),
+            "[package]\nname = \"app\"\nversion = \"0.1.0\"\n\n[environment]\nsdk = \">=0.1.0\"\n",
+        )
+        .unwrap();
+
+        let main_path = root.join("src/main.pace");
+        let main_src = "import missing_mod\n\nfn main() {\n    sayHello(\"World\")\n}\n";
+        std::fs::write(&main_path, main_src).unwrap();
+
+        let uri = Url::from_file_path(&main_path).unwrap().to_string();
+        let mut docs = HashMap::new();
+        docs.insert(uri.clone(), main_src.to_string());
+
+        let diags = collect_diagnostics(&uri, main_src, analyze_uri_context(&docs, &uri));
+        let _ = std::fs::remove_dir_all(&root);
+
+        assert!(
+            diags
+                .iter()
+                .any(|d| d.range.start.line == 0 && d.message.contains("missing_mod")),
+            "expected import error on line 0: {:?}",
+            diags
+        );
+        assert!(
+            diags
+                .iter()
+                .any(|d| d.range.start.line == 3 && d.message.contains("sayHello")),
+            "expected body error on line 3: {:?}",
+            diags
+        );
+        assert!(
+            !diags.iter().any(|d| d.message.contains("unused import")),
+            "should not emit unused import warning for unresolved import: {:?}",
             diags
         );
     }

@@ -14,6 +14,8 @@ pub enum ErrorCode {
     ArityMismatch,
     InvalidArguments,
     UndefinedType,
+    UnresolvedImport,
+    CircularImport,
 }
 
 impl ErrorCode {
@@ -28,6 +30,8 @@ impl ErrorCode {
             ErrorCode::ArityMismatch => "E007",
             ErrorCode::InvalidArguments => "E008",
             ErrorCode::UndefinedType => "E009",
+            ErrorCode::UnresolvedImport => "E010",
+            ErrorCode::CircularImport => "E011",
             ErrorCode::UnusedVariable => "W001",
             ErrorCode::SnakeCaseName => "W002",
         }

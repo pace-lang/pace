@@ -139,25 +139,17 @@ impl Backend {
             }
 
             // Suggest importing a dependency or local module that actually exports the missing symbol
-            if diag.message.starts_with("Cannot find value '")
-                && let Some(start) = diag.message.find('\'')
-                && let Some(end) = diag.message[start + 1..].find('\'')
+            if let Some(sym_name) = extract_missing_symbol(&diag.message)
                 && let Some(ref fp) = file_path
             {
-                let var_name = &diag.message[start + 1..start + 1 + end];
-                for mod_name in find_import_candidates(fp, var_name, &doc_text) {
+                let insert_pos = import_insert_position(&doc_text);
+                for mod_name in find_import_candidates(fp, sym_name, &doc_text) {
                     let mut changes = HashMap::new();
                     let uri = params.text_document.uri.clone();
                     let edit = TextEdit {
                         range: Range {
-                            start: Position {
-                                line: 0,
-                                character: 0,
-                            },
-                            end: Position {
-                                line: 0,
-                                character: 0,
-                            },
+                            start: insert_pos,
+                            end: insert_pos,
                         },
                         new_text: format!("import {}\n", mod_name),
                     };
@@ -210,6 +202,43 @@ impl Backend {
         } else {
             Ok(Some(actions))
         }
+    }
+}
+
+fn extract_missing_symbol(message: &str) -> Option<&str> {
+    const PREFIXES: &[&str] = &[
+        "Cannot find value '",
+        "Cannot find function '",
+        "Unknown type '",
+        "Undefined type '",
+    ];
+    for prefix in PREFIXES {
+        if let Some(rest) = message.strip_prefix(prefix)
+            && let Some(end) = rest.find('\'')
+        {
+            return Some(&rest[..end]);
+        }
+    }
+    None
+}
+
+fn import_insert_position(doc_text: &str) -> Position {
+    let mut last_import_line: Option<u32> = None;
+    for (idx, line) in doc_text.lines().enumerate() {
+        let trimmed = line.trim_start();
+        if trimmed.starts_with("import ") || trimmed.starts_with("export import ") {
+            last_import_line = Some(idx as u32);
+        }
+    }
+    match last_import_line {
+        Some(line) => Position {
+            line: line + 1,
+            character: 0,
+        },
+        None => Position {
+            line: 0,
+            character: 0,
+        },
     }
 }
 
@@ -342,5 +371,34 @@ mod tests {
         assert!(hidden.is_empty(), "private symbol should not be suggested");
         assert!(unknown.is_empty(), "unknown symbol should not suggest anything");
         assert!(already.is_empty(), "already-imported package should not be suggested again");
+    }
+
+    #[test]
+    fn test_extract_missing_symbol_and_insert_position() {
+        assert_eq!(
+            extract_missing_symbol("Cannot find value 'sayHello'"),
+            Some("sayHello")
+        );
+        assert_eq!(
+            extract_missing_symbol("Cannot find function 'add'"),
+            Some("add")
+        );
+        assert_eq!(
+            extract_missing_symbol("Unknown type 'Config'"),
+            Some("Config")
+        );
+        assert_eq!(
+            extract_missing_symbol("Undefined type 'Parser'"),
+            Some("Parser")
+        );
+        assert_eq!(extract_missing_symbol("Type mismatch"), None);
+
+        let src = "import std.io\nimport helper\n\nfn main() {}\n";
+        let pos = import_insert_position(src);
+        assert_eq!(pos.line, 2);
+        assert_eq!(pos.character, 0);
+
+        let no_imports = "fn main() {}\n";
+        assert_eq!(import_insert_position(no_imports), Position { line: 0, character: 0 });
     }
 }

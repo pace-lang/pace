@@ -56,7 +56,7 @@ pub struct ModuleScope {
     pub private_symbols: HashSet<String>,
     pub aliases: HashMap<String, (String, Option<pace_hir::ImportFilter>)>, // e.g. "op" -> ("operators", filter)
     pub alias_spans: HashMap<String, pace_span::Span>,
-    pub import_decls: Vec<(String, pace_span::Span, bool)>,
+    pub import_decls: Vec<(String, String, pace_span::Span, bool)>,
     pub symbol_import_spans: HashMap<String, Vec<pace_span::Span>>,
     pub wildcard_imports: Vec<ImportSpec>,
 }

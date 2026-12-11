@@ -341,10 +341,7 @@ impl TypeChecker {
                         return Err("Type mismatch".to_string());
                     }
                 }
-                for method in methods {
-                    self.check_decl(method)?;
-                }
-                Ok(())
+                self.check_methods(methods)
             }
             Decl::Class {
                 id,
@@ -400,10 +397,7 @@ impl TypeChecker {
                         return Err("Type mismatch".to_string());
                     }
                 }
-                for method in methods {
-                    self.check_decl(method)?;
-                }
-                Ok(())
+                self.check_methods(methods)
             }
             Decl::Enum {
                 id, generic_params, ..
@@ -676,10 +670,7 @@ impl TypeChecker {
                     return Ok(());
                 }
                 self.env.insert(*id, Ty::Actor(*id));
-                for method in methods {
-                    self.check_decl(method)?;
-                }
-                Ok(())
+                self.check_methods(methods)
             }
             Decl::Trait { generic_params, .. } => {
                 if generic_params.is_some() {
@@ -706,4 +697,18 @@ impl TypeChecker {
         }
     }
 
+    fn check_methods(&mut self, methods: &[Decl]) -> Result<(), String> {
+        let mut first_err: Option<String> = None;
+        for method in methods {
+            if let Err(e) = self.check_decl(method)
+                && first_err.is_none()
+            {
+                first_err = Some(e);
+            }
+        }
+        match first_err {
+            Some(e) => Err(e),
+            None => Ok(()),
+        }
+    }
 }

@@ -1775,3 +1775,59 @@ let _c: int = opt
         errs3
     );
 }
+
+#[test]
+fn test_reports_errors_across_multiple_functions_and_methods() {
+    let src = r#"
+class Worker {
+    fn first() -> int {
+        return "bad"
+    }
+    fn second() -> int {
+        return true
+    }
+}
+
+fn standalone() -> int {
+    return "also_bad"
+}
+
+fn main() {}
+"#;
+    let mut sm = pace_span::SourceMap::new();
+    let fid = sm.add_file("test.pace".to_string(), src.to_string());
+    let mut p = Parser::new(Lexer::new(src, fid));
+    let (decls, pdiags, _) = p.parse_program();
+    assert!(pdiags.is_empty(), "parse error: {:?}", pdiags);
+    let mut modules = std::collections::HashMap::new();
+    modules.insert(
+        pace_span::intern("main"),
+        pace_ast::Module {
+            name: pace_span::intern("main"),
+            file_id: fid,
+            declarations: decls,
+            comments: vec![],
+        },
+    );
+    let prog = pace_ast::Program {
+        modules,
+        module_order: vec![pace_span::intern("main")],
+        span: pace_span::Span::DUMMY,
+    };
+    let hir = LoweringContext::new().lower_program(prog).unwrap();
+    let mut tc = TypeChecker::new();
+    let _ = tc.check_program(&hir);
+    let diags = tc.reporter.diagnostics;
+    let type_errs: Vec<_> = diags
+        .iter()
+        .filter(|d| {
+            d.severity == pace_errors::Severity::Error
+                && d.code == Some(pace_errors::ErrorCode::TypeMismatch)
+        })
+        .collect();
+    assert!(
+        type_errs.len() >= 3,
+        "expected errors from both class methods and standalone fn, got: {:?}",
+        diags
+    );
+}
