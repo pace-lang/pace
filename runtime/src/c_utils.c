@@ -36,3 +36,59 @@ int pace_rt_eprintf(const char* fmt, ...) {
     fflush(stderr);
     return res;
 }
+
+#ifdef _WIN32
+#include <windows.h>
+#else
+#include <time.h>
+#include <unistd.h>
+#endif
+
+static uint64_t pace_mix_seed(uint64_t x) {
+    x = (x ^ (x >> 30)) * UINT64_C(0xbf58476d1ce4e5b9);
+    x = (x ^ (x >> 27)) * UINT64_C(0x94d049bb133111eb);
+    x ^= (x >> 31);
+    return x ? x : UINT64_C(0x9e3779b97f4a7c15);
+}
+
+uint64_t pace_hash_seed(void) {
+    static volatile int64_t cached_seed = 0;
+#ifdef _MSC_VER
+    int64_t cur = InterlockedCompareExchange64(&cached_seed, 0, 0);
+#else
+    uint64_t cur = (uint64_t)__atomic_load_n(&cached_seed, __ATOMIC_RELAXED);
+#endif
+    if (cur != 0) {
+        return (uint64_t)cur;
+    }
+
+    uint64_t seed = 0;
+#ifdef _WIN32
+    LARGE_INTEGER qpc;
+    QueryPerformanceCounter(&qpc);
+    seed = ((uint64_t)qpc.QuadPart) ^ ((uint64_t)GetCurrentProcessId() << 32) ^ (uintptr_t)&seed;
+#else
+    FILE* f = fopen("/dev/urandom", "rb");
+    if (f) {
+        if (fread(&seed, sizeof(seed), 1, f) != 1) {
+            seed = 0;
+        }
+        fclose(f);
+    }
+    if (seed == 0) {
+        seed = ((uint64_t)time(NULL) << 32) ^ ((uint64_t)getpid() << 16) ^ (uintptr_t)&seed ^ (uintptr_t)&pace_hash_seed;
+    }
+#endif
+    seed = pace_mix_seed(seed);
+
+#ifdef _MSC_VER
+    int64_t prev = InterlockedCompareExchange64(&cached_seed, (int64_t)seed, 0);
+    return prev != 0 ? (uint64_t)prev : seed;
+#else
+    int64_t expected = 0;
+    if (__atomic_compare_exchange_n(&cached_seed, &expected, (int64_t)seed, 0, __ATOMIC_RELAXED, __ATOMIC_RELAXED)) {
+        return seed;
+    }
+    return (uint64_t)expected;
+#endif
+}
