@@ -16,6 +16,7 @@ fn main() {
     
     let mut build = cc::Build::new();
     build
+        .flag_if_supported("-fwrapv")
         .flag_if_supported("-ffunction-sections")
         .flag_if_supported("-fdata-sections")
         .file("src/c_utils.c")

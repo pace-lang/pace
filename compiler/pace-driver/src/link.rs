@@ -402,6 +402,7 @@ pub(crate) fn build_c_compile_command(spec: &CCompileSpec<'_>) -> Command {
             }
         }
         CompilerKind::GnuLike => {
+            cmd.arg("-fwrapv");
             if release {
                 cmd.arg("-O3")
                     .arg("-ffunction-sections")
@@ -609,6 +610,7 @@ mod tests {
             .get_args()
             .map(|a| a.to_string_lossy().to_string())
             .collect();
+        assert!(gnu_args.contains(&"-fwrapv".to_string()));
         assert!(gnu_args.contains(&"-O0".to_string()));
         assert!(gnu_args.contains(&"-pipe".to_string()));
         assert!(gnu_args.contains(&"-lpthread".to_string()));
