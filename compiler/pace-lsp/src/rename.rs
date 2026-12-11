@@ -127,6 +127,7 @@ impl Backend {
         };
         let file_path = crate::diagnostics::uri_to_path(&doc_uri_str);
 
+        let mut unused_import_lines = std::collections::HashSet::new();
         for diag in params.context.diagnostics {
             if diag
                 .message
@@ -136,6 +137,30 @@ impl Backend {
             }
             if diag.message.contains("Type mismatch") {
                 // Type mismatch
+            }
+
+            if diag.message.starts_with("unused import: `") {
+                unused_import_lines.insert(diag.range.start.line);
+                let mut changes = HashMap::new();
+                let uri = params.text_document.uri.clone();
+                let edit = TextEdit {
+                    range: line_delete_range(&doc_text, diag.range.start.line, diag.range.end.line),
+                    new_text: String::new(),
+                };
+                changes.insert(uri, vec![edit]);
+
+                actions.push(CodeActionOrCommand::CodeAction(CodeAction {
+                    title: "Remove unused import".to_string(),
+                    kind: Some(CodeActionKind::QUICKFIX),
+                    diagnostics: Some(vec![diag.clone()]),
+                    is_preferred: Some(true),
+                    edit: Some(WorkspaceEdit {
+                        changes: Some(changes),
+                        document_changes: None,
+                        change_annotations: None,
+                    }),
+                    ..Default::default()
+                }));
             }
 
             // Suggest importing a dependency or local module that actually exports the missing symbol
@@ -197,12 +222,147 @@ impl Backend {
             }
         }
 
+        let wants_organize = params.context.only.as_ref().is_none_or(|kinds| {
+            kinds.iter().any(|k| {
+                *k == CodeActionKind::SOURCE_ORGANIZE_IMPORTS || *k == CodeActionKind::SOURCE
+            })
+        });
+        if wants_organize && !doc_text.is_empty() {
+            if unused_import_lines.is_empty() {
+                let docs = self.document_map.lock().await.clone();
+                let diags = crate::diagnostics::collect_diagnostics(
+                    &doc_uri_str,
+                    &doc_text,
+                    crate::diagnostics::analyze_uri_context(&docs, &doc_uri_str),
+                );
+                for d in diags {
+                    if d.message.starts_with("unused import: `") {
+                        unused_import_lines.insert(d.range.start.line);
+                    }
+                }
+            }
+            if let Some(edit) =
+                organize_imports_edit(&doc_uri_str, &doc_text, &unused_import_lines)
+            {
+                let mut changes = HashMap::new();
+                changes.insert(params.text_document.uri.clone(), vec![edit]);
+                actions.push(CodeActionOrCommand::CodeAction(CodeAction {
+                    title: "Organize Imports".to_string(),
+                    kind: Some(CodeActionKind::SOURCE_ORGANIZE_IMPORTS),
+                    edit: Some(WorkspaceEdit {
+                        changes: Some(changes),
+                        document_changes: None,
+                        change_annotations: None,
+                    }),
+                    ..Default::default()
+                }));
+            }
+        }
+
         if actions.is_empty() {
             Ok(None)
         } else {
             Ok(Some(actions))
         }
     }
+}
+
+fn line_delete_range(doc_text: &str, start_line: u32, end_line: u32) -> Range {
+    let total_lines = doc_text.lines().count() as u32;
+    if end_line + 1 < total_lines || doc_text.ends_with('\n') {
+        Range {
+            start: Position {
+                line: start_line,
+                character: 0,
+            },
+            end: Position {
+                line: end_line + 1,
+                character: 0,
+            },
+        }
+    } else {
+        let prev_line_len = start_line
+            .checked_sub(1)
+            .and_then(|l| doc_text.lines().nth(l as usize))
+            .map(|l| l.encode_utf16().count() as u32)
+            .unwrap_or(0);
+        let start = if start_line > 0 {
+            Position {
+                line: start_line - 1,
+                character: prev_line_len,
+            }
+        } else {
+            Position {
+                line: 0,
+                character: 0,
+            }
+        };
+        let end_len = doc_text
+            .lines()
+            .nth(end_line as usize)
+            .map(|l| l.encode_utf16().count() as u32)
+            .unwrap_or(0);
+        Range {
+            start,
+            end: Position {
+                line: end_line,
+                character: end_len,
+            },
+        }
+    }
+}
+
+fn organize_imports_edit(
+    uri: &str,
+    doc_text: &str,
+    unused_import_lines: &std::collections::HashSet<u32>,
+) -> Option<TextEdit> {
+    let mut source_map = pace_span::SourceMap::new();
+    let file_id = source_map.add_file(uri.to_string(), doc_text.to_string());
+    let lexer = pace_lexer::Lexer::new(doc_text, file_id);
+    let mut parser = pace_parser::Parser::new(lexer);
+    let (ast, diags, comments) = parser.parse_program();
+    if !diags.is_empty() {
+        return None;
+    }
+
+    let declarations: Vec<pace_ast::Decl> = ast
+        .into_iter()
+        .filter(|decl| {
+            if let pace_ast::Decl::Import { span, .. } = decl {
+                let line = offset_to_position(doc_text, span.start as usize).line;
+                !unused_import_lines.contains(&line)
+            } else {
+                true
+            }
+        })
+        .collect();
+
+    let module = pace_ast::Module {
+        name: pace_span::intern("module"),
+        file_id,
+        declarations,
+        comments,
+    };
+    let formatted = pace_fmt::format_module(&module);
+    if formatted == doc_text {
+        return None;
+    }
+
+    let line_count = doc_text.lines().count() as u32;
+    Some(TextEdit {
+        range: Range {
+            start: Position {
+                line: 0,
+                character: 0,
+            },
+            end: Position {
+                line: line_count,
+                character: 0,
+            },
+        },
+        new_text: formatted,
+    })
 }
 
 fn extract_missing_symbol(message: &str) -> Option<&str> {
@@ -400,5 +560,29 @@ mod tests {
 
         let no_imports = "fn main() {}\n";
         assert_eq!(import_insert_position(no_imports), Position { line: 0, character: 0 });
+    }
+
+    #[test]
+    fn test_remove_unused_import_and_organize_imports_edit() {
+        let src = "import std.math\nimport std.io\n\nfn main() {\n    println(\"hi\")\n}\n";
+        let del = line_delete_range(src, 0, 0);
+        assert_eq!(del.start, Position { line: 0, character: 0 });
+        assert_eq!(del.end, Position { line: 1, character: 0 });
+
+        let mut unused = std::collections::HashSet::new();
+        unused.insert(0);
+        let edit = organize_imports_edit("file:///main.pace", src, &unused)
+            .expect("should produce organized edit");
+        assert!(!edit.new_text.contains("std.math"));
+        assert!(edit.new_text.contains("import std.io"));
+
+        let unsorted = "import std.io\nimport std.cli\n\nfn main() {}\n";
+        let sorted_edit = organize_imports_edit(
+            "file:///main.pace",
+            unsorted,
+            &std::collections::HashSet::new(),
+        )
+        .expect("should sort imports");
+        assert!(sorted_edit.new_text.starts_with("import std.cli\nimport std.io\n"));
     }
 }
