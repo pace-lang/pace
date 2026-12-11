@@ -126,6 +126,7 @@ impl Formatter {
                 is_static,
                 is_async,
                 is_extern,
+                is_unsafe,
                 is_private,
                 annotations,
                 ..
@@ -136,6 +137,9 @@ impl Formatter {
                 }
                 if *is_static {
                     self.write("static ");
+                }
+                if *is_unsafe {
+                    self.write("unsafe ");
                 }
                 if *is_async {
                     self.write("async ");

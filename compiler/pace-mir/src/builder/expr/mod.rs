@@ -711,6 +711,23 @@ impl<'a> MirBuilder<'a> {
                 self.current_block = merge_bb;
                 temp
             }
+            Expr::Unsafe { block, .. } => {
+                let (tail, inner) = self.build_block_with_tail(block, true);
+                if let Some(tl) = tail {
+                    let tl_ty = self.locals[tl.0 as usize].clone();
+                    self.retain_if_rc(tl);
+                    self.pop_and_release_scope(inner);
+                    let res = self.new_local(tl_ty);
+                    self.push_stmt(Statement::Assign(
+                        Lvalue::Local(res),
+                        Rvalue::Use(tl),
+                    ));
+                    res
+                } else {
+                    self.pop_and_release_scope(inner);
+                    self.new_local(Ty::Void)
+                }
+            }
             Expr::While { cond, body, .. } => {
                 let cond_bb = self.new_block();
                 let body_bb = self.new_block();

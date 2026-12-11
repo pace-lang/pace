@@ -713,6 +713,14 @@ impl TypeChecker {
                 };
                 Ok(result_ty)
             }
+            Expr::Unsafe { block, .. } => {
+                let prev_unsafe = self.in_unsafe_context;
+                let prev_expected = self.current_expected_ty.clone();
+                self.in_unsafe_context = true;
+                let res = self.check_block_value(block, None, prev_expected);
+                self.in_unsafe_context = prev_unsafe;
+                res
+            }
             Expr::While { cond, body, span } => {
                 let cond_ty = self.check_expr(cond)?;
                 if cond_ty != Ty::Bool {

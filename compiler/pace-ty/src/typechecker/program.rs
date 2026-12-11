@@ -716,12 +716,22 @@ impl TypeChecker {
                 param_defaults,
                 return_type,
                 is_extern,
+                is_unsafe,
                 span,
                 ..
             } = decl
             {
                 if *is_extern {
                     self.extern_fn_ids.insert(*func_id);
+                    self.unsafe_fn_ids.insert(*func_id);
+                    self.unsafe_fn_names.insert(name.to_string());
+                }
+                if *is_unsafe {
+                    self.unsafe_fn_ids.insert(*func_id);
+                    self.unsafe_fn_names.insert(name.to_string());
+                    if module_name != "__main__" {
+                        self.unsafe_fn_names.insert(format!("{}::{}", module_name, name));
+                    }
                 }
                 if *is_private
                     && let Some(scope) = self.module_scopes.get_mut(module_name) {
@@ -758,6 +768,10 @@ impl TypeChecker {
                     .insert(*func_id, mangled_name.clone());
                 if *is_extern {
                     self.extern_fn_names.insert(mangled_name.clone());
+                    self.unsafe_fn_names.insert(mangled_name.clone());
+                }
+                if *is_unsafe {
+                    self.unsafe_fn_names.insert(mangled_name.clone());
                 }
 
                 if let Some(scope) = self.module_scopes.get_mut(module_name) {

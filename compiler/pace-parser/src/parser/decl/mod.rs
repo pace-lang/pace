@@ -346,6 +346,29 @@ impl<'a> Parser<'a> {
                     start_tok.span.merge(end_span)
                 },
             })
+        } else if self.check(&TokenKind::Unsafe) {
+            let unsafe_tok = self.expect(TokenKind::Unsafe)?;
+            let eff_start = if is_private {
+                start_span
+            } else {
+                unsafe_tok.span
+            };
+            if self.check(&TokenKind::LBrace) {
+                let block = self.parse_block()?;
+                let span = eff_start.merge(block.span);
+                Ok(Decl::Expr(pace_ast::Expr::Unsafe { block, span }, span))
+            } else {
+                let is_async = if self.check(&TokenKind::Async) {
+                    self.advance();
+                    true
+                } else {
+                    false
+                };
+                let mut decl =
+                    self.parse_fn_decl_inner(is_private, is_async, false, true, false, eff_start)?;
+                Self::attach_annotations(&mut decl, annotations);
+                Ok(decl)
+            }
         } else if self.check(&TokenKind::Async) {
             self.advance();
             let mut decl = self.parse_fn_decl(is_private, true, start_span)?;
@@ -358,7 +381,7 @@ impl<'a> Parser<'a> {
             } else {
                 extern_tok.span
             };
-            let mut decl = self.parse_fn_decl_inner(is_private, false, true, false, eff_start)?;
+            let mut decl = self.parse_fn_decl_inner(is_private, false, true, false, false, eff_start)?;
             Self::attach_annotations(&mut decl, annotations);
             Ok(decl)
         } else if self.check(&TokenKind::Fn) {
@@ -419,7 +442,7 @@ impl<'a> Parser<'a> {
         is_async: bool,
         start_span: pace_span::Span,
     ) -> Result<Decl, Diagnostic> {
-        self.parse_fn_decl_inner(is_private, is_async, false, false, start_span)
+        self.parse_fn_decl_inner(is_private, is_async, false, false, false, start_span)
     }
 
     pub(crate) fn parse_trait_fn_decl(
@@ -428,7 +451,7 @@ impl<'a> Parser<'a> {
         is_async: bool,
         start_span: pace_span::Span,
     ) -> Result<Decl, Diagnostic> {
-        self.parse_fn_decl_inner(is_private, is_async, false, true, start_span)
+        self.parse_fn_decl_inner(is_private, is_async, false, false, true, start_span)
     }
 
     pub(crate) fn parse_fn_decl_inner(
@@ -436,6 +459,7 @@ impl<'a> Parser<'a> {
         is_private: bool,
         is_async: bool,
         is_extern: bool,
+        is_unsafe: bool,
         allow_bodiless: bool,
         start_span: pace_span::Span,
     ) -> Result<Decl, Diagnostic> {
@@ -526,8 +550,9 @@ impl<'a> Parser<'a> {
             is_private,
             is_async,
             is_extern,
+            is_unsafe,
             annotations: Vec::new(),
-            span: if is_private || is_async || is_extern {
+            span: if is_private || is_async || is_extern || is_unsafe {
                 start_span.merge(end_span)
             } else {
                 start_tok.span.merge(end_span)

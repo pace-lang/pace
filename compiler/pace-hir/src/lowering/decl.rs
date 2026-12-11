@@ -256,6 +256,7 @@ impl LoweringContext {
                             is_private: false,
                             is_async: false,
                             is_extern: false,
+                            is_unsafe: false,
                             span,
                         };
                         methods.push(synthetic_init);
@@ -309,6 +310,7 @@ impl LoweringContext {
                             is_private: is_method_private,
                             is_async,
                             is_extern: false,
+                            is_unsafe: false,
                         };
                         if let Some(lowered) = self.lower_decl(m_decl)? {
                             lowered_methods.push(lowered);
@@ -482,6 +484,7 @@ impl LoweringContext {
                             is_private: false,
                             is_async: false,
                             is_extern: false,
+                            is_unsafe: false,
                             span,
                         };
                         methods.push(synthetic_init);
@@ -535,6 +538,7 @@ impl LoweringContext {
                             is_private: is_method_private,
                             is_async,
                             is_extern: false,
+                            is_unsafe: false,
                         };
                         if let Some(lowered) = self.lower_decl(m_decl)? {
                             lowered_methods.push(lowered);
@@ -667,6 +671,7 @@ impl LoweringContext {
                             is_private: false,
                             is_async: false,
                             is_extern: false,
+                            is_unsafe: false,
                             span,
                         };
                         methods.push(synthetic_init);
@@ -742,6 +747,7 @@ impl LoweringContext {
                             is_private: is_method_private,
                             is_async: true, // Actor methods are ALWAYS implicitly async!
                             is_extern: false,
+                            is_unsafe: false,
                         };
                         if let Some(lowered) = self.lower_decl(m_decl)? {
                             lowered_methods.push(lowered);
@@ -827,6 +833,7 @@ impl LoweringContext {
                             is_private: is_method_private,
                             is_async,
                             is_extern: false,
+                            is_unsafe: false,
                         };
                         if let Some(lowered) = self.lower_decl(m_decl)? {
                             lowered_methods.push(lowered);
@@ -939,6 +946,7 @@ impl LoweringContext {
                 is_private,
                 is_async,
                 is_extern,
+                is_unsafe,
             } => {
                 let id = self.generate_id();
                 self.name_spans.insert(id, name.span);
@@ -982,6 +990,7 @@ impl LoweringContext {
                     is_private,
                     is_async,
                     is_extern,
+                    is_unsafe,
                     annotations: self.lower_annotations(annotations)?,
                     span,
                 }))

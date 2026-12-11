@@ -195,6 +195,9 @@ pub fn reassign_expr_ids(
             reassign_expr_ids(tc, cond, id_map);
             reassign_block_ids(tc, body, id_map);
         }
+        Expr::Unsafe { block, .. } => {
+            reassign_block_ids(tc, block, id_map);
+        }
         Expr::Assign { target, value, .. } | Expr::CompoundAssign { target, value, .. } => {
             reassign_expr_ids(tc, target, id_map);
             reassign_expr_ids(tc, value, id_map);

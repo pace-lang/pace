@@ -628,8 +628,30 @@ impl TypeChecker {
             },
             Ty::Ptr => match member.as_str() {
                 "isNull" => Ok(Ty::Function(vec![], Box::new(Ty::Bool))),
-                "readPtr" => Ok(Ty::Function(vec![], Box::new(Ty::Ptr))),
-                "writePtr" => Ok(Ty::Function(vec![Ty::Ptr], Box::new(Ty::Void))),
+                "readPtr" => {
+                    if !self.in_unsafe_context {
+                        let msg = "Raw pointer operation 'Ptr.readPtr()' requires an 'unsafe' block or 'unsafe fn'".to_string();
+                        self.reporter.report(
+                            Diagnostic::error(msg.clone())
+                                .with_span(span)
+                                .with_hint("Wrap this operation in 'unsafe { ... }' or mark the enclosing function 'unsafe fn'"),
+                        );
+                        return Err(msg);
+                    }
+                    Ok(Ty::Function(vec![], Box::new(Ty::Ptr)))
+                }
+                "writePtr" => {
+                    if !self.in_unsafe_context {
+                        let msg = "Raw pointer operation 'Ptr.writePtr()' requires an 'unsafe' block or 'unsafe fn'".to_string();
+                        self.reporter.report(
+                            Diagnostic::error(msg.clone())
+                                .with_span(span)
+                                .with_hint("Wrap this operation in 'unsafe { ... }' or mark the enclosing function 'unsafe fn'"),
+                        );
+                        return Err(msg);
+                    }
+                    Ok(Ty::Function(vec![Ty::Ptr], Box::new(Ty::Void)))
+                }
                 _ => Err(format!("Ptr has no member '{}'", member)),
             },
             Ty::Result(ok_ty, _) => match member.as_str() {

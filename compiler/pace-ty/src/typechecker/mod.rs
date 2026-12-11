@@ -120,9 +120,12 @@ pub struct TypeChecker {
     pub reporter: Reporter,
     pub extern_fn_ids: HashSet<HirId>,
     pub extern_fn_names: HashSet<String>,
+    pub unsafe_fn_ids: HashSet<HirId>,
+    pub unsafe_fn_names: HashSet<String>,
     pub is_lib: bool,
     pub allow_missing_main: bool,
     pub in_async_context: bool,
+    pub in_unsafe_context: bool,
     env_undo: Vec<(HirId, Option<Ty>)>,
 }
 
@@ -188,6 +191,8 @@ impl TypeChecker {
             resolved_member_methods: HashMap::new(),
             extern_fn_ids: HashSet::new(),
             extern_fn_names: HashSet::new(),
+            unsafe_fn_ids: HashSet::new(),
+            unsafe_fn_names: HashSet::new(),
             global_spans: HashMap::new(),
             name_spans: HashMap::new(),
             loop_depth: 0,
@@ -196,6 +201,7 @@ impl TypeChecker {
             is_lib: false,
             allow_missing_main: false,
             in_async_context: false,
+            in_unsafe_context: false,
             env_undo: Vec::new(),
         }
     }

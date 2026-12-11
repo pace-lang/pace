@@ -215,6 +215,11 @@ fn find_ident_in_expr(expr: &Expr, offset: usize) -> Option<HirId> {
                 return Some(id);
             }
         }
+        Expr::Unsafe { block, .. } => {
+            if let Some(id) = find_ident_in_block(block, offset) {
+                return Some(id);
+            }
+        }
         Expr::Assign { target, value, .. } => {
             if let Some(id) = find_ident_in_expr(target, offset) {
                 return Some(id);

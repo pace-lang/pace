@@ -117,6 +117,7 @@ pub enum Decl {
         is_private: bool,
         is_async: bool,
         is_extern: bool,
+        is_unsafe: bool,
         annotations: Vec<Annotation>,
         span: Span,
     },
@@ -347,6 +348,10 @@ pub enum Expr {
         expr: Box<Expr>,
         span: Span,
     },
+    Unsafe {
+        block: Block,
+        span: Span,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -480,6 +485,7 @@ impl Expr {
             Expr::Index { span, .. } => *span,
             Expr::OptionalIndex { span, .. } => *span,
             Expr::Unary { span, .. } => *span,
+            Expr::Unsafe { span, .. } => *span,
         }
     }
 }

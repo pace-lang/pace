@@ -424,6 +424,7 @@ impl TypeChecker {
                 is_static,
                 is_async,
                 is_extern,
+                is_unsafe,
                 ..
             } => {
                 if *is_extern {
@@ -638,6 +639,8 @@ impl TypeChecker {
 
                 let mut expected_block_ret = ret_ty.clone();
                 let prev_async = self.in_async_context;
+                let prev_unsafe = self.in_unsafe_context;
+                self.in_unsafe_context = *is_unsafe;
                 if *is_async {
                     self.in_async_context = true;
                     if let Ty::Future(inner_ty) = &ret_ty {
@@ -659,6 +662,7 @@ impl TypeChecker {
                 
                 self.current_return_ty = prev_ret;
                 self.in_async_context = prev_async;
+                self.in_unsafe_context = prev_unsafe;
                 self.current_fn_name = prev_fn;
                 self.pop_env_scope(outer_env);
                 Ok(())

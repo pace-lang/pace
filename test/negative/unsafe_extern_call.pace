@@ -1,0 +1,6 @@
+// expect-error: requires an 'unsafe' block or 'unsafe fn'
+extern fn strlen(s: string) -> int
+
+fn main() {
+    let _ = strlen("hi")
+}

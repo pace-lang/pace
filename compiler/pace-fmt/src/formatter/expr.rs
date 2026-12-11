@@ -163,6 +163,10 @@ impl Formatter {
                 self.write(" ");
                 self.format_block(body);
             }
+            Expr::Unsafe { block, .. } => {
+                self.write("unsafe ");
+                self.format_block(block);
+            }
             Expr::Assign { target, value, .. } => {
                 self.format_expr(target);
                 self.write(" = ");

@@ -207,6 +207,9 @@ impl TypeChecker {
                 self.collect_mutated_vars_in_expr(cond, out);
                 self.collect_mutated_vars_in_block(body, out);
             }
+            Expr::Unsafe { block, .. } => {
+                self.collect_mutated_vars_in_block(block, out);
+            }
             Expr::Binary { left, right, .. } => {
                 self.collect_mutated_vars_in_expr(left, out);
                 self.collect_mutated_vars_in_expr(right, out);
@@ -340,6 +343,9 @@ impl TypeChecker {
             Expr::While { cond, body, .. } => {
                 self.scan_expr_for_captures(cond, declared_in_closure, in_closure);
                 self.scan_block_for_captures(body, declared_in_closure, in_closure);
+            }
+            Expr::Unsafe { block, .. } => {
+                self.scan_block_for_captures(block, declared_in_closure, in_closure);
             }
             Expr::Catch { expr, body, .. } => {
                 self.scan_expr_for_captures(expr, declared_in_closure, in_closure);

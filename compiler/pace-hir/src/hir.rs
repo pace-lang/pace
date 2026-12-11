@@ -375,6 +375,9 @@ impl Program {
                 Self::remap_expr_ids(cond, id_map, next_id);
                 Self::remap_block_ids(body, id_map, next_id);
             }
+            Expr::Unsafe { block, .. } => {
+                Self::remap_block_ids(block, id_map, next_id);
+            }
             Expr::Match { subject, arms, .. } => {
                 Self::remap_expr_ids(subject, id_map, next_id);
                 for arm in arms {
@@ -565,6 +568,7 @@ pub enum Decl {
         is_private: bool,
         is_async: bool,
         is_extern: bool,
+        is_unsafe: bool,
         annotations: Vec<HirAnnotation>,
         span: Span,
     },
@@ -708,6 +712,10 @@ pub enum Expr {
         expr: Box<Expr>,
         span: Span,
     },
+    Unsafe {
+        block: Block,
+        span: Span,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -793,6 +801,7 @@ impl Expr {
             Expr::Index { span, .. } => *span,
             Expr::OptionalIndex { span, .. } => *span,
             Expr::Unary { span, .. } => *span,
+            Expr::Unsafe { span, .. } => *span,
         }
     }
 }

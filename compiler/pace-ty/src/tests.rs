@@ -1415,13 +1415,21 @@ extern fn c_log(msg: string, flag: bool)
 
 fn main() {
 let p = Point(x: 3.0, y: 4.0)
+unsafe {
 let _d = c_hypot(p)
 c_log("hi", true)
+}
 }
 "#
         )
         .is_ok()
     );
+
+    // Reject extern fn, unsafe fn, and Ptr.readPtr outside unsafe context
+    assert!(check("extern fn c_log(msg: string)\nfn main() { c_log(\"hi\") }").is_err());
+    assert!(check("unsafe fn danger() -> int { return 1 }\nfn main() { let _ = danger() }").is_err());
+    assert!(check("unsafe fn danger() -> int { return 1 }\nunsafe fn caller() -> int { return danger() }\nfn main() { let _ = unsafe { caller() } }").is_ok());
+    assert!(check("fn main() { let p = Ptr.zero()\nlet _ = p.readPtr() }").is_err());
 
     // Reject non-FFI-safe parameter/return types
     assert!(check("extern fn bad_list(xs: List<int>) -> int\nfn main() {}").is_err());
@@ -1444,8 +1452,10 @@ c_log("hi", true)
 extern fn c_apply(x: int, cb: (int) -> int) -> int
 fn doubleIt(n: int) -> int => n * 2
 fn main() {
+unsafe {
 let _a = c_apply(5, doubleIt)
 let _b = c_apply(5, (n: int) => n + 1)
+}
 }
 "#
         ),

@@ -45,38 +45,57 @@ class Statement {
     }
 
     fn bindInt(idx: int, value: int) -> Result<Unit, string> {
-        let rc = sqlite3_bind_int64(self.handle, idx, value)
+        let rc = unsafe {
+            sqlite3_bind_int64(self.handle, idx, value)
+        }
         if rc != SQLITE_OK {
-            return error("sqlite3_bind_int64 failed: ${sqlite3_errmsg(self.db)}")
+            let msg = unsafe {
+                sqlite3_errmsg(self.db)
+            }
+            return error("sqlite3_bind_int64 failed: ${msg}")
         }
         return ok()
     }
 
     fn bindText(idx: int, value: string) -> Result<Unit, string> {
-        let rc = sqlite3_bind_text(self.handle, idx, value, -1, Ptr.zero())
+        let rc = unsafe {
+            sqlite3_bind_text(self.handle, idx, value, -1, Ptr.zero())
+        }
         if rc != SQLITE_OK {
-            return error("sqlite3_bind_text failed: ${sqlite3_errmsg(self.db)}")
+            let msg = unsafe {
+                sqlite3_errmsg(self.db)
+            }
+            return error("sqlite3_bind_text failed: ${msg}")
         }
         return ok()
     }
 
     fn step() -> Result<bool, string> {
-        let rc = sqlite3_step(self.handle)
+        let rc = unsafe {
+            sqlite3_step(self.handle)
+        }
         if rc == SQLITE_ROW {
             return ok(true)
         }
         if rc == SQLITE_DONE {
             return ok(false)
         }
-        return error("sqlite3_step failed: ${sqlite3_errmsg(self.db)}")
+        let msg = unsafe {
+            sqlite3_errmsg(self.db)
+        }
+        return error("sqlite3_step failed: ${msg}")
     }
 
     fn columnInt(col: int) -> int {
-        return sqlite3_column_int64(self.handle, col)
+        return unsafe {
+            sqlite3_column_int64(self.handle, col)
+        }
     }
 
     fn columnText(col: int) -> string {
-        return sqlite3_column_text(self.handle, col)
+        return unsafe {
+            sqlite3_column_text(self.handle, col)
+        }
     }
 
     fn finalize() -> Result<Unit, string> {
@@ -84,9 +103,14 @@ class Statement {
             return ok()
         }
         self.finalized = true
-        let rc = sqlite3_finalize(self.handle)
+        let rc = unsafe {
+            sqlite3_finalize(self.handle)
+        }
         if rc != SQLITE_OK {
-            return error("sqlite3_finalize failed: ${sqlite3_errmsg(self.db)}")
+            let msg = unsafe {
+                sqlite3_errmsg(self.db)
+            }
+            return error("sqlite3_finalize failed: ${msg}")
         }
         return ok()
     }
@@ -102,17 +126,27 @@ class Database {
     }
 
     static fn open(path: string) -> Result<Database, string> {
-        let dbBox = calloc(1, 8)
-        let rc = sqlite3_open(path, dbBox)
-        let handle = dbBox.readPtr()
-        free(dbBox)
+        let dbBox = unsafe {
+            calloc(1, 8)
+        }
+        let rc = unsafe {
+            sqlite3_open(path, dbBox)
+        }
+        let handle = unsafe {
+            dbBox.readPtr()
+        }
+        unsafe {
+            free(dbBox)
+        }
         if rc != SQLITE_OK {
             let msg = if handle.isNull() {
                 "sqlite3_open failed with code ${rc}"
             } else {
-                let err = sqlite3_errmsg(handle)
-                let _ = sqlite3_close(handle)
-                err
+                unsafe {
+                    let err = sqlite3_errmsg(handle)
+                    let _ = sqlite3_close(handle)
+                    err
+                }
             }
             return error(msg)
         }
@@ -120,26 +154,44 @@ class Database {
     }
 
     fn exec(sql: string) -> Result<Unit, string> {
-        let rc = sqlite3_exec(self.handle, sql, Ptr.zero(), Ptr.zero(), Ptr.zero())
+        let rc = unsafe {
+            sqlite3_exec(self.handle, sql, Ptr.zero(), Ptr.zero(), Ptr.zero())
+        }
         if rc != SQLITE_OK {
-            return error("sqlite3_exec failed: ${sqlite3_errmsg(self.handle)}")
+            let msg = unsafe {
+                sqlite3_errmsg(self.handle)
+            }
+            return error("sqlite3_exec failed: ${msg}")
         }
         return ok()
     }
 
     fn prepare(sql: string) -> Result<Statement, string> {
-        let stmtBox = calloc(1, 8)
-        let rc = sqlite3_prepare_v2(self.handle, sql, -1, stmtBox, Ptr.zero())
-        let stmt = stmtBox.readPtr()
-        free(stmtBox)
+        let stmtBox = unsafe {
+            calloc(1, 8)
+        }
+        let rc = unsafe {
+            sqlite3_prepare_v2(self.handle, sql, -1, stmtBox, Ptr.zero())
+        }
+        let stmt = unsafe {
+            stmtBox.readPtr()
+        }
+        unsafe {
+            free(stmtBox)
+        }
         if rc != SQLITE_OK {
-            return error("sqlite3_prepare_v2 failed: ${sqlite3_errmsg(self.handle)}")
+            let msg = unsafe {
+                sqlite3_errmsg(self.handle)
+            }
+            return error("sqlite3_prepare_v2 failed: ${msg}")
         }
         return ok(Statement(handle: stmt, db: self.handle))
     }
 
     fn changes() -> int {
-        return sqlite3_changes(self.handle)
+        return unsafe {
+            sqlite3_changes(self.handle)
+        }
     }
 
     fn close() -> Result<Unit, string> {
@@ -147,9 +199,14 @@ class Database {
             return ok()
         }
         self.closed = true
-        let rc = sqlite3_close(self.handle)
+        let rc = unsafe {
+            sqlite3_close(self.handle)
+        }
         if rc != SQLITE_OK {
-            return error("sqlite3_close failed: ${sqlite3_errmsg(self.handle)}")
+            let msg = unsafe {
+                sqlite3_errmsg(self.handle)
+            }
+            return error("sqlite3_close failed: ${msg}")
         }
         return ok()
     }

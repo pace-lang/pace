@@ -962,6 +962,25 @@ impl TypeChecker {
                         callee,
                         Expr::Ident(callee_id, ..) if self.extern_fn_ids.contains(callee_id)
                     );
+                let is_unsafe_call = is_extern_call
+                    || self.unsafe_fn_names.contains(&fn_key)
+                    || matches!(
+                        callee,
+                        Expr::Ident(callee_id, ..) if self.unsafe_fn_ids.contains(callee_id)
+                    );
+                if is_unsafe_call && !self.in_unsafe_context {
+                    let msg = format!(
+                        "Call to {} function '{}' requires an 'unsafe' block or 'unsafe fn'",
+                        if is_extern_call { "extern" } else { "unsafe" },
+                        fn_key
+                    );
+                    self.reporter.report(
+                        Diagnostic::error(msg.clone())
+                            .with_span(span)
+                            .with_hint("Wrap this call in 'unsafe { ... }' or mark the enclosing function 'unsafe fn'"),
+                    );
+                    return Err(msg);
+                }
                 self.check_named_or_positional_args_inner(
                     args,
                     effective_param_tys,

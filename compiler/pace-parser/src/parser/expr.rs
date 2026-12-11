@@ -512,6 +512,14 @@ impl<'a> Parser<'a> {
         if self.check(&TokenKind::Match) {
             return self.parse_match_expr();
         }
+        if self.check(&TokenKind::Unsafe) {
+            let start_tok = self.expect(TokenKind::Unsafe)?;
+            let block = self.parse_block()?;
+            return Ok(Expr::Unsafe {
+                span: start_tok.span.merge(block.span),
+                block,
+            });
+        }
 
         if self.check(&TokenKind::LBracket) {
             let start_tok = self.expect(TokenKind::LBracket)?;

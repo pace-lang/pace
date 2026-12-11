@@ -637,6 +637,9 @@ fn substitute_types_in_expr(
             substitute_types_in_expr(cond, mapping);
             substitute_types_in_block(body, mapping);
         }
+        pace_hir::Expr::Unsafe { block, .. } => {
+            substitute_types_in_block(block, mapping);
+        }
         pace_hir::Expr::Assign { target, value, .. }
         | pace_hir::Expr::CompoundAssign { target, value, .. }
         | pace_hir::Expr::Index { target, index: value, .. }

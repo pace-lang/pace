@@ -132,6 +132,13 @@ impl LoweringContext {
                     span,
                 })
             }
+            ast::Expr::Unsafe { block, span } => {
+                let lowered_block = self.lower_block(block)?;
+                Ok(Expr::Unsafe {
+                    block: lowered_block,
+                    span,
+                })
+            }
             ast::Expr::Assign {
                 target,
                 value,

@@ -540,6 +540,9 @@ fn collect_captures_and_mutations_in_expr(
             collect_captures_and_mutations_in_expr(cond, out, mutated);
             collect_captures_and_mutations_in_block(body, out, mutated);
         }
+        pace_hir::Expr::Unsafe { block, .. } => {
+            collect_captures_and_mutations_in_block(block, out, mutated);
+        }
         pace_hir::Expr::Assign { target, value, .. }
         | pace_hir::Expr::CompoundAssign { target, value, .. } => {
             if let pace_hir::Expr::Ident(id, _, _, _) = &**target {

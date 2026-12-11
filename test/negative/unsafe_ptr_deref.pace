@@ -1,0 +1,5 @@
+// expect-error: requires an 'unsafe' block or 'unsafe fn'
+fn main() {
+    let p = Ptr.zero()
+    let _ = p.readPtr()
+}
