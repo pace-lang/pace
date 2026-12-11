@@ -66,6 +66,7 @@ impl CGenerator {
                 | Ty::Map(_, _)
                 | Ty::Set(_)
                 | Ty::StringBuilder
+                | Ty::Bytes
                 | Ty::Any
                 | Ty::Closure(_, _)
                 | Ty::Function(_, _)
@@ -81,6 +82,7 @@ impl CGenerator {
             | Ty::Map(_, _)
             | Ty::Set(_)
             | Ty::StringBuilder
+            | Ty::Bytes
             | Ty::Any
             | Ty::Closure(_, _) => true,
             Ty::Optional(inner) => matches!(
@@ -95,6 +97,7 @@ impl CGenerator {
                     | Ty::Map(_, _)
                     | Ty::Set(_)
                     | Ty::StringBuilder
+                    | Ty::Bytes
                     | Ty::Any
                     | Ty::Closure(_, _)
             ),
@@ -180,6 +183,7 @@ impl CGenerator {
             Ty::Map(_, _) => "struct PaceMap*".to_string(),
             Ty::Set(_) => "struct PaceSet*".to_string(),
             Ty::StringBuilder => "struct PaceStringBuilder*".to_string(),
+            Ty::Bytes => "struct PaceBytes*".to_string(),
             Ty::Any => "struct PaceAny*".to_string(),
             Ty::Void | Ty::Never => "void".to_string(),
         }
@@ -195,7 +199,7 @@ impl CGenerator {
             }
         match ty {
             Ty::Int | Ty::Bool | Ty::Float => "0".to_string(),
-            Ty::String | Ty::Class(_) | Ty::Actor(_) | Ty::Function(_, _) | Ty::Closure(_, _) | Ty::List(_) | Ty::Map(_, _) | Ty::Set(_) | Ty::StringBuilder | Ty::Any => "NULL".to_string(),
+            Ty::String | Ty::Class(_) | Ty::Actor(_) | Ty::Function(_, _) | Ty::Closure(_, _) | Ty::List(_) | Ty::Map(_, _) | Ty::Set(_) | Ty::StringBuilder | Ty::Bytes | Ty::Any => "NULL".to_string(),
             Ty::Struct(_) | Ty::Enum(_) => "{0}".to_string(),
             Ty::Optional(inner) => {
                 let default_val = self.emit_c_default_val(inner);

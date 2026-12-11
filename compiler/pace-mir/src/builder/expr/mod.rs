@@ -963,6 +963,9 @@ impl<'a> MirBuilder<'a> {
                         Ty::List(elem) => {
                             self.current_expected_ty = Some(*elem.clone());
                         }
+                        Ty::Bytes => {
+                            self.current_expected_ty = Some(Ty::Int);
+                        }
                         Ty::Map(_, val) => {
                             self.current_expected_ty = Some(*val.clone());
                         }
@@ -978,6 +981,17 @@ impl<'a> MirBuilder<'a> {
                             self.push_stmt(Statement::Assign(
                                 Lvalue::Local(dummy),
                                 Rvalue::ListSet(obj_local, idx_local, val_local),
+                            ));
+                        }
+                        Ty::Bytes => {
+                            let val_local = self.coerce_to_ty(val_local, &Ty::Int);
+                            let dummy = self.new_local(Ty::Void);
+                            self.push_stmt(Statement::Assign(
+                                Lvalue::Local(dummy),
+                                Rvalue::BuiltinCall(
+                                    "pace_bytes_set".to_string(),
+                                    vec![obj_local, idx_local, val_local],
+                                ),
                             ));
                         }
                         Ty::Map(_, val_ty) => {

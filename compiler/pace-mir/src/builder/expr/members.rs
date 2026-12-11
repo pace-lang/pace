@@ -17,6 +17,14 @@ impl<'a> MirBuilder<'a> {
                 self.retain_if_rc(temp);
                 temp
             }
+            Ty::Bytes => {
+                let temp = self.new_local(Ty::Int);
+                self.push_stmt(Statement::Assign(
+                    Lvalue::Local(temp),
+                    Rvalue::BuiltinCall("pace_bytes_get".to_string(), vec![obj_local, idx_local]),
+                ));
+                temp
+            }
             Ty::Map(_, val_ty) => {
                 let temp = self.new_local(Self::wrap_optional(&val_ty));
                 self.push_stmt(Statement::Assign(
@@ -37,6 +45,7 @@ impl<'a> MirBuilder<'a> {
         let elem_ty = match &inner_ty {
             Ty::List(e) => (**e).clone(),
             Ty::Map(_, v) => (**v).clone(),
+            Ty::Bytes => Ty::Int,
             _ => Ty::Int,
         };
         let res_ty = Self::wrap_optional(&elem_ty);
@@ -234,6 +243,7 @@ impl<'a> MirBuilder<'a> {
                 Ty::List(_) => Some("pace_list_len"),
                 Ty::String => Some("pace_string_len"),
                 Ty::StringBuilder => Some("pace_sb_len"),
+                Ty::Bytes => Some("pace_bytes_len"),
                 Ty::Map(_, _) => Some("pace_map_len"),
                 Ty::Set(_) => Some("pace_set_len"),
                 _ => None,
@@ -315,6 +325,14 @@ impl<'a> MirBuilder<'a> {
                 self.push_stmt(Statement::Assign(
                     Lvalue::Local(temp),
                     Rvalue::BuiltinCall("pace_sb_len".to_string(), vec![obj_local]),
+                ));
+                temp
+            }
+            Ty::Bytes if member == "len" => {
+                let temp = self.new_local(Ty::Int);
+                self.push_stmt(Statement::Assign(
+                    Lvalue::Local(temp),
+                    Rvalue::BuiltinCall("pace_bytes_len".to_string(), vec![obj_local]),
                 ));
                 temp
             }
@@ -528,6 +546,7 @@ impl<'a> MirBuilder<'a> {
             Ty::List(_) => Some("pace_list_len"),
             Ty::String => Some("pace_string_len"),
             Ty::StringBuilder => Some("pace_sb_len"),
+            Ty::Bytes => Some("pace_bytes_len"),
             Ty::Map(_, _) => Some("pace_map_len"),
             Ty::Set(_) => Some("pace_set_len"),
             _ => None,

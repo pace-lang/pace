@@ -251,16 +251,12 @@ PaceResult pace_file_read_bytes(struct PaceString* path) {
         return (PaceResult){0, NULL, pace_string_new(strerror(err ? err : EINVAL))};
     }
     fclose(f);
-    size_t cap = read_n > 4 ? read_n : 4;
-    PaceList* list = pace_list_new(cap, NULL);
-    for (size_t i = 0; i < read_n; i++) {
-        pace_list_push(list, (void*)(intptr_t)(unsigned char)buf[i]);
-    }
+    PaceBytes* out = pace_bytes_from_raw((const uint8_t*)buf, read_n);
     mi_free(buf);
-    return (PaceResult){1, list, NULL};
+    return (PaceResult){1, out, NULL};
 }
 
-PaceResult pace_file_write_bytes(struct PaceString* path, PaceList* bytes) {
+PaceResult pace_file_write_bytes(struct PaceString* path, PaceBytes* bytes) {
     if (!path || !path->data) {
         return (PaceResult){0, NULL, pace_string_new("Invalid path")};
     }
@@ -269,17 +265,11 @@ PaceResult pace_file_write_bytes(struct PaceString* path, PaceList* bytes) {
         return (PaceResult){0, NULL, pace_string_new(strerror(errno))};
     }
     if (bytes) {
-        int64_t n = pace_list_len(bytes);
-        unsigned char chunk[4096];
-        int64_t idx = 0;
-        while (idx < n) {
-            size_t count = 0;
-            while (idx < n && count < sizeof(chunk)) {
-                intptr_t v = (intptr_t)pace_list_get(bytes, idx++);
-                chunk[count++] = (unsigned char)(v & 0xFF);
-            }
-            size_t written = fwrite(chunk, 1, count, f);
-            if (written != count) {
+        int64_t n = pace_bytes_len(bytes);
+        const uint8_t* data = pace_bytes_data(bytes);
+        if (n > 0 && data) {
+            size_t written = fwrite(data, 1, (size_t)n, f);
+            if (written != (size_t)n) {
                 int err = errno;
                 fclose(f);
                 return (PaceResult){0, NULL, pace_string_new(strerror(err ? err : EIO))};

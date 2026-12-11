@@ -392,14 +392,11 @@ PaceResult pace_fh_read_line(int64_t handle) {
 PaceResult pace_fh_read_bytes(int64_t handle, int64_t max_bytes) {
     FILE* fp = (FILE*)(intptr_t)handle;
     if (!fp) return pace_fh_err("FileHandle is closed");
-    if (max_bytes <= 0) return (PaceResult){1, pace_list_new(4, NULL), NULL};
-    char* buf = (char*)mi_malloc((size_t)max_bytes);
+    if (max_bytes <= 0) return (PaceResult){1, pace_bytes_new(), NULL};
+    uint8_t* buf = (uint8_t*)mi_malloc((size_t)max_bytes);
     if (!buf) return pace_fh_err("Out of memory");
     size_t n = fread(buf, 1, (size_t)max_bytes, fp);
-    PaceList* out = pace_list_new(n < 4 ? 4 : n, NULL);
-    for (size_t i = 0; i < n; i++) {
-        pace_list_push(out, (void*)(intptr_t)(unsigned char)buf[i]);
-    }
+    PaceBytes* out = pace_bytes_from_raw(buf, n);
     mi_free(buf);
     return (PaceResult){1, out, NULL};
 }
@@ -415,18 +412,13 @@ PaceResult pace_fh_write_text(int64_t handle, struct PaceString* text) {
     return (PaceResult){1, NULL, NULL};
 }
 
-PaceResult pace_fh_write_bytes(int64_t handle, PaceList* bytes) {
+PaceResult pace_fh_write_bytes(int64_t handle, PaceBytes* bytes) {
     FILE* fp = (FILE*)(intptr_t)handle;
     if (!fp) return pace_fh_err("FileHandle is closed");
-    int64_t n = bytes ? pace_list_len(bytes) : 0;
-    if (n > 0) {
-        char* buf = (char*)mi_malloc((size_t)n);
-        if (!buf) return pace_fh_err("Out of memory");
-        for (int64_t i = 0; i < n; i++) {
-            buf[i] = (char)(unsigned char)((int64_t)(intptr_t)pace_list_get(bytes, i) & 0xFF);
-        }
-        size_t written = fwrite(buf, 1, (size_t)n, fp);
-        mi_free(buf);
+    int64_t n = bytes ? pace_bytes_len(bytes) : 0;
+    const uint8_t* data = bytes ? pace_bytes_data(bytes) : NULL;
+    if (n > 0 && data) {
+        size_t written = fwrite(data, 1, (size_t)n, fp);
         if (written != (size_t)n) {
             return pace_fh_err(strerror(errno));
         }

@@ -53,11 +53,11 @@ class File {
         return ok(text.lines())
     }
 
-    static fn readBytes(path: string) -> Result<List<int>, string> {
+    static fn readBytes(path: string) -> Result<Bytes, string> {
         return pace_file_read_bytes(path)
     }
 
-    static fn writeBytes(path: string, bytes: List<int>) -> Result<Unit, string> {
+    static fn writeBytes(path: string, bytes: Bytes) -> Result<Unit, string> {
         return pace_file_write_bytes(path, bytes)
     }
 }
@@ -94,7 +94,7 @@ class FileHandle {
         return ok(line)
     }
 
-    fn readBytes(maxBytes: int = 4096) -> Result<List<int>, string> {
+    fn readBytes(maxBytes: int = 4096) -> Result<Bytes, string> {
         if self.closed || self._fd == 0 {
             return error("FileHandle is closed")
         }
@@ -108,7 +108,7 @@ class FileHandle {
         return pace_fh_write_text(self._fd, text)
     }
 
-    fn writeBytes(bytes: List<int>) -> Result<Unit, string> {
+    fn writeBytes(bytes: Bytes) -> Result<Unit, string> {
         if self.closed || self._fd == 0 {
             return error("FileHandle is closed")
         }

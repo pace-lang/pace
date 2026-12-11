@@ -6,6 +6,7 @@ fn main() {
     println!("cargo:rerun-if-changed=src/map.c");
     println!("cargo:rerun-if-changed=src/set.c");
     println!("cargo:rerun-if-changed=src/strings.c");
+    println!("cargo:rerun-if-changed=src/bytes.c");
     println!("cargo:rerun-if-changed=src/stdlib.c");
     println!("cargo:rerun-if-changed=src/stdlib_process.c");
     println!("cargo:rerun-if-changed=src/stdlib_time_math.c");
@@ -25,6 +26,7 @@ fn main() {
         .file("src/map.c")
         .file("src/set.c")
         .file("src/strings.c")
+        .file("src/bytes.c")
         .file("src/stdlib.c")
         .file("src/stdlib_process.c")
         .file("src/stdlib_time_math.c")

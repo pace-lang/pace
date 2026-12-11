@@ -89,6 +89,13 @@ impl<'a> MirBuilder<'a> {
                         Rvalue::BuiltinCall("pace_sb_new".to_string(), vec![]),
                     ));
                     return temp;
+                } else if name == "Bytes" {
+                    let temp = self.new_local(Ty::Bytes);
+                    self.push_stmt(Statement::Assign(
+                        Lvalue::Local(temp),
+                        Rvalue::BuiltinCall("pace_bytes_new".to_string(), vec![]),
+                    ));
+                    return temp;
                 }
 
                 if let Some(mangled) = self
@@ -205,6 +212,24 @@ impl<'a> MirBuilder<'a> {
                 self.push_stmt(Statement::Assign(
                     Lvalue::Local(temp),
                     Rvalue::BuiltinCall("pace_ptr_null".to_string(), vec![]),
+                ));
+                return temp;
+            } else if let Expr::MemberAccess { object, member, .. } = callee
+                && matches!(member.as_str(), "ofSize" | "fromString" | "fromList")
+                && let Expr::Ident(_, obj_name, _, _) = &**object
+                && obj_name == "Bytes"
+            {
+                let arg_local = self.build_expr(&args[0].expr);
+                let fn_name = match member.as_str() {
+                    "ofSize" => "pace_bytes_with_len",
+                    "fromString" => "pace_bytes_from_string",
+                    "fromList" => "pace_bytes_from_list",
+                    _ => unreachable!(),
+                };
+                let temp = self.new_local(Ty::Bytes);
+                self.push_stmt(Statement::Assign(
+                    Lvalue::Local(temp),
+                    Rvalue::BuiltinCall(fn_name.to_string(), vec![arg_local]),
                 ));
                 return temp;
             } else if let Expr::MemberAccess { object, member, .. } = callee
@@ -391,6 +416,7 @@ impl<'a> MirBuilder<'a> {
                             Ty::List(_) => Some("pace_list_len"),
                             Ty::String => Some("pace_string_len"),
                             Ty::StringBuilder => Some("pace_sb_len"),
+                            Ty::Bytes => Some("pace_bytes_len"),
                             Ty::Map(_, _) => Some("pace_map_len"),
                             Ty::Set(_) => Some("pace_set_len"),
                             _ => None,
@@ -480,6 +506,32 @@ impl<'a> MirBuilder<'a> {
                             "appendBool" => ("pace_sb_append_bool", Ty::Void),
                             "toString" => ("pace_sb_to_string", Ty::String),
                             "clear" => ("pace_sb_clear", Ty::Void),
+                            _ => ("", Ty::Void),
+                        };
+                        if !fn_name.is_empty() {
+                            let mut call_args = vec![obj_local];
+                            for arg in args {
+                                call_args.push(self.build_expr(&arg.expr));
+                            }
+                            let temp = self.new_local(ret_ty);
+                            self.push_stmt(Statement::Assign(
+                                Lvalue::Local(temp),
+                                Rvalue::BuiltinCall(fn_name.to_string(), call_args),
+                            ));
+                            return temp;
+                        }
+                    } else if let Ty::Bytes = &obj_ty {
+                        let (fn_name, ret_ty) = match member.as_str() {
+                            "len" => ("pace_bytes_len", Ty::Int),
+                            "get" => ("pace_bytes_get", Ty::Int),
+                            "set" => ("pace_bytes_set", Ty::Void),
+                            "push" => ("pace_bytes_push", Ty::Void),
+                            "append" => ("pace_bytes_append", Ty::Void),
+                            "concat" => ("pace_bytes_concat", Ty::Bytes),
+                            "slice" => ("pace_bytes_slice", Ty::Bytes),
+                            "toString" => ("pace_bytes_to_string", Ty::String),
+                            "toList" => ("pace_bytes_to_list", Ty::List(Box::new(Ty::Int))),
+                            "clear" => ("pace_bytes_clear", Ty::Void),
                             _ => ("", Ty::Void),
                         };
                         if !fn_name.is_empty() {

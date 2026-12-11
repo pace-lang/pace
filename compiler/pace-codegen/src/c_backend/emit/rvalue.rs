@@ -119,6 +119,12 @@ impl CGenerator {
                     } else if is_string && matches!(op, BinaryOp::NotEq) {
                         let _ = write!(&mut self.output, "!pace_string_equals(_{}, _{})", lhs.0, rhs.0);
                     } else if matches!(op, BinaryOp::EqEq | BinaryOp::NotEq)
+                        && matches!(&locals[lhs.0 as usize], Ty::Bytes)
+                        && matches!(&locals[rhs.0 as usize], Ty::Bytes)
+                    {
+                        let neg = if matches!(op, BinaryOp::NotEq) { "!" } else { "" };
+                        let _ = write!(&mut self.output, "{}pace_bytes_eq(_{}, _{})", neg, lhs.0, rhs.0);
+                    } else if matches!(op, BinaryOp::EqEq | BinaryOp::NotEq)
                         && matches!(&locals[lhs.0 as usize], Ty::Struct(_) | Ty::Enum(_))
                     {
                         let neg = if matches!(op, BinaryOp::NotEq) { "!" } else { "" };
@@ -571,7 +577,7 @@ impl CGenerator {
                 }
             }
             Rvalue::ListNew(elem_ty, cap_local) => {
-                let is_ref = matches!(elem_ty, Ty::Class(_) | Ty::String | Ty::List(_) | Ty::Map(_, _) | Ty::Set(_) | Ty::StringBuilder | Ty::Any | Ty::Closure(_, _))
+                let is_ref = matches!(elem_ty, Ty::Class(_) | Ty::String | Ty::List(_) | Ty::Map(_, _) | Ty::Set(_) | Ty::StringBuilder | Ty::Bytes | Ty::Any | Ty::Closure(_, _))
                     || Self::is_freshly_boxed_in_collection(elem_ty)
                     || matches!(elem_ty, Ty::Optional(inner) if Self::is_boxed_collection_ty(inner));
                 let dtor = if is_ref { "(void (*)(void*))pace_release" } else { "NULL" };
@@ -596,7 +602,7 @@ impl CGenerator {
                     Ty::Float => "2",
                     _ => "0",
                 };
-                let is_ref = matches!(v_ty, Ty::Class(_) | Ty::String | Ty::List(_) | Ty::Map(_, _) | Ty::Set(_) | Ty::StringBuilder | Ty::Any | Ty::Closure(_, _))
+                let is_ref = matches!(v_ty, Ty::Class(_) | Ty::String | Ty::List(_) | Ty::Map(_, _) | Ty::Set(_) | Ty::StringBuilder | Ty::Bytes | Ty::Any | Ty::Closure(_, _))
                     || Self::is_freshly_boxed_in_collection(v_ty)
                     || matches!(v_ty, Ty::Optional(inner) if Self::is_boxed_collection_ty(inner));
                 let dtor = if is_ref { "(void (*)(void*))pace_release" } else { "NULL" };
@@ -608,7 +614,7 @@ impl CGenerator {
                     Ty::Float => "2",
                     _ => "0",
                 };
-                let is_ref = matches!(v_ty, Ty::Class(_) | Ty::String | Ty::List(_) | Ty::Map(_, _) | Ty::Set(_) | Ty::StringBuilder | Ty::Any | Ty::Closure(_, _))
+                let is_ref = matches!(v_ty, Ty::Class(_) | Ty::String | Ty::List(_) | Ty::Map(_, _) | Ty::Set(_) | Ty::StringBuilder | Ty::Bytes | Ty::Any | Ty::Closure(_, _))
                     || Self::is_freshly_boxed_in_collection(v_ty)
                     || matches!(v_ty, Ty::Optional(inner) if Self::is_boxed_collection_ty(inner));
                 let dtor = if is_ref { "(void (*)(void*))pace_release" } else { "NULL" };
@@ -895,6 +901,7 @@ impl CGenerator {
             Ty::Map(_, _) => ("PACE_ANY_MAP", Self::any_collection_type_id(ty)),
             Ty::Set(_) => ("PACE_ANY_SET", Self::any_collection_type_id(ty)),
             Ty::StringBuilder => ("PACE_ANY_STRING_BUILDER", 0),
+            Ty::Bytes => ("PACE_ANY_BYTES", 0),
             Ty::Closure(_, _) | Ty::Function(_, _) => ("PACE_ANY_CLOSURE", 0),
             Ty::Class(id) => ("PACE_ANY_CLASS", id.0),
             Ty::Struct(id) => ("PACE_ANY_STRUCT", id.0),
@@ -924,6 +931,7 @@ impl CGenerator {
                 Ty::Bool => mix(h, 5),
                 Ty::String => mix(h, 6),
                 Ty::StringBuilder => mix(h, 7),
+                Ty::Bytes => mix(h, 16),
                 Ty::Ptr => mix(h, 8),
                 Ty::Any => mix(h, 9),
                 Ty::List(inner) => {
@@ -1129,6 +1137,14 @@ impl CGenerator {
                 let _ = writeln!(
                     &mut self.output,
                     "        {{ struct PaceStringBuilder* {} = {}; if ({}) {{ struct PaceString* {}_s = pace_sb_to_string({}); pace_sb_append({}, {}_s); pace_release({}_s); }} else pace_sb_append_cstr_len({}, \"null\", 4); }}",
+                    tmp, expr, tmp, tmp, tmp, sb, tmp, tmp, sb
+                );
+            }
+            Ty::Bytes => {
+                let tmp = format!("__fmt_bytes_{}", id);
+                let _ = writeln!(
+                    &mut self.output,
+                    "        {{ struct PaceBytes* {} = {}; if ({}) {{ struct PaceString* {}_s = pace_bytes_to_string({}); pace_sb_append({}, {}_s); pace_release({}_s); }} else pace_sb_append_cstr_len({}, \"null\", 4); }}",
                     tmp, expr, tmp, tmp, tmp, sb, tmp, tmp, sb
                 );
             }

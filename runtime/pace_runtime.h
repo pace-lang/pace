@@ -280,6 +280,26 @@ struct PaceString* pace_sb_to_string(PaceStringBuilder* sb);
 int64_t pace_sb_len(PaceStringBuilder* sb);
 void pace_sb_clear(PaceStringBuilder* sb);
 
+struct PaceBytes;
+typedef struct PaceBytes PaceBytes;
+PaceBytes* pace_bytes_new(void);
+PaceBytes* pace_bytes_with_len(int64_t len);
+PaceBytes* pace_bytes_from_raw(const uint8_t* data, size_t len);
+PaceBytes* pace_bytes_from_string(struct PaceString* s);
+PaceBytes* pace_bytes_from_list(PaceList* list);
+struct PaceString* pace_bytes_to_string(PaceBytes* b);
+PaceList* pace_bytes_to_list(PaceBytes* b);
+int64_t pace_bytes_len(PaceBytes* b);
+const uint8_t* pace_bytes_data(PaceBytes* b);
+int64_t pace_bytes_get(PaceBytes* b, int64_t index);
+void pace_bytes_set(PaceBytes* b, int64_t index, int64_t value);
+void pace_bytes_push(PaceBytes* b, int64_t value);
+void pace_bytes_append(PaceBytes* b, PaceBytes* other);
+PaceBytes* pace_bytes_slice(PaceBytes* b, int64_t start, int64_t end);
+PaceBytes* pace_bytes_concat(PaceBytes* a, PaceBytes* b);
+void pace_bytes_clear(PaceBytes* b);
+int64_t pace_bytes_eq(PaceBytes* a, PaceBytes* b);
+
 // Stdlib Runtime API
 void pace_set_args(int argc, char** argv);
 PaceList* pace_process_args(void);
@@ -296,13 +316,13 @@ PaceResult pace_file_copy(struct PaceString* src, struct PaceString* dst);
 PaceResult pace_file_move(struct PaceString* src, struct PaceString* dst);
 PaceResult pace_file_size(struct PaceString* path);
 PaceResult pace_file_read_bytes(struct PaceString* path);
-PaceResult pace_file_write_bytes(struct PaceString* path, PaceList* bytes);
+PaceResult pace_file_write_bytes(struct PaceString* path, PaceBytes* bytes);
 PaceResult pace_fh_open(struct PaceString* path, struct PaceString* mode);
 int pace_fh_eof(int64_t handle);
 PaceResult pace_fh_read_line(int64_t handle);
 PaceResult pace_fh_read_bytes(int64_t handle, int64_t max_bytes);
 PaceResult pace_fh_write_text(int64_t handle, struct PaceString* text);
-PaceResult pace_fh_write_bytes(int64_t handle, PaceList* bytes);
+PaceResult pace_fh_write_bytes(int64_t handle, PaceBytes* bytes);
 PaceResult pace_fh_flush(int64_t handle);
 void pace_fh_close(int64_t handle);
 int pace_dir_exists(struct PaceString* path);
@@ -364,7 +384,7 @@ PaceResult pace_net_tcp_listen(struct PaceString* host, int64_t port, int64_t ba
 PaceResult pace_net_tcp_accept(int64_t listener_fd, int64_t timeout_ms);
 PaceResult pace_net_local_port(int64_t fd);
 PaceResult pace_net_send(int64_t fd, struct PaceString* data);
-PaceResult pace_net_send_bytes(int64_t fd, PaceList* bytes);
+PaceResult pace_net_send_bytes(int64_t fd, PaceBytes* bytes);
 PaceResult pace_net_recv(int64_t fd, int64_t max_bytes, int64_t timeout_ms);
 PaceResult pace_net_recv_bytes(int64_t fd, int64_t max_bytes, int64_t timeout_ms);
 void pace_net_close(int64_t fd);
@@ -400,7 +420,8 @@ typedef enum PaceAnyTag {
     PACE_ANY_STRUCT = 11,
     PACE_ANY_ENUM = 12,
     PACE_ANY_ACTOR = 13,
-    PACE_ANY_PTR = 14
+    PACE_ANY_PTR = 14,
+    PACE_ANY_BYTES = 15
 } PaceAnyTag;
 
 typedef struct PaceAny {

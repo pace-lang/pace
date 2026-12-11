@@ -12,11 +12,13 @@ pub enum BuiltinTy {
     OptString,
     ListInt,
     ListString,
+    Bytes,
     MapStringString,
     ResVoidString,
     ResIntString,
     ResStringString,
     ResAnyString,
+    ResBytesString,
     ResListIntString,
     ResListStringString,
     ResListAnyString,
@@ -37,11 +39,13 @@ impl BuiltinTy {
             BuiltinTy::OptString => Ty::Optional(Box::new(Ty::String)),
             BuiltinTy::ListInt => Ty::List(Box::new(Ty::Int)),
             BuiltinTy::ListString => Ty::List(Box::new(Ty::String)),
+            BuiltinTy::Bytes => Ty::Bytes,
             BuiltinTy::MapStringString => Ty::Map(Box::new(Ty::String), Box::new(Ty::String)),
             BuiltinTy::ResVoidString => Ty::Result(Box::new(Ty::Void), Box::new(Ty::String)),
             BuiltinTy::ResIntString => Ty::Result(Box::new(Ty::Int), Box::new(Ty::String)),
             BuiltinTy::ResStringString => Ty::Result(Box::new(Ty::String), Box::new(Ty::String)),
             BuiltinTy::ResAnyString => Ty::Result(Box::new(Ty::Any), Box::new(Ty::String)),
+            BuiltinTy::ResBytesString => Ty::Result(Box::new(Ty::Bytes), Box::new(Ty::String)),
             BuiltinTy::ResListIntString => {
                 Ty::Result(Box::new(Ty::List(Box::new(Ty::Int))), Box::new(Ty::String))
             }
@@ -70,7 +74,7 @@ pub fn lookup_pace_builtin(name: &str) -> Option<(&'static [BuiltinTy], BuiltinT
     const P_INT_INT_INT: &[BuiltinTy] = &[Int, Int, Int];
     const P_INT_STR: &[BuiltinTy] = &[Int, String];
     const P_INT_STR_STR: &[BuiltinTy] = &[Int, String, String];
-    const P_INT_LIST_INT: &[BuiltinTy] = &[Int, ListInt];
+    const P_INT_BYTES: &[BuiltinTy] = &[Int, Bytes];
     const P_INT_STR_STR_INT: &[BuiltinTy] = &[Int, String, String, Int];
     const P_FLOAT: &[BuiltinTy] = &[Float];
     const P_FLOAT_FLOAT: &[BuiltinTy] = &[Float, Float];
@@ -78,7 +82,7 @@ pub fn lookup_pace_builtin(name: &str) -> Option<(&'static [BuiltinTy], BuiltinT
     const P_STR_STR: &[BuiltinTy] = &[String, String];
     const P_STR_INT: &[BuiltinTy] = &[String, Int];
     const P_STR_INT_INT: &[BuiltinTy] = &[String, Int, Int];
-    const P_STR_LIST_INT: &[BuiltinTy] = &[String, ListInt];
+    const P_STR_BYTES: &[BuiltinTy] = &[String, Bytes];
     const P_LIST_STR: &[BuiltinTy] = &[ListString];
     const P_7INT: &[BuiltinTy] = &[Int, Int, Int, Int, Int, Int, Int];
     const P_CLOSURE_VOID: &[BuiltinTy] = &[ClosureVoid];
@@ -123,9 +127,9 @@ pub fn lookup_pace_builtin(name: &str) -> Option<(&'static [BuiltinTy], BuiltinT
         // Filesystem
         "pace_file_exists" | "pace_dir_exists" => Some((P_STR, Bool)),
         "pace_file_read_text" => Some((P_STR, ResStringString)),
-        "pace_file_read_bytes" => Some((P_STR, ResListIntString)),
+        "pace_file_read_bytes" => Some((P_STR, ResBytesString)),
         "pace_file_write_text" | "pace_file_append_text" => Some((P_STR_STR, ResVoidString)),
-        "pace_file_write_bytes" => Some((P_STR_LIST_INT, ResVoidString)),
+        "pace_file_write_bytes" => Some((P_STR_BYTES, ResVoidString)),
         "pace_file_remove" | "pace_dir_make" | "pace_dir_make_all" | "pace_dir_remove" => {
             Some((P_STR, ResVoidString))
         }
@@ -135,9 +139,9 @@ pub fn lookup_pace_builtin(name: &str) -> Option<(&'static [BuiltinTy], BuiltinT
         "pace_fh_open" => Some((P_STR_STR, ResIntString)),
         "pace_fh_eof" => Some((P_INT, Bool)),
         "pace_fh_read_line" => Some((P_INT, ResStringString)),
-        "pace_fh_read_bytes" => Some((P_INT_INT, ResListIntString)),
+        "pace_fh_read_bytes" => Some((P_INT_INT, ResBytesString)),
         "pace_fh_write_text" => Some((P_INT_STR, ResVoidString)),
-        "pace_fh_write_bytes" => Some((P_INT_LIST_INT, ResVoidString)),
+        "pace_fh_write_bytes" => Some((P_INT_BYTES, ResVoidString)),
         "pace_fh_flush" => Some((P_INT, ResVoidString)),
         "pace_fh_close" => Some((P_INT, Void)),
 
@@ -165,9 +169,9 @@ pub fn lookup_pace_builtin(name: &str) -> Option<(&'static [BuiltinTy], BuiltinT
         "pace_net_local_port" => Some((P_INT, ResIntString)),
         "pace_net_peer_addr" => Some((P_INT, ResStringString)),
         "pace_net_send" | "pace_tls_send" => Some((P_INT_STR, ResIntString)),
-        "pace_net_send_bytes" => Some((P_INT_LIST_INT, ResIntString)),
+        "pace_net_send_bytes" => Some((P_INT_BYTES, ResIntString)),
         "pace_net_recv" | "pace_tls_recv" => Some((P_INT_INT_INT, ResStringString)),
-        "pace_net_recv_bytes" => Some((P_INT_INT_INT, ResListIntString)),
+        "pace_net_recv_bytes" => Some((P_INT_INT_INT, ResBytesString)),
         "pace_net_tcp_set_nodelay" | "pace_net_tcp_shutdown" | "pace_net_udp_set_broadcast" => {
             Some((P_INT_INT, ResVoidString))
         }

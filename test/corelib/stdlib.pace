@@ -213,9 +213,9 @@ fn main() {
             assertEq<string>(lines[0], "one")
             assertEq<string>(lines[2], "three")
             let binFile = Path.join(nested, "data.bin")
-            assertOk<Unit, string>(File.writeBytes(binFile, [0, 65, 66, 255]))
+            assertOk<Unit, string>(File.writeBytes(binFile, Bytes.fromList([0, 65, 66, 255])))
             let bytesRes = File.readBytes(binFile)
-            assertOk<List<int>, string>(bytesRes)
+            assertOk<Bytes, string>(bytesRes)
             let bs = bytesRes catch err {
                 fail(err)
                 return

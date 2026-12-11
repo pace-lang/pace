@@ -779,6 +779,33 @@ fn collect_type_completions(
                 });
             }
         }
+        Ty::Bytes => {
+            for (label, detail, is_prop) in [
+                ("len", "int", true),
+                ("isEmpty", "bool", true),
+                ("isNotEmpty", "bool", true),
+                ("get", "(int) -> int", false),
+                ("set", "(int, int) -> Unit", false),
+                ("push", "(int) -> Unit", false),
+                ("append", "(Bytes) -> Unit", false),
+                ("concat", "(Bytes) -> Bytes", false),
+                ("slice", "(int, int) -> Bytes", false),
+                ("toString", "() -> string", false),
+                ("toList", "() -> List<int>", false),
+                ("clear", "() -> Unit", false),
+            ] {
+                items.push(CompletionItem {
+                    label: label.to_string(),
+                    kind: Some(if is_prop {
+                        CompletionItemKind::PROPERTY
+                    } else {
+                        CompletionItemKind::METHOD
+                    }),
+                    detail: Some(detail.to_string()),
+                    ..Default::default()
+                });
+            }
+        }
         Ty::StringBuilder => {
             for (label, detail, is_prop) in [
                 ("len", "() -> int", false),

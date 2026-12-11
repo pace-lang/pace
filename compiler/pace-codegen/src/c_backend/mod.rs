@@ -1022,6 +1022,7 @@ impl CGenerator {
     pub(super) fn emit_value_eq_expr(&self, ty: &Ty, lhs: &str, rhs: &str) -> String {
         match ty {
             Ty::String => format!("pace_string_equals({}, {})", lhs, rhs),
+            Ty::Bytes => format!("pace_bytes_eq({}, {})", lhs, rhs),
             Ty::Struct(id) => format!("pace_eq_struct_{}({}, {})", id.0, lhs, rhs),
             Ty::Enum(id) => format!("pace_eq_enum_{}({}, {})", id.0, lhs, rhs),
             Ty::Optional(inner) if Self::is_primitive_opt(ty).is_some() => {
@@ -1033,6 +1034,9 @@ impl CGenerator {
             }
             Ty::Optional(inner) if matches!(inner.as_ref(), Ty::String) => {
                 format!("pace_string_equals({}, {})", lhs, rhs)
+            }
+            Ty::Optional(inner) if matches!(inner.as_ref(), Ty::Bytes) => {
+                format!("pace_bytes_eq({}, {})", lhs, rhs)
             }
             Ty::Optional(inner) if Self::is_boxed_collection_ty(inner) => {
                 let deref_eq = self.emit_value_eq_expr(

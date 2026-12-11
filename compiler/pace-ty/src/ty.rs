@@ -17,6 +17,7 @@ pub enum Ty {
     Map(Box<Ty>, Box<Ty>),
     Set(Box<Ty>),
     StringBuilder,
+    Bytes,
     Ptr,
     Any,
     Void,

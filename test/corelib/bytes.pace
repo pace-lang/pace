@@ -1,0 +1,131 @@
+import std.io
+import std.net
+import std.os
+
+fn testConstructorsAndOps() {
+    var b = Bytes()
+    assert(b.isEmpty)
+    assert(!b.isNotEmpty)
+    assert(b.len == 0)
+    b.push(72)
+    b.push(105)
+    b.push(33)
+    assert(!b.isEmpty)
+    assert(b.isNotEmpty)
+    assert(b.len == 3)
+    assert(b[0] == 72)
+    assert(b.get(1) == 105)
+    assert(b.toString() == "Hi!")
+    b[2] = 63
+    assert(b.toString() == "Hi?")
+    let sized = Bytes.ofSize(4)
+    assert(sized.len == 4)
+    assert(sized[0] == 0)
+    assert(sized[3] == 0)
+    sized.set(1, 255)
+    assert(sized.get(1) == 255)
+    b.clear()
+    assert(b.len == 0)
+    assert(b.isEmpty)
+}
+
+fn testConversionsAndSlices() {
+    let a = Bytes.fromString("hello")
+    let b = Bytes.fromList([104, 101, 108, 108, 111])
+    assert(a == b)
+    assert(!(a != b))
+    let xs = a.toList()
+    assert(xs.len == 5)
+    assert(xs[0] == 104)
+    assert(xs[4] == 111)
+    let sub = a.slice(1, 4)
+    assert(sub.toString() == "ell")
+    let c = a.concat(Bytes.fromString(" world"))
+    assert(c.toString() == "hello world")
+    assert(a.toString() == "hello")
+    let d = Bytes.fromString("ab")
+    d.append(Bytes.fromString("cd"))
+    assert(d.toString() == "abcd")
+    d.append(d)
+    assert(d.toString() == "abcdabcd")
+    let boxA: Any = Bytes.fromString("xyz")
+    let boxB: Any = Bytes.fromList([120, 121, 122])
+    assert(boxA == boxB)
+}
+
+fn testFileHandleBytes() {
+    let p = Path.join(OS.tempDir(), "pace_bytes_fh_test.bin")
+    let wf = FileHandle.open(p, "wb") catch err {
+        assert(false, err)
+        return
+    }
+    let wres = wf.writeBytes(Bytes.fromList([0, 1, 127, 255]))
+    assert(wres.isOk())
+    wf.close()
+    let rf = FileHandle.open(p, "rb") catch err {
+        assert(false, err)
+        return
+    }
+    let got = rf.readBytes(16) catch err {
+        assert(false, err)
+        rf.close()
+        return
+    }
+    rf.close()
+    assert(got.len == 4)
+    assert(got[0] == 0)
+    assert(got[1] == 1)
+    assert(got[2] == 127)
+    assert(got[3] == 255)
+    let _ = File.remove(p)
+}
+
+fn testTcpBytes() {
+    let listener = TcpListener.bind("127.0.0.1", 0) catch err {
+        assert(false, err)
+        return
+    }
+    let port = listener.localPort() catch err {
+        assert(false, err)
+        listener.close()
+        return
+    }
+    let client = TcpStream.connect("127.0.0.1", port, 3000) catch err {
+        assert(false, err)
+        listener.close()
+        return
+    }
+    let server = listener.acceptTimeout(3000) catch err {
+        assert(false, err)
+        client.close()
+        listener.close()
+        return
+    }
+    let payload = Bytes.fromList([10, 0, 255, 65, 66])
+    let sent = client.sendBytes(payload) catch err {
+        assert(false, err)
+        server.close()
+        client.close()
+        listener.close()
+        return
+    }
+    assert(sent == 5)
+    let received = server.recvBytes(16, 3000) catch err {
+        assert(false, err)
+        server.close()
+        client.close()
+        listener.close()
+        return
+    }
+    assert(received == payload)
+    server.close()
+    client.close()
+    listener.close()
+}
+
+fn main() {
+    testConstructorsAndOps()
+    testConversionsAndSlices()
+    testFileHandleBytes()
+    testTcpBytes()
+}

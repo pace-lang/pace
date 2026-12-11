@@ -14,7 +14,7 @@ impl TypeChecker {
     ) -> Result<Ty, String> {
         let prev_exp = self.current_expected_ty.take();
         let index_ty = match &target_ty {
-            Ty::List(_) => {
+            Ty::List(_) | Ty::Bytes => {
                 self.current_expected_ty = Some(Ty::Int);
                 let ty = self.check_expr(index)?;
                 self.current_expected_ty = prev_exp;
@@ -45,6 +45,19 @@ impl TypeChecker {
                     );
                 }
                 Ok(*elem)
+            }
+            Ty::Bytes => {
+                if index_ty != Ty::Int {
+                    self.reporter.report(
+                        Diagnostic::error(format!(
+                            "Bytes index must be int, got {}",
+                            self.display_ty(&index_ty)
+                        ))
+                        .with_span(index.span())
+                        .with_code(ErrorCode::TypeMismatch),
+                    );
+                }
+                Ok(Ty::Int)
             }
             Ty::Map(k, v) => {
                 if index_ty != *k {
@@ -598,6 +611,20 @@ impl TypeChecker {
                 "toString" => Ok(Ty::Function(vec![], Box::new(Ty::String))),
                 "clear" => Ok(Ty::Function(vec![], Box::new(Ty::Void))),
                 _ => Err(format!("StringBuilder has no member '{}'", member)),
+            },
+            Ty::Bytes => match member.as_str() {
+                "len" => Ok(Ty::Int),
+                "isEmpty" | "isNotEmpty" => Ok(Ty::Bool),
+                "get" => Ok(Ty::Function(vec![Ty::Int], Box::new(Ty::Int))),
+                "set" => Ok(Ty::Function(vec![Ty::Int, Ty::Int], Box::new(Ty::Void))),
+                "push" => Ok(Ty::Function(vec![Ty::Int], Box::new(Ty::Void))),
+                "append" => Ok(Ty::Function(vec![Ty::Bytes], Box::new(Ty::Void))),
+                "concat" => Ok(Ty::Function(vec![Ty::Bytes], Box::new(Ty::Bytes))),
+                "slice" => Ok(Ty::Function(vec![Ty::Int, Ty::Int], Box::new(Ty::Bytes))),
+                "toString" => Ok(Ty::Function(vec![], Box::new(Ty::String))),
+                "toList" => Ok(Ty::Function(vec![], Box::new(Ty::List(Box::new(Ty::Int))))),
+                "clear" => Ok(Ty::Function(vec![], Box::new(Ty::Void))),
+                _ => Err(format!("Bytes has no member '{}'", member)),
             },
             Ty::Ptr => match member.as_str() {
                 "isNull" => Ok(Ty::Function(vec![], Box::new(Ty::Bool))),

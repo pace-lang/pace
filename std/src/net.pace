@@ -48,7 +48,7 @@ class TcpStream {
         return ok()
     }
 
-    fn sendBytes(bytes: List<int>) -> Result<int, string> {
+    fn sendBytes(bytes: Bytes) -> Result<int, string> {
         if self.closed {
             return error("TcpStream is closed")
         }
@@ -66,7 +66,7 @@ class TcpStream {
         return pace_net_recv(self.fd, maxBytes, timeoutMs)
     }
 
-    fn recvBytes(maxBytes: int, timeoutMs: int = 10000) -> Result<List<int>, string> {
+    fn recvBytes(maxBytes: int, timeoutMs: int = 10000) -> Result<Bytes, string> {
         if self.closed {
             return error("TcpStream is closed")
         }

@@ -114,7 +114,7 @@ impl TypeChecker {
                 };
                 if matches!(
                     target_ty,
-                    Ty::List(_) | Ty::Map(_, _) | Ty::Set(_) | Ty::String | Ty::StringBuilder
+                    Ty::List(_) | Ty::Map(_, _) | Ty::Set(_) | Ty::String | Ty::StringBuilder | Ty::Bytes
                 ) {
                     let base = if member == "len" { Ty::Int } else { Ty::Bool };
                     return Ok(if matches!(&obj_ty, Ty::Optional(_)) && is_opt {
@@ -136,6 +136,35 @@ impl TypeChecker {
                 }
                 self.local_types.insert(*obj_id, Ty::Ptr);
                 return Ok(Ty::Ptr);
+            } else if let Expr::MemberAccess { object, member, .. } = callee
+                && matches!(member.as_str(), "ofSize" | "fromString" | "fromList")
+                && let Expr::Ident(obj_id, obj_name, _, _) = object.as_ref()
+                && obj_name == "Bytes"
+            {
+                if args.len() != 1 {
+                    return Err(format!(
+                        "Bytes.{}() expects 1 argument, got {}",
+                        member,
+                        args.len()
+                    ));
+                }
+                let expected = match member.as_str() {
+                    "ofSize" => Ty::Int,
+                    "fromString" => Ty::String,
+                    "fromList" => Ty::List(Box::new(Ty::Int)),
+                    _ => unreachable!(),
+                };
+                let arg_ty = self.check_expr(&args[0].expr)?;
+                if arg_ty != expected {
+                    return Err(format!(
+                        "Bytes.{}() expects '{}', found '{}'",
+                        member,
+                        self.display_ty(&expected),
+                        self.display_ty(&arg_ty)
+                    ));
+                }
+                self.local_types.insert(*obj_id, Ty::Bytes);
+                return Ok(Ty::Bytes);
             } else if let Expr::MemberAccess { object, member, .. } = callee
                 && member == "withCapacity"
                 && let Expr::Ident(obj_id, obj_name, generic_args, _) = object.as_ref()
@@ -975,7 +1004,7 @@ impl TypeChecker {
             if let Ty::Function(_, ret_ty) | Ty::Closure(_, ret_ty) = callee_ty {
                 return Ok(*ret_ty);
             }
-            if let Ty::List(_) | Ty::Map(_, _) | Ty::Set(_) | Ty::StringBuilder = callee_ty {
+            if let Ty::List(_) | Ty::Map(_, _) | Ty::Set(_) | Ty::StringBuilder | Ty::Bytes = callee_ty {
                 if !args.is_empty() {
                     return Err(format!(
                         "{}() takes 0 arguments, found {}",
@@ -1478,6 +1507,7 @@ fn ty_to_ast_type(
         Ty::Void => Some(named("Unit")),
         Ty::Never => Some(named("Never")),
         Ty::StringBuilder => Some(named("StringBuilder")),
+        Ty::Bytes => Some(named("Bytes")),
         Ty::Ptr => Some(named("Ptr")),
         Ty::Any => Some(named("Any")),
         Ty::Optional(inner) => Some(pace_ast::Type::Optional(

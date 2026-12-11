@@ -397,10 +397,6 @@ class HttpServerResponse {
         let bytes = File.readBytes(path) catch _ {
             return HttpServerResponse.notFound("Not Found")
         }
-        var sb = StringBuilder()
-        for b in bytes {
-            sb.appendByte(b)
-        }
         let mime = if contentType.isEmpty {
             _guessMimeType(path)
         } else {
@@ -408,7 +404,7 @@ class HttpServerResponse {
         }
         var h: Map<string, string> = {}
         h["Content-Type"] = mime
-        return HttpServerResponse(200, h, sb.toString())
+        return HttpServerResponse(200, h, bytes.toString())
     }
 
     fn withHeader(k: string, v: string) -> HttpServerResponse {

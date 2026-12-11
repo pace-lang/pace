@@ -311,6 +311,11 @@ impl TypeChecker {
                     self.env_insert(*id, inst_ty.clone());
                     self.local_types.insert(*id, inst_ty.clone());
                     Ok(inst_ty)
+                } else if name == "Bytes" {
+                    let inst_ty = Ty::Bytes;
+                    self.env_insert(*id, inst_ty.clone());
+                    self.local_types.insert(*id, inst_ty.clone());
+                    Ok(inst_ty)
                 } else {
                     let err_msg = format!("Cannot find value '{}' in this scope", name);
                     self.reporter.report(

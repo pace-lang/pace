@@ -95,6 +95,7 @@ impl<'a> MirBuilder<'a> {
                         | Ty::Map(_, _)
                         | Ty::Set(_)
                         | Ty::StringBuilder
+                        | Ty::Bytes
                         | Ty::Closure(_, _) => "ptr",
                         _ => "int",
                     };

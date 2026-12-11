@@ -1,0 +1,262 @@
+import std.http show Cookie, HttpRequest, HttpServerResponse
+import std.json as json
+import std.json show JsonValue
+import std.url as url
+import std.url show Url
+
+class Rng {
+    var state: int
+
+    fn init(seed: int) {
+        self.state = seed
+    }
+
+    fn nextInt() -> int {
+        // Linear congruential generator (63-bit positive)
+        self.state = self.state * 1103515245 + 12345 & 2147483647
+        return self.state
+    }
+
+    fn range(maxExcl: int) -> int {
+        if maxExcl <= 1 {
+            return 0
+        }
+        return self.nextInt() % maxExcl
+    }
+
+    fn nextBool() -> bool {
+        return self.nextInt() % 2 == 0
+    }
+
+    fn nextString(maxLen: int) -> string {
+        let alphabet = "abcXYZ012_- .,:;/\\\"'[]{}()\n\t"
+        let n = self.range(maxLen + 1)
+        var sb = StringBuilder()
+        var i = 0
+        while i < n {
+            let idx = self.range(alphabet.byteLen)
+            sb.append(alphabet.slice(idx, idx + 1))
+            i = i + 1
+        }
+        return sb.toString()
+    }
+
+    fn nextAsciiIdent(maxLen: int) -> string {
+        let alphabet = "abcdefghijklmnopqrstuvwxyz0123456789_"
+        let n = 1 + self.range(maxLen)
+        var sb = StringBuilder()
+        var i = 0
+        while i < n {
+            let idx = self.range(alphabet.byteLen)
+            sb.append(alphabet.slice(idx, idx + 1))
+            i = i + 1
+        }
+        return sb.toString()
+    }
+}
+
+fn genJsonValue(rng: Rng, depth: int) -> JsonValue {
+    let kind = if depth >= 3 {
+        rng.range(5)
+    } else {
+        rng.range(7)
+    }
+    if kind == 0 {
+        return JsonValue.nullVal()
+    }
+    if kind == 1 {
+        return JsonValue.boolVal(rng.nextBool())
+    }
+    if kind == 2 {
+        return JsonValue.intVal(rng.range(200000) - 100000)
+    }
+    if kind == 3 {
+        let whole = rng.range(1000) - 500
+        let frac = rng.range(100)
+        return JsonValue.numberVal(whole.toFloat() + frac.toFloat() / 100.0)
+    }
+    if kind == 4 {
+        return JsonValue.stringVal(rng.nextString(16))
+    }
+    if kind == 5 {
+        let len = rng.range(5)
+        var arr: List<JsonValue> = []
+        var i = 0
+        while i < len {
+            arr.push(genJsonValue(rng, depth + 1))
+            i = i + 1
+        }
+        return JsonValue.arrayVal(arr)
+    }
+    let len = rng.range(5)
+    var obj: Map<string, JsonValue> = {}
+    var i = 0
+    while i < len {
+        let k = rng.nextAsciiIdent(8)
+        obj[k] = genJsonValue(rng, depth + 1)
+        i = i + 1
+    }
+    return JsonValue.objectVal(obj)
+}
+
+fn jsonEqual(a: JsonValue, b: JsonValue) -> bool {
+    if a.isNull() && b.isNull() {
+        return true
+    }
+    if a.isBool() && b.isBool() {
+        return (a.asBool() ?? false) == (b.asBool() ?? false)
+    }
+    if a.isNumber() && b.isNumber() {
+        let fa = a.asNumber() ?? 0.0
+        let fb = b.asNumber() ?? 0.0
+        let diff = if fa > fb {
+            fa - fb
+        } else {
+            fb - fa
+        }
+        return diff < 0.0001
+    }
+    if a.isString() && b.isString() {
+        return (a.asString() ?? "") == (b.asString() ?? "")
+    }
+    if a.isArray() && b.isArray() {
+        let emptyArr: List<JsonValue> = []
+        let la = a.asArray() ?? emptyArr
+        let lb = b.asArray() ?? emptyArr
+        if la.len != lb.len {
+            return false
+        }
+        var i = 0
+        while i < la.len {
+            if !jsonEqual(la[i], lb[i]) {
+                return false
+            }
+            i = i + 1
+        }
+        return true
+    }
+    if a.isObject() && b.isObject() {
+        let emptyObj: Map<string, JsonValue> = {}
+        let ma = a.asObject() ?? emptyObj
+        let mb = b.asObject() ?? emptyObj
+        if ma.len != mb.len {
+            return false
+        }
+        for k in ma.keys() {
+            let va = ma.get(k)
+            let vb = mb.get(k)
+            if va == null || vb == null {
+                return false
+            }
+            if !jsonEqual(va!, vb!) {
+                return false
+            }
+        }
+        return true
+    }
+    return false
+}
+
+fn main() {
+    test("std.json property-based round-trip", () => {
+        let rng = Rng(424242)
+        var i = 0
+        while i < 100 {
+            let original = genJsonValue(rng, 0)
+            let compact = json.encode(original)
+            let parsedCompact = json.parse(compact)
+            assertOk(parsedCompact)
+            assert(jsonEqual(original, parsedCompact!), "compact round-trip mismatch")
+            let pretty = json.encodePretty(original)
+            let parsedPretty = json.parse(pretty)
+            assertOk(parsedPretty)
+            assert(jsonEqual(original, parsedPretty!), "pretty round-trip mismatch")
+            i = i + 1
+        }
+    })
+    test("std.json fuzzing malformed and truncated inputs", () => {
+        let rng = Rng(13371337)
+        let seeds: List<string> = ["", "   ", "{", "}", "[", "]", "{\"a\":", "{\"a\":1,}", "[1,2,]", "\"unterminated", "\"bad\\escape\"", "\"bad\\u12\"", "\"bad\\uZZZZ\"", "01", "-", "1e", "1e+", "1.2.3", "truefalse", "nul", "{\"a\":1} trailing"]
+        for s in seeds {
+            let r = json.parse(s)
+            assertErr(r)
+        }
+        // Depth limit check
+        var deepSb = StringBuilder()
+        var d = 0
+        while d < 70 {
+            deepSb.append("[")
+            d = d + 1
+        }
+        d = 0
+        while d < 70 {
+            deepSb.append("]")
+            d = d + 1
+        }
+        assertErr(json.parse(deepSb.toString(), maxDepth: 32))
+        // 200 random fuzzed strings must never crash or hang
+        var i = 0
+        while i < 200 {
+            let fuzzed = rng.nextString(48)
+            let res = json.parse(fuzzed)
+            let dec = json.decode(fuzzed)
+            assert(res.isOk() || res.isError(), "parse returns Result")
+            assert(dec.isOk() || dec.isError(), "decode returns Result")
+            i = i + 1
+        }
+    })
+    test("std.http and std.url property-based and fuzzing tests", () => {
+        let rng = Rng(9876543)
+        // Query string round-trip property
+        var i = 0
+        while i < 60 {
+            var params: Map<string, string> = {}
+            let count = rng.range(5) + 1
+            var j = 0
+            while j < count {
+                let k = rng.nextAsciiIdent(6)
+                let v = "${rng.nextAsciiIdent(8)} ${rng.nextAsciiIdent(4)}"
+                params[k] = v
+                j = j + 1
+            }
+            let encoded = url.formatQuery(params)
+            let decoded = url.parseQuery(encoded)
+            for k in params.keys() {
+                assertEq(decoded.get(k) ?? "", params.get(k) ?? "")
+            }
+            i = i + 1
+        }
+        // Fuzz Url.parse, HttpRequest.form, cookies, multipart, and json
+        i = 0
+        while i < 120 {
+            let fuzz = rng.nextString(64)
+            let uRes = Url.parse(fuzz)
+            assert(uRes.isOk() || uRes.isError(), "Url.parse returns Result")
+            let hdrs: Map<string, string> = {"cookie": fuzz, "content-type": if i % 2 == 0 {
+                "multipart/form-data; boundary=fuzzB"
+            } else {
+                fuzz
+            }}
+            let req = HttpRequest("POST", "/fuzz", "/fuzz?${fuzz}", url.parseQuery(fuzz), {}, hdrs, fuzz)
+            let _ = req.form()
+            let _ = req.cookies()
+            let mp = req.multipart()
+            assert(mp.isOk() || mp.isError(), "multipart returns Result")
+            let jr = req.json()
+            assert(jr.isOk() || jr.isError(), "req.json returns Result")
+            i = i + 1
+        }
+        // Valid multipart boundary + malformed body fuzzing
+        let validMpReq = HttpRequest("POST", "/upload", "/upload", {}, {}, {"content-type": "multipart/form-data; boundary=abc123"}, "--abc123\r\nContent-Disposition: form-data; name=\"field\"\r\n\r\nhello\r\n--abc123--\r\n")
+        let parts = validMpReq.multipart()
+        assertOk(parts)
+        assertEq(parts!.len, 1)
+        assertEq(parts![0].name, "field")
+        assertEq(parts![0].body, "hello")
+        let noBoundaryReq = HttpRequest("POST", "/upload", "/upload", {}, {}, {}, "body")
+        assertErr(noBoundaryReq.multipart())
+        let resp = HttpServerResponse.text(200, "ok").withCookie(Cookie(name: "c", value: "v"))
+        assertEq(resp.status, 200)
+    })
+    finishTests()
+}

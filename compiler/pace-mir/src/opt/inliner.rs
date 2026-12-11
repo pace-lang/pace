@@ -193,6 +193,7 @@ impl MirInliner {
             | Ty::Map(_, _)
             | Ty::Set(_)
             | Ty::StringBuilder
+            | Ty::Bytes
             | Ty::Any
             | Ty::Future(_)
             | Ty::Ptr => true,

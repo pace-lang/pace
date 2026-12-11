@@ -17,6 +17,7 @@ pub(super) fn resolve_ast_type(
             "Float" | "float" => Some(Ty::Float),
             "String" | "string" => Some(Ty::String),
             "StringBuilder" => Some(Ty::StringBuilder),
+            "Bytes" => Some(Ty::Bytes),
             "Ptr" => Some(Ty::Ptr),
             "Bool" | "bool" => Some(Ty::Bool),
             "Unit" | "Void" | "void" => Some(Ty::Void),
@@ -236,6 +237,7 @@ impl<'a> MirBuilder<'a> {
             | Ty::Map(_, _)
             | Ty::Set(_)
             | Ty::StringBuilder
+            | Ty::Bytes
             | Ty::Any
             | Ty::Closure(_, _) => true,
             Ty::Optional(inner) => Self::is_rc_ty(inner),

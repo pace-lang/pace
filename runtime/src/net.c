@@ -319,20 +319,14 @@ PaceResult pace_net_send(int64_t fd, struct PaceString* data) {
     }
 }
 
-PaceResult pace_net_send_bytes(int64_t fd, PaceList* bytes) {
+PaceResult pace_net_send_bytes(int64_t fd, PaceBytes* bytes) {
     if (!bytes) {
         return (PaceResult){1, (void*)(intptr_t)0, NULL};
     }
-    int64_t len = pace_list_len(bytes);
-    if (len <= 0) {
+    int64_t len = pace_bytes_len(bytes);
+    const char* buf = (const char*)pace_bytes_data(bytes);
+    if (len <= 0 || !buf) {
         return (PaceResult){1, (void*)(intptr_t)0, NULL};
-    }
-    char* buf = (char*)mi_malloc((size_t)len);
-    if (!buf) {
-        return (PaceResult){0, NULL, pace_string_new("Out of memory")};
-    }
-    for (int64_t i = 0; i < len; i++) {
-        buf[i] = (char)(unsigned char)((intptr_t)pace_list_get(bytes, i) & 0xFF);
     }
     pace_sock_t sock = (pace_sock_t)fd;
     for (;;) {
@@ -342,17 +336,14 @@ PaceResult pace_net_send_bytes(int64_t fd, PaceList* bytes) {
         ssize_t n = send(sock, buf, (size_t)len, MSG_NOSIGNAL);
 #endif
         if (n >= 0) {
-            mi_free(buf);
             return (PaceResult){1, (void*)(intptr_t)n, NULL};
         }
         int err = pace_net_last_err();
         if (!pace_net_is_wouldblock(err)) {
-            mi_free(buf);
             return pace_net_err_str("Socket sendBytes failed", err);
         }
         int ready = pace_net_wait_ready(sock, 1, 10000);
         if (ready <= 0) {
-            mi_free(buf);
             return (PaceResult){0, NULL, pace_string_new("Socket sendBytes timed out")};
         }
     }
@@ -407,10 +398,7 @@ PaceResult pace_net_recv_bytes(int64_t fd, int64_t max_bytes, int64_t timeout_ms
         ssize_t n = recv(sock, (char*)buf, (size_t)max_bytes, 0);
 #endif
         if (n >= 0) {
-            PaceList* out = pace_list_new((size_t)(n > 4 ? n : 4), NULL);
-            for (int i = 0; i < n; i++) {
-                pace_list_push(out, (void*)(intptr_t)buf[i]);
-            }
+            PaceBytes* out = pace_bytes_from_raw(buf, (size_t)n);
             mi_free(buf);
             return (PaceResult){1, out, NULL};
         }

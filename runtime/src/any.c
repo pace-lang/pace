@@ -8,6 +8,7 @@ static int pace_any_tag_has_ptr(uint32_t tag) {
            tag == PACE_ANY_MAP ||
            tag == PACE_ANY_SET ||
            tag == PACE_ANY_STRING_BUILDER ||
+           tag == PACE_ANY_BYTES ||
            tag == PACE_ANY_CLOSURE ||
            tag == PACE_ANY_CLASS ||
            tag == PACE_ANY_STRUCT ||
@@ -157,6 +158,8 @@ long long pace_any_eq(PaceAny* a, PaceAny* b) {
             return a->data.f == b->data.f ? 1 : 0;
         case PACE_ANY_STRING:
             return pace_string_equals((struct PaceString*)a->data.ptr, (struct PaceString*)b->data.ptr);
+        case PACE_ANY_BYTES:
+            return pace_bytes_eq((PaceBytes*)a->data.ptr, (PaceBytes*)b->data.ptr);
         default:
             return a->data.ptr == b->data.ptr ? 1 : 0;
     }
