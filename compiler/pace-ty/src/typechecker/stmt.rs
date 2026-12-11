@@ -167,12 +167,11 @@ impl TypeChecker {
                 pace_hir::Stmt::ExprStmt(expr, span) => {
                     let ty = self.check_expr(expr)?;
                     if matches!(ty, Ty::Result(_, _)) {
+                        let msg = "Unused 'Result' value must be handled with '?', '!', '??', 'catch', 'match', or assigned to '_'";
                         self.reporter.report(
-                            Diagnostic::warning(
-                                "Unused 'Result' value must be handled with '?', '!', '??', 'catch', 'match', or assigned to '_'",
-                            )
-                            .with_span(*span),
+                            Diagnostic::error(msg).with_span(*span),
                         );
+                        return Err(msg.to_string());
                     }
                 }
                 pace_hir::Stmt::Return(expr, span) => {

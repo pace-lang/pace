@@ -1178,14 +1178,17 @@ fn test_catch_must_use_result_and_ok_error_inference() {
         (res, diags)
     };
 
-    // Must-use Result warning when discarded unhandled
+    // Must-use Result hard error when discarded unhandled
     let (res, diags) = check_with_diags(
         "fn work() -> Result<int, string> { return ok(1) }\nfn main() {\n    work()\n}\n",
     );
-    assert!(res.is_ok());
+    assert!(res.is_err());
     assert!(
-        diags.iter().any(|d| d.message.contains("Unused 'Result' value")),
-        "Expected unused Result warning, got: {:?}",
+        diags.iter().any(|d| {
+            d.severity == pace_errors::Severity::Error
+                && d.message.contains("Unused 'Result' value")
+        }),
+        "Expected unused Result error, got: {:?}",
         diags
     );
 
