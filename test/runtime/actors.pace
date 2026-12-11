@@ -8,6 +8,19 @@ actor Accumulator {
     fn get() -> int {
         return self.total
     }
+
+    fn captureAndOpt(flag: bool) -> int? {
+        var count = 0
+        let inc = () => {
+            count = count + 1
+        }
+        inc()
+        inc()
+        if flag {
+            return count
+        }
+        return null
+    }
 }
 
 async fn sumRange(count: int) -> Future<int> {
@@ -67,6 +80,11 @@ async fn main() -> Future<Unit> {
     let r2 = await sumRange(5)
     assert(r1 == 55, "actor 1 sum 1..10 = 55")
     assert(r2 == 15, "actor 2 sum 1..5 = 15")
+    let acc_opt = Accumulator()
+    let cap_some = await acc_opt.captureAndOpt(true)
+    let cap_none = await acc_opt.captureAndOpt(false)
+    assert((cap_some ?? 0) == 2, "actor method closure capture + Optional return")
+    assert(cap_none == null, "actor method Optional null return")
     let f = await getFloat()
     assert(f == 3.5, "async fn float return")
     let p = await getPair()

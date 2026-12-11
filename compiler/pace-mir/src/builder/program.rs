@@ -272,70 +272,20 @@ impl<'a> MirBuilder<'a> {
                     _main_last_local = rval_local;
                 }
                 pace_hir::Decl::Function {
-                    name,
-                    id: func_id,
-                    params,
-                    return_type,
-                    body,
                     generic_params,
-                    is_async,
                     is_extern,
-                    annotations,
                     ..
                 } => {
                     if generic_params.is_some() || *is_extern {
                         continue;
                     }
-                    let fn_is_inline = annotations.iter().any(|a| a.name.as_str() == "inline");
-                    let mut fn_builder = MirBuilder::new(global_fns.clone(), MirTypeEnv::from_tc(tc));
-                    fn_builder.fn_param_names = tc.fn_param_names.clone();
-                    fn_builder.fn_param_defaults = tc.fn_param_defaults.clone();
-                    fn_builder.narrowed_ident_spans = tc.narrowed_ident_spans.clone();
-                            fn_builder.narrowed_ident_types = tc.narrowed_ident_types.clone();
-                            fn_builder.resolved_type_casts = tc.resolved_type_casts.clone();
-                            fn_builder.resolved_member_methods = tc.resolved_member_methods.clone();
-                    fn_builder.extern_fn_names = extern_fn_names.clone();
-                    let mut mir_params = Vec::new();
-                    for (param_id, param_name, _pty) in params {
-                        let ty = tc.local_types.get(param_id).cloned().unwrap_or(Ty::Int);
-                        let local = fn_builder.new_local(ty);
-                        if param_name == "self" {
-                            fn_builder.current_self_local = Some(local);
-                        }
-                        fn_builder.hir_to_local.insert(*param_id, local);
-                        mir_params.push(local);
-                    }
-
-                    let ret_ty = if let Some(Ty::Function(_, ret)) = tc
-                        .env
-                        .get(func_id)
-                        .or_else(|| tc.methods_env.get(&name.to_string()))
-                    {
-                        *ret.clone()
-                    } else if let Some(rty) = return_type {
-                        tc_get_type(tc, rty).unwrap_or(Ty::Void)
-                    } else {
-                        Ty::Void
-                    };
-                    collect_captured_vars_in_block(body, &mut fn_builder.captured_vars_in_scope);
-                    fn_builder.current_return_ty = Some(ret_ty.clone());
-                    fn_builder.build_block(body);
-                    let extracted_closures = std::mem::take(&mut fn_builder.closure_functions);
-                    let fn_body = fn_builder.finish(&mir_params, &ret_ty);
-                    functions.push(MirFunction {
-                        name: tc
-                            .resolved_global_names
-                            .get(func_id)
-                            .cloned()
-                            .unwrap_or_else(|| name.to_string()),
-                        params: mir_params,
-                        return_type: ret_ty,
-                        is_async: *is_async,
-                        is_inline: fn_is_inline,
-                        env_layout: None,
-                        body: fn_body,
-                    });
-                    functions.extend(extracted_closures);
+                    lower_hir_function(
+                        decl,
+                        tc,
+                        &global_fns,
+                        &extern_fn_names,
+                        &mut functions,
+                    );
                 }
                 pace_hir::Decl::Enum { .. } | pace_hir::Decl::TypeAlias { .. } => {}
 
@@ -349,60 +299,14 @@ impl<'a> MirBuilder<'a> {
                     if generic_params.is_some() {
                         continue;
                     }
-
                     for method in methods {
-                        if let pace_hir::Decl::Function {
-                            name,
-                            id: func_id,
-                            params,
-                            return_type: _,
-                            body,
-                            is_async,
-                            ..
-                        } = method
-                        {
-                            let mut builder = MirBuilder::new(global_fns.clone(), MirTypeEnv::from_tc(tc));
-                            builder.fn_param_names = tc.fn_param_names.clone();
-                            builder.fn_param_defaults = tc.fn_param_defaults.clone();
-                            builder.narrowed_ident_spans = tc.narrowed_ident_spans.clone();
-                            builder.narrowed_ident_types = tc.narrowed_ident_types.clone();
-                            builder.resolved_type_casts = tc.resolved_type_casts.clone();
-                            builder.resolved_member_methods = tc.resolved_member_methods.clone();
-                            builder.extern_fn_names = extern_fn_names.clone();
-                            
-                            let mut mir_params = Vec::new();
-                            for (p_id, param_name, _pty) in params {
-                                let param_ty = tc.local_types.get(p_id).cloned().unwrap_or(Ty::Int);
-                                let param_local = builder.new_local(param_ty);
-                                if param_name == "self" {
-                                    builder.current_self_local = Some(param_local);
-                                }
-                                builder.hir_to_local.insert(*p_id, param_local);
-                                mir_params.push(param_local);
-                            }
-                            
-                            let ret_ty = match tc.env.get(func_id) {
-                                Some(Ty::Function(_, r)) => *r.clone(),
-                                _ => Ty::Void,
-                            };
-                            builder.build_block(body);
-                            let extracted_closures = std::mem::take(&mut builder.closure_functions);
-                            let fn_body = builder.finish(&mir_params, &ret_ty);
-                            
-                            functions.push(MirFunction {
-                                name: tc.resolved_global_names.get(func_id).unwrap_or(&name.to_string()).clone(),
-                                params: mir_params,
-                                return_type: ret_ty,
-                                env_layout: None,
-                                body: MirBody {
-                                    locals: fn_body.locals,
-                                    blocks: fn_body.blocks,
-                                },
-                                is_async: *is_async,
-                                is_inline: method.has_annotation("inline"),
-                            });
-                            functions.extend(extracted_closures);
-                        }
+                        lower_hir_function(
+                            method,
+                            tc,
+                            &global_fns,
+                            &extern_fn_names,
+                            &mut functions,
+                        );
                     }
                 }
 
@@ -454,6 +358,81 @@ impl<'a> MirBuilder<'a> {
     }
 }
 
+
+fn lower_hir_function(
+    decl: &pace_hir::Decl,
+    tc: &pace_ty::TypeChecker,
+    global_fns: &HashMap<String, String>,
+    extern_fn_names: &std::collections::HashSet<String>,
+    functions: &mut Vec<MirFunction>,
+) {
+    let pace_hir::Decl::Function {
+        name,
+        id: func_id,
+        params,
+        return_type,
+        body,
+        is_async,
+        annotations,
+        ..
+    } = decl
+    else {
+        return;
+    };
+
+    let fn_is_inline = annotations.iter().any(|a| a.name.as_str() == "inline");
+    let mut fn_builder = MirBuilder::new(global_fns.clone(), MirTypeEnv::from_tc(tc));
+    fn_builder.fn_param_names = tc.fn_param_names.clone();
+    fn_builder.fn_param_defaults = tc.fn_param_defaults.clone();
+    fn_builder.narrowed_ident_spans = tc.narrowed_ident_spans.clone();
+    fn_builder.narrowed_ident_types = tc.narrowed_ident_types.clone();
+    fn_builder.resolved_type_casts = tc.resolved_type_casts.clone();
+    fn_builder.resolved_member_methods = tc.resolved_member_methods.clone();
+    fn_builder.extern_fn_names = extern_fn_names.clone();
+
+    let mut mir_params = Vec::new();
+    for (param_id, param_name, _pty) in params {
+        let ty = tc.local_types.get(param_id).cloned().unwrap_or(Ty::Int);
+        let local = fn_builder.new_local(ty);
+        if param_name == "self" {
+            fn_builder.current_self_local = Some(local);
+        }
+        fn_builder.hir_to_local.insert(*param_id, local);
+        mir_params.push(local);
+    }
+
+    let ret_ty = if let Some(Ty::Function(_, ret)) = tc
+        .env
+        .get(func_id)
+        .or_else(|| tc.methods_env.get(&name.to_string()))
+    {
+        *ret.clone()
+    } else if let Some(rty) = return_type {
+        tc_get_type(tc, rty).unwrap_or(Ty::Void)
+    } else {
+        Ty::Void
+    };
+
+    collect_captured_vars_in_block(body, &mut fn_builder.captured_vars_in_scope);
+    fn_builder.current_return_ty = Some(ret_ty.clone());
+    fn_builder.build_block(body);
+    let extracted_closures = std::mem::take(&mut fn_builder.closure_functions);
+    let fn_body = fn_builder.finish(&mir_params, &ret_ty);
+    functions.push(MirFunction {
+        name: tc
+            .resolved_global_names
+            .get(func_id)
+            .cloned()
+            .unwrap_or_else(|| name.to_string()),
+        params: mir_params,
+        return_type: ret_ty,
+        is_async: *is_async,
+        is_inline: fn_is_inline,
+        env_layout: None,
+        body: fn_body,
+    });
+    functions.extend(extracted_closures);
+}
 
 fn collect_captured_vars_in_block(
     block: &pace_hir::Block,
