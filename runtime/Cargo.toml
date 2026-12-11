@@ -8,6 +8,10 @@ name = "pace_rt"
 crate-type = ["staticlib"]
 
 
+[features]
+default = []
+system-alloc = []
+
 [dependencies]
 mimalloc = "0.1.43"
 

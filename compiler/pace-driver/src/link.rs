@@ -414,6 +414,11 @@ pub(crate) fn build_c_compile_command(spec: &CCompileSpec<'_>) -> Command {
             } else {
                 cmd.arg("-O0").arg("-pipe");
             }
+            if let Ok(cflags) = std::env::var("CFLAGS") {
+                for flag in cflags.split_whitespace() {
+                    cmd.arg(flag);
+                }
+            }
             cmd.arg(format!("-I{}", runtime_dir.display()))
                 .arg(c_file)
                 .arg("-L")
@@ -448,6 +453,11 @@ pub(crate) fn build_c_compile_command(spec: &CCompileSpec<'_>) -> Command {
                     LinkItem::RawFlag(flag) => {
                         cmd.arg(flag);
                     }
+                }
+            }
+            if let Ok(ldflags) = std::env::var("LDFLAGS") {
+                for flag in ldflags.split_whitespace() {
+                    cmd.arg(flag);
                 }
             }
             cmd.arg("-o").arg(bin_file);
@@ -604,6 +614,32 @@ mod tests {
         assert!(gnu_args.contains(&"-lpthread".to_string()));
         assert!(gnu_args.contains(&"-lm".to_string()));
         assert!(gnu_args.contains(&"-lsqlite3".to_string()));
+
+        // Verify CFLAGS and LDFLAGS forwarding (e.g. for sanitizer runs)
+        unsafe {
+            std::env::set_var("CFLAGS", "-fsanitize=address,undefined -fno-omit-frame-pointer");
+            std::env::set_var("LDFLAGS", "-fsanitize=address,undefined");
+        }
+        let san_cmd = build_c_compile_command(&CCompileSpec {
+            compiler: &cc_path,
+            kind: CompilerKind::GnuLike,
+            c_file: &c_file,
+            bin_file: &unix_bin,
+            runtime_dir: &rt_dir,
+            release: false,
+            is_windows: false,
+            link_items: &[],
+        });
+        unsafe {
+            std::env::remove_var("CFLAGS");
+            std::env::remove_var("LDFLAGS");
+        }
+        let san_args: Vec<String> = san_cmd
+            .get_args()
+            .map(|a| a.to_string_lossy().to_string())
+            .collect();
+        assert!(san_args.contains(&"-fsanitize=address,undefined".to_string()));
+        assert!(san_args.contains(&"-fno-omit-frame-pointer".to_string()));
 
         let gnu_rel_cmd = build_c_compile_command(&CCompileSpec {
             compiler: &cc_path,

@@ -1,15 +1,49 @@
 #![no_std]
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
+#![cfg_attr(feature = "system-alloc", allow(unused_crate_dependencies))]
 
 extern crate alloc;
 
 use alloc::alloc::{Layout, alloc_zeroed, dealloc, handle_alloc_error};
 use core::ffi::{c_char, c_double, c_int, c_longlong, c_void};
 use core::sync::atomic::{AtomicUsize, Ordering};
+#[cfg(not(feature = "system-alloc"))]
 use mimalloc::MiMalloc;
 
+#[cfg(not(feature = "system-alloc"))]
 #[global_allocator]
 static GLOBAL: MiMalloc = MiMalloc;
+
+#[cfg(feature = "system-alloc")]
+struct SystemAlloc;
+
+#[cfg(feature = "system-alloc")]
+unsafe impl core::alloc::GlobalAlloc for SystemAlloc {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        unsafe extern "C" {
+            fn malloc(size: usize) -> *mut c_void;
+        }
+        unsafe { malloc(layout.size()) as *mut u8 }
+    }
+
+    unsafe fn dealloc(&self, ptr: *mut u8, _layout: Layout) {
+        unsafe extern "C" {
+            fn free(ptr: *mut c_void);
+        }
+        unsafe { free(ptr as *mut c_void) };
+    }
+
+    unsafe fn realloc(&self, ptr: *mut u8, _layout: Layout, new_size: usize) -> *mut u8 {
+        unsafe extern "C" {
+            fn realloc(ptr: *mut c_void, size: usize) -> *mut c_void;
+        }
+        unsafe { realloc(ptr as *mut c_void, new_size) as *mut u8 }
+    }
+}
+
+#[cfg(feature = "system-alloc")]
+#[global_allocator]
+static GLOBAL: SystemAlloc = SystemAlloc;
 
 unsafe extern "C" {
     fn pace_rt_printf(format: *const c_char, ...) -> c_int;

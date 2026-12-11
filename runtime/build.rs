@@ -49,6 +49,11 @@ fn main() {
         build.include(inc);
     }
 
+    if std::env::var_os("CARGO_FEATURE_SYSTEM_ALLOC").is_some() {
+        build.define("PACE_SYSTEM_ALLOC", None);
+    }
+    println!("cargo:rerun-if-env-changed=CARGO_FEATURE_SYSTEM_ALLOC");
+
     build.compile("c_utils");
 }
 

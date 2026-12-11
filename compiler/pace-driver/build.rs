@@ -35,6 +35,11 @@ fn main() {
     if profile == "release" {
         args.push("--release");
     }
+    if env::var_os("CARGO_FEATURE_SYSTEM_ALLOC").is_some() {
+        args.push("--features");
+        args.push("system-alloc");
+    }
+    println!("cargo:rerun-if-env-changed=CARGO_FEATURE_SYSTEM_ALLOC");
 
     let status = Command::new("cargo")
         .current_dir(&runtime_dir)

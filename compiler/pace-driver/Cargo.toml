@@ -4,6 +4,10 @@ version.workspace = true
 edition.workspace = true
 build = "build.rs"
 
+[features]
+default = []
+system-alloc = []
+
 [dependencies]
 pace-lexer.workspace = true
 pace-parser.workspace = true
