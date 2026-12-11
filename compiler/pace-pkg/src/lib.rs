@@ -148,7 +148,7 @@ fn write_project_files(
 
     let readme_content = if is_lib {
         format!(
-            "# {}\n\nWelcome to your new Pace library!\n\n## Getting Started\n\nRun the test suite:\n\n```bash\npace test\n```\n",
+            "# {}\n\nWelcome to your new Pace library!\n\n## Getting Started\n\nRun the test suite:\n\n```bash\npace test\n```\n\nRun the local example app:\n\n```bash\ncd example && pace run\n```\n",
             pkg_name
         )
     } else {
@@ -180,6 +180,38 @@ fn write_project_files(
             pkg_name
         );
         write_if_missing(&project_dir.join("test/lib.pace"), &test_content, overwrite)?;
+
+        // Scaffold local example project (Flutter-style) for testing the library
+        let example_dir = project_dir.join("example");
+        fs::create_dir_all(example_dir.join("src"))
+            .map_err(|e| format!("Failed to create example/src directory: {}", e))?;
+        fs::create_dir_all(example_dir.join("test"))
+            .map_err(|e| format!("Failed to create example/test directory: {}", e))?;
+        let example_toml = format!(
+            "[package]\nname = \"{}_example\"\nversion = \"0.1.0\"\n\n[environment]\nsdk = \"{}\"\n\n[dependencies]\n{} = {{ path = \"..\" }}\n",
+            pkg_name, sdk, pkg_name
+        );
+        write_if_missing(&example_dir.join("pace.toml"), &example_toml, overwrite)?;
+        write_if_missing(
+            &example_dir.join(".gitignore"),
+            "/build\n/target\n/.pace\n/.pace_cache\n",
+            overwrite,
+        )?;
+        let example_readme = format!(
+            "# {}_example\n\nLocal example project demonstrating `{}`.\n\n## Getting Started\n\nRun the example:\n\n```bash\npace run\n```\n\nRun the example tests:\n\n```bash\npace test\n```\n",
+            pkg_name, pkg_name
+        );
+        write_if_missing(&example_dir.join("README.md"), &example_readme, overwrite)?;
+        let example_main = format!(
+            "import {}\n\nfn main() {{\n    greet()\n    println(\"2 + 3 = ${{add(2, 3)}}\")\n}}\n",
+            pkg_name
+        );
+        write_if_missing(&example_dir.join("src/main.pace"), &example_main, overwrite)?;
+        let example_test = format!(
+            "import {}\n\nfn main() {{\n    assert(add(2, 3) == 5, \"add(2, 3) should equal 5\")\n}}\n",
+            pkg_name
+        );
+        write_if_missing(&example_dir.join("test/main.pace"), &example_test, overwrite)?;
     } else {
         write_if_missing(
             &project_dir.join("src/main.pace"),
@@ -315,6 +347,11 @@ mod tests {
         assert!(temp_dir.join("test/lib.pace").exists());
         assert!(temp_dir.join("LICENSE").exists());
         assert!(temp_dir.join("CHANGELOG.md").exists());
+        assert!(temp_dir.join("example/pace.toml").exists());
+        assert!(temp_dir.join("example/README.md").exists());
+        assert!(temp_dir.join("example/src/main.pace").exists());
+        assert!(temp_dir.join("example/test/main.pace").exists());
+        assert!(temp_dir.join("example/.gitignore").exists());
 
         let parsed = parse_manifest(&temp_dir.join("pace.toml")).unwrap();
         assert_eq!(parsed.environment.sdk, resolve::default_sdk_constraint());

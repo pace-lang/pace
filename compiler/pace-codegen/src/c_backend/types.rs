@@ -102,7 +102,11 @@ impl CGenerator {
     }
 
     pub(super) fn emit_box_for_result(&self, local: pace_mir::Local, ty: &Ty) -> String {
-        if Self::is_refcounted_ptr(ty) {
+        let is_rc = match ty {
+            Ty::Optional(inner) => Self::is_refcounted_ptr(inner),
+            _ => Self::is_refcounted_ptr(ty),
+        };
+        if is_rc {
             format!("pace_retain_ptr((void*)_{})", local.0)
         } else {
             self.emit_box_for_ptr(local, ty)

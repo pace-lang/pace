@@ -8,7 +8,7 @@ A real CLI task manager demonstrating:
 
 ```bash
 pace run                    # prints sample board if empty, or saved tasks
-pace run -- add "Ship v0.7" aniket
+pace run -- add "Ship v0.1.0" aniket
 pace run -- list
 pace run -- done 1
 pace run -- clear

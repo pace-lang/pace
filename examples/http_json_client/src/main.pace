@@ -91,12 +91,12 @@ async fn runClientFlow() -> Future<Result<Unit, string>> {
     let healthJson = json.parse(healthRes.body)?
     println("GET /health -> ${healthRes.status}: ${healthJson.get("status")?.asString() ?? "unknown"}")
     // 2. POST /notes using JsonSerializable
-    let createReq = CreateNoteRequest(title: "Pace v0.7", body: "Http & JSON client")
+    let createReq = CreateNoteRequest(title: "Pace v0.1.0", body: "Http & JSON client")
     let postRes = Http.postJson(formatUrl(baseUrl, "/notes"), createReq, headers)?
     let postJson = json.parse(postRes.body)?
     println("POST /notes -> ${postRes.status}: title=${postJson.get("title")?.asString() ?? ""}")
     // 3. PUT /notes/1
-    let putRes = Http.putJson(formatUrl(baseUrl, "/notes/1"), {"title": "Pace v0.7 Updated"}, headers)?
+    let putRes = Http.putJson(formatUrl(baseUrl, "/notes/1"), {"title": "Pace v0.1.0 Updated"}, headers)?
     println("PUT /notes/1 -> ${putRes.status}: ${putRes.body}")
     // 4. DELETE /notes/1
     let delRes = Http.delete(formatUrl(baseUrl, "/notes/1"), headers)?
