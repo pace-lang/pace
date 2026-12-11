@@ -1,18 +1,18 @@
 [package]
 name = "pace-lsp"
-version = "0.1.0"
-edition = "2024"
+version.workspace = true
+edition.workspace = true
 
 [dependencies]
-tokio = { version = "1.0", features = ["full"] }
-tower-lsp = "0.20.0"
-pace-driver = { path = "../pace-driver" }
-pace-fmt = { path = "../pace-fmt" }
-pace-errors = { path = "../pace-errors" }
-pace-span = { path = "../pace-span" }
-pace-pkg = { path = "../pace-pkg" }
-pace-ast = { path = "../pace-ast" }
-pace-parser = { path = "../pace-parser" }
-pace-lexer = { path = "../pace-lexer" }
-pace-hir = { path = "../pace-hir" }
-pace-ty = { path = "../pace-ty" }
+tokio = { workspace = true, features = ["full"] }
+tower-lsp.workspace = true
+pace-driver.workspace = true
+pace-fmt.workspace = true
+pace-errors.workspace = true
+pace-span.workspace = true
+pace-pkg.workspace = true
+pace-ast.workspace = true
+pace-parser.workspace = true
+pace-lexer.workspace = true
+pace-hir.workspace = true
+pace-ty.workspace = true

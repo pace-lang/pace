@@ -1,17 +1,17 @@
 [package]
 name = "pace-cli"
-version = "0.1.0"
-edition = "2024"
+version.workspace = true
+edition.workspace = true
 
 [[bin]]
 name = "pace"
 path = "src/main.rs"
 
 [dependencies]
-clap = { version = "4.5", features = ["derive"] }
-pace-pkg = { path = "../pace-pkg" }
-pace-driver = { path = "../pace-driver" }
-pace-lsp = { path = "../pace-lsp" }
-tokio = { version = "1.0", features = ["full"] }
-mimalloc = "0.1.43"
-walkdir = "2.5"
+clap.workspace = true
+pace-pkg.workspace = true
+pace-driver.workspace = true
+pace-lsp.workspace = true
+tokio = { workspace = true, features = ["full"] }
+mimalloc.workspace = true
+walkdir.workspace = true

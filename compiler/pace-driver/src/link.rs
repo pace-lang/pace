@@ -318,17 +318,28 @@ pub(crate) fn resolve_link_items(link_libs: &[String]) -> Result<Vec<LinkItem>, 
     resolve_link_items_with(link_libs, &pkg_config_bin)
 }
 
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn build_c_compile_command(
-    compiler: &Path,
-    kind: CompilerKind,
-    c_file: &Path,
-    bin_file: &Path,
-    runtime_dir: &Path,
-    release: bool,
-    is_windows: bool,
-    link_items: &[LinkItem],
-) -> Command {
+pub(crate) struct CCompileSpec<'a> {
+    pub compiler: &'a Path,
+    pub kind: CompilerKind,
+    pub c_file: &'a Path,
+    pub bin_file: &'a Path,
+    pub runtime_dir: &'a Path,
+    pub release: bool,
+    pub is_windows: bool,
+    pub link_items: &'a [LinkItem],
+}
+
+pub(crate) fn build_c_compile_command(spec: &CCompileSpec<'_>) -> Command {
+    let CCompileSpec {
+        compiler,
+        kind,
+        c_file,
+        bin_file,
+        runtime_dir,
+        release,
+        is_windows,
+        link_items,
+    } = *spec;
     let mut cmd = Command::new(compiler);
     match kind {
         CompilerKind::Msvc => {
@@ -551,16 +562,16 @@ mod tests {
         let c_file = base.join("out/app.c");
         let msvc_bin = base.join("out/app.exe");
         let msvc_links = resolve_link_items(&["sqlite3".to_string()]).unwrap();
-        let msvc_cmd = build_c_compile_command(
-            &msvc_path,
-            CompilerKind::Msvc,
-            &c_file,
-            &msvc_bin,
-            &rt_dir,
-            true,
-            true,
-            &msvc_links,
-        );
+        let msvc_cmd = build_c_compile_command(&CCompileSpec {
+            compiler: &msvc_path,
+            kind: CompilerKind::Msvc,
+            c_file: &c_file,
+            bin_file: &msvc_bin,
+            runtime_dir: &rt_dir,
+            release: true,
+            is_windows: true,
+            link_items: &msvc_links,
+        });
         let msvc_args: Vec<String> = msvc_cmd
             .get_args()
             .map(|a| a.to_string_lossy().to_string())
@@ -574,16 +585,16 @@ mod tests {
 
         let unix_bin = base.join("out/app");
         let gnu_links = resolve_link_items(&["sqlite3".to_string()]).unwrap();
-        let gnu_cmd = build_c_compile_command(
-            &cc_path,
-            CompilerKind::GnuLike,
-            &c_file,
-            &unix_bin,
-            &rt_dir,
-            false,
-            false,
-            &gnu_links,
-        );
+        let gnu_cmd = build_c_compile_command(&CCompileSpec {
+            compiler: &cc_path,
+            kind: CompilerKind::GnuLike,
+            c_file: &c_file,
+            bin_file: &unix_bin,
+            runtime_dir: &rt_dir,
+            release: false,
+            is_windows: false,
+            link_items: &gnu_links,
+        });
         let gnu_args: Vec<String> = gnu_cmd
             .get_args()
             .map(|a| a.to_string_lossy().to_string())
@@ -594,16 +605,16 @@ mod tests {
         assert!(gnu_args.contains(&"-lm".to_string()));
         assert!(gnu_args.contains(&"-lsqlite3".to_string()));
 
-        let gnu_rel_cmd = build_c_compile_command(
-            &cc_path,
-            CompilerKind::GnuLike,
-            &c_file,
-            &unix_bin,
-            &rt_dir,
-            true,
-            false,
-            &[],
-        );
+        let gnu_rel_cmd = build_c_compile_command(&CCompileSpec {
+            compiler: &cc_path,
+            kind: CompilerKind::GnuLike,
+            c_file: &c_file,
+            bin_file: &unix_bin,
+            runtime_dir: &rt_dir,
+            release: true,
+            is_windows: false,
+            link_items: &[],
+        });
         let gnu_rel_args: Vec<String> = gnu_rel_cmd
             .get_args()
             .map(|a| a.to_string_lossy().to_string())
@@ -657,16 +668,16 @@ mod tests {
 
         let cc_path = PathBuf::from("cc");
         let c_file = base.join("app.c");
-        let gnu_cmd = build_c_compile_command(
-            &cc_path,
-            CompilerKind::GnuLike,
-            &c_file,
-            &base.join("app"),
-            &base,
-            false,
-            false,
-            &items,
-        );
+        let gnu_cmd = build_c_compile_command(&CCompileSpec {
+            compiler: &cc_path,
+            kind: CompilerKind::GnuLike,
+            c_file: &c_file,
+            bin_file: &base.join("app"),
+            runtime_dir: &base,
+            release: false,
+            is_windows: false,
+            link_items: &items,
+        });
         let gnu_args: Vec<String> = gnu_cmd
             .get_args()
             .map(|a| a.to_string_lossy().to_string())
@@ -680,16 +691,16 @@ mod tests {
         assert!(gnu_args.windows(2).any(|w| w == ["-framework", "CoreFoundation"]));
         assert!(gnu_args.contains(&"-Wl,-rpath,/opt/lib".to_string()));
 
-        let msvc_cmd = build_c_compile_command(
-            &PathBuf::from("cl.exe"),
-            CompilerKind::Msvc,
-            &c_file,
-            &base.join("app.exe"),
-            &base,
-            false,
-            true,
-            &items,
-        );
+        let msvc_cmd = build_c_compile_command(&CCompileSpec {
+            compiler: &PathBuf::from("cl.exe"),
+            kind: CompilerKind::Msvc,
+            c_file: &c_file,
+            bin_file: &base.join("app.exe"),
+            runtime_dir: &base,
+            release: false,
+            is_windows: true,
+            link_items: &items,
+        });
         let msvc_args: Vec<String> = msvc_cmd
             .get_args()
             .map(|a| a.to_string_lossy().to_string())

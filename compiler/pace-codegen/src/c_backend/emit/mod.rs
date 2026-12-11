@@ -274,8 +274,7 @@ impl CGenerator {
                     actor_param = Some(param.0);
                 }
 
-            let env_arg = if direct_actor_self {
-                let p0 = actor_param.unwrap();
+            let env_arg = if direct_actor_self && let Some(p0) = actor_param {
                 self.output.push_str(&format!("    pace_retain((void*)_{});\n", p0));
                 format!("(void*)_{}", p0)
             } else {
@@ -293,11 +292,11 @@ impl CGenerator {
                 }
                 "__async_env".to_string()
             };
-            if is_actor_method {
+            if let Some(p0) = actor_param.filter(|_| is_actor_method) {
                 if func.return_type == Ty::Void {
-                    self.output.push_str(&format!("    pace_send_actor_message_detached((void*)_{}, __async_body_{}, {});\n    return NULL;\n", actor_param.unwrap(), c_name, env_arg));
+                    self.output.push_str(&format!("    pace_send_actor_message_detached((void*)_{}, __async_body_{}, {});\n    return NULL;\n", p0, c_name, env_arg));
                 } else {
-                    self.output.push_str(&format!("    return pace_send_actor_message((void*)_{}, __async_body_{}, {});\n", actor_param.unwrap(), c_name, env_arg));
+                    self.output.push_str(&format!("    return pace_send_actor_message((void*)_{}, __async_body_{}, {});\n", p0, c_name, env_arg));
                 }
             } else {
                 self.output.push_str(&format!("    return pace_spawn_fiber(__async_body_{}, {});\n", c_name, env_arg));
@@ -325,30 +324,27 @@ impl CGenerator {
                     if let Rvalue::Instantiate(ty @ (Ty::Class(id) | Ty::Actor(id)), fields) = rval {
                         let is_actor = matches!(ty, Ty::Actor(_));
                         self.output.push_str("    {\n");
-                        writeln!(
+                        let _ = writeln!(
                             &mut self.output,
                             "        struct pace_{}* __obj = (struct pace_{}*)pace_alloc(sizeof(struct pace_{}), pace_{}_deinit);",
                             id.0, id.0, id.0, id.0
-                        )
-                        .unwrap();
-                        writeln!(
+                        );
+                        let _ = writeln!(
                             &mut self.output,
                             "        __obj->vtable = &pace_{}_vtable_inst;",
                             id.0
-                        )
-                        .unwrap();
+                        );
                         if is_actor {
                             self.output.push_str("#ifndef _WIN32\n        pthread_mutex_init(&__obj->__mailbox_mutex, NULL);\n#else\n        __obj->__mailbox_mutex = NULL;\n#endif\n");
                             self.output.push_str("        __obj->__mailbox_head = NULL;\n        __obj->__mailbox_tail = NULL;\n        __obj->__is_running = 0;\n");
                         }
                         if let Some(def_fields) = self.class_defs.get(id).cloned() {
                             for (field_def, arg) in def_fields.iter().zip(fields.iter()) {
-                                writeln!(
+                                let _ = writeln!(
                                     &mut self.output,
                                     "        __obj->{} = _{};",
                                     field_def.name, arg.0
-                                )
-                                .unwrap();
+                                );
                             }
                         }
                         self.output.push_str("        ");
@@ -357,7 +353,7 @@ impl CGenerator {
                         if let Lvalue::Local(dst) = lval {
                             let c_dest_ty = self.emit_c_type(&locals[dst.0 as usize]);
                             if c_dest_ty != format!("struct pace_{}*", id.0) {
-                                write!(&mut self.output, "({})", c_dest_ty).unwrap();
+                                let _ = write!(&mut self.output, "({})", c_dest_ty);
                             }
                         }
                         self.output.push_str("__obj;\n    }\n");
@@ -409,7 +405,7 @@ impl CGenerator {
                         let arg_expr = format!("_{}", arg.0);
                         self.emit_append_value_to_sb("__sb", &arg_expr, &arg_ty, 0, &mut fmt_counter);
                         self.output.push_str("        struct PaceString* __pstr = pace_sb_to_string(__sb);\n");
-                        writeln!(&mut self.output, "        {}(__pstr);", print_fn).unwrap();
+                        let _ = writeln!(&mut self.output, "        {}(__pstr);", print_fn);
                         self.output.push_str("        pace_release(__pstr);\n");
                         self.output.push_str("        pace_release(__sb);\n");
                         self.output.push_str("    }\n");
@@ -444,7 +440,7 @@ impl CGenerator {
                             let c_dest_ty = self.emit_c_type(dest_ty);
                             if c_dest_ty.contains('*') {
                                 self.generate_lvalue(lval, locals);
-                                write!(&mut self.output, " = ({})", c_dest_ty).unwrap();
+                                let _ = write!(&mut self.output, " = ({})", c_dest_ty);
                                 self.generate_rvalue(rval, locals, None);
                                 self.output.push_str(";\n");
                                 if Self::is_class_deinit_release_ty(dest_ty) {
@@ -460,10 +456,10 @@ impl CGenerator {
                                 self.generate_rvalue(rval, locals, None);
                                 self.output.push_str("; ");
                                 self.generate_lvalue(lval, locals);
-                                writeln!(&mut self.output, " = *({}*)__aw; }}", c_dest_ty).unwrap();
+                                let _ = writeln!(&mut self.output, " = *({}*)__aw; }}", c_dest_ty);
                             } else {
                                 self.generate_lvalue(lval, locals);
-                                write!(&mut self.output, " = ({})(intptr_t)", c_dest_ty).unwrap();
+                                let _ = write!(&mut self.output, " = ({})(intptr_t)", c_dest_ty);
                                 self.generate_rvalue(rval, locals, None);
                                 self.output.push_str(";\n");
                             }
@@ -479,12 +475,11 @@ impl CGenerator {
                                 self.generate_rvalue(rval, locals, None);
                                 self.output.push_str("; ");
                                 self.generate_lvalue(lval, locals);
-                                writeln!(
+                                let _ = writeln!(
                                     &mut self.output,
                                     " = *({}*)__box; pace_release(__box); }}",
                                     c_dest_ty
-                                )
-                                .unwrap();
+                                );
                                 continue;
                             }
                         }
@@ -505,9 +500,9 @@ impl CGenerator {
                                         Ty::Float => "float",
                                         _ => "int",
                                     };
-                                    write!(&mut self.output, "    {{ int __found = 0; void* __p = pace_map_get_{}(_{}, _{}, &__found); ", key_suffix, map_local.0, key_local.0).unwrap();
+                                    let _ = write!(&mut self.output, "    {{ int __found = 0; void* __p = pace_map_get_{}(_{}, _{}, &__found); ", key_suffix, map_local.0, key_local.0);
                                     self.generate_lvalue(lval, locals);
-                                    writeln!(&mut self.output, " = {}(__p, __found); }}", found_helper).unwrap();
+                                    let _ = writeln!(&mut self.output, " = {}(__p, __found); }}", found_helper);
                                     continue;
                                 }
                             } else if let Rvalue::BuiltinCall(name, args) = rval
@@ -517,12 +512,12 @@ impl CGenerator {
                                 let is_boxed_elem = matches!(&locals[list_local.0 as usize], Ty::List(e) if Self::is_primitive_opt(e).is_some());
                                 if !is_boxed_elem {
                                     if name == "pace_list_pop" {
-                                        write!(&mut self.output, "    {{ int __has = pace_list_len(_{}) > 0; void* __p = __has ? pace_list_pop(_{}) : NULL; ", list_local.0, list_local.0).unwrap();
+                                        let _ = write!(&mut self.output, "    {{ int __has = pace_list_len(_{}) > 0; void* __p = __has ? pace_list_pop(_{}) : NULL; ", list_local.0, list_local.0);
                                         self.generate_lvalue(lval, locals);
-                                        writeln!(&mut self.output, " = {}(__p, __has); }}", found_helper).unwrap();
+                                        let _ = writeln!(&mut self.output, " = {}(__p, __has); }}", found_helper);
                                     } else {
                                         self.generate_lvalue(lval, locals);
-                                        write!(&mut self.output, " = {}(", found_helper).unwrap();
+                                        let _ = write!(&mut self.output, " = {}(", found_helper);
                                         self.generate_rvalue(rval, locals, None);
                                         self.output.push_str(", 1);\n");
                                     }
@@ -602,21 +597,21 @@ impl CGenerator {
                                             }
                                         }
                                     };
-                                    write!(&mut self.output, "{}(", helper).unwrap();
+                                    let _ = write!(&mut self.output, "{}(", helper);
                                     self.generate_rvalue(rval, locals, None);
                                     self.output.push_str(");\n");
                                     continue;
                                 } else if let Rvalue::Use(src) = rval {
                                     let src_ty = &locals[src.0 as usize];
                                     if matches!(src_ty, Ty::Optional(inner) if **inner == Ty::Void) {
-                                        writeln!(&mut self.output, "({}){{0, 0}};", opt_name).unwrap();
+                                        let _ = writeln!(&mut self.output, "({}){{0, 0}};", opt_name);
                                         continue;
                                     } else if Self::is_primitive_opt(src_ty).is_none() {
-                                        writeln!(&mut self.output, "({}){{1, _{}}};", opt_name, src.0).unwrap();
+                                        let _ = writeln!(&mut self.output, "({}){{1, _{}}};", opt_name, src.0);
                                         continue;
                                     }
                                 } else if matches!(rval, Rvalue::Constant(_)) {
-                                    write!(&mut self.output, "({}){{1, ", opt_name).unwrap();
+                                    let _ = write!(&mut self.output, "({}){{1, ", opt_name);
                                     self.generate_rvalue(rval, locals, None);
                                     self.output.push_str("};\n");
                                     continue;
@@ -625,11 +620,11 @@ impl CGenerator {
                                 if let Rvalue::Use(src) = rval {
                                     let src_ty = &locals[src.0 as usize];
                                     if matches!(src_ty, Ty::Optional(inner) if **inner == Ty::Void) {
-                                        writeln!(&mut self.output, "NULL;").unwrap();
+                                        let _ = writeln!(&mut self.output, "NULL;");
                                         continue;
                                     } else if Self::is_boxed_collection_ty(src_ty) {
                                         let boxed = self.emit_box_for_collection(*src, src_ty);
-                                        writeln!(&mut self.output, "{};", boxed).unwrap();
+                                        let _ = writeln!(&mut self.output, "{};", boxed);
                                         continue;
                                     }
                                 }
@@ -638,7 +633,7 @@ impl CGenerator {
                             {
                                 if let Rvalue::Use(src) = rval
                                     && Self::is_primitive_opt(&locals[src.0 as usize]).is_some() {
-                                        writeln!(&mut self.output, "_{}.value;", src.0).unwrap();
+                                        let _ = writeln!(&mut self.output, "_{}.value;", src.0);
                                         continue;
                                     }
                             } else if Self::is_boxed_collection_ty(dest_ty)
@@ -646,7 +641,7 @@ impl CGenerator {
                             {
                                 if let Rvalue::Use(src) = rval
                                     && matches!(&locals[src.0 as usize], Ty::Optional(inner) if Self::is_boxed_collection_ty(inner)) {
-                                        writeln!(&mut self.output, "*_{};", src.0).unwrap();
+                                        let _ = writeln!(&mut self.output, "*_{};", src.0);
                                         continue;
                                     }
                             } else if let Ty::Class(dest_id) = dest_ty
@@ -656,20 +651,20 @@ impl CGenerator {
                                     && src_id != dest_id
                                 {
                                     let c_dest_ty = self.emit_c_type(dest_ty);
-                                    writeln!(&mut self.output, "({}) _{};", c_dest_ty, src.0).unwrap();
+                                    let _ = writeln!(&mut self.output, "({}) _{};", c_dest_ty, src.0);
                                     continue;
                                 }
                             if matches!(rval, Rvalue::ResultOk(_) | Rvalue::ResultErr(_)) {
                                 let c_dest_ty = self.emit_c_type(dest_ty);
                                 if c_dest_ty.contains('*') {
-                                    write!(&mut self.output, "({})", c_dest_ty).unwrap();
+                                    let _ = write!(&mut self.output, "({})", c_dest_ty);
                                 } else if Self::is_boxed_collection_ty(dest_ty)
                                     || Self::is_primitive_opt(dest_ty).is_some()
                                     || matches!(dest_ty, Ty::Float | Ty::Result(_, _))
                                 {
-                                    write!(&mut self.output, "*({}*)", c_dest_ty).unwrap();
+                                    let _ = write!(&mut self.output, "*({}*)", c_dest_ty);
                                 } else {
-                                    write!(&mut self.output, "({})(intptr_t)", c_dest_ty).unwrap();
+                                    let _ = write!(&mut self.output, "({})(intptr_t)", c_dest_ty);
                                 }
                             } else if matches!(rval, Rvalue::ListGet(_, _) | Rvalue::MapGet(_, _))
                                 || matches!(rval, Rvalue::BuiltinCall(name, _) if name == "pace_list_pop" || name == "pace_list_remove_at" || name.starts_with("pace_map_remove_") || name == "pace_map_bucket_key" || name == "pace_map_bucket_val")
@@ -681,11 +676,11 @@ impl CGenerator {
                                     self.output.push_str(");\n");
                                     continue;
                                 } else if Self::is_boxed_collection_ty(dest_ty) {
-                                    write!(&mut self.output, "*({}*)", c_dest_ty).unwrap();
+                                    let _ = write!(&mut self.output, "*({}*)", c_dest_ty);
                                 } else if !c_dest_ty.contains('*') {
-                                    write!(&mut self.output, "({})(intptr_t)", c_dest_ty).unwrap();
+                                    let _ = write!(&mut self.output, "({})(intptr_t)", c_dest_ty);
                                 } else {
-                                    write!(&mut self.output, "({})", c_dest_ty).unwrap();
+                                    let _ = write!(&mut self.output, "({})", c_dest_ty);
                                 }
                             }
                         }
@@ -708,17 +703,17 @@ impl CGenerator {
                 Statement::GlobalWrite(name, local) => {
                     let val_ty = &locals[local.0 as usize];
                     if Self::is_class_deinit_release_ty(val_ty) {
-                        writeln!(&mut self.output, "    pace_release({});", name).unwrap();
+                        let _ = writeln!(&mut self.output, "    pace_release({});", name);
                     }
-                    writeln!(&mut self.output, "    {} = _{};", name, local.0).unwrap();
+                    let _ = writeln!(&mut self.output, "    {} = _{};", name, local.0);
                 }
                 Statement::BoxSet(cell, val) => {
                     let val_ty = &locals[val.0 as usize];
                     let c_ty = self.emit_c_type(val_ty);
                     if Self::is_class_deinit_release_ty(val_ty) {
-                        writeln!(&mut self.output, "    pace_release(*(void**)_{});", cell.0).unwrap();
+                        let _ = writeln!(&mut self.output, "    pace_release(*(void**)_{});", cell.0);
                     }
-                    writeln!(&mut self.output, "    *({}*)_{} = _{};", c_ty, cell.0, val.0).unwrap();
+                    let _ = writeln!(&mut self.output, "    *({}*)_{} = _{};", c_ty, cell.0, val.0);
                 }
             }
         }
@@ -745,22 +740,21 @@ impl CGenerator {
 
     fn generate_lvalue(&mut self, lval: &Lvalue, locals: &[Ty]) {
         match lval {
-            Lvalue::Local(local) => write!(&mut self.output, "_{}", local.0).unwrap(),
+            Lvalue::Local(local) => { let _ = write!(&mut self.output, "_{}", local.0); },
             Lvalue::FieldAccess(obj, field) => {
                 let is_ptr = matches!(locals[obj.0 as usize], Ty::Class(_) | Ty::Actor(_));
                 if is_ptr {
-                    write!(&mut self.output, "_{}->{}", obj.0, field).unwrap();
+                    let _ = write!(&mut self.output, "_{}->{}", obj.0, field);
                 } else {
-                    write!(&mut self.output, "_{}.{}", obj.0, field).unwrap();
+                    let _ = write!(&mut self.output, "_{}.{}", obj.0, field);
                 }
             }
             Lvalue::EnumFieldAccess(obj, variant_name, field) => {
-                write!(
+                let _ = write!(
                     &mut self.output,
                     "_{}.payload.{}.{}",
                     obj.0, variant_name, field
-                )
-                .unwrap();
+                );
             }
         }
     }

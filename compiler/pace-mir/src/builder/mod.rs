@@ -144,24 +144,44 @@ pub struct MirBuilder<'a> {
     pub extern_fn_names: std::collections::HashSet<String>,
 }
 
+pub struct MirTypeEnv<'a> {
+    pub struct_defs: &'a HashMap<HirId, Vec<pace_ty::ResolvedField>>,
+    pub class_defs: &'a HashMap<pace_hir::HirId, Vec<pace_ty::ResolvedField>>,
+    pub class_vtables: &'a HashMap<HirId, Vec<pace_ty::VTableEntry>>,
+    pub enum_defs: &'a HashMap<pace_hir::HirId, Vec<pace_hir::EnumVariant>>,
+    pub global_env: &'a HashMap<pace_hir::HirId, Ty>,
+    pub local_types: &'a HashMap<pace_hir::HirId, Ty>,
+    pub named_types: &'a HashMap<String, (pace_hir::HirId, u8)>,
+    pub static_fields_env: &'a HashMap<String, Ty>,
+    pub methods_env: &'a HashMap<String, Ty>,
+    pub class_parents: &'a HashMap<HirId, HirId>,
+    pub global_functions_env: &'a HashMap<String, Ty>,
+    pub global_vars_env: &'a HashMap<String, Ty>,
+    pub resolved_global_names: &'a HashMap<pace_hir::HirId, String>,
+}
+
+impl<'a> MirTypeEnv<'a> {
+    pub fn from_tc(tc: &'a pace_ty::TypeChecker) -> Self {
+        Self {
+            struct_defs: &tc.struct_defs,
+            class_defs: &tc.class_defs,
+            class_vtables: &tc.class_vtables,
+            enum_defs: &tc.enum_defs,
+            global_env: &tc.env,
+            local_types: &tc.local_types,
+            named_types: &tc.named_types,
+            static_fields_env: &tc.static_fields_env,
+            methods_env: &tc.methods_env,
+            class_parents: &tc.class_parents,
+            global_functions_env: &tc.global_functions,
+            global_vars_env: &tc.global_vars,
+            resolved_global_names: &tc.resolved_global_names,
+        }
+    }
+}
+
 impl<'a> MirBuilder<'a> {
-    #[allow(clippy::too_many_arguments)]
-    pub fn new(
-        global_fns: HashMap<String, String>,
-        struct_defs: &'a HashMap<HirId, Vec<pace_ty::ResolvedField>>,
-        class_defs: &'a HashMap<pace_hir::HirId, Vec<pace_ty::ResolvedField>>,
-        class_vtables: &'a HashMap<HirId, Vec<pace_ty::VTableEntry>>,
-        enum_defs: &'a HashMap<pace_hir::HirId, Vec<pace_hir::EnumVariant>>,
-        global_env: &'a HashMap<pace_hir::HirId, Ty>,
-        local_types: &'a HashMap<pace_hir::HirId, Ty>,
-        named_types: &'a HashMap<String, (pace_hir::HirId, u8)>,
-        static_fields_env: &'a HashMap<String, Ty>,
-        methods_env: &'a HashMap<String, Ty>,
-        class_parents: &'a HashMap<HirId, HirId>,
-        global_functions_env: &'a HashMap<String, Ty>,
-        global_vars_env: &'a HashMap<String, Ty>,
-        resolved_global_names: &'a HashMap<pace_hir::HirId, String>,
-    ) -> Self {
+    pub fn new(global_fns: HashMap<String, String>, env: MirTypeEnv<'a>) -> Self {
         let initial_block = BasicBlock {
             statements: Vec::new(),
             terminator: None,
@@ -175,21 +195,21 @@ impl<'a> MirBuilder<'a> {
             current_return_ty: None,
             current_self_local: None,
             global_fns,
-            struct_defs,
-            class_defs,
-            class_vtables,
-            enum_defs,
-            global_env,
-            local_types,
-            named_types,
-            static_fields_env,
-            methods_env,
+            struct_defs: env.struct_defs,
+            class_defs: env.class_defs,
+            class_vtables: env.class_vtables,
+            enum_defs: env.enum_defs,
+            global_env: env.global_env,
+            local_types: env.local_types,
+            named_types: env.named_types,
+            static_fields_env: env.static_fields_env,
+            methods_env: env.methods_env,
             fn_param_names: HashMap::new(),
             fn_param_defaults: HashMap::new(),
-            class_parents,
-            global_functions_env,
-            global_vars_env,
-            resolved_global_names,
+            class_parents: env.class_parents,
+            global_functions_env: env.global_functions_env,
+            global_vars_env: env.global_vars_env,
+            resolved_global_names: env.resolved_global_names,
             closure_functions: Vec::new(),
             closure_counter: 0,
             loop_stack: Vec::new(),

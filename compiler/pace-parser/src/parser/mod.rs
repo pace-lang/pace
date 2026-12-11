@@ -59,8 +59,7 @@ impl<'a> Parser<'a> {
     }
 
     pub(crate) fn expect(&mut self, kind: TokenKind<'a>) -> Result<Token<'a>, Diagnostic> {
-        if self.check(&kind) {
-            let tok = self.current.clone().unwrap();
+        if let Some(tok) = self.current.clone().filter(|t| t.kind == kind) {
             self.advance();
             Ok(tok)
         } else {
@@ -172,16 +171,22 @@ impl<'a> Parser<'a> {
                 let ret = self.parse_type()?;
                 let span = lparen.span.merge(ret.span());
                 Type::Closure(params, Box::new(ret), span)
-            } else if params.len() == 1 {
-                params.into_iter().next().unwrap()
+            } else if params.len() == 1
+                && let Some(single) = params.into_iter().next()
+            {
+                single
             } else {
                 return Err(
                     Diagnostic::error("Expected '->' after closure parameter types")
                         .with_span(rparen.span),
                 );
             };
-            if self.check(&TokenKind::Question) {
-                let q_span = ty.span().merge(self.current.as_ref().unwrap().span);
+            if let Some(q_tok) = self
+                .current
+                .as_ref()
+                .filter(|t| t.kind == TokenKind::Question)
+            {
+                let q_span = ty.span().merge(q_tok.span);
                 self.advance();
                 ty = Type::Optional(Box::new(ty), q_span);
             }
@@ -262,8 +267,12 @@ impl<'a> Parser<'a> {
             Type::Named(ident)
         };
 
-        if self.check(&TokenKind::Question) {
-            let span = base_type.span().merge(self.current.as_ref().unwrap().span);
+        if let Some(q_tok) = self
+            .current
+            .as_ref()
+            .filter(|t| t.kind == TokenKind::Question)
+        {
+            let span = base_type.span().merge(q_tok.span);
             self.advance();
             base_type = Type::Optional(Box::new(base_type), span);
         }

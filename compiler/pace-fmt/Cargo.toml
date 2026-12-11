@@ -1,12 +1,12 @@
 [package]
 name = "pace-fmt"
-version = "0.1.0"
-edition = "2024"
+version.workspace = true
+edition.workspace = true
 
 [dependencies]
-pace-ast = { path = "../pace-ast" }
-pace-span = { path = "../pace-span" }
+pace-ast.workspace = true
+pace-span.workspace = true
 
 [dev-dependencies]
-pace-lexer = { path = "../pace-lexer" }
-pace-parser = { path = "../pace-parser" }
+pace-lexer.workspace = true
+pace-parser.workspace = true

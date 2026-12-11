@@ -938,9 +938,7 @@ impl TypeChecker {
                     effective_param_tys,
                     p_names_slice,
                     p_defaults.as_deref(),
-                    &fn_key,
-                    span,
-                    is_extern_call,
+                    (&fn_key, span, is_extern_call),
                 )?;
                 if is_extern_call {
                     for (i, arg) in args.iter().enumerate() {
@@ -1205,23 +1203,19 @@ impl TypeChecker {
             param_tys,
             param_names,
             param_defaults,
-            callee_name,
-            span,
-            false,
+            (callee_name, span, false),
         )
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn check_named_or_positional_args_inner(
         &mut self,
         args: &[pace_hir::HirCallArg],
         param_tys: &[Ty],
         param_names: Option<&[String]>,
         param_defaults: Option<&[bool]>,
-        callee_name: &str,
-        span: pace_span::Span,
-        allow_fn_ptr: bool,
+        call_info: (&str, pace_span::Span, bool),
     ) -> Result<(), String> {
+        let (callee_name, span, allow_fn_ptr) = call_info;
         let has_named = args.iter().any(|a| a.label.is_some());
         if !has_named {
             if args.len() > param_tys.len() {

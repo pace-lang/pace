@@ -1,10 +1,10 @@
 [package]
 name = "pace-codegen"
-version = "0.1.0"
-edition = "2024"
+version.workspace = true
+edition.workspace = true
 
 [dependencies]
-pace-mir = { path = "../pace-mir" }
-pace-ast = { path = "../pace-ast" }
-pace-ty = { path = "../pace-ty" }
-pace-hir = { version = "0.1.0", path = "../pace-hir" }
+pace-mir.workspace = true
+pace-ast.workspace = true
+pace-ty.workspace = true
+pace-hir.workspace = true

@@ -6,6 +6,32 @@ use pace_errors::{Diagnostic, ErrorCode};
 
 use super::super::TypeChecker;
 
+struct MatchCoverage {
+    has_catch_all: bool,
+    covered_variants: HashSet<pace_span::Symbol>,
+    covered_ok: bool,
+    covered_err: bool,
+    covered_null: bool,
+    covered_some: bool,
+    covered_true: bool,
+    covered_false: bool,
+}
+
+impl MatchCoverage {
+    fn new() -> Self {
+        Self {
+            has_catch_all: false,
+            covered_variants: HashSet::new(),
+            covered_ok: false,
+            covered_err: false,
+            covered_null: false,
+            covered_some: false,
+            covered_true: false,
+            covered_false: false,
+        }
+    }
+}
+
 impl TypeChecker {
     pub(super) fn check_compound_assign_expr(
         &mut self,
@@ -83,14 +109,7 @@ impl TypeChecker {
 
         let expected_is_any = matches!(&self.current_expected_ty, Some(Ty::Any));
         let mut ret_ty: Option<Ty> = None;
-        let mut has_catch_all = false;
-        let mut covered_variants = HashSet::new();
-        let mut covered_ok = false;
-        let mut covered_err = false;
-        let mut covered_null = false;
-        let mut covered_some = false;
-        let mut covered_true = false;
-        let mut covered_false = false;
+        let mut cov = MatchCoverage::new();
 
         let enum_variants = if let Ty::Enum(enum_id) = subject_ty {
             self.enum_defs.get(&enum_id).cloned()
@@ -107,14 +126,7 @@ impl TypeChecker {
                 &enum_variants,
                 has_guard,
                 &mut arm_env,
-                &mut has_catch_all,
-                &mut covered_variants,
-                &mut covered_ok,
-                &mut covered_err,
-                &mut covered_null,
-                &mut covered_some,
-                &mut covered_true,
-                &mut covered_false,
+                &mut cov,
             )?;
 
             let outer_env = self.push_env_scope();
@@ -162,13 +174,13 @@ impl TypeChecker {
             }
         }
 
-        if !has_catch_all {
+        if !cov.has_catch_all {
             match &subject_ty {
                 Ty::Enum(_) => {
                     if let Some(variants) = &enum_variants {
                         let missing: Vec<String> = variants
                             .iter()
-                            .filter(|v| !covered_variants.contains(&v.name))
+                            .filter(|v| !cov.covered_variants.contains(&v.name))
                             .map(|v| v.name.to_string())
                             .collect();
                         if !missing.is_empty() {
@@ -186,21 +198,21 @@ impl TypeChecker {
                     }
                 }
                 Ty::Result(_, _) => {
-                    if !(covered_ok && covered_err) {
+                    if !(cov.covered_ok && cov.covered_err) {
                         let msg = "Non-exhaustive match on Result: handle both 'ok(...)' and 'error(...)' or add '_ =>'".to_string();
                         self.reporter.report(Diagnostic::error(&msg).with_span(span));
                         return Err(msg);
                     }
                 }
                 Ty::Optional(_) => {
-                    if !(covered_null && covered_some) {
+                    if !(cov.covered_null && cov.covered_some) {
                         let msg = "Non-exhaustive match on optional: handle both 'null' and value or add '_ =>'".to_string();
                         self.reporter.report(Diagnostic::error(&msg).with_span(span));
                         return Err(msg);
                     }
                 }
                 Ty::Bool => {
-                    if !(covered_true && covered_false) {
+                    if !(cov.covered_true && cov.covered_false) {
                         let msg = "Non-exhaustive match on bool: handle both 'true' and 'false' or add '_ =>'".to_string();
                         self.reporter.report(Diagnostic::error(&msg).with_span(span));
                         return Err(msg);
@@ -221,7 +233,6 @@ impl TypeChecker {
         Ok(ret_ty.unwrap_or(Ty::Void))
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn check_match_pattern(
         &mut self,
         pattern: &pace_hir::Pattern,
@@ -229,38 +240,17 @@ impl TypeChecker {
         enum_variants: &Option<Vec<pace_hir::EnumVariant>>,
         has_guard: bool,
         arm_env: &mut HashMap<pace_hir::HirId, Ty>,
-        has_catch_all: &mut bool,
-        covered_variants: &mut HashSet<pace_span::Symbol>,
-        covered_ok: &mut bool,
-        covered_err: &mut bool,
-        covered_null: &mut bool,
-        covered_some: &mut bool,
-        covered_true: &mut bool,
-        covered_false: &mut bool,
+        cov: &mut MatchCoverage,
     ) -> Result<(), String> {
         match pattern {
             pace_hir::Pattern::CatchAll(_) => {
                 if !has_guard {
-                    *has_catch_all = true;
+                    cov.has_catch_all = true;
                 }
             }
             pace_hir::Pattern::Or(pats, _) => {
                 for p in pats {
-                    self.check_match_pattern(
-                        p,
-                        subject_ty,
-                        enum_variants,
-                        has_guard,
-                        arm_env,
-                        has_catch_all,
-                        covered_variants,
-                        covered_ok,
-                        covered_err,
-                        covered_null,
-                        covered_some,
-                        covered_true,
-                        covered_false,
-                    )?;
+                    self.check_match_pattern(p, subject_ty, enum_variants, has_guard, arm_env, cov)?;
                 }
             }
             pace_hir::Pattern::Null(pspan) => {
@@ -273,7 +263,7 @@ impl TypeChecker {
                     return Err(msg);
                 }
                 if !has_guard {
-                    *covered_null = true;
+                    cov.covered_null = true;
                 }
             }
             pace_hir::Pattern::BoolLiteral(b, pspan) => {
@@ -287,9 +277,9 @@ impl TypeChecker {
                 }
                 if !has_guard {
                     if *b {
-                        *covered_true = true;
+                        cov.covered_true = true;
                     } else {
-                        *covered_false = true;
+                        cov.covered_false = true;
                     }
                 }
             }
@@ -326,7 +316,7 @@ impl TypeChecker {
                             self.initialized_bindings.insert(fs[0].0);
                         }
                         if !has_guard {
-                            *covered_ok = true;
+                            cov.covered_ok = true;
                         }
                     } else if name.as_str() == "error" {
                         if let Some(fs) = fields
@@ -337,7 +327,7 @@ impl TypeChecker {
                             self.initialized_bindings.insert(fs[0].0);
                         }
                         if !has_guard {
-                            *covered_err = true;
+                            cov.covered_err = true;
                         }
                     } else {
                         let msg = format!("Unknown Result pattern '{}', expected 'ok' or 'error'", name);
@@ -346,7 +336,7 @@ impl TypeChecker {
                     }
                 } else {
                     if !has_guard {
-                        covered_variants.insert(*name);
+                        cov.covered_variants.insert(*name);
                     }
                     if let Some(variants) = enum_variants
                         && let Some(v) = variants.iter().find(|v| v.name == *name)
@@ -367,21 +357,21 @@ impl TypeChecker {
                     && variants.iter().any(|v| v.name == *name)
                 {
                     if !has_guard {
-                        covered_variants.insert(*name);
+                        cov.covered_variants.insert(*name);
                     }
                 } else if let Ty::Optional(inner) = subject_ty {
                     arm_env.insert(*id, (**inner).clone());
                     self.local_types.insert(*id, (**inner).clone());
                     self.initialized_bindings.insert(*id);
                     if !has_guard {
-                        *covered_some = true;
+                        cov.covered_some = true;
                     }
                 } else {
                     arm_env.insert(*id, subject_ty.clone());
                     self.local_types.insert(*id, subject_ty.clone());
                     self.initialized_bindings.insert(*id);
                     if !has_guard {
-                        *has_catch_all = true;
+                        cov.has_catch_all = true;
                     }
                 }
             }

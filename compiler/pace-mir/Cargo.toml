@@ -1,10 +1,10 @@
 [package]
 name = "pace-mir"
-version = "0.1.0"
-edition = "2024"
+version.workspace = true
+edition.workspace = true
 
 [dependencies]
-pace-hir = { path = "../pace-hir" }
-pace-ast = { path = "../pace-ast" }
-pace-span = { path = "../pace-span" }
-pace-ty = { path = "../pace-ty" }
+pace-hir.workspace = true
+pace-ast.workspace = true
+pace-span.workspace = true
+pace-ty.workspace = true

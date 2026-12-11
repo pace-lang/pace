@@ -1,10 +1,10 @@
 [package]
 name = "pace-parser"
-version = "0.1.0"
-edition = "2024"
+version.workspace = true
+edition.workspace = true
 
 [dependencies]
-pace-lexer = { path = "../pace-lexer" }
-pace-ast = { path = "../pace-ast" }
-pace-span = { path = "../pace-span" }
-pace-errors = { path = "../pace-errors" }
+pace-lexer.workspace = true
+pace-ast.workspace = true
+pace-span.workspace = true
+pace-errors.workspace = true

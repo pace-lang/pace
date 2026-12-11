@@ -2,7 +2,7 @@ pub mod builder;
 pub mod mir;
 pub mod opt;
 
-pub use builder::MirBuilder;
+pub use builder::{MirBuilder, MirTypeEnv};
 pub use mir::*;
 
 #[cfg(test)]
@@ -49,22 +49,21 @@ mod tests {
         let global_vars_env = HashMap::new();
         let resolved_global_names = HashMap::new();
 
-        let mut builder = MirBuilder::new(
-            global_fns,
-            &struct_defs,
-            &class_defs,
-            &class_vtables,
-            &enum_defs,
-            &global_env,
-            &local_types,
-            &named_types,
-            &static_fields_env,
-            &methods_env,
-            &class_parents,
-            &global_functions_env,
-            &global_vars_env,
-            &resolved_global_names,
-        );
+        let mut builder = MirBuilder::new(global_fns, MirTypeEnv {
+            struct_defs: &struct_defs,
+            class_defs: &class_defs,
+            class_vtables: &class_vtables,
+            enum_defs: &enum_defs,
+            global_env: &global_env,
+            local_types: &local_types,
+            named_types: &named_types,
+            static_fields_env: &static_fields_env,
+            methods_env: &methods_env,
+            class_parents: &class_parents,
+            global_functions_env: &global_functions_env,
+            global_vars_env: &global_vars_env,
+            resolved_global_names: &resolved_global_names,
+        });
         builder.locals.push(pace_ty::Ty::Int);
         builder.hir_to_local.insert(HirId(1), Local(0));
 
@@ -159,22 +158,21 @@ mod tests {
         let global_vars_env = HashMap::new();
         let resolved_global_names = HashMap::new();
 
-        let mut builder = MirBuilder::new(
-            HashMap::new(),
-            &struct_defs,
-            &class_defs,
-            &class_vtables,
-            &enum_defs,
-            &global_env,
-            &local_types,
-            &named_types,
-            &static_fields_env,
-            &methods_env,
-            &class_parents,
-            &global_functions_env,
-            &global_vars_env,
-            &resolved_global_names,
-        );
+        let mut builder = MirBuilder::new(HashMap::new(), MirTypeEnv {
+            struct_defs: &struct_defs,
+            class_defs: &class_defs,
+            class_vtables: &class_vtables,
+            enum_defs: &enum_defs,
+            global_env: &global_env,
+            local_types: &local_types,
+            named_types: &named_types,
+            static_fields_env: &static_fields_env,
+            methods_env: &methods_env,
+            class_parents: &class_parents,
+            global_functions_env: &global_functions_env,
+            global_vars_env: &global_vars_env,
+            resolved_global_names: &resolved_global_names,
+        });
         builder.locals.push(pace_ty::Ty::List(Box::new(pace_ty::Ty::Class(HirId(10)))));
         builder.locals.push(pace_ty::Ty::Class(HirId(10)));
         builder.hir_to_local.insert(HirId(1), Local(0));
@@ -278,22 +276,21 @@ mod tests {
         let global_vars_env = HashMap::new();
         let resolved_global_names = HashMap::new();
 
-        let mut builder = MirBuilder::new(
-            HashMap::new(),
-            &struct_defs,
-            &class_defs,
-            &class_vtables,
-            &enum_defs,
-            &global_env,
-            &local_types,
-            &named_types,
-            &static_fields_env,
-            &methods_env,
-            &class_parents,
-            &global_functions_env,
-            &global_vars_env,
-            &resolved_global_names,
-        );
+        let mut builder = MirBuilder::new(HashMap::new(), MirTypeEnv {
+            struct_defs: &struct_defs,
+            class_defs: &class_defs,
+            class_vtables: &class_vtables,
+            enum_defs: &enum_defs,
+            global_env: &global_env,
+            local_types: &local_types,
+            named_types: &named_types,
+            static_fields_env: &static_fields_env,
+            methods_env: &methods_env,
+            class_parents: &class_parents,
+            global_functions_env: &global_functions_env,
+            global_vars_env: &global_vars_env,
+            resolved_global_names: &resolved_global_names,
+        });
         builder.locals.push(pace_ty::Ty::List(Box::new(pace_ty::Ty::Int)));
         builder.hir_to_local.insert(HirId(1), Local(0));
         builder.captured_vars_in_scope.insert(HirId(2));
@@ -347,22 +344,21 @@ mod tests {
         let mut global_vars_env = HashMap::new();
         global_vars_env.insert("cfg".to_string(), pace_ty::Ty::Class(HirId(10)));
 
-        let mut builder = MirBuilder::new(
-            HashMap::new(),
-            &struct_defs,
-            &class_defs,
-            &class_vtables,
-            &enum_defs,
-            &global_env,
-            &local_types,
-            &named_types,
-            &static_fields_env,
-            &methods_env,
-            &class_parents,
-            &global_functions_env,
-            &global_vars_env,
-            &resolved_global_names,
-        );
+        let mut builder = MirBuilder::new(HashMap::new(), MirTypeEnv {
+            struct_defs: &struct_defs,
+            class_defs: &class_defs,
+            class_vtables: &class_vtables,
+            enum_defs: &enum_defs,
+            global_env: &global_env,
+            local_types: &local_types,
+            named_types: &named_types,
+            static_fields_env: &static_fields_env,
+            methods_env: &methods_env,
+            class_parents: &class_parents,
+            global_functions_env: &global_functions_env,
+            global_vars_env: &global_vars_env,
+            resolved_global_names: &resolved_global_names,
+        });
         builder.locals.push(pace_ty::Ty::Class(HirId(10)));
         let written = builder.emit_global_write(
             "cfg".to_string(),
@@ -458,22 +454,21 @@ mod tests {
         let global_vars_env = HashMap::new();
         let resolved_global_names = HashMap::new();
 
-        let mut builder = MirBuilder::new(
-            HashMap::new(),
-            &struct_defs,
-            &class_defs,
-            &class_vtables,
-            &enum_defs,
-            &global_env,
-            &local_types,
-            &named_types,
-            &static_fields_env,
-            &methods_env,
-            &class_parents,
-            &global_functions_env,
-            &global_vars_env,
-            &resolved_global_names,
-        );
+        let mut builder = MirBuilder::new(HashMap::new(), MirTypeEnv {
+            struct_defs: &struct_defs,
+            class_defs: &class_defs,
+            class_vtables: &class_vtables,
+            enum_defs: &enum_defs,
+            global_env: &global_env,
+            local_types: &local_types,
+            named_types: &named_types,
+            static_fields_env: &static_fields_env,
+            methods_env: &methods_env,
+            class_parents: &class_parents,
+            global_functions_env: &global_functions_env,
+            global_vars_env: &global_vars_env,
+            resolved_global_names: &resolved_global_names,
+        });
         builder.locals.push(pace_ty::Ty::Bool);
         builder.hir_to_local.insert(HirId(3), Local(0));
 
@@ -532,22 +527,21 @@ mod tests {
             span: Span::DUMMY,
         };
 
-        let mut builder = MirBuilder::new(
-            HashMap::new(),
-            &struct_defs,
-            &class_defs,
-            &class_vtables,
-            &enum_defs,
-            &global_env,
-            &local_types,
-            &named_types,
-            &static_fields_env,
-            &methods_env,
-            &class_parents,
-            &global_functions_env,
-            &global_vars_env,
-            &resolved_global_names,
-        );
+        let mut builder = MirBuilder::new(HashMap::new(), MirTypeEnv {
+            struct_defs: &struct_defs,
+            class_defs: &class_defs,
+            class_vtables: &class_vtables,
+            enum_defs: &enum_defs,
+            global_env: &global_env,
+            local_types: &local_types,
+            named_types: &named_types,
+            static_fields_env: &static_fields_env,
+            methods_env: &methods_env,
+            class_parents: &class_parents,
+            global_functions_env: &global_functions_env,
+            global_vars_env: &global_vars_env,
+            resolved_global_names: &resolved_global_names,
+        });
         builder.scope_stack.push(Vec::new());
         builder.build_block(&block);
         let body = builder.finish(&[], &pace_ty::Ty::Void);

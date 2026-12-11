@@ -3,7 +3,7 @@ use pace_hir::HirId;
 use pace_ty::Ty;
 use std::collections::HashMap;
 
-use super::{tc_get_type, MirBuilder};
+use super::{tc_get_type, MirBuilder, MirTypeEnv};
 
 impl<'a> MirBuilder<'a> {
     pub fn build_program(program: &pace_hir::Program, tc: &mut pace_ty::TypeChecker) -> MirProgram {
@@ -94,22 +94,7 @@ impl<'a> MirBuilder<'a> {
             extern_fn_names.insert(ext.c_name.clone());
         }
         let mut global_vars = Vec::new();
-        let mut main_builder = MirBuilder::new(
-            global_fns.clone(),
-            &tc.struct_defs,
-            &tc.class_defs,
-            &tc.class_vtables,
-            &tc.enum_defs,
-            &tc.env,
-            &tc.local_types,
-            &tc.named_types,
-            &tc.static_fields_env,
-            &tc.methods_env,
-            &tc.class_parents,
-            &tc.global_functions,
-            &tc.global_vars,
-            &tc.resolved_global_names,
-        );
+        let mut main_builder = MirBuilder::new(global_fns.clone(), MirTypeEnv::from_tc(tc));
         main_builder.fn_param_names = tc.fn_param_names.clone();
         main_builder.fn_param_defaults = tc.fn_param_defaults.clone();
         main_builder.narrowed_ident_spans = tc.narrowed_ident_spans.clone();
@@ -239,22 +224,7 @@ impl<'a> MirBuilder<'a> {
                             ..
                         } = method
                         {
-                            let mut fn_builder = MirBuilder::new(
-                                global_fns.clone(),
-                                &tc.struct_defs,
-                                &tc.class_defs,
-                                &tc.class_vtables,
-                                &tc.enum_defs,
-                                &tc.env,
-                                &tc.local_types,
-                                &tc.named_types,
-                                &tc.static_fields_env,
-                                &tc.methods_env,
-                                &tc.class_parents,
-                                &tc.global_functions,
-                                &tc.global_vars,
-                                &tc.resolved_global_names,
-                            );
+                            let mut fn_builder = MirBuilder::new(global_fns.clone(), MirTypeEnv::from_tc(tc));
                             fn_builder.fn_param_names = tc.fn_param_names.clone();
                     fn_builder.fn_param_defaults = tc.fn_param_defaults.clone();
                             fn_builder.narrowed_ident_spans = tc.narrowed_ident_spans.clone();
@@ -317,22 +287,7 @@ impl<'a> MirBuilder<'a> {
                         continue;
                     }
                     let fn_is_inline = annotations.iter().any(|a| a.name.as_str() == "inline");
-                    let mut fn_builder = MirBuilder::new(
-                        global_fns.clone(),
-                        &tc.struct_defs,
-                        &tc.class_defs,
-                        &tc.class_vtables,
-                        &tc.enum_defs,
-                        &tc.env,
-                        &tc.local_types,
-                        &tc.named_types,
-                        &tc.static_fields_env,
-                        &tc.methods_env,
-                        &tc.class_parents,
-                        &tc.global_functions,
-                        &tc.global_vars,
-                        &tc.resolved_global_names,
-                    );
+                    let mut fn_builder = MirBuilder::new(global_fns.clone(), MirTypeEnv::from_tc(tc));
                     fn_builder.fn_param_names = tc.fn_param_names.clone();
                     fn_builder.fn_param_defaults = tc.fn_param_defaults.clone();
                     fn_builder.narrowed_ident_spans = tc.narrowed_ident_spans.clone();
@@ -406,22 +361,7 @@ impl<'a> MirBuilder<'a> {
                             ..
                         } = method
                         {
-                            let mut builder = MirBuilder::new(
-                                global_fns.clone(),
-                                &tc.struct_defs,
-                                &tc.class_defs,
-                                &tc.class_vtables,
-                                &tc.enum_defs,
-                                &tc.env,
-                                &tc.local_types,
-                                &tc.named_types,
-                                &tc.static_fields_env,
-                                &tc.methods_env,
-                                &tc.class_parents,
-                                &tc.global_functions,
-                                &tc.global_vars,
-                                &tc.resolved_global_names,
-                            );
+                            let mut builder = MirBuilder::new(global_fns.clone(), MirTypeEnv::from_tc(tc));
                             builder.fn_param_names = tc.fn_param_names.clone();
                             builder.fn_param_defaults = tc.fn_param_defaults.clone();
                             builder.narrowed_ident_spans = tc.narrowed_ident_spans.clone();

@@ -8,6 +8,16 @@ type GenericParamSpec = (
     Option<pace_ast::Type>,
 );
 
+struct AliasExpandCtx<'a> {
+    display_name: &'a str,
+    mangled_name: &'a str,
+    generic_params: Option<&'a [GenericParamSpec]>,
+    target_ty: &'a pace_ast::Type,
+    def_mod: &'a str,
+    args: &'a [pace_ast::Type],
+    curr_mod: Option<&'a str>,
+}
+
 impl TypeChecker {
     pub(super) fn is_assignable(&self, target: &Ty, source: &Ty) -> bool {
         if target == source || *source == Ty::Never {
@@ -164,13 +174,15 @@ impl TypeChecker {
                             })
                         {
                             return self.expand_type_alias_readonly(
-                                other,
-                                &mangled,
-                                generic_params.as_deref(),
-                                target_ty,
-                                def_mod,
-                                &[],
-                                curr_mod,
+                                &AliasExpandCtx {
+                                    display_name: other,
+                                    mangled_name: &mangled,
+                                    generic_params: generic_params.as_deref(),
+                                    target_ty,
+                                    def_mod,
+                                    args: &[],
+                                    curr_mod,
+                                },
                                 subst,
                                 visited,
                             );
@@ -236,13 +248,15 @@ impl TypeChecker {
                         })
                     {
                         return self.expand_type_alias_readonly(
-                            id.name.as_str(),
-                            &mangled,
-                            generic_params.as_deref(),
-                            target_ty,
-                            def_mod,
-                            args,
-                            curr_mod,
+                            &AliasExpandCtx {
+                                display_name: id.name.as_str(),
+                                mangled_name: &mangled,
+                                generic_params: generic_params.as_deref(),
+                                target_ty,
+                                def_mod,
+                                args,
+                                curr_mod,
+                            },
                             subst,
                             visited,
                         );
@@ -327,19 +341,21 @@ impl TypeChecker {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn expand_type_alias_readonly(
         &self,
-        display_name: &str,
-        mangled_name: &str,
-        generic_params: Option<&[GenericParamSpec]>,
-        target_ty: &pace_ast::Type,
-        def_mod: &str,
-        args: &[pace_ast::Type],
-        curr_mod: Option<&str>,
+        ctx: &AliasExpandCtx<'_>,
         subst: &std::collections::HashMap<String, Ty>,
         visited: &mut Vec<String>,
     ) -> Result<Ty, String> {
+        let AliasExpandCtx {
+            display_name,
+            mangled_name,
+            generic_params,
+            target_ty,
+            def_mod,
+            args,
+            curr_mod,
+        } = *ctx;
         if visited.iter().any(|a| a == mangled_name) {
             return Err(format!("Cyclic type alias '{}'", display_name));
         }

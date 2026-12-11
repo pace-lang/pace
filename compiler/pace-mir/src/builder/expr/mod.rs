@@ -61,19 +61,21 @@ impl<'a> MirBuilder<'a> {
 
                 let mut fn_builder = MirBuilder::new(
                     self.global_fns.clone(),
-                    self.struct_defs,
-                    self.class_defs,
-                    self.class_vtables,
-                    self.enum_defs,
-                    self.global_env,
-                    self.local_types,
-                    self.named_types,
-                    self.static_fields_env,
-                    self.methods_env,
-                    self.class_parents,
-                    self.global_functions_env,
-                    self.global_vars_env,
-                    self.resolved_global_names,
+                    super::MirTypeEnv {
+                        struct_defs: self.struct_defs,
+                        class_defs: self.class_defs,
+                        class_vtables: self.class_vtables,
+                        enum_defs: self.enum_defs,
+                        global_env: self.global_env,
+                        local_types: self.local_types,
+                        named_types: self.named_types,
+                        static_fields_env: self.static_fields_env,
+                        methods_env: self.methods_env,
+                        class_parents: self.class_parents,
+                        global_functions_env: self.global_functions_env,
+                        global_vars_env: self.global_vars_env,
+                        resolved_global_names: self.resolved_global_names,
+                    },
                 );
                 fn_builder.fn_param_names = self.fn_param_names.clone();
                 fn_builder.fn_param_defaults = self.fn_param_defaults.clone();

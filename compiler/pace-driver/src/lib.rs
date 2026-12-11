@@ -167,7 +167,6 @@ fn std_snapshot() -> &'static StdSnapshot {
     })
 }
 
-#[allow(clippy::too_many_arguments)]
 fn get_virtual_stdlib_module(name: &str) -> Option<&'static str> {
     match name {
         "io" => Some(include_str!("../../../std/src/io.pace")),
@@ -246,23 +245,26 @@ pub fn is_test_entry_file(path: &Path) -> bool {
     !is_compile_fail_fixture(path, &source) && has_top_level_main(&source, path)
 }
 
-#[allow(clippy::too_many_arguments)]
+struct ImportParseState<'a> {
+    visited: &'a mut std::collections::HashMap<PathBuf, String>,
+    modules: &'a mut std::collections::HashMap<pace_span::Symbol, pace_ast::Module>,
+    deps: &'a mut DependencyGraph,
+    dependencies: &'a std::collections::HashMap<String, PathBuf>,
+    source_map: &'a mut pace_span::SourceMap,
+    overrides: &'a std::collections::HashMap<PathBuf, String>,
+    all_diags: &'a mut Vec<pace_errors::Diagnostic>,
+}
+
 fn parse_file_and_imports(
     file_path: &Path,
     module_name_opt: Option<String>,
     current_pkg: Option<&str>,
-    visited: &mut std::collections::HashMap<PathBuf, String>,
-    modules: &mut std::collections::HashMap<pace_span::Symbol, pace_ast::Module>,
-    deps: &mut DependencyGraph,
-    dependencies: &std::collections::HashMap<String, PathBuf>,
-    source_map: &mut pace_span::SourceMap,
-    overrides: &std::collections::HashMap<PathBuf, String>,
-    all_diags: &mut Vec<pace_errors::Diagnostic>,
+    state: &mut ImportParseState<'_>,
 ) -> Result<String, String> {
     let canonical = file_path
         .canonicalize()
         .unwrap_or_else(|_| file_path.to_path_buf());
-    if let Some(existing_mod) = visited.get(&canonical) {
+    if let Some(existing_mod) = state.visited.get(&canonical) {
         return Ok(existing_mod.clone());
     }
 
@@ -279,20 +281,23 @@ fn parse_file_and_imports(
             return Err(format!("Unknown virtual stdlib module: {}", vname));
         }
     } else {
-        let source = if let Some(text) = overrides
+        let source = if let Some(text) = state
+            .overrides
             .get(file_path)
-            .or_else(|| overrides.get(&canonical))
+            .or_else(|| state.overrides.get(&canonical))
         {
             text.clone()
         } else {
             fs::read_to_string(file_path)
                 .map_err(|e| format!("Failed to read {}: {}", file_path.display(), e))?
         };
-        let file_id = source_map.add_file(file_path.display().to_string(), source.clone());
+        let file_id = state
+            .source_map
+            .add_file(file_path.display().to_string(), source.clone());
         let lexer = Lexer::new(&source, file_id);
         let mut parser = Parser::new(lexer);
         let (ast, diags, comments) = parser.parse_program();
-        all_diags.extend(diags);
+        state.all_diags.extend(diags);
         (file_id, ast, comments, source)
     };
 
@@ -342,8 +347,8 @@ fn parse_file_and_imports(
         let sanitized_stem = sanitize_module_name(stem);
         if is_in_test_dir(file_path)
             && (sanitized_stem == "test"
-                || dependencies.contains_key(stem)
-                || dependencies.contains_key(&sanitized_stem))
+                || state.dependencies.contains_key(stem)
+                || state.dependencies.contains_key(&sanitized_stem))
         {
             format!("__test_entry_{}", stem)
         } else {
@@ -351,7 +356,7 @@ fn parse_file_and_imports(
         }
     });
     let module_name = sanitize_module_name(&raw_module_name);
-    visited.insert(canonical.clone(), module_name.clone());
+    state.visited.insert(canonical.clone(), module_name.clone());
 
     for (decl_idx, decl) in ast.into_iter().enumerate() {
         let is_synthetic_auto_test = injected_auto_test && decl_idx == 0;
@@ -413,7 +418,7 @@ fn parse_file_and_imports(
                 let mut resolved_path_exists = local_found;
                 if !is_synthetic_auto_test
                     && !resolved_path_exists
-                    && let Some(pkg_path) = dependencies.get(&first_ident.to_string())
+                    && let Some(pkg_path) = state.dependencies.get(&first_ident.to_string())
                 {
                     target_pkg = Some(first_ident.to_string());
                     let mut resolved_path = pkg_path.join("src");
@@ -484,15 +489,9 @@ fn parse_file_and_imports(
                 &import_path,
                 Some(imported_module_name.clone()),
                 next_pkg,
-                visited,
-                modules,
-                deps,
-                dependencies,
-                source_map,
-                overrides,
-                all_diags,
+                state,
             )?;
-            deps.add_edge(module_name.clone(), actual_imported_mod.clone());
+            state.deps.add_edge(module_name.clone(), actual_imported_mod.clone());
             if actual_imported_mod != base_imported_name
                 && let Some(pace_ast::Decl::Import { path, .. }) = module_decls.last_mut()
             {
@@ -505,7 +504,7 @@ fn parse_file_and_imports(
         }
     }
 
-    modules.insert(
+    state.modules.insert(
         pace_span::intern(&module_name),
         pace_ast::Module {
             name: pace_span::intern(&module_name),
@@ -540,18 +539,17 @@ pub fn analyze_workspace(
     let mut deps = DependencyGraph::default();
     let mut all_diags = Vec::new();
 
-    parse_file_and_imports(
-        file_path,
-        None,
-        None,
-        &mut visited,
-        &mut modules,
-        &mut deps,
+    let mut state = ImportParseState {
+        visited: &mut visited,
+        modules: &mut modules,
+        deps: &mut deps,
         dependencies,
-        &mut source_map,
+        source_map: &mut source_map,
         overrides,
-        &mut all_diags,
-    )?;
+        all_diags: &mut all_diags,
+    };
+
+    parse_file_and_imports(file_path, None, None, &mut state)?;
 
     let module_names: Vec<pace_span::Symbol> = modules.keys().cloned().collect();
     let module_names_str: Vec<String> = module_names.iter().map(|n| n.to_string()).collect();
@@ -1064,16 +1062,16 @@ pub fn compile_and_capture(opts: CompileOptions) -> Result<String, String> {
 
     let link_items = resolve_link_items(&link_libs)?;
 
-    let mut c_cmd = build_c_compile_command(
-        &compiler,
-        compiler_kind,
-        &c_file,
-        &bin_file,
+    let mut c_cmd = build_c_compile_command(&CCompileSpec {
+        compiler: &compiler,
+        kind: compiler_kind,
+        c_file: &c_file,
+        bin_file: &bin_file,
         runtime_dir,
-        opts.release,
-        cfg!(windows),
-        &link_items,
-    );
+        release: opts.release,
+        is_windows: cfg!(windows),
+        link_items: &link_items,
+    });
     if let Some(pch) = ensure_runtime_pch(&compiler, compiler_kind, runtime_dir, opts.release) {
         match pch {
             PchArtifact::GccIncludeDir(dir) => {

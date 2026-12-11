@@ -182,7 +182,7 @@ impl<'a> Parser<'a> {
                     ImportFilter::Show(v) | ImportFilter::Hide(v) => v.last().map(|i| i.span),
                 })
                 .or_else(|| alias.as_ref().map(|a| a.span))
-                .unwrap_or_else(|| path.last().unwrap().span);
+                .unwrap_or_else(|| path.last().map_or(start_span, |p| p.span));
 
             Ok(Decl::Import {
                 path,

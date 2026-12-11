@@ -250,6 +250,14 @@ fn format_reqs(reqs: &[VersionConstraint]) -> String {
     parts.join(" && ")
 }
 
+struct SolveCtx<'a> {
+    expected_sources: &'a HashMap<String, DepSource>,
+    local_packages: &'a LocalResolvedMap,
+    sdk_version: &'a Version,
+    prefer_locked: bool,
+    unlocked_pkgs: Option<&'a HashSet<String>>,
+}
+
 impl Default for DependencyResolver {
     fn default() -> Self {
         Self::new()
@@ -616,17 +624,15 @@ impl DependencyResolver {
 
         let mut selected: RegistrySelectedMap = BTreeMap::new();
         let mut solver_steps = 0usize;
+        let solve_ctx = SolveCtx {
+            expected_sources: &expected_sources,
+            local_packages: &local_packages,
+            sdk_version: &sdk_version,
+            prefer_locked,
+            unlocked_pkgs,
+        };
         let registry_selected = self
-            .backtrack_solve(
-                &constraints,
-                &expected_sources,
-                &local_packages,
-                &mut selected,
-                &sdk_version,
-                prefer_locked,
-                unlocked_pkgs,
-                &mut solver_steps,
-            )
+            .backtrack_solve(&constraints, &solve_ctx, &mut selected, &mut solver_steps)
             .await?;
 
         let prod_reachable =
@@ -769,18 +775,20 @@ impl DependencyResolver {
         Ok(candidates)
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn backtrack_solve<'a>(
         &'a mut self,
         constraints: &'a HashMap<String, Vec<VersionConstraint>>,
-        expected_sources: &'a HashMap<String, DepSource>,
-        local_packages: &'a LocalResolvedMap,
+        ctx: &'a SolveCtx<'a>,
         selected: &'a mut RegistrySelectedMap,
-        sdk_version: &'a Version,
-        prefer_locked: bool,
-        unlocked_pkgs: Option<&'a HashSet<String>>,
         steps: &'a mut usize,
     ) -> Pin<Box<dyn Future<Output = Result<RegistrySelectedMap, String>> + Send + 'a>> {
+        let SolveCtx {
+            expected_sources,
+            local_packages,
+            sdk_version,
+            prefer_locked,
+            unlocked_pkgs,
+        } = *ctx;
         Box::pin(async move {
             *steps += 1;
             if *steps > MAX_SOLVER_STEPS {
@@ -908,16 +916,7 @@ impl DependencyResolver {
                 selected.insert(name.clone(), (cand, parsed_sub_deps));
 
                 match self
-                    .backtrack_solve(
-                        &next_constraints,
-                        expected_sources,
-                        local_packages,
-                        selected,
-                        sdk_version,
-                        prefer_locked,
-                        unlocked_pkgs,
-                        steps,
-                    )
+                    .backtrack_solve(&next_constraints, ctx, selected, steps)
                     .await
                 {
                     Ok(sol) => return Ok(sol),

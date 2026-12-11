@@ -127,14 +127,18 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_unary_expr(&mut self) -> Result<Expr, Diagnostic> {
-        if self.check(&TokenKind::Minus) || self.check(&TokenKind::Bang) {
-            let tok = self.current.take().unwrap();
-            self.advance();
+        if let Some(tok) = self
+            .current
+            .as_ref()
+            .filter(|t| matches!(t.kind, TokenKind::Minus | TokenKind::Bang))
+            .cloned()
+        {
             let op = match tok.kind {
                 TokenKind::Minus => pace_ast::UnaryOp::Neg,
                 TokenKind::Bang => pace_ast::UnaryOp::Not,
                 _ => unreachable!(),
             };
+            self.advance();
             let expr = self.parse_unary_expr()?;
             let span = tok.span.merge(expr.span());
             return Ok(Expr::Unary {
@@ -723,12 +727,15 @@ impl<'a> Parser<'a> {
         if !self.check(&TokenKind::Pipe) {
             return Ok(first);
         }
+        let first_span = first.span();
         let mut pats = vec![first];
         while self.check(&TokenKind::Pipe) {
             self.advance();
             pats.push(self.parse_pattern_atom()?);
         }
-        let span = pats.first().unwrap().span().merge(pats.last().unwrap().span());
+        let span = pats
+            .last()
+            .map_or(first_span, |last| first_span.merge(last.span()));
         Ok(Pattern::Or(pats, span))
     }
 

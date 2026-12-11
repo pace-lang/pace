@@ -1,8 +1,8 @@
 [package]
 name = "pace-lexer"
-version = "0.1.0"
-edition = "2024"
+version.workspace = true
+edition.workspace = true
 
 [dependencies]
-logos = "0.16.1"
-pace-span = { path = "../pace-span" }
+logos.workspace = true
+pace-span.workspace = true

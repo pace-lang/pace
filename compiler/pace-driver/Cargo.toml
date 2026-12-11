@@ -1,20 +1,20 @@
 [package]
 name = "pace-driver"
-version = "0.1.0"
-edition = "2024"
+version.workspace = true
+edition.workspace = true
 build = "build.rs"
 
 [dependencies]
-pace-lexer = { path = "../pace-lexer" }
-pace-parser = { path = "../pace-parser" }
-pace-ast = { path = "../pace-ast" }
-pace-hir = { path = "../pace-hir" }
-pace-ty = { path = "../pace-ty" }
-pace-mir = { path = "../pace-mir" }
-pace-codegen = { path = "../pace-codegen" }
-pace-errors = { path = "../pace-errors" }
-pace-span = { path = "../pace-span" }
-pace-fmt = { path = "../pace-fmt" }
-sha2 = "0.11"
-serde = { version = "1.0", features = ["derive"] }
-serde_json = "1.0"
+pace-lexer.workspace = true
+pace-parser.workspace = true
+pace-ast.workspace = true
+pace-hir.workspace = true
+pace-ty.workspace = true
+pace-mir.workspace = true
+pace-codegen.workspace = true
+pace-errors.workspace = true
+pace-span.workspace = true
+pace-fmt.workspace = true
+sha2.workspace = true
+serde.workspace = true
+serde_json.workspace = true

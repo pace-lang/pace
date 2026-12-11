@@ -17,6 +17,46 @@ members = [
     "pace-cli"
 ]
 
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+
+[workspace.dependencies]
+ariadne = "0.6.0"
+clap = { version = "4.5", features = ["derive"] }
+dirs = "7.0.0"
+flate2 = "1.0"
+home = "0.5.12"
+logos = "0.16.1"
+miette = { version = "7.2.0", features = ["fancy"] }
+mimalloc = "0.1.43"
+reqwest = { version = "0.13", features = ["json", "multipart"] }
+semver = "1.0.28"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+sha2 = "0.11"
+tar = "0.4.41"
+tokio = { version = "1.37.0", features = ["rt-multi-thread", "macros"] }
+toml = "1.2"
+toml_edit = "0.25"
+tower-lsp = "0.20.0"
+ustr = "1.1.0"
+walkdir = "2.5.0"
+
+pace-span = { path = "pace-span" }
+pace-errors = { path = "pace-errors" }
+pace-lexer = { path = "pace-lexer" }
+pace-ast = { path = "pace-ast" }
+pace-parser = { path = "pace-parser" }
+pace-hir = { path = "pace-hir" }
+pace-ty = { path = "pace-ty" }
+pace-mir = { path = "pace-mir" }
+pace-codegen = { path = "pace-codegen" }
+pace-pkg = { path = "pace-pkg" }
+pace-lsp = { path = "pace-lsp" }
+pace-driver = { path = "pace-driver" }
+pace-fmt = { path = "pace-fmt" }
+
 [profile.dev]
 panic = "abort"
 
