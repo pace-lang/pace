@@ -355,6 +355,7 @@ pub(crate) fn build_c_compile_command(spec: &CCompileSpec<'_>) -> Command {
                 .arg(format!("/Fo:{}", obj_file.display()))
                 .arg(format!("/Fe:{}", bin_file.display()))
                 .arg("/link")
+                .arg("/STACK:8388608")
                 .arg(runtime_dir.join("pace_rt.lib"))
                 .arg("ws2_32.lib")
                 .arg("psapi.lib")

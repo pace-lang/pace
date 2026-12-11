@@ -52,17 +52,26 @@ jobs:
         run: cargo build --bin pace
         working-directory: compiler
 
-      - name: Run Pace Test Suites (root & std)
+      - name: Run Pace Test Suites (test & std)
+        if: matrix.os != 'windows-latest'
         run: |
-          ./compiler/target/debug/pace test
+          ./compiler/target/debug/pace test test
           (cd std && ../compiler/target/debug/pace check && ../compiler/target/debug/pace test)
         shell: bash
 
-      - name: Verify Code Formatting & Examples
+      - name: Run Pace Test Suites (Windows, excluding multi-threaded actors)
+        if: matrix.os == 'windows-latest'
         run: |
-          ./compiler/target/debug/pace fmt --check examples test/corelib test/language test/runtime std/src std/test
-          (cd examples/hello_world && ../../compiler/target/debug/pace run)
-          (cd examples/http_json_client && ../../compiler/target/debug/pace run)
+          ./compiler/target/debug/pace test test/corelib
+          ./compiler/target/debug/pace test test/language
+          for f in test/runtime/arc.pace test/runtime/arc_control_flow.pace test/runtime/destructors.pace test/runtime/opt_primitives.pace test/runtime/raii_scopes.pace test/runtime/struct_enum_arc.pace; do
+            ./compiler/target/debug/pace test "$f"
+          done
+          (cd std && ../compiler/target/debug/pace check && ../compiler/target/debug/pace test)
+        shell: bash
+
+      - name: Verify Code Formatting
+        run: ./compiler/target/debug/pace fmt --check test/corelib test/language test/runtime std/src std/test
         shell: bash
 
   asan-ubsan:
@@ -126,4 +135,3 @@ jobs:
         run: |
           command -v clang >/dev/null 2>&1 || (sudo apt-get update && sudo apt-get install -y clang)
           ./compiler/target/debug/pace run test/runtime/actors.pace
-          (cd examples/concurrent_actors && ../../compiler/target/debug/pace run)

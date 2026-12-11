@@ -17,11 +17,11 @@ enum Shape {
 }
 
 fn writeAndReadTmp() -> Result<string, string> {
-    let dir = "/tmp/pace_stdlib_test_dir"
+    let dir = Path.join(OS.tempDir(), "pace_stdlib_test_dir")
     if !Directory.exists(dir) {
         let _ = Directory.make(dir)?
     }
-    let path = "${dir}/hello.txt"
+    let path = Path.join(dir, "hello.txt")
     let _ = File.writeText(path, "hello pace stdlib")?
     assertTrue(File.exists(path))
     let content = File.readText(path)?
@@ -173,22 +173,28 @@ fn main() {
         test("Directory and File read/write", () => {
             let res = checkIo()
             assertTrue(res.isOk())
-            assertFalse(File.exists("/tmp/pace_stdlib_test_dir"))
-            assertFalse(Directory.exists("/tmp/pace_stdlib_test_dir/hello.txt"))
-            let missing = File.readText("/tmp/pace_nonexistent_file_xyz_999.txt")
+            let missingDir = Path.join(OS.tempDir(), "pace_stdlib_test_dir")
+            assertFalse(File.exists(missingDir))
+            assertFalse(Directory.exists(Path.join(missingDir, "hello.txt")))
+            let missing = File.readText(Path.join(OS.tempDir(), "pace_nonexistent_file_xyz_999.txt"))
             assertTrue(missing.isError())
             let dirRead = File.readText(".")
             assertTrue(dirRead.isError())
         })
         test("File append/copy/move/size/remove, Directory list/remove, and Path", () => {
-            assertEq<string>(Path.join("/tmp/a", "b.txt"), "/tmp/a/b.txt")
-            assertEq<string>(Path.join("/tmp/a/", "b.txt"), "/tmp/a/b.txt")
+            let expectedJoined = if OS.isWindows() {
+                "/tmp/a\\b.txt"
+            } else {
+                "/tmp/a/b.txt"
+            }
+            assertEq<string>(Path.join("/tmp/a", "b.txt"), expectedJoined)
+            assertEq<string>(Path.join("/tmp/a/", "b.txt"), expectedJoined)
             assertEq<string>(Path.dirname("/tmp/a/b.txt"), "/tmp/a")
             assertEq<string>(Path.basename("/tmp/a/b.txt"), "b.txt")
             assertEq<string>(Path.ext("/tmp/a/b.txt"), ".txt")
             assertEq<string>(Path.ext("/tmp/a/.hidden"), "")
             assertOk<Unit, string>(checkFsOps())
-            assertErr<string, string>(File.readText("/tmp/pace_nonexistent_file_xyz_999.txt"))
+            assertErr<string, string>(File.readText(Path.join(OS.tempDir(), "pace_nonexistent_file_xyz_999.txt")))
         })
         test("Directory.makeAll, File.readLines, File.writeBytes, File.readBytes", () => {
             let root = Path.join(OS.tempDir(), "pace_stdlib_nested_test")

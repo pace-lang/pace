@@ -1,6 +1,6 @@
 import std.datetime as dt
 import std.env as env
-import std.io show Directory, File, FileHandle
+import std.io show Directory, File, FileHandle, Path
 import std.math as math
 import std.os show OS
 import std.time as time
@@ -37,7 +37,7 @@ fn main() {
         assertOk(req)
         env.remove(key)
         assert(!env.has(key), "env.remove")
-        let dotPath = "/tmp/pace_std_test_dotenv.env"
+        let dotPath = Path.join(OS.tempDir(), "pace_std_test_dotenv.env")
         let _ = File.writeText(dotPath, "PACE_DOT_A=alpha\n# comment\nPACE_DOT_B=\"beta\"\n")
         let loaded = env.loadDotEnv(dotPath)
         assertOk(loaded)
@@ -48,7 +48,7 @@ fn main() {
         let _ = File.remove(dotPath)
     })
     test("std.io File and FileHandle streaming", () => {
-        let path = "/tmp/pace_std_test_io.txt"
+        let path = Path.join(OS.tempDir(), "pace_std_test_io.txt")
         assertOk(File.writeText(path, "line1\nline2\n"))
         assert(File.exists(path), "File.exists")
         let hRes = FileHandle.open(path, "r")
