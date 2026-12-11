@@ -691,14 +691,42 @@ impl CGenerator {
                     self.output.push_str(";\n");
                 }
                 Statement::Retain(lval) => {
-                    self.output.push_str("    pace_retain(");
-                    self.generate_lvalue(lval, locals);
-                    self.output.push_str(");\n");
+                    match self.resolve_lvalue_ty(lval, locals) {
+                        Some(Ty::Struct(id)) if self.ty_has_rc_ownership(&Ty::Struct(id)) => {
+                            let _ = write!(&mut self.output, "    pace_struct_{}_retain_val(", id.0);
+                            self.generate_lvalue(lval, locals);
+                            self.output.push_str(");\n");
+                        }
+                        Some(Ty::Enum(id)) if self.ty_has_rc_ownership(&Ty::Enum(id)) => {
+                            let _ = write!(&mut self.output, "    pace_enum_{}_retain_val(", id.0);
+                            self.generate_lvalue(lval, locals);
+                            self.output.push_str(");\n");
+                        }
+                        _ => {
+                            self.output.push_str("    pace_retain(");
+                            self.generate_lvalue(lval, locals);
+                            self.output.push_str(");\n");
+                        }
+                    }
                 }
                 Statement::Release(lval) => {
-                    self.output.push_str("    pace_release(");
-                    self.generate_lvalue(lval, locals);
-                    self.output.push_str(");\n");
+                    match self.resolve_lvalue_ty(lval, locals) {
+                        Some(Ty::Struct(id)) if self.ty_has_rc_ownership(&Ty::Struct(id)) => {
+                            let _ = write!(&mut self.output, "    pace_struct_{}_release_val(", id.0);
+                            self.generate_lvalue(lval, locals);
+                            self.output.push_str(");\n");
+                        }
+                        Some(Ty::Enum(id)) if self.ty_has_rc_ownership(&Ty::Enum(id)) => {
+                            let _ = write!(&mut self.output, "    pace_enum_{}_release_val(", id.0);
+                            self.generate_lvalue(lval, locals);
+                            self.output.push_str(");\n");
+                        }
+                        _ => {
+                            self.output.push_str("    pace_release(");
+                            self.generate_lvalue(lval, locals);
+                            self.output.push_str(");\n");
+                        }
+                    }
                 }
                 Statement::GlobalWrite(name, local) => {
                     let val_ty = &locals[local.0 as usize];

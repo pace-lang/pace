@@ -230,6 +230,7 @@ impl<'a> MirBuilder<'a> {
     pub(super) fn is_rc_ty(ty: &Ty) -> bool {
         match ty {
             Ty::Class(_)
+            | Ty::Actor(_)
             | Ty::String
             | Ty::List(_)
             | Ty::Map(_, _)
@@ -242,12 +243,54 @@ impl<'a> MirBuilder<'a> {
         }
     }
 
-    pub(super) fn is_owned_field_rc_ty(ty: &Ty) -> bool {
-        Self::is_rc_ty(ty)
+    pub(super) fn has_rc_ownership(&self, ty: &Ty) -> bool {
+        fn inner(
+            builder: &MirBuilder<'_>,
+            ty: &Ty,
+            visited: &mut std::collections::HashSet<pace_hir::HirId>,
+        ) -> bool {
+            if MirBuilder::is_rc_ty(ty) {
+                return true;
+            }
+            match ty {
+                Ty::Struct(id) => {
+                    if !visited.insert(*id) {
+                        return false;
+                    }
+                    builder
+                        .struct_defs
+                        .get(id)
+                        .is_some_and(|fs| fs.iter().any(|f| inner(builder, &f.ty, visited)))
+                }
+                Ty::Enum(id) => {
+                    if !visited.insert(*id) {
+                        return false;
+                    }
+                    builder.enum_defs.get(id).is_some_and(|vs| {
+                        vs.iter().any(|v| {
+                            v.fields.as_ref().is_some_and(|fields| {
+                                fields.iter().any(|(_, fty)| {
+                                    resolve_ast_type(builder.named_types, fty)
+                                        .is_some_and(|t| inner(builder, &t, visited))
+                                })
+                            })
+                        })
+                    })
+                }
+                Ty::Optional(opt_inner) => inner(builder, opt_inner, visited),
+                _ => false,
+            }
+        }
+        inner(self, ty, &mut std::collections::HashSet::new())
+    }
+
+    pub(super) fn is_owned_field_rc_ty(&self, ty: &Ty) -> bool {
+        self.has_rc_ownership(ty)
     }
 
     pub(super) fn retain_if_rc(&mut self, local: Local) {
-        if Self::is_rc_ty(&self.locals[local.0 as usize]) {
+        let ty = self.locals[local.0 as usize].clone();
+        if self.has_rc_ownership(&ty) {
             self.push_stmt(Statement::Retain(Lvalue::Local(local)));
         }
     }
@@ -255,7 +298,7 @@ impl<'a> MirBuilder<'a> {
     /// Transfers ownership of a freshly constructed RC temporary in the current scope
     /// to a `let`/`var` binding without emitting a redundant `Retain` + `Release` pair.
     pub(super) fn try_elide_move_retain(&mut self, rval_local: Local, target_ty: &Ty) -> bool {
-        if !Self::is_rc_ty(target_ty) {
+        if !self.has_rc_ownership(target_ty) {
             return false;
         }
         if self.locals.get(rval_local.0 as usize) != Some(target_ty) {
@@ -291,7 +334,7 @@ impl<'a> MirBuilder<'a> {
 
     pub fn new_local(&mut self, ty: Ty) -> Local {
         let l = Local(self.locals.len() as u32);
-        let is_rc = Self::is_rc_ty(&ty);
+        let is_rc = self.has_rc_ownership(&ty);
         self.locals.push(ty);
         if is_rc {
             self.register_scope_managed_local(l);
@@ -355,21 +398,30 @@ impl<'a> MirBuilder<'a> {
         }
 
         // ARC: Release all Class, List, and Map locals at return points, except the returned local and params
-        for block in &mut self.blocks {
-            if let Some(Terminator::Return(ret_local)) = block.terminator {
-                if params.contains(&ret_local)
-                    && Self::is_rc_ty(&self.locals[ret_local.0 as usize])
-                {
-                    block.statements.push(Statement::Retain(Lvalue::Local(ret_local)));
+        let mut extra_releases = Vec::new();
+        for (i, ty) in self.locals.iter().enumerate() {
+            let local = Local(i as u32);
+            if (self.has_rc_ownership(ty) || self.boxed_cell_locals.contains(&local))
+                && !params.contains(&local)
+                && !self.scope_managed_locals.contains(&local)
+            {
+                extra_releases.push(local);
+            }
+        }
+        for i in 0..self.blocks.len() {
+            if let Some(Terminator::Return(ret_local)) = self.blocks[i].terminator {
+                let ret_has_rc = params.contains(&ret_local)
+                    && self.has_rc_ownership(&self.locals[ret_local.0 as usize]);
+                if ret_has_rc {
+                    self.blocks[i]
+                        .statements
+                        .push(Statement::Retain(Lvalue::Local(ret_local)));
                 }
-                for (i, ty) in self.locals.iter().enumerate() {
-                    let local = Local(i as u32);
-                    if (Self::is_rc_ty(ty) || self.boxed_cell_locals.contains(&local))
-                        && local != ret_local
-                        && !params.contains(&local)
-                        && !self.scope_managed_locals.contains(&local)
-                    {
-                        block.statements.push(Statement::Release(Lvalue::Local(local)));
+                for &local in &extra_releases {
+                    if local != ret_local {
+                        self.blocks[i]
+                            .statements
+                            .push(Statement::Release(Lvalue::Local(local)));
                     }
                 }
             }

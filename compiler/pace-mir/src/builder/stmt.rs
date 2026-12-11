@@ -75,7 +75,7 @@ impl<'a> MirBuilder<'a> {
                             Lvalue::Local(var_local),
                             Rvalue::Use(rval_local),
                         ));
-                        if Self::is_rc_ty(&var_ty) && !moved {
+                        if self.has_rc_ownership(&var_ty) && !moved {
                             self.push_stmt(Statement::Retain(Lvalue::Local(var_local)));
                         }
                     } else {
@@ -109,7 +109,7 @@ impl<'a> MirBuilder<'a> {
                                 rval_local
                             };
                             let moved = self.try_elide_move_retain(store_local, &var_ty);
-                            if Self::is_owned_field_rc_ty(&var_ty) && !moved {
+                            if self.is_owned_field_rc_ty(&var_ty) && !moved {
                                 self.push_stmt(Statement::Retain(Lvalue::Local(store_local)));
                             }
                             let cell_local = self.new_box_cell_local();
@@ -126,7 +126,7 @@ impl<'a> MirBuilder<'a> {
                                 Lvalue::Local(var_local),
                                 Rvalue::Use(rval_local),
                             ));
-                            if Self::is_rc_ty(&var_ty) && !moved {
+                            if self.has_rc_ownership(&var_ty) && !moved {
                                 self.push_stmt(Statement::Retain(Lvalue::Local(var_local)));
                             }
                         }
@@ -172,7 +172,8 @@ impl<'a> MirBuilder<'a> {
                             temp
                         }
                     };
-                    if Self::is_rc_ty(&self.locals[local.0 as usize])
+                    let ret_local_ty = self.locals[local.0 as usize].clone();
+                    if self.has_rc_ownership(&ret_local_ty)
                         && self.closure_env_locals.contains(&local)
                     {
                         self.push_stmt(Statement::Retain(Lvalue::Local(local)));

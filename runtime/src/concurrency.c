@@ -719,6 +719,7 @@ static void* worker_thread_main(void* arg) {
                     mi_free(msg);
                 }
             }
+            pace_release(actor);
         }
     }
     return NULL;
@@ -768,6 +769,7 @@ static void pace_enqueue_actor_msg(
     pthread_mutex_unlock(&actor->mailbox_mutex);
 
     if (should_spawn) {
+        pace_retain(actor);
         ThreadTask* task = (ThreadTask*)pace_xmalloc(sizeof(ThreadTask));
         task->actor = actor;
         task->next = NULL;

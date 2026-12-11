@@ -110,7 +110,7 @@ impl<'a> MirBuilder<'a> {
                     } else if let Some(local) = self.hir_to_local.get(cap_id) {
                         captured_mir_locals.push(*local);
                         let ty = self.locals[local.0 as usize].clone();
-                        capture_is_owned.push(Self::is_owned_field_rc_ty(&ty));
+                        capture_is_owned.push(self.is_owned_field_rc_ty(&ty));
                         let fn_local = fn_builder.new_local(ty.clone());
                         fn_builder.hir_to_local.insert(*cap_id, fn_local);
                         fn_builder.closure_env_locals.insert(fn_local);
@@ -948,7 +948,7 @@ impl<'a> MirBuilder<'a> {
                     } else {
                         rval
                     };
-                    if Self::is_owned_field_rc_ty(&var_ty) {
+                    if self.is_owned_field_rc_ty(&var_ty) {
                         self.push_stmt(Statement::Retain(Lvalue::Local(store_local)));
                     }
                     self.push_stmt(Statement::BoxSet(cell_local, store_local));
@@ -1140,8 +1140,8 @@ impl<'a> MirBuilder<'a> {
                     &lvalue,
                     Lvalue::FieldAccess(obj, _)
                         if matches!(self.locals[obj.0 as usize], Ty::Class(_) | Ty::Actor(_))
-                ) && Self::is_owned_field_rc_ty(&lval_ty);
-                if Self::is_rc_ty(&lval_ty) || retain_field_store {
+                ) && self.is_owned_field_rc_ty(&lval_ty);
+                if self.has_rc_ownership(&lval_ty) || retain_field_store {
                     self.push_stmt(Statement::Retain(Lvalue::Local(rval)));
                     self.push_stmt(Statement::Release(lvalue.clone()));
                 }
@@ -1701,7 +1701,7 @@ impl<'a> MirBuilder<'a> {
         } else {
             rval_local
         };
-        if Self::is_owned_field_rc_ty(target_ty) {
+        if self.is_owned_field_rc_ty(target_ty) {
             self.push_stmt(Statement::Retain(Lvalue::Local(store_local)));
         }
         self.push_stmt(Statement::GlobalWrite(global_name, store_local));

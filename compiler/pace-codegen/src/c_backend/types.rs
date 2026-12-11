@@ -74,6 +74,7 @@ impl CGenerator {
     pub(super) fn is_class_deinit_release_ty(ty: &Ty) -> bool {
         match ty {
             Ty::Class(_)
+            | Ty::Actor(_)
             | Ty::String
             | Ty::List(_)
             | Ty::Map(_, _)
@@ -84,6 +85,9 @@ impl CGenerator {
             Ty::Optional(inner) => matches!(
                 inner.as_ref(),
                 Ty::Class(_)
+                    | Ty::Actor(_)
+                    | Ty::Struct(_)
+                    | Ty::Enum(_)
                     | Ty::String
                     | Ty::List(_)
                     | Ty::Map(_, _)

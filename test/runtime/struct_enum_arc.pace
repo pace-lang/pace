@@ -1,0 +1,58 @@
+var g_deinit_count: int = 0
+
+class Tracked {
+    id: int
+
+    fn init(id: int) {
+        self.id = id
+    }
+
+    fn deinit() {
+        g_deinit_count = g_deinit_count + 1
+    }
+}
+
+struct Holder {
+    label: string
+    item: Tracked
+}
+
+enum Payload {
+    Empty
+    WithItem(tag_name: string, obj: Tracked)
+}
+
+fn makeHolder(n: int) -> Holder {
+    return Holder(label: "item-${n}", item: Tracked(id: n))
+}
+
+fn testStructLifecycle() {
+    let before = g_deinit_count
+    if true {
+        var h = Holder(label: "first-${1}", item: Tracked(id: 1))
+        let copy = h
+        assert(copy.item.id == 1, "copy id should be 1")
+        h = makeHolder(2)
+        assert(h.item.id == 2, "overwritten id should be 2")
+        assert(g_deinit_count == before, "Tracked(1) still held by copy")
+    }
+    assert(g_deinit_count == before + 2, "both Tracked(1) and Tracked(2) should be deinitialized")
+}
+
+fn testEnumLifecycle() {
+    let before = g_deinit_count
+    if true {
+        var p = Payload.WithItem(tag_name: "tag-${10}", obj: Tracked(id: 10))
+        let _p2 = p
+        p = Payload.Empty
+        assert(g_deinit_count == before, "Tracked(10) still held by p2")
+        p = Payload.WithItem(tag_name: "tag-${11}", obj: Tracked(id: 11))
+    }
+    assert(g_deinit_count == before + 2, "both Tracked(10) and Tracked(11) should be deinitialized")
+}
+
+fn main() {
+    testStructLifecycle()
+    testEnumLifecycle()
+    println("struct_enum_arc ok")
+}

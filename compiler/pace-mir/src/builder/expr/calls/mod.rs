@@ -928,11 +928,11 @@ impl<'a> MirBuilder<'a> {
                         None,
                         &expected_field_tys,
                     );
-                    if matches!(ty, Ty::Class(_) | Ty::Actor(_)) {
+                    if matches!(ty, Ty::Class(_) | Ty::Actor(_) | Ty::Struct(_)) {
                         for (i, arg_local) in arg_locals.iter().enumerate() {
                             if expected_field_tys
                                 .get(i)
-                                .is_some_and(Self::is_owned_field_rc_ty)
+                                .is_some_and(|t| self.is_owned_field_rc_ty(t))
                             {
                                 self.push_stmt(Statement::Retain(Lvalue::Local(*arg_local)));
                             }
@@ -1008,6 +1008,11 @@ impl<'a> MirBuilder<'a> {
                         None,
                         &v_tys,
                     );
+                    for (i, arg_local) in arg_locals.iter().enumerate() {
+                        if v_tys.get(i).is_some_and(|t| self.is_owned_field_rc_ty(t)) {
+                            self.push_stmt(Statement::Retain(Lvalue::Local(*arg_local)));
+                        }
+                    }
                     let temp = self.new_local(Ty::Enum(eid));
                     self.push_stmt(Statement::Assign(
                         Lvalue::Local(temp),

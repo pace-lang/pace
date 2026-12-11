@@ -432,6 +432,60 @@ impl CGenerator {
         }
     }
 
+    pub(super) fn ty_has_rc_ownership(&self, ty: &Ty) -> bool {
+        fn inner(
+            cg: &CGenerator,
+            ty: &Ty,
+            visited: &mut std::collections::HashSet<pace_hir::HirId>,
+        ) -> bool {
+            if CGenerator::is_class_deinit_release_ty(ty) {
+                return true;
+            }
+            match ty {
+                Ty::Struct(id) => {
+                    if !visited.insert(*id) {
+                        return false;
+                    }
+                    cg.struct_defs
+                        .get(id)
+                        .is_some_and(|fs| fs.iter().any(|f| inner(cg, &f.ty, visited)))
+                }
+                Ty::Enum(id) => {
+                    if !visited.insert(*id) {
+                        return false;
+                    }
+                    cg.enum_defs.get(id).is_some_and(|vs| {
+                        vs.iter().any(|(_, fs)| {
+                            fs.as_ref()
+                                .is_some_and(|fields| fields.iter().any(|(_, fty)| inner(cg, fty, visited)))
+                        })
+                    })
+                }
+                Ty::Optional(opt_inner) => inner(cg, opt_inner, visited),
+                _ => false,
+            }
+        }
+        inner(self, ty, &mut std::collections::HashSet::new())
+    }
+
+    fn emit_val_rc_op(&self, expr: &str, ty: &Ty, is_retain: bool, indent: &str) -> String {
+        if Self::is_class_deinit_release_ty(ty) {
+            let op = if is_retain { "pace_retain" } else { "pace_release" };
+            return format!("{}{}({});\n", indent, op, expr);
+        }
+        match ty {
+            Ty::Struct(id) if self.ty_has_rc_ownership(ty) => {
+                let op = if is_retain { "retain_val" } else { "release_val" };
+                format!("{}pace_struct_{}_{}({});\n", indent, id.0, op, expr)
+            }
+            Ty::Enum(id) if self.ty_has_rc_ownership(ty) => {
+                let op = if is_retain { "retain_val" } else { "release_val" };
+                format!("{}pace_enum_{}_{}({});\n", indent, id.0, op, expr)
+            }
+            _ => String::new(),
+        }
+    }
+
     pub fn generate(&mut self, program: &MirProgram) -> String {
         self.closure_env_deinits.clear();
         self.string_pool.clear();
@@ -522,27 +576,33 @@ impl CGenerator {
                         .push_str(&format!("    {} {};\n", self.emit_c_type(fty), fname));
                 }
                 self.output.push_str("};\n\n");
-                if fields.iter().any(|f| Self::is_class_deinit_release_ty(&f.ty)) {
+                if fields.iter().any(|f| self.ty_has_rc_ownership(&f.ty)) {
                     self.output.push_str(&format!(
-                        "static inline void pace_struct_{}_box_deinit(void* ptr) {{\n    struct pace_{}* s = (struct pace_{}*)ptr;\n",
-                        id.0, id.0, id.0
+                        "static inline void pace_struct_{}_retain_val(struct pace_{} val) {{\n",
+                        id.0, id.0
                     ));
                     for f in fields {
-                        if Self::is_class_deinit_release_ty(&f.ty) {
-                            self.output.push_str(&format!("    pace_release(s->{});\n", f.name));
-                        }
+                        let op_str = self.emit_val_rc_op(&format!("val.{}", f.name), &f.ty, true, "    ");
+                        self.output.push_str(&op_str);
                     }
                     self.output.push_str("}\n");
                     self.output.push_str(&format!(
-                        "static inline void* pace_struct_{}_box_alloc(struct pace_{} val) {{\n    struct pace_{}* s = (struct pace_{}*)pace_alloc(sizeof(struct pace_{}), pace_struct_{}_box_deinit);\n    *s = val;\n",
-                        id.0, id.0, id.0, id.0, id.0, id.0
+                        "static inline void pace_struct_{}_release_val(struct pace_{} val) {{\n",
+                        id.0, id.0
                     ));
                     for f in fields {
-                        if Self::is_class_deinit_release_ty(&f.ty) {
-                            self.output.push_str(&format!("    pace_retain(s->{});\n", f.name));
-                        }
+                        let op_str = self.emit_val_rc_op(&format!("val.{}", f.name), &f.ty, false, "    ");
+                        self.output.push_str(&op_str);
                     }
-                    self.output.push_str("    return s;\n}\n\n");
+                    self.output.push_str("}\n");
+                    self.output.push_str(&format!(
+                        "static inline void pace_struct_{}_box_deinit(void* ptr) {{\n    pace_struct_{}_release_val(*(struct pace_{}*)ptr);\n}}\n",
+                        id.0, id.0, id.0
+                    ));
+                    self.output.push_str(&format!(
+                        "static inline void* pace_struct_{}_box_alloc(struct pace_{} val) {{\n    struct pace_{}* s = (struct pace_{}*)pace_alloc(sizeof(struct pace_{}), pace_struct_{}_box_deinit);\n    *s = val;\n    pace_struct_{}_retain_val(*s);\n    return s;\n}}\n\n",
+                        id.0, id.0, id.0, id.0, id.0, id.0, id.0
+                    ));
                 } else {
                     self.output.push_str(&format!(
                         "static inline void* pace_struct_{}_box_alloc(struct pace_{} val) {{\n    struct pace_{}* s = (struct pace_{}*)pace_alloc(sizeof(struct pace_{}), NULL);\n    *s = val;\n    return s;\n}}\n\n",
@@ -569,51 +629,41 @@ impl CGenerator {
                 self.output.push_str("    } payload;\n");
                 self.output.push_str("};\n\n");
                 let has_rc = variants.iter().any(|(_, fs)| {
-                    fs.as_ref().is_some_and(|v| v.iter().any(|(_, fty)| Self::is_class_deinit_release_ty(fty)))
+                    fs.as_ref().is_some_and(|v| v.iter().any(|(_, fty)| self.ty_has_rc_ownership(fty)))
                 });
                 if has_rc {
+                    for (fn_suffix, is_retain) in [("retain_val", true), ("release_val", false)] {
+                        self.output.push_str(&format!(
+                            "static inline void pace_enum_{}_{}(struct pace_{} val) {{\n    switch (val.tag) {{\n",
+                            id.0, fn_suffix, id.0
+                        ));
+                        for (tag_idx, (v_name, v_fields)) in variants.iter().enumerate() {
+                            if let Some(fields) = v_fields
+                                && fields.iter().any(|(_, fty)| self.ty_has_rc_ownership(fty))
+                            {
+                                self.output.push_str(&format!("        case {}:\n", tag_idx));
+                                for (fname, fty) in fields {
+                                    let op_str = self.emit_val_rc_op(
+                                        &format!("val.payload.{}.{}", v_name, fname),
+                                        fty,
+                                        is_retain,
+                                        "            ",
+                                    );
+                                    self.output.push_str(&op_str);
+                                }
+                                self.output.push_str("            break;\n");
+                            }
+                        }
+                        self.output.push_str("        default: break;\n    }\n}\n");
+                    }
                     self.output.push_str(&format!(
-                        "static inline void pace_enum_{}_box_deinit(void* ptr) {{\n    struct pace_{}* e = (struct pace_{}*)ptr;\n    switch (e->tag) {{\n",
+                        "static inline void pace_enum_{}_box_deinit(void* ptr) {{\n    pace_enum_{}_release_val(*(struct pace_{}*)ptr);\n}}\n",
                         id.0, id.0, id.0
                     ));
-                    for (tag_idx, (v_name, v_fields)) in variants.iter().enumerate() {
-                        if let Some(fields) = v_fields
-                            && fields.iter().any(|(_, fty)| Self::is_class_deinit_release_ty(fty))
-                        {
-                            self.output.push_str(&format!("        case {}:\n", tag_idx));
-                            for (fname, fty) in fields {
-                                if Self::is_class_deinit_release_ty(fty) {
-                                    self.output.push_str(&format!(
-                                        "            pace_release(e->payload.{}.{});\n",
-                                        v_name, fname
-                                    ));
-                                }
-                            }
-                            self.output.push_str("            break;\n");
-                        }
-                    }
-                    self.output.push_str("        default: break;\n    }\n}\n");
                     self.output.push_str(&format!(
-                        "static inline void* pace_enum_{}_box_alloc(struct pace_{} val) {{\n    struct pace_{}* e = (struct pace_{}*)pace_alloc(sizeof(struct pace_{}), pace_enum_{}_box_deinit);\n    *e = val;\n    switch (e->tag) {{\n",
-                        id.0, id.0, id.0, id.0, id.0, id.0
+                        "static inline void* pace_enum_{}_box_alloc(struct pace_{} val) {{\n    struct pace_{}* e = (struct pace_{}*)pace_alloc(sizeof(struct pace_{}), pace_enum_{}_box_deinit);\n    *e = val;\n    pace_enum_{}_retain_val(*e);\n    return e;\n}}\n\n",
+                        id.0, id.0, id.0, id.0, id.0, id.0, id.0
                     ));
-                    for (tag_idx, (v_name, v_fields)) in variants.iter().enumerate() {
-                        if let Some(fields) = v_fields
-                            && fields.iter().any(|(_, fty)| Self::is_class_deinit_release_ty(fty))
-                        {
-                            self.output.push_str(&format!("        case {}:\n", tag_idx));
-                            for (fname, fty) in fields {
-                                if Self::is_class_deinit_release_ty(fty) {
-                                    self.output.push_str(&format!(
-                                        "            pace_retain(e->payload.{}.{});\n",
-                                        v_name, fname
-                                    ));
-                                }
-                            }
-                            self.output.push_str("            break;\n");
-                        }
-                    }
-                    self.output.push_str("        default: break;\n    }\n    return e;\n}\n\n");
                 } else {
                     self.output.push_str(&format!(
                         "static inline void* pace_enum_{}_box_alloc(struct pace_{} val) {{\n    struct pace_{}* e = (struct pace_{}*)pace_alloc(sizeof(struct pace_{}), NULL);\n    *e = val;\n    return e;\n}}\n\n",
