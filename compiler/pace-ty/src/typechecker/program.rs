@@ -676,7 +676,8 @@ impl TypeChecker {
             }
         }
 
-        let class_ids: Vec<HirId> = self.class_defs.keys().copied().collect();
+        let mut class_ids: Vec<HirId> = self.class_defs.keys().copied().collect();
+        class_ids.sort_by_key(|id| id.0);
         let original_class_defs = self.class_defs.clone();
         for &id in &class_ids {
             let mut all_fields = Vec::new();

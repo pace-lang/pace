@@ -727,20 +727,26 @@ impl CGenerator {
             }
         }
 
+        let mut struct_ids: Vec<_> = program.struct_defs.keys().copied().collect();
+        struct_ids.sort_by_key(|id| id.0);
+        let mut enum_ids: Vec<_> = program.enum_defs.keys().copied().collect();
+        enum_ids.sort_by_key(|id| id.0);
+
         // Forward declarations and equality helpers for structs & enums
-        for id in program.struct_defs.keys() {
+        for id in &struct_ids {
             self.output.push_str(&format!(
                 "static int pace_eq_struct_{}(struct pace_{} a, struct pace_{} b);\n",
                 id.0, id.0, id.0
             ));
         }
-        for id in program.enum_defs.keys() {
+        for id in &enum_ids {
             self.output.push_str(&format!(
                 "static int pace_eq_enum_{}(struct pace_{} a, struct pace_{} b);\n",
                 id.0, id.0, id.0
             ));
         }
-        for (id, fields) in &program.struct_defs {
+        for id in &struct_ids {
+            let fields = &program.struct_defs[id];
             self.output.push_str(&format!(
                 "static int pace_eq_struct_{}(struct pace_{} a, struct pace_{} b) {{\n",
                 id.0, id.0, id.0
@@ -754,7 +760,8 @@ impl CGenerator {
             }
             self.output.push_str("    return 1;\n}\n\n");
         }
-        for (id, variants) in &program.enum_defs {
+        for id in &enum_ids {
+            let variants = &program.enum_defs[id];
             self.output.push_str(&format!(
                 "static int pace_eq_enum_{}(struct pace_{} a, struct pace_{} b) {{\n",
                 id.0, id.0, id.0
@@ -777,13 +784,19 @@ impl CGenerator {
             self.output.push_str("        default: return 1;\n    }\n}\n\n");
         }
 
+        let mut class_ids: Vec<_> = program.class_defs.keys().copied().collect();
+        class_ids.sort_by_key(|id| id.0);
+        let mut vtable_ids: Vec<_> = program.class_vtables.keys().copied().collect();
+        vtable_ids.sort_by_key(|id| id.0);
+
         // Forward declarations of class structs
-        for id in program.class_defs.keys() {
+        for id in &class_ids {
             self.output.push_str(&format!("struct pace_{};\n", id.0));
         }
         self.output.push('\n');
 
-        for (id, methods) in &program.class_vtables {
+        for id in &vtable_ids {
+            let methods = &program.class_vtables[id];
             self.output
                 .push_str(&format!("struct pace_{}_vtable {{\n", id.0));
             for (i, pace_ty::VTableEntry { ty, .. }) in methods.iter().enumerate() {
@@ -806,7 +819,8 @@ impl CGenerator {
             self.output.push_str("};\n\n");
         }
 
-        for (id, fields) in &program.class_defs {
+        for id in &class_ids {
+            let fields = &program.class_defs[id];
             self.output.push_str(&format!("struct pace_{} {{\n", id.0));
             self.output
                 .push_str(&format!("    struct pace_{}_vtable* vtable;\n", id.0));
@@ -904,7 +918,8 @@ impl CGenerator {
 
         // Emit class ARC deinit functions after user method forward declarations so
         // optional `fn deinit()` hooks can be called before releasing refcounted fields.
-        for (id, fields) in &program.class_defs {
+        for id in &class_ids {
+            let fields = &program.class_defs[id];
             self.output
                 .push_str(&format!("void pace_{}_deinit(void* ptr) {{\n", id.0));
             self.output.push_str(&format!(
@@ -939,7 +954,8 @@ impl CGenerator {
         }
 
         // V-Table globals
-        for (id, methods) in &program.class_vtables {
+        for id in &vtable_ids {
+            let methods = &program.class_vtables[id];
             self.output.push_str(&format!(
                 "struct pace_{}_vtable pace_{}_vtable_inst = {{\n",
                 id.0, id.0

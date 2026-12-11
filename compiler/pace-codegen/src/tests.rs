@@ -1082,3 +1082,74 @@ fn test_ffi_callback_prototype_and_trampoline() {
     assert!(code.contains("apply_cb((int64_t)_0, __pace_ffi_cb_0)"));
     assert!(code.contains("apply_cb((int64_t)_0, __pace_ffi_cb_1)"));
 }
+
+#[test]
+fn test_deterministic_c_codegen_across_runs() {
+    use pace_hir::HirId;
+    use pace_ty::{ResolvedField, VTableEntry};
+    use std::collections::HashMap;
+
+    let mut struct_defs = HashMap::new();
+    let mut enum_defs = HashMap::new();
+    let mut class_defs = HashMap::new();
+    let mut class_vtables = HashMap::new();
+
+    for i in 1..=6u32 {
+        struct_defs.insert(
+            HirId(i),
+            vec![ResolvedField {
+                name: format!("f{}", i),
+                ty: Ty::Int,
+                is_mut: false,
+                is_private: false,
+            }],
+        );
+        enum_defs.insert(
+            HirId(100 + i),
+            vec![("V".to_string(), Some(vec![("x".to_string(), Ty::Int)]))],
+        );
+        class_defs.insert(
+            HirId(200 + i),
+            vec![ResolvedField {
+                name: format!("c{}", i),
+                ty: Ty::String,
+                is_mut: false,
+                is_private: false,
+            }],
+        );
+        class_vtables.insert(
+            HirId(200 + i),
+            vec![VTableEntry {
+                name: "m".to_string(),
+                mangled_name: format!("fn_{}", i),
+                ty: Ty::Function(vec![Ty::Class(HirId(200 + i))], Box::new(Ty::Void)),
+            }],
+        );
+    }
+
+    let make_program = || MirProgram {
+        functions: vec![],
+        extern_functions: vec![],
+        link_libs: vec![],
+        main_body: MirBody {
+            blocks: vec![BasicBlock {
+                statements: vec![],
+                terminator: Some(Terminator::Return(Local(0))),
+            }],
+            locals: vec![Ty::Int],
+        },
+        struct_defs: struct_defs.clone(),
+        class_defs: class_defs.clone(),
+        class_vtables: class_vtables.clone(),
+        enum_defs: enum_defs.clone(),
+        actor_defs: Default::default(),
+        class_parents: Default::default(),
+        global_vars: vec![],
+    };
+
+    let first = CGenerator::new().generate(&make_program());
+    for _ in 0..5 {
+        let next = CGenerator::new().generate(&make_program());
+        assert_eq!(first, next, "C codegen output must be deterministic");
+    }
+}
