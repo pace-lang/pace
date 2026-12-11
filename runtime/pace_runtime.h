@@ -47,14 +47,14 @@ typedef struct PaceArcHeader {
 static inline void pace_retain_fast(void* obj) {
     if (!obj) return;
     PaceArcHeader* h = (PaceArcHeader*)((char*)obj - sizeof(PaceArcHeader));
-    if (h->ref_count == SIZE_MAX) return;
+    if (__atomic_load_n(&h->ref_count, __ATOMIC_RELAXED) == SIZE_MAX) return;
     __atomic_fetch_add(&h->ref_count, 1, __ATOMIC_RELAXED);
 }
 static inline void pace_release_fast(void* obj) {
     if (!obj) return;
     PaceArcHeader* h = (PaceArcHeader*)((char*)obj - sizeof(PaceArcHeader));
-    if (h->ref_count == SIZE_MAX) return;
-    if (__atomic_fetch_sub(&h->ref_count, 1, __ATOMIC_RELEASE) == 1) {
+    if (__atomic_load_n(&h->ref_count, __ATOMIC_RELAXED) == SIZE_MAX) return;
+    if (__atomic_fetch_sub(&h->ref_count, 1, __ATOMIC_ACQ_REL) == 1) {
         pace_release_slow(obj);
     }
 }
