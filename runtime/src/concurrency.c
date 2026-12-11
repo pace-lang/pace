@@ -28,6 +28,7 @@
 static pthread_mutex_t all_fibers_mutex = PTHREAD_MUTEX_INITIALIZER;
 static pthread_mutex_t sched_mutex = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t sched_cond = PTHREAD_COND_INITIALIZER;
+static uint64_t sched_notify_epoch = 0;
 #ifndef __APPLE__
 static pthread_once_t sched_cond_once = PTHREAD_ONCE_INIT;
 
@@ -106,12 +107,55 @@ static inline void fiber_set_done(volatile int* flag) {
 #endif
 }
 
+static uint64_t platform_read_sched_epoch(void) {
+#ifndef __APPLE__
+    pthread_once(&sched_cond_once, init_sched_cond);
+#endif
+    pthread_mutex_lock(&sched_mutex);
+    uint64_t ep = sched_notify_epoch;
+    pthread_mutex_unlock(&sched_mutex);
+    return ep;
+}
+
+static void platform_wait_cond_epoch(uint64_t expected_epoch, long long timeout_ms) {
+#ifndef __APPLE__
+    pthread_once(&sched_cond_once, init_sched_cond);
+#endif
+    pthread_mutex_lock(&sched_mutex);
+    if (sched_notify_epoch == expected_epoch) {
+        if (timeout_ms < 0) {
+            while (sched_notify_epoch == expected_epoch) {
+                pthread_cond_wait(&sched_cond, &sched_mutex);
+            }
+        } else if (timeout_ms > 0) {
+#ifdef __APPLE__
+            struct timespec rel;
+            rel.tv_sec = timeout_ms / 1000;
+            rel.tv_nsec = (timeout_ms % 1000) * 1000000L;
+            pthread_cond_timedwait_relative_np(&sched_cond, &sched_mutex, &rel);
+#else
+            struct timespec ts;
+            clock_gettime(CLOCK_MONOTONIC, &ts);
+            ts.tv_sec += timeout_ms / 1000;
+            ts.tv_nsec += (timeout_ms % 1000) * 1000000L;
+            if (ts.tv_nsec >= 1000000000L) {
+                ts.tv_sec += 1;
+                ts.tv_nsec -= 1000000000L;
+            }
+            pthread_cond_timedwait(&sched_cond, &sched_mutex, &ts);
+#endif
+        }
+    }
+    pthread_mutex_unlock(&sched_mutex);
+}
+
 static inline void platform_notify_done(volatile int* done_flag) {
 #ifndef __APPLE__
     pthread_once(&sched_cond_once, init_sched_cond);
 #endif
     pthread_mutex_lock(&sched_mutex);
     fiber_set_done(done_flag);
+    sched_notify_epoch++;
     pthread_cond_broadcast(&sched_cond);
     pthread_mutex_unlock(&sched_mutex);
 }
@@ -131,6 +175,7 @@ static CRITICAL_SECTION all_fibers_cs;
 static CRITICAL_SECTION sched_cs;
 static CONDITION_VARIABLE sched_cond;
 static int all_fibers_cs_init = 0;
+static uint64_t sched_notify_epoch = 0;
 
 static void ensure_fibers_cs(void) {
     if (!all_fibers_cs_init) {
@@ -173,10 +218,34 @@ static void platform_wait_cond(volatile int* done_flag, long long timeout_ms) {
     LeaveCriticalSection(&sched_cs);
 }
 
+static uint64_t platform_read_sched_epoch(void) {
+    ensure_fibers_cs();
+    EnterCriticalSection(&sched_cs);
+    uint64_t ep = sched_notify_epoch;
+    LeaveCriticalSection(&sched_cs);
+    return ep;
+}
+
+static void platform_wait_cond_epoch(uint64_t expected_epoch, long long timeout_ms) {
+    ensure_fibers_cs();
+    EnterCriticalSection(&sched_cs);
+    if (sched_notify_epoch == expected_epoch) {
+        if (timeout_ms < 0) {
+            while (sched_notify_epoch == expected_epoch) {
+                SleepConditionVariableCS(&sched_cond, &sched_cs, INFINITE);
+            }
+        } else if (timeout_ms > 0) {
+            SleepConditionVariableCS(&sched_cond, &sched_cs, (DWORD)timeout_ms);
+        }
+    }
+    LeaveCriticalSection(&sched_cs);
+}
+
 static inline void platform_notify_done(volatile int* done_flag) {
     ensure_fibers_cs();
     EnterCriticalSection(&sched_cs);
     *done_flag = 1;
+    sched_notify_epoch++;
     WakeAllConditionVariable(&sched_cond);
     LeaveCriticalSection(&sched_cs);
 }
@@ -518,23 +587,30 @@ void* pace_await_fiber(void* fiber_ptr) {
             current_fiber->waiting_on = target;
             platform_yield_to_main();
         } else {
+            PaceFiber* first_blocked = NULL;
+            uint64_t blocked_epoch = 0;
             while (!fiber_is_done(&target->is_done)) {
                 pace_check_sleep_queue();
                 PaceFiber* next_f = dequeue_fiber();
                 if (platform_can_run_fiber(next_f)) {
                     if (next_f->waiting_on && next_f->waiting_on != (void*)1 && !fiber_is_done(&next_f->waiting_on->is_done)) {
                         enqueue_fiber(next_f);
-                        if (ready_queue_head == next_f) {
+                        if (!first_blocked) {
+                            first_blocked = next_f;
+                            blocked_epoch = platform_read_sched_epoch();
+                        } else if (first_blocked == next_f) {
                             long long wait_ms = -1;
                             if (sleep_queue) {
                                 wait_ms = sleep_queue->wakeup_time_ms - current_time_ms();
                                 if (wait_ms < 0) wait_ms = 0;
                             }
-                            platform_wait_cond(&next_f->waiting_on->is_done, wait_ms);
+                            platform_wait_cond_epoch(blocked_epoch, wait_ms);
+                            first_blocked = NULL;
                         }
                         continue;
                     } else {
                         next_f->waiting_on = NULL;
+                        first_blocked = NULL;
                     }
                     current_fiber = next_f;
                     platform_switch_to_fiber(next_f);
@@ -567,6 +643,8 @@ void pace_event_loop_run(void) {
 #ifdef _WIN32
     ensure_main_fiber();
 #endif
+    PaceFiber* first_blocked = NULL;
+    uint64_t blocked_epoch = 0;
     while (ready_queue_head || sleep_queue) {
         pace_check_sleep_queue();
 
@@ -574,17 +652,22 @@ void pace_event_loop_run(void) {
         if (f) {
             if (f->waiting_on && f->waiting_on != (void*)1 && !fiber_is_done(&f->waiting_on->is_done)) {
                 enqueue_fiber(f);
-                if (ready_queue_head == f) {
+                if (!first_blocked) {
+                    first_blocked = f;
+                    blocked_epoch = platform_read_sched_epoch();
+                } else if (first_blocked == f) {
                     long long wait_ms = -1;
                     if (sleep_queue) {
                         wait_ms = sleep_queue->wakeup_time_ms - current_time_ms();
                         if (wait_ms < 0) wait_ms = 0;
                     }
-                    platform_wait_cond(&f->waiting_on->is_done, wait_ms);
+                    platform_wait_cond_epoch(blocked_epoch, wait_ms);
+                    first_blocked = NULL;
                 }
                 continue;
             } else {
                 f->waiting_on = NULL;
+                first_blocked = NULL;
             }
 
             current_fiber = f;

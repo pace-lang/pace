@@ -105,4 +105,11 @@ async fn main() -> Future<Unit> {
     assert(o1 == 7 && o2 == null, "async fn optional int return")
     let nested = await outerWaiter()
     assert(nested == 100, "nested async await with sleep")
+    // Multi-waiter test: multiple fibers waiting simultaneously on different actors
+    let mw1 = sumRange(20)
+    let mw2 = sumRange(30)
+    let mw3 = sumRange(40)
+    assert(await mw1 == 210, "multi-waiter 1")
+    assert(await mw2 == 465, "multi-waiter 2")
+    assert(await mw3 == 820, "multi-waiter 3")
 }
