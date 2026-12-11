@@ -381,6 +381,36 @@ impl<'a> Parser<'a> {
             } else {
                 extern_tok.span
             };
+            if self.check(&TokenKind::Const) {
+                self.advance();
+                let name_tok = match &self.current {
+                    Some(Token {
+                        kind: TokenKind::Ident(name),
+                        span,
+                    }) => {
+                        let ident = Ident {
+                            name: pace_span::intern(name),
+                            span: *span,
+                        };
+                        self.advance();
+                        ident
+                    }
+                    _ => {
+                        return Err(Diagnostic::error("Expected constant name after 'extern const'")
+                            .with_span(self.current_span()));
+                    }
+                };
+                self.expect(TokenKind::Colon)?;
+                let ty = self.parse_type()?;
+                let end_span = ty.span();
+                return Ok(Decl::ExternConst {
+                    name: name_tok,
+                    ty,
+                    is_private,
+                    annotations,
+                    span: eff_start.merge(end_span),
+                });
+            }
             let mut decl = self.parse_fn_decl_inner(is_private, false, true, false, false, eff_start)?;
             Self::attach_annotations(&mut decl, annotations);
             Ok(decl)

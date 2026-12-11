@@ -158,7 +158,7 @@ impl TypeChecker {
                     "String" | "string" => Ok(Ty::String),
                     "StringBuilder" => Ok(Ty::StringBuilder),
                     "Bytes" => Ok(Ty::Bytes),
-                    "Ptr" => Ok(Ty::Ptr),
+                    "Ptr" => Ok(Ty::Ptr(Box::new(Ty::Void))),
                     "Bool" | "bool" => Ok(Ty::Bool),
                     "Unit" | "Void" | "void" => Ok(Ty::Void),
                     "Never" => Ok(Ty::Never),
@@ -237,6 +237,10 @@ impl TypeChecker {
                         let inner = self.get_type_with_context(&args[0], curr_mod, subst, visited)?;
                         self.validate_hashable_collection_key(&inner, "Set")?;
                         return Ok(Ty::Set(Box::new(inner)));
+                    }
+                    if id.name.as_str() == "Ptr" && args.len() == 1 {
+                        let inner = self.get_type_with_context(&args[0], curr_mod, subst, visited)?;
+                        return Ok(Ty::Ptr(Box::new(inner)));
                     }
                     let mangled = self
                         .resolve_named_mangled_in(id.name.as_str(), curr_mod)
@@ -478,7 +482,7 @@ impl TypeChecker {
                     "String" | "string" => Ok(Ty::String),
                 "StringBuilder" => Ok(Ty::StringBuilder),
                 "Bytes" => Ok(Ty::Bytes),
-                    "Ptr" => Ok(Ty::Ptr),
+                    "Ptr" => Ok(Ty::Ptr(Box::new(Ty::Void))),
                     "Any" => Ok(Ty::Any),
                     "Bool" | "bool" => Ok(Ty::Bool),
                     "Unit" | "Void" | "void" => Ok(Ty::Void),
@@ -546,6 +550,10 @@ impl TypeChecker {
                         let inner = self.resolve_type(&args[0])?;
                         self.validate_hashable_collection_key(&inner, "Set")?;
                         return Ok(Ty::Set(Box::new(inner)));
+                    }
+                    if id.name.as_str() == "Ptr" && args.len() == 1 {
+                        let inner = self.resolve_type(&args[0])?;
+                        return Ok(Ty::Ptr(Box::new(inner)));
                     }
                     let mangled_name = self.resolve_named_mangled(id.name.as_str())?;
                     if let Some((generic_params, target_ty, def_mod)) =
@@ -663,7 +671,13 @@ impl TypeChecker {
             Ty::Set(inner) => format!("Set<{}>", self.display_ty(inner)),
             Ty::StringBuilder => "StringBuilder".to_string(),
             Ty::Bytes => "Bytes".to_string(),
-            Ty::Ptr => "Ptr".to_string(),
+            Ty::Ptr(inner) => {
+                if **inner == Ty::Void {
+                    "Ptr".to_string()
+                } else {
+                    format!("Ptr<{}>", self.display_ty(inner))
+                }
+            }
             Ty::Any => "Any".to_string(),
             Ty::Function(args, ret) => {
                 let args_str = args

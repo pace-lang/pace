@@ -116,6 +116,23 @@ impl Formatter {
                 self.format_expr(value);
                 self.newline();
             }
+            Decl::ExternConst {
+                name,
+                ty,
+                is_private,
+                annotations,
+                ..
+            } => {
+                self.format_annotations(annotations);
+                if *is_private {
+                    self.write("private ");
+                }
+                self.write("extern const ");
+                self.write(&name.name);
+                self.write(": ");
+                self.format_type(ty);
+                self.newline();
+            }
             Decl::Function {
                 name,
                 generic_params,

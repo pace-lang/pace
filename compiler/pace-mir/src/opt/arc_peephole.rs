@@ -79,10 +79,16 @@ impl ArcPeephole {
             | Rvalue::BoxNew(l)
             | Rvalue::BoxGet(l, _)
             | Rvalue::ListNew(_, l)
-            | Rvalue::MapNewWithCap(_, _, l) => *l == target,
+            | Rvalue::MapNewWithCap(_, _, l)
+            | Rvalue::PtrAlloc(_, l)
+            | Rvalue::PtrRead(l, _)
+            | Rvalue::PtrCast(l, _)
+            | Rvalue::PtrFree(l) => *l == target,
             Rvalue::BinaryOp(_, a, b)
             | Rvalue::ListGet(a, b)
-            | Rvalue::MapGet(a, b) => *a == target || *b == target,
+            | Rvalue::MapGet(a, b)
+            | Rvalue::PtrWrite(a, b, _)
+            | Rvalue::PtrOffset(a, b, _) => *a == target || *b == target,
             Rvalue::ListSet(a, b, c) | Rvalue::MapSet(a, b, c) => {
                 *a == target || *b == target || *c == target
             }

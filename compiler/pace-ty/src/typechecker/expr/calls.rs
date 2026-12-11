@@ -124,18 +124,87 @@ impl TypeChecker {
                     });
                 }
             } else if let Expr::MemberAccess { object, member, .. } = callee
-                && member == "zero"
-                && let Expr::Ident(obj_id, obj_name, _, _) = object.as_ref()
+                && matches!(member.as_str(), "zero" | "null" | "alloc" | "cast")
+                && let Expr::Ident(obj_id, obj_name, generic_args, _) = object.as_ref()
                 && obj_name == "Ptr"
             {
-                if !args.is_empty() {
+                let elem_ty = if let Some(gargs) = generic_args
+                    && gargs.len() == 1
+                {
+                    self.resolve_type(&gargs[0])?
+                } else if let Some(Ty::Ptr(inner)) = &self.current_expected_ty {
+                    (**inner).clone()
+                } else if member == "zero" {
+                    Ty::Void
+                } else {
                     return Err(format!(
-                        "Ptr.zero() expects 0 arguments, got {}",
-                        args.len()
+                        "Ptr.{}() requires a type parameter, e.g. Ptr<int>.{}()",
+                        member, member
                     ));
+                };
+                let ptr_ty = Ty::Ptr(Box::new(elem_ty));
+                match member.as_str() {
+                    "zero" | "null" => {
+                        if !args.is_empty() {
+                            return Err(format!(
+                                "Ptr.{}() expects 0 arguments, got {}",
+                                member,
+                                args.len()
+                            ));
+                        }
+                    }
+                    "alloc" => {
+                        if !self.in_unsafe_context {
+                            let msg = "Raw pointer operation 'Ptr.alloc()' requires an 'unsafe' block or 'unsafe fn'".to_string();
+                            self.reporter.report(
+                                Diagnostic::error(msg.clone())
+                                    .with_span(span)
+                                    .with_hint("Wrap this operation in 'unsafe { ... }' or mark the enclosing function 'unsafe fn'"),
+                            );
+                            return Err(msg);
+                        }
+                        if args.len() != 1 {
+                            return Err(format!(
+                                "Ptr.alloc() expects 1 argument (count: int), got {}",
+                                args.len()
+                            ));
+                        }
+                        let count_ty = self.check_expr(&args[0].expr)?;
+                        if count_ty != Ty::Int {
+                            return Err(format!(
+                                "Ptr.alloc() expects 'int' count, found '{}'",
+                                self.display_ty(&count_ty)
+                            ));
+                        }
+                    }
+                    "cast" => {
+                        if !self.in_unsafe_context {
+                            let msg = "Raw pointer operation 'Ptr.cast()' requires an 'unsafe' block or 'unsafe fn'".to_string();
+                            self.reporter.report(
+                                Diagnostic::error(msg.clone())
+                                    .with_span(span)
+                                    .with_hint("Wrap this operation in 'unsafe { ... }' or mark the enclosing function 'unsafe fn'"),
+                            );
+                            return Err(msg);
+                        }
+                        if args.len() != 1 {
+                            return Err(format!(
+                                "Ptr.cast() expects 1 argument, got {}",
+                                args.len()
+                            ));
+                        }
+                        let src_ty = self.check_expr(&args[0].expr)?;
+                        if !matches!(src_ty, Ty::Ptr(_)) {
+                            return Err(format!(
+                                "Ptr.cast() expects a Ptr argument, found '{}'",
+                                self.display_ty(&src_ty)
+                            ));
+                        }
+                    }
+                    _ => unreachable!(),
                 }
-                self.local_types.insert(*obj_id, Ty::Ptr);
-                return Ok(Ty::Ptr);
+                self.local_types.insert(*obj_id, ptr_ty.clone());
+                return Ok(ptr_ty);
             } else if let Expr::MemberAccess { object, member, .. } = callee
                 && matches!(member.as_str(), "ofSize" | "fromString" | "fromList")
                 && let Expr::Ident(obj_id, obj_name, _, _) = object.as_ref()
@@ -1527,7 +1596,17 @@ fn ty_to_ast_type(
         Ty::Never => Some(named("Never")),
         Ty::StringBuilder => Some(named("StringBuilder")),
         Ty::Bytes => Some(named("Bytes")),
-        Ty::Ptr => Some(named("Ptr")),
+        Ty::Ptr(inner) => {
+            if **inner == Ty::Void {
+                Some(named("Ptr"))
+            } else {
+                Some(pace_ast::Type::Generic(
+                    Box::new(named("Ptr")),
+                    vec![ty_to_ast_type(inner, named_types, span)?],
+                    span,
+                ))
+            }
+        }
         Ty::Any => Some(named("Any")),
         Ty::Optional(inner) => Some(pace_ast::Type::Optional(
             Box::new(ty_to_ast_type(inner, named_types, span)?),

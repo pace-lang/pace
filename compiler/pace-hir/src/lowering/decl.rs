@@ -120,6 +120,25 @@ impl LoweringContext {
                     span,
                 }))
             }
+            ast::Decl::ExternConst {
+                name,
+                ty,
+                is_private,
+                annotations,
+                span,
+            } => {
+                let id = self.generate_id();
+                self.bind_global(name.name, id);
+                self.name_spans.insert(id, name.span);
+                Ok(Some(Decl::ExternConst {
+                    id,
+                    name: name.name,
+                    ty,
+                    is_private,
+                    annotations: self.lower_annotations(annotations)?,
+                    span,
+                }))
+            }
             ast::Decl::Struct {
                 name,
                 generic_params,

@@ -797,6 +797,13 @@ impl TypeChecker {
                 is_private,
                 span,
                 ..
+            }
+            | Decl::ExternConst {
+                id,
+                name,
+                is_private,
+                span,
+                ..
             } = decl
             {
                 if *is_private
@@ -1123,6 +1130,9 @@ impl TypeChecker {
                     id, is_private, ..
                 }
                 | Decl::Const {
+                    id, is_private, ..
+                }
+                | Decl::ExternConst {
                     id, is_private, ..
                 } if !*is_private => {
                     self.exported_bindings.insert(*id);

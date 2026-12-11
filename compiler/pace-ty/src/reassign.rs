@@ -27,6 +27,11 @@ fn reassign_decl_ids_internal(
             *id = new_id;
             reassign_expr_ids(tc, value, id_map);
         }
+        Decl::ExternConst { id, .. } => {
+            let new_id = tc.generate_id();
+            id_map.insert(*id, new_id);
+            *id = new_id;
+        }
         Decl::Struct {
             id,
             static_fields,

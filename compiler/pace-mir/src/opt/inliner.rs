@@ -196,7 +196,7 @@ impl MirInliner {
             | Ty::Bytes
             | Ty::Any
             | Ty::Future(_)
-            | Ty::Ptr => true,
+            | Ty::Ptr(_) => true,
             Ty::Optional(inner) => {
                 matches!(**inner, Ty::Void) || Self::is_nullable_rc_ty(inner)
             }
@@ -292,6 +292,14 @@ impl MirInliner {
                 }
             }
             Rvalue::Constant(_) | Rvalue::GlobalRead(_) | Rvalue::MapNew(_, _) | Rvalue::SetNew(_) => {}
+            Rvalue::PtrAlloc(_, l)
+            | Rvalue::PtrRead(l, _)
+            | Rvalue::PtrCast(l, _)
+            | Rvalue::PtrFree(l) => s(l),
+            Rvalue::PtrWrite(a, b, _) | Rvalue::PtrOffset(a, b, _) => {
+                s(a);
+                s(b);
+            }
         }
     }
 }
@@ -354,6 +362,7 @@ mod tests {
         let mut prog = MirProgram {
             extern_functions: vec![],
             link_libs: vec![],
+            extern_consts: vec![],
             functions: vec![add_one, main_fn],
             main_body: MirBody {
                 blocks: vec![],
@@ -446,6 +455,7 @@ mod tests {
         let mut prog = MirProgram {
             extern_functions: vec![],
             link_libs: vec![],
+            extern_consts: vec![],
             functions: vec![helper, main_fn],
             main_body: MirBody {
                 blocks: vec![],
@@ -535,6 +545,7 @@ mod tests {
         let mut prog = MirProgram {
             extern_functions: vec![],
             link_libs: vec![],
+            extern_consts: vec![],
             functions: vec![small_helper, loop_fn, main_fn],
             main_body: MirBody {
                 blocks: vec![],
@@ -609,6 +620,7 @@ mod tests {
         let mut prog = MirProgram {
             extern_functions: vec![],
             link_libs: vec![],
+            extern_consts: vec![],
             functions: vec![helper, main_fn],
             main_body: MirBody {
                 blocks: vec![],

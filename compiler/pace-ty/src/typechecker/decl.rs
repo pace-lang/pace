@@ -58,6 +58,51 @@ impl TypeChecker {
         Ok(())
     }
 
+    fn validate_repr_annotations(&mut self, decl: &Decl) -> Result<(), String> {
+        for annot in decl.annotations() {
+            if annot.name.as_str() != "repr" {
+                continue;
+            }
+            let Decl::Struct { id, name, span, .. } = decl else {
+                let msg = "@repr(...) is only supported on struct declarations".to_string();
+                self.reporter.report(Diagnostic::error(msg.clone()).with_span(annot.span));
+                return Err(msg);
+            };
+            let Some(args) = &annot.args else {
+                let msg = "@repr requires an argument (e.g., @repr(C))".to_string();
+                self.reporter.report(Diagnostic::error(msg.clone()).with_span(annot.span));
+                return Err(msg);
+            };
+            if args.len() != 1 || args[0].label.is_some() {
+                let msg = "@repr expects a single unlabeled argument (e.g., @repr(C))".to_string();
+                self.reporter.report(Diagnostic::error(msg.clone()).with_span(annot.span));
+                return Err(msg);
+            }
+            let is_c = match &args[0].expr {
+                Expr::Ident(_, sym, None, _) => sym.as_str() == "C",
+                Expr::StringLiteral(s, _) => s.trim_matches('"') == "C",
+                _ => false,
+            };
+            if !is_c {
+                let msg = "Unsupported @repr layout (only @repr(C) is supported)".to_string();
+                self.reporter.report(Diagnostic::error(msg.clone()).with_span(args[0].expr.span()));
+                return Err(msg);
+            }
+            let fields = self.struct_defs.get(id).cloned().unwrap_or_default();
+            if fields.is_empty() {
+                let msg = format!("@repr(C) struct '{}' must have at least one field", name);
+                self.reporter.report(Diagnostic::error(msg.clone()).with_span(*span));
+                return Err(msg);
+            }
+            let mut visiting = std::collections::HashSet::new();
+            visiting.insert(*id);
+            for f in fields {
+                self.validate_ffi_type(&f.ty, false, true, *span, &mut visiting)?;
+            }
+        }
+        Ok(())
+    }
+
     fn validate_ffi_type(
         &mut self,
         ty: &Ty,
@@ -67,7 +112,7 @@ impl TypeChecker {
         visiting: &mut std::collections::HashSet<HirId>,
     ) -> Result<(), String> {
         match ty {
-            Ty::Int | Ty::Float | Ty::Bool | Ty::Ptr => Ok(()),
+            Ty::Int | Ty::Float | Ty::Bool | Ty::Ptr(_) => Ok(()),
             Ty::String if !in_struct => Ok(()),
             Ty::String => {
                 let msg = "Type 'string' is not FFI-safe inside a struct used by extern fn (use Ptr or pass string directly as an extern fn parameter)".to_string();
@@ -124,6 +169,7 @@ impl TypeChecker {
 
     pub fn check_decl(&mut self, decl: &Decl) -> Result<(), String> {
         self.validate_link_annotations(decl)?;
+        self.validate_repr_annotations(decl)?;
         match decl {
             &pace_hir::Decl::Import { .. } => Ok(()),
             Decl::Let {
@@ -275,6 +321,29 @@ impl TypeChecker {
                         ty = expected;
                     }
                 }
+                self.env.insert(*id, ty.clone());
+                self.local_types.insert(*id, ty.clone());
+                if let Some(mangled_name) = self.resolved_global_names.get(id).cloned() {
+                    self.global_vars.insert(mangled_name, ty);
+                }
+                self.initialized_bindings.insert(*id);
+                self.mutability_env.insert(*id, false);
+                let name_span = self.name_spans.get(id).copied().unwrap_or(*span);
+                self.declared_bindings
+                    .push((*id, name.to_string(), name_span));
+                Ok(())
+            }
+            Decl::ExternConst {
+                id,
+                name,
+                ty: ast_ty,
+                is_private: _,
+                annotations: _,
+                span,
+            } => {
+                let ty = self.resolve_type(ast_ty)?;
+                let mut visiting = std::collections::HashSet::new();
+                self.validate_ffi_type(&ty, true, false, *span, &mut visiting)?;
                 self.env.insert(*id, ty.clone());
                 self.local_types.insert(*id, ty.clone());
                 if let Some(mangled_name) = self.resolved_global_names.get(id).cloned() {

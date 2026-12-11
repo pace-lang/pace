@@ -142,6 +142,7 @@ mod tests {
         let mut prog = MirProgram {
             extern_functions: vec![],
             link_libs: vec![],
+            extern_consts: vec![],
             functions: vec![helper, main_fn],
             main_body: MirBody {
                 blocks: vec![],

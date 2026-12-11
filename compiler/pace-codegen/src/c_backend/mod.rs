@@ -16,6 +16,7 @@ pub struct CGenerator {
     closure_env_deinits: std::collections::HashSet<String>,
     string_pool: std::collections::HashMap<String, usize>,
     extern_fns: std::collections::HashMap<String, pace_mir::MirExternFunction>,
+    extern_consts: std::collections::HashMap<String, pace_mir::MirExternConst>,
     ffi_callback_trampolines: std::collections::HashMap<(String, String), String>,
     ffi_callback_defs: Vec<String>,
     current_fn_global_reads: std::collections::HashMap<pace_mir::Local, String>,
@@ -37,6 +38,7 @@ impl CGenerator {
             closure_env_deinits: std::collections::HashSet::new(),
             string_pool: std::collections::HashMap::new(),
             extern_fns: std::collections::HashMap::new(),
+            extern_consts: std::collections::HashMap::new(),
             ffi_callback_trampolines: std::collections::HashMap::new(),
             ffi_callback_defs: Vec::new(),
             current_fn_global_reads: std::collections::HashMap::new(),
@@ -226,7 +228,13 @@ impl CGenerator {
             Ty::Bool => "bool".to_string(),
             Ty::Float => "double".to_string(),
             Ty::String => "const char*".to_string(),
-            Ty::Ptr => "void*".to_string(),
+            Ty::Ptr(inner) => {
+                if **inner == Ty::Void {
+                    "void*".to_string()
+                } else {
+                    format!("{}*", self.emit_ffi_c_type(inner))
+                }
+            }
             Ty::Void => "void".to_string(),
             Ty::Closure(params, ret) | Ty::Function(params, ret) => {
                 let ret_str = self.emit_ffi_c_type(ret);
@@ -430,6 +438,20 @@ impl CGenerator {
             }
             self.output.push('\n');
         }
+
+        // Forward declare extern FFI constants
+        if !program.extern_consts.is_empty() {
+            let mut emitted_consts = std::collections::HashSet::new();
+            for ec in &program.extern_consts {
+                if !emitted_consts.insert(ec.c_name.clone()) {
+                    continue;
+                }
+                let c_ty = self.emit_ffi_c_type(&ec.ty);
+                self.output
+                    .push_str(&format!("extern const {} {};\n", c_ty, ec.c_name));
+            }
+            self.output.push('\n');
+        }
     }
 
     pub(super) fn ty_has_rc_ownership(&self, ty: &Ty) -> bool {
@@ -519,6 +541,11 @@ impl CGenerator {
         for ext in &program.extern_functions {
             self.extern_fns.insert(ext.mangled_name.clone(), ext.clone());
             self.extern_fns.insert(ext.c_name.clone(), ext.clone());
+        }
+        self.extern_consts.clear();
+        for ec in &program.extern_consts {
+            self.extern_consts.insert(ec.mangled_name.clone(), ec.clone());
+            self.extern_consts.insert(ec.c_name.clone(), ec.clone());
         }
         self.collect_ffi_callbacks(program);
         self.output.push_str("#include <limits.h>\n");
@@ -880,6 +907,20 @@ impl CGenerator {
             self.output.push('\n');
         }
 
+        // Forward declare extern FFI constants
+        if !program.extern_consts.is_empty() {
+            let mut emitted_consts = std::collections::HashSet::new();
+            for ec in &program.extern_consts {
+                if !emitted_consts.insert(ec.c_name.clone()) {
+                    continue;
+                }
+                let c_ty = self.emit_ffi_c_type(&ec.ty);
+                self.output
+                    .push_str(&format!("extern const {} {};\n", c_ty, ec.c_name));
+            }
+            self.output.push('\n');
+        }
+
         // Forward declare functions
         for func in &program.functions {
             let func_name = if func.name == "main" {
@@ -920,6 +961,20 @@ impl CGenerator {
         if !self.ffi_callback_defs.is_empty() {
             for def in &self.ffi_callback_defs {
                 self.output.push_str(def);
+            }
+            self.output.push('\n');
+        }
+
+        // Forward declare extern FFI constants
+        if !program.extern_consts.is_empty() {
+            let mut emitted_consts = std::collections::HashSet::new();
+            for ec in &program.extern_consts {
+                if !emitted_consts.insert(ec.c_name.clone()) {
+                    continue;
+                }
+                let c_ty = self.emit_ffi_c_type(&ec.ty);
+                self.output
+                    .push_str(&format!("extern const {} {};\n", c_ty, ec.c_name));
             }
             self.output.push('\n');
         }
@@ -980,6 +1035,20 @@ impl CGenerator {
 
         for func in &program.functions {
             self.generate_function(func);
+            self.output.push('\n');
+        }
+
+        // Forward declare extern FFI constants
+        if !program.extern_consts.is_empty() {
+            let mut emitted_consts = std::collections::HashSet::new();
+            for ec in &program.extern_consts {
+                if !emitted_consts.insert(ec.c_name.clone()) {
+                    continue;
+                }
+                let c_ty = self.emit_ffi_c_type(&ec.ty);
+                self.output
+                    .push_str(&format!("extern const {} {};\n", c_ty, ec.c_name));
+            }
             self.output.push('\n');
         }
 

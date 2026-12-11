@@ -288,6 +288,14 @@ impl Devirtualizer {
                                 | Rvalue::GlobalRead(_)
                                 | Rvalue::MapNew(_, _)
                                 | Rvalue::SetNew(_) => {}
+                                Rvalue::PtrAlloc(_, l)
+                                | Rvalue::PtrRead(l, _)
+                                | Rvalue::PtrCast(l, _)
+                                | Rvalue::PtrFree(l) => mark_bad(*l, &local_to_fn, eligible),
+                                Rvalue::PtrWrite(a, b, _) | Rvalue::PtrOffset(a, b, _) => {
+                                    mark_bad(*a, &local_to_fn, eligible);
+                                    mark_bad(*b, &local_to_fn, eligible);
+                                }
                             }
                         }
                         Statement::GlobalWrite(_, l) => mark_bad(*l, &local_to_fn, eligible),
@@ -513,9 +521,19 @@ impl DceOptimizer {
             | Rvalue::BoxGet(l, _) => {
                 used.insert(*l);
             }
-            Rvalue::BinaryOp(_, a, b) | Rvalue::ListGet(a, b) | Rvalue::MapGet(a, b) => {
+            Rvalue::BinaryOp(_, a, b)
+            | Rvalue::ListGet(a, b)
+            | Rvalue::MapGet(a, b)
+            | Rvalue::PtrWrite(a, b, _)
+            | Rvalue::PtrOffset(a, b, _) => {
                 used.insert(*a);
                 used.insert(*b);
+            }
+            Rvalue::PtrAlloc(_, l)
+            | Rvalue::PtrRead(l, _)
+            | Rvalue::PtrCast(l, _)
+            | Rvalue::PtrFree(l) => {
+                used.insert(*l);
             }
             Rvalue::ListSet(a, b, c) | Rvalue::MapSet(a, b, c) => {
                 used.insert(*a);
@@ -635,6 +653,7 @@ mod tests {
         let mut prog = MirProgram {
             extern_functions: vec![],
             link_libs: vec![],
+            extern_consts: vec![],
             functions: vec![closure_fn, main_fn],
             main_body: MirBody {
                 blocks: vec![],

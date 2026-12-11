@@ -1,0 +1,30 @@
+@repr(C)
+struct CPoint {
+    var x: float
+    var y: float
+}
+
+fn main() {
+    let nullInt: Ptr<int> = Ptr<int>.zero()
+    assert(nullInt.isNull())
+    unsafe {
+        let arr = Ptr<int>.alloc(3)
+        assert(!arr.isNull())
+        arr.write(10)
+        arr.offset(1).write(20)
+        arr.offset(2).write(30)
+        assert(arr.read() == 10)
+        assert(arr.offset(1).read() == 20)
+        assert(arr.offset(2).read() == 30)
+        let raw: Ptr = Ptr.cast(arr)
+        let back: Ptr<int> = Ptr<int>.cast(raw)
+        assert(back.read() == 10)
+        arr.free()
+        let ptPtr = Ptr<CPoint>.alloc(1)
+        ptPtr.write(CPoint(x: 3.0, y: 4.0))
+        let pt = ptPtr.read()
+        assert(pt.x == 3.0)
+        assert(pt.y == 4.0)
+        ptPtr.free()
+    }
+}

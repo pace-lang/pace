@@ -76,6 +76,12 @@ pub enum Rvalue {
     OptionIsSome(Local),
     BoxNew(Local),
     BoxGet(Local, pace_ty::Ty),
+    PtrAlloc(pace_ty::Ty, Local),
+    PtrRead(Local, pace_ty::Ty),
+    PtrWrite(Local, Local, pace_ty::Ty),
+    PtrOffset(Local, Local, pace_ty::Ty),
+    PtrCast(Local, pace_ty::Ty),
+    PtrFree(Local),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -115,11 +121,19 @@ pub struct MirExternFunction {
     pub return_type: Ty,
 }
 
+#[derive(Debug, Clone, PartialEq)]
+pub struct MirExternConst {
+    pub c_name: String,
+    pub mangled_name: String,
+    pub ty: Ty,
+}
+
 /// Represents the entire Middle Intermediate Representation (MIR) of the program, optimized for control-flow analysis and lowering.
 #[derive(Debug, Clone, PartialEq)]
 pub struct MirProgram {
     pub functions: Vec<MirFunction>,
     pub extern_functions: Vec<MirExternFunction>,
+    pub extern_consts: Vec<MirExternConst>,
     pub link_libs: Vec<String>,
     pub main_body: MirBody,
     pub struct_defs: std::collections::HashMap<pace_hir::HirId, Vec<pace_ty::ResolvedField>>,

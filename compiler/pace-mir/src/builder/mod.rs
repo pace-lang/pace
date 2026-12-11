@@ -18,7 +18,7 @@ pub(super) fn resolve_ast_type(
             "String" | "string" => Some(Ty::String),
             "StringBuilder" => Some(Ty::StringBuilder),
             "Bytes" => Some(Ty::Bytes),
-            "Ptr" => Some(Ty::Ptr),
+            "Ptr" => Some(Ty::Ptr(Box::new(Ty::Void))),
             "Bool" | "bool" => Some(Ty::Bool),
             "Unit" | "Void" | "void" => Some(Ty::Void),
             "Never" => Some(Ty::Never),
@@ -64,6 +64,7 @@ pub(super) fn resolve_ast_type(
                         Box::new(resolve_ast_type(named_types, v)?),
                     )),
                     ("Set", [elem]) => Some(Ty::Set(Box::new(resolve_ast_type(named_types, elem)?))),
+                    ("Ptr", [elem]) => Some(Ty::Ptr(Box::new(resolve_ast_type(named_types, elem)?))),
                     (other, args) => {
                         let mut mono_name = other.to_string();
                         for arg in args {

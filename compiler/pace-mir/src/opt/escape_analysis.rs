@@ -273,7 +273,9 @@ impl EscapeAnalyzer {
             | Rvalue::ListNew(_, l) => set.contains(l),
             Rvalue::BinaryOp(_, a, b)
             | Rvalue::ListGet(a, b)
-            | Rvalue::MapGet(a, b) => set.contains(a) || set.contains(b),
+            | Rvalue::MapGet(a, b)
+            | Rvalue::PtrWrite(a, b, _)
+            | Rvalue::PtrOffset(a, b, _) => set.contains(a) || set.contains(b),
             Rvalue::ListSet(a, b, c) | Rvalue::MapSet(a, b, c) => {
                 set.contains(a) || set.contains(b) || set.contains(c)
             }
@@ -292,7 +294,11 @@ impl EscapeAnalyzer {
             | Rvalue::BoxAny(l)
             | Rvalue::UnboxAny(l, _)
             | Rvalue::AnyIs(l, _)
-            | Rvalue::AnyAsOpt(l, _) => set.contains(l),
+            | Rvalue::AnyAsOpt(l, _)
+            | Rvalue::PtrAlloc(_, l)
+            | Rvalue::PtrRead(l, _)
+            | Rvalue::PtrCast(l, _)
+            | Rvalue::PtrFree(l) => set.contains(l),
             Rvalue::Constant(_) | Rvalue::GlobalRead(_) | Rvalue::MapNew(_, _) | Rvalue::SetNew(_) => false,
         }
     }
@@ -847,6 +853,7 @@ mod tests {
         MirProgram {
             extern_functions: vec![],
             link_libs: vec![],
+            extern_consts: vec![],
             functions,
             main_body,
             global_vars: vec![],
@@ -1096,6 +1103,7 @@ mod tests {
         let mut prog = MirProgram {
             extern_functions: vec![],
             link_libs: vec![],
+            extern_consts: vec![],
             functions: vec![],
             main_body: MirBody {
                 locals: vec![
@@ -1140,6 +1148,7 @@ mod tests {
         let mut prog = MirProgram {
             extern_functions: vec![],
             link_libs: vec![],
+            extern_consts: vec![],
             functions: vec![],
             main_body: MirBody {
                 locals: vec![

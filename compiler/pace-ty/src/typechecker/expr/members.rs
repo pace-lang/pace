@@ -626,8 +626,56 @@ impl TypeChecker {
                 "clear" => Ok(Ty::Function(vec![], Box::new(Ty::Void))),
                 _ => Err(format!("Bytes has no member '{}'", member)),
             },
-            Ty::Ptr => match member.as_str() {
+            Ty::Ptr(inner) => match member.as_str() {
                 "isNull" => Ok(Ty::Function(vec![], Box::new(Ty::Bool))),
+                "read" => {
+                    if !self.in_unsafe_context {
+                        let msg = "Raw pointer operation 'Ptr.read()' requires an 'unsafe' block or 'unsafe fn'".to_string();
+                        self.reporter.report(
+                            Diagnostic::error(msg.clone())
+                                .with_span(span)
+                                .with_hint("Wrap this operation in 'unsafe { ... }' or mark the enclosing function 'unsafe fn'"),
+                        );
+                        return Err(msg);
+                    }
+                    Ok(Ty::Function(vec![], inner))
+                }
+                "write" => {
+                    if !self.in_unsafe_context {
+                        let msg = "Raw pointer operation 'Ptr.write()' requires an 'unsafe' block or 'unsafe fn'".to_string();
+                        self.reporter.report(
+                            Diagnostic::error(msg.clone())
+                                .with_span(span)
+                                .with_hint("Wrap this operation in 'unsafe { ... }' or mark the enclosing function 'unsafe fn'"),
+                        );
+                        return Err(msg);
+                    }
+                    Ok(Ty::Function(vec![*inner], Box::new(Ty::Void)))
+                }
+                "offset" => {
+                    if !self.in_unsafe_context {
+                        let msg = "Raw pointer operation 'Ptr.offset()' requires an 'unsafe' block or 'unsafe fn'".to_string();
+                        self.reporter.report(
+                            Diagnostic::error(msg.clone())
+                                .with_span(span)
+                                .with_hint("Wrap this operation in 'unsafe { ... }' or mark the enclosing function 'unsafe fn'"),
+                        );
+                        return Err(msg);
+                    }
+                    Ok(Ty::Function(vec![Ty::Int], Box::new(Ty::Ptr(inner))))
+                }
+                "free" => {
+                    if !self.in_unsafe_context {
+                        let msg = "Raw pointer operation 'Ptr.free()' requires an 'unsafe' block or 'unsafe fn'".to_string();
+                        self.reporter.report(
+                            Diagnostic::error(msg.clone())
+                                .with_span(span)
+                                .with_hint("Wrap this operation in 'unsafe { ... }' or mark the enclosing function 'unsafe fn'"),
+                        );
+                        return Err(msg);
+                    }
+                    Ok(Ty::Function(vec![], Box::new(Ty::Void)))
+                }
                 "readPtr" => {
                     if !self.in_unsafe_context {
                         let msg = "Raw pointer operation 'Ptr.readPtr()' requires an 'unsafe' block or 'unsafe fn'".to_string();
@@ -638,7 +686,7 @@ impl TypeChecker {
                         );
                         return Err(msg);
                     }
-                    Ok(Ty::Function(vec![], Box::new(Ty::Ptr)))
+                    Ok(Ty::Function(vec![], Box::new(Ty::Ptr(Box::new(Ty::Void)))))
                 }
                 "writePtr" => {
                     if !self.in_unsafe_context {
@@ -650,7 +698,7 @@ impl TypeChecker {
                         );
                         return Err(msg);
                     }
-                    Ok(Ty::Function(vec![Ty::Ptr], Box::new(Ty::Void)))
+                    Ok(Ty::Function(vec![Ty::Ptr(Box::new(Ty::Void))], Box::new(Ty::Void)))
                 }
                 _ => Err(format!("Ptr has no member '{}'", member)),
             },

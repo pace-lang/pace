@@ -205,6 +205,14 @@ impl CopyPropagator {
                 }
             }
             Rvalue::Constant(_) | Rvalue::GlobalRead(_) | Rvalue::MapNew(_, _) | Rvalue::SetNew(_) => {}
+            Rvalue::PtrAlloc(_, l)
+            | Rvalue::PtrRead(l, _)
+            | Rvalue::PtrCast(l, _)
+            | Rvalue::PtrFree(l) => sub(l),
+            Rvalue::PtrWrite(a, b, _) | Rvalue::PtrOffset(a, b, _) => {
+                sub(a);
+                sub(b);
+            }
         }
         changed
     }

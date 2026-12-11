@@ -41,6 +41,7 @@ impl<'a> MirBuilder<'a> {
 
         let mut functions = Vec::new();
         let mut extern_functions = Vec::new();
+        let mut extern_consts = Vec::new();
         let mut link_libs = Vec::new();
         let mut seen_links = std::collections::HashSet::new();
         for decl in declarations.iter().chain(tc.instantiated_generics.iter()) {
@@ -85,6 +86,19 @@ impl<'a> MirBuilder<'a> {
                     mangled_name,
                     params: param_tys,
                     return_type: ret_ty,
+                });
+            }
+            if let pace_hir::Decl::ExternConst { id, name, .. } = decl {
+                let mangled_name = tc
+                    .resolved_global_names
+                    .get(id)
+                    .cloned()
+                    .unwrap_or_else(|| name.to_string());
+                let ty = tc.env.get(id).cloned().unwrap_or(Ty::Int);
+                extern_consts.push(MirExternConst {
+                    c_name: name.to_string(),
+                    mangled_name,
+                    ty,
                 });
             }
         }
@@ -312,6 +326,7 @@ impl<'a> MirBuilder<'a> {
 
                 pace_hir::Decl::Trait { .. } => {}
                 pace_hir::Decl::Import { .. } => {}
+                pace_hir::Decl::ExternConst { .. } => {}
             }
         }
         
@@ -345,6 +360,7 @@ impl<'a> MirBuilder<'a> {
         MirProgram {
             functions,
             extern_functions,
+            extern_consts,
             link_libs,
             main_body: main_builder.finish(&[], &Ty::Void),
             struct_defs: tc.struct_defs.clone(),

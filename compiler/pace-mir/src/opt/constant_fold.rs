@@ -524,6 +524,7 @@ mod tests {
         let mut prog = MirProgram {
             extern_functions: vec![],
             link_libs: vec![],
+            extern_consts: vec![],
             functions: vec![MirFunction {
                 name: "f".to_string(),
                 params: vec![Local(0), Local(1)],

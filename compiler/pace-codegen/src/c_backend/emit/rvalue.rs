@@ -450,7 +450,15 @@ impl CGenerator {
                 let _ = write!(&mut self.output, ")");
             }
             Rvalue::GlobalRead(name) => {
-                let _ = write!(&mut self.output, "{}", name);
+                if let Some(ec) = self.extern_consts.get(name) {
+                    if ec.ty == Ty::String {
+                        let _ = write!(&mut self.output, "pace_ffi_cstr_to_pace({})", ec.c_name);
+                    } else {
+                        let _ = write!(&mut self.output, "{}", ec.c_name);
+                    }
+                } else {
+                    let _ = write!(&mut self.output, "{}", name);
+                }
             }
             Rvalue::FieldAccess(obj, field) => {
                 let is_ptr = matches!(
@@ -709,6 +717,42 @@ impl CGenerator {
                 let c_ty = self.emit_c_type(ty);
                 let _ = write!(&mut self.output, "*({}*)_{}", c_ty, cell.0);
             }
+            Rvalue::PtrAlloc(elem_ty, count) => {
+                let elem_c = if *elem_ty == Ty::Void {
+                    "uint8_t".to_string()
+                } else {
+                    self.emit_c_type(elem_ty)
+                };
+                let ptr_c = if *elem_ty == Ty::Void {
+                    "void*".to_string()
+                } else {
+                    format!("{}*", elem_c)
+                };
+                let _ = write!(
+                    &mut self.output,
+                    "({})mi_calloc((size_t)(_{} > 0 ? _{} : 1), sizeof({}))",
+                    ptr_c, count.0, count.0, elem_c
+                );
+            }
+            Rvalue::PtrRead(ptr, elem_ty) => {
+                let c_ty = self.emit_c_type(elem_ty);
+                let _ = write!(&mut self.output, "*({}*)_{}", c_ty, ptr.0);
+            }
+            Rvalue::PtrWrite(ptr, val, elem_ty) => {
+                let c_ty = self.emit_c_type(elem_ty);
+                let _ = write!(&mut self.output, "*({}*)_{} = _{}", c_ty, ptr.0, val.0);
+            }
+            Rvalue::PtrOffset(ptr, idx, elem_ty) => {
+                let c_ty = self.emit_c_type(elem_ty);
+                let _ = write!(&mut self.output, "(({}*)_{} + _{})", c_ty, ptr.0, idx.0);
+            }
+            Rvalue::PtrCast(ptr, target_ty) => {
+                let c_ty = self.emit_c_type(target_ty);
+                let _ = write!(&mut self.output, "({})((void*)_{})", c_ty, ptr.0);
+            }
+            Rvalue::PtrFree(ptr) => {
+                let _ = write!(&mut self.output, "mi_free((void*)_{})", ptr.0);
+            }
             Rvalue::BoxAny(src) => {
                 let src_ty = &locals[src.0 as usize];
                 match src_ty {
@@ -907,7 +951,7 @@ impl CGenerator {
             Ty::Struct(id) => ("PACE_ANY_STRUCT", id.0),
             Ty::Enum(id) => ("PACE_ANY_ENUM", id.0),
             Ty::Actor(id) => ("PACE_ANY_ACTOR", id.0),
-            Ty::Ptr => ("PACE_ANY_PTR", 0),
+            Ty::Ptr(_) => ("PACE_ANY_PTR", 0),
             Ty::Any | Ty::Optional(_) | Ty::Future(_) | Ty::Result(_, _) => ("PACE_ANY_UNIT", 0),
         }
     }
@@ -932,7 +976,7 @@ impl CGenerator {
                 Ty::String => mix(h, 6),
                 Ty::StringBuilder => mix(h, 7),
                 Ty::Bytes => mix(h, 16),
-                Ty::Ptr => mix(h, 8),
+                Ty::Ptr(_) => mix(h, 8),
                 Ty::Any => mix(h, 9),
                 Ty::List(inner) => {
                     mix(h, 10);
@@ -1156,7 +1200,7 @@ impl CGenerator {
                     tmp, expr, sb, tmp, tmp
                 );
             }
-            Ty::Ptr | Ty::Function(_, _) => {
+            Ty::Ptr(_) | Ty::Function(_, _) => {
                 let tmp = format!("__fmt_ptr_{}", id);
                 let _ = writeln!(
                     &mut self.output,

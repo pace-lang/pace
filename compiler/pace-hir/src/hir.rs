@@ -206,6 +206,7 @@ impl Program {
             Decl::Let { id, .. }
             | Decl::Var { id, .. }
             | Decl::Const { id, .. }
+            | Decl::ExternConst { id, .. }
             | Decl::Enum { id, .. }
             | Decl::TypeAlias { id, .. } => id.0,
             Decl::Function { id, params, .. } => {
@@ -572,6 +573,14 @@ pub enum Decl {
         annotations: Vec<HirAnnotation>,
         span: Span,
     },
+    ExternConst {
+        id: HirId,
+        name: Symbol,
+        ty: Type,
+        is_private: bool,
+        annotations: Vec<HirAnnotation>,
+        span: Span,
+    },
     Expr(Expr, Span),
 }
 
@@ -584,7 +593,8 @@ impl Decl {
             | Decl::Trait { annotations, .. }
             | Decl::Enum { annotations, .. }
             | Decl::TypeAlias { annotations, .. }
-            | Decl::Function { annotations, .. } => annotations,
+            | Decl::Function { annotations, .. }
+            | Decl::ExternConst { annotations, .. } => annotations,
             _ => &[],
         }
     }

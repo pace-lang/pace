@@ -1431,6 +1431,14 @@ c_log("hi", true)
     assert!(check("unsafe fn danger() -> int { return 1 }\nunsafe fn caller() -> int { return danger() }\nfn main() { let _ = unsafe { caller() } }").is_ok());
     assert!(check("fn main() { let p = Ptr.zero()\nlet _ = p.readPtr() }").is_err());
 
+    // Typed Ptr<T>, extern const, and @repr(C)
+    assert!(check("extern const C_VERSION: int\n@repr(C)\nstruct Vec2 { let x: float\nlet y: float }\nfn main() {\nlet _v = C_VERSION\nlet p = Ptr<Vec2>.zero()\nassert(p.isNull())\n}").is_ok());
+    assert!(check("extern const BAD: List<int>\nfn main() {}").is_err());
+    assert!(check("@repr(C)\nstruct BadRepr { let s: string }\nfn main() {}").is_err());
+    assert!(check("@repr(C)\nclass BadClass { let x: int = 1 }\nfn main() {}").is_err());
+    assert!(check("fn main() { let _ = Ptr<int>.alloc(1) }").is_err());
+    assert!(check("fn main() { let p = Ptr<int>.zero()\nlet _ = p.read() }").is_err());
+
     // Reject non-FFI-safe parameter/return types
     assert!(check("extern fn bad_list(xs: List<int>) -> int\nfn main() {}").is_err());
     assert!(check("extern fn bad_opt(x: int?) -> int\nfn main() {}").is_err());

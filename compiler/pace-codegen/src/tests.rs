@@ -28,6 +28,7 @@ fn test_c_generation() {
     let program = MirProgram {
         extern_functions: vec![],
         link_libs: vec![],
+        extern_consts: vec![],
         functions: vec![],
         main_body: body,
         struct_defs: Default::default(),
@@ -123,6 +124,7 @@ fn test_class_deinit_releases_rc_fields_and_runs_user_deinit() {
     let program = MirProgram {
         extern_functions: vec![],
         link_libs: vec![],
+        extern_consts: vec![],
         functions: vec![deinit_fn],
         main_body: MirBody {
             locals: vec![],
@@ -226,6 +228,7 @@ fn test_closure_deinit_and_boxed_opt_int_sizing() {
     let program = MirProgram {
         extern_functions: vec![],
         link_libs: vec![],
+        extern_consts: vec![],
         functions: vec![closure_fn],
         main_body,
         struct_defs: Default::default(),
@@ -277,6 +280,7 @@ fn test_global_write_releases_previous_rc_value() {
     let program = MirProgram {
         extern_functions: vec![],
         link_libs: vec![],
+        extern_consts: vec![],
         functions: vec![],
         main_body,
         struct_defs: Default::default(),
@@ -347,6 +351,7 @@ fn test_collection_take_boxing_and_opt_zero_helpers() {
     let program = MirProgram {
         extern_functions: vec![],
         link_libs: vec![],
+        extern_consts: vec![],
         functions: vec![],
         main_body,
         struct_defs: Default::default(),
@@ -403,6 +408,7 @@ fn test_float_map_key_codegen() {
     let program = MirProgram {
         extern_functions: vec![],
         link_libs: vec![],
+        extern_consts: vec![],
         functions: vec![],
         main_body,
         struct_defs: Default::default(),
@@ -505,6 +511,7 @@ fn test_async_fn_float_and_struct_return_boxing() {
     let program = MirProgram {
         extern_functions: vec![],
         link_libs: vec![],
+        extern_consts: vec![],
         functions: vec![async_float_fn, async_struct_fn],
         main_body,
         struct_defs,
@@ -579,6 +586,7 @@ fn test_direct_heap_object_initialization_without_memcpy() {
     let program = MirProgram {
         extern_functions: vec![],
         link_libs: vec![],
+        extern_consts: vec![],
         functions: vec![],
         main_body,
         struct_defs: Default::default(),
@@ -630,6 +638,7 @@ fn test_list_pop_and_remove_at_release_boxed_elements() {
     let program = MirProgram {
         extern_functions: vec![],
         link_libs: vec![],
+        extern_consts: vec![],
         functions: vec![],
         main_body,
         struct_defs: Default::default(),
@@ -681,6 +690,7 @@ fn test_print_vs_println_codegen() {
     let program = MirProgram {
         extern_functions: vec![],
         link_libs: vec![],
+        extern_consts: vec![],
         functions: vec![],
         main_body,
         struct_defs: Default::default(),
@@ -719,7 +729,7 @@ fn test_extern_fn_prototype_and_string_marshaling() {
     );
 
     let main_body = MirBody {
-        locals: vec![Ty::String, Ty::Struct(struct_id), Ty::Ptr, Ty::String],
+        locals: vec![Ty::String, Ty::Struct(struct_id), Ty::Ptr(Box::new(Ty::Void)), Ty::String],
         blocks: vec![BasicBlock {
             statements: vec![
                 Statement::Assign(
@@ -742,10 +752,11 @@ fn test_extern_fn_prototype_and_string_marshaling() {
         extern_functions: vec![MirExternFunction {
             c_name: "custom_c_fn".to_string(),
             mangled_name: "main_custom_c_fn".to_string(),
-            params: vec![Ty::String, Ty::Struct(struct_id), Ty::Ptr],
+            params: vec![Ty::String, Ty::Struct(struct_id), Ty::Ptr(Box::new(Ty::Void))],
             return_type: Ty::String,
         }],
         link_libs: vec!["custom".to_string()],
+        extern_consts: vec![],
         functions: vec![],
         main_body,
         struct_defs,
@@ -822,6 +833,7 @@ fn test_nested_struct_and_enum_c_declaration_order() {
     let program = MirProgram {
         extern_functions: vec![],
         link_libs: vec![],
+        extern_consts: vec![],
         functions: vec![MirFunction {
             name: "closure_capture".to_string(),
             params: vec![],
@@ -889,6 +901,7 @@ fn test_int_div_and_mod_use_guarded_helpers() {
     let program = MirProgram {
         extern_functions: vec![],
         link_libs: vec![],
+        extern_consts: vec![],
         functions: vec![],
         main_body,
         struct_defs: Default::default(),
@@ -914,7 +927,7 @@ fn test_ffi_c_abi_types_and_stdlib_symbols() {
     use pace_mir::MirExternFunction;
 
     let main_body = MirBody {
-        locals: vec![Ty::Int, Ty::Bool, Ty::Int, Ty::String, Ty::Ptr],
+        locals: vec![Ty::Int, Ty::Bool, Ty::Int, Ty::String, Ty::Ptr(Box::new(Ty::Void))],
         blocks: vec![BasicBlock {
             statements: vec![
                 Statement::Assign(
@@ -948,16 +961,17 @@ fn test_ffi_c_abi_types_and_stdlib_symbols() {
                 c_name: "fopen".to_string(),
                 mangled_name: "main_fopen".to_string(),
                 params: vec![Ty::String, Ty::String],
-                return_type: Ty::Ptr,
+                return_type: Ty::Ptr(Box::new(Ty::Void)),
             },
             MirExternFunction {
                 c_name: "memcpy".to_string(),
                 mangled_name: "main_memcpy".to_string(),
-                params: vec![Ty::Ptr, Ty::Ptr, Ty::Int],
-                return_type: Ty::Ptr,
+                params: vec![Ty::Ptr(Box::new(Ty::Void)), Ty::Ptr(Box::new(Ty::Void)), Ty::Int],
+                return_type: Ty::Ptr(Box::new(Ty::Void)),
             },
         ],
         link_libs: vec![],
+        extern_consts: vec![],
         functions: vec![],
         main_body,
         struct_defs: Default::default(),
@@ -1060,6 +1074,7 @@ fn test_ffi_callback_prototype_and_trampoline() {
             return_type: Ty::Int,
         }],
         link_libs: vec![],
+        extern_consts: vec![],
         functions: vec![top_fn, closure_fn],
         main_body,
         struct_defs: Default::default(),
@@ -1131,6 +1146,7 @@ fn test_deterministic_c_codegen_across_runs() {
         functions: vec![],
         extern_functions: vec![],
         link_libs: vec![],
+        extern_consts: vec![],
         main_body: MirBody {
             blocks: vec![BasicBlock {
                 statements: vec![],

@@ -204,16 +204,55 @@ impl<'a> MirBuilder<'a> {
                     return self.build_optional_method_call(obj_local, *inner_ty, member, args);
                 }
             } else if let Expr::MemberAccess { object, member, .. } = callee
-                && member == "zero"
-                && let Expr::Ident(_, obj_name, _, _) = &**object
+                && matches!(member.as_str(), "zero" | "null" | "alloc" | "cast")
+                && let Expr::Ident(obj_id, obj_name, generic_args, _) = &**object
                 && obj_name == "Ptr"
             {
-                let temp = self.new_local(Ty::Ptr);
-                self.push_stmt(Statement::Assign(
-                    Lvalue::Local(temp),
-                    Rvalue::BuiltinCall("pace_ptr_null".to_string(), vec![]),
-                ));
-                return temp;
+                let ptr_ty = self
+                    .local_types
+                    .get(obj_id)
+                    .cloned()
+                    .or_else(|| {
+                        generic_args.as_ref().and_then(|g| {
+                            g.first()
+                                .and_then(|a| super::super::resolve_ast_type(self.named_types, a))
+                                .map(|inner| Ty::Ptr(Box::new(inner)))
+                        })
+                    })
+                    .unwrap_or_else(|| Ty::Ptr(Box::new(Ty::Void)));
+                let elem_ty = match &ptr_ty {
+                    Ty::Ptr(inner) => (**inner).clone(),
+                    _ => Ty::Void,
+                };
+                match member.as_str() {
+                    "zero" | "null" => {
+                        let temp = self.new_local(ptr_ty);
+                        self.push_stmt(Statement::Assign(
+                            Lvalue::Local(temp),
+                            Rvalue::BuiltinCall("pace_ptr_null".to_string(), vec![]),
+                        ));
+                        return temp;
+                    }
+                    "alloc" => {
+                        let count_local = self.build_expr(&args[0].expr);
+                        let temp = self.new_local(ptr_ty);
+                        self.push_stmt(Statement::Assign(
+                            Lvalue::Local(temp),
+                            Rvalue::PtrAlloc(elem_ty, count_local),
+                        ));
+                        return temp;
+                    }
+                    "cast" => {
+                        let src_local = self.build_expr(&args[0].expr);
+                        let temp = self.new_local(ptr_ty.clone());
+                        self.push_stmt(Statement::Assign(
+                            Lvalue::Local(temp),
+                            Rvalue::PtrCast(src_local, ptr_ty),
+                        ));
+                        return temp;
+                    }
+                    _ => unreachable!(),
+                }
             } else if let Expr::MemberAccess { object, member, .. } = callee
                 && matches!(member.as_str(), "ofSize" | "fromString" | "fromList")
                 && let Expr::Ident(_, obj_name, _, _) = &**object
@@ -476,24 +515,61 @@ impl<'a> MirBuilder<'a> {
                             ));
                             return temp;
                         }
-                    } else if let Ty::Ptr = &obj_ty {
-                        let (fn_name, ret_ty) = match member.as_str() {
-                            "isNull" => ("pace_ptr_is_null", Ty::Bool),
-                            "readPtr" => ("pace_ptr_read_ptr", Ty::Ptr),
-                            "writePtr" => ("pace_ptr_write_ptr", Ty::Void),
-                            _ => ("", Ty::Void),
-                        };
-                        if !fn_name.is_empty() {
-                            let mut call_args = vec![obj_local];
-                            for arg in args {
-                                call_args.push(self.build_expr(&arg.expr));
+                    } else if let Ty::Ptr(inner) = obj_ty.clone() {
+                        match member.as_str() {
+                            "read" => {
+                                let temp = self.new_local(*inner.clone());
+                                self.push_stmt(Statement::Assign(
+                                    Lvalue::Local(temp),
+                                    Rvalue::PtrRead(obj_local, *inner),
+                                ));
+                                return temp;
                             }
-                            let temp = self.new_local(ret_ty);
-                            self.push_stmt(Statement::Assign(
-                                Lvalue::Local(temp),
-                                Rvalue::BuiltinCall(fn_name.to_string(), call_args),
-                            ));
-                            return temp;
+                            "write" => {
+                                let val_local = self.build_expr(&args[0].expr);
+                                let temp = self.new_local(Ty::Void);
+                                self.push_stmt(Statement::Assign(
+                                    Lvalue::Local(temp),
+                                    Rvalue::PtrWrite(obj_local, val_local, *inner),
+                                ));
+                                return temp;
+                            }
+                            "offset" => {
+                                let n_local = self.build_expr(&args[0].expr);
+                                let temp = self.new_local(Ty::Ptr(inner.clone()));
+                                self.push_stmt(Statement::Assign(
+                                    Lvalue::Local(temp),
+                                    Rvalue::PtrOffset(obj_local, n_local, *inner),
+                                ));
+                                return temp;
+                            }
+                            "free" => {
+                                let temp = self.new_local(Ty::Void);
+                                self.push_stmt(Statement::Assign(
+                                    Lvalue::Local(temp),
+                                    Rvalue::PtrFree(obj_local),
+                                ));
+                                return temp;
+                            }
+                            "isNull" | "readPtr" | "writePtr" => {
+                                let (fn_name, ret_ty) = match member.as_str() {
+                                    "isNull" => ("pace_ptr_is_null", Ty::Bool),
+                                    "readPtr" => ("pace_ptr_read_ptr", Ty::Ptr(Box::new(Ty::Void))),
+                                    "writePtr" => ("pace_ptr_write_ptr", Ty::Void),
+                                    _ => unreachable!(),
+                                };
+                                let mut call_args = vec![obj_local];
+                                for arg in args {
+                                    call_args.push(self.build_expr(&arg.expr));
+                                }
+                                let temp = self.new_local(ret_ty);
+                                self.push_stmt(Statement::Assign(
+                                    Lvalue::Local(temp),
+                                    Rvalue::BuiltinCall(fn_name.to_string(), call_args),
+                                ));
+                                return temp;
+                            }
+                            _ => {}
                         }
                     } else if let Ty::StringBuilder = &obj_ty {
                         let (fn_name, ret_ty) = match member.as_str() {

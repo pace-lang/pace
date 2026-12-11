@@ -640,16 +640,21 @@ fn collect_type_completions(
                 });
             }
         }
-        Ty::Ptr => {
+        Ty::Ptr(inner) => {
+            let inner_s = tc.display_ty(inner);
             for (label, detail) in [
-                ("isNull", "() -> bool"),
-                ("readPtr", "() -> Ptr"),
-                ("writePtr", "(Ptr) -> Unit"),
+                ("isNull", "() -> bool".to_string()),
+                ("read", format!("() -> {}", inner_s)),
+                ("write", format!("({}) -> Unit", inner_s)),
+                ("offset", format!("(int) -> Ptr<{}>", inner_s)),
+                ("free", "() -> Unit".to_string()),
+                ("readPtr", "() -> Ptr".to_string()),
+                ("writePtr", "(Ptr) -> Unit".to_string()),
             ] {
                 items.push(CompletionItem {
                     label: label.to_string(),
                     kind: Some(CompletionItemKind::METHOD),
-                    detail: Some(detail.to_string()),
+                    detail: Some(detail),
                     ..Default::default()
                 });
             }
