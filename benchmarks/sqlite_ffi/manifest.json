@@ -1,0 +1,16 @@
+{
+  "name": "SQLite FFI (10K Inserts + Query)",
+  "targets": {
+    "pace": {
+      "build": "../../compiler/target/release/pace build bench.pace",
+      "run": "./build/bench"
+    },
+    "dart": {
+      "build": "dart compile exe bench.dart -o build/bench_dart > /dev/null 2>&1",
+      "run": "./build/bench_dart"
+    },
+    "python": {
+      "run": "python3.15 bench.py"
+    }
+  }
+}

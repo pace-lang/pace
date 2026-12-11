@@ -1,5 +1,6 @@
 {
-  "name": "Loops (N=10M)",
+  "name": "Object Churn Cache (200K Ops / 2048 Cap)",
+  "expected_output": "hits=115982 misses=84018 checksum=378453",
   "targets": {
     "pace": {
       "build": "../../compiler/target/release/pace build bench.pace",
@@ -9,21 +10,17 @@
       "build": "rustc -O bench.rs -o build/bench_rs",
       "run": "./build/bench_rs"
     },
-    "zig": {
-      "build": "zig build-exe -O ReleaseFast bench.zig -femit-bin=build/bench_zig",
-      "run": "./build/bench_zig"
-    },
     "go": {
       "build": "go build -o build/bench_go bench.go",
       "run": "./build/bench_go"
     },
-    "java": {
-      "build": "javac --release 27 -d build Bench.java",
-      "run": "java -cp build Bench"
-    },
     "dart": {
       "build": "dart compile exe bench.dart -o build/bench_dart > /dev/null 2>&1",
       "run": "./build/bench_dart"
+    },
+    "java": {
+      "build": "javac -d build Bench.java",
+      "run": "java -cp build Bench"
     },
     "python": {
       "run": "python3.15 bench.py"

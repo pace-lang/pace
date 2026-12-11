@@ -1,0 +1,20 @@
+import std.env as env
+import std.http
+import std.io
+
+async fn main() -> Future<Unit> {
+    let portStr = env.get("PORT") ?? "18081"
+    let port = portStr.toInt() catch => 18081
+    let server = HttpServer.bind(host: "127.0.0.1", port: port) catch err {
+        eprintln("Bind failed: ${err}")
+        return
+    }
+    let _ = server.get("/json", (_req) => HttpServerResponse.json(200, {
+        "status": "ok",
+        "service": "pace-bench",
+        "version": 1
+    }))
+    server.serve() catch err {
+        eprintln("Serve error: ${err}")
+    }
+}

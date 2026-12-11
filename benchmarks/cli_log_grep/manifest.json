@@ -1,0 +1,24 @@
+{
+  "name": "CLI Log Grep (2.3MB / 30K Lines)",
+  "targets": {
+    "pace": {
+      "build": "../../compiler/target/release/pace build bench.pace",
+      "run": "./build/bench"
+    },
+    "rust": {
+      "build": "rustc -O bench.rs -o build/bench_rs",
+      "run": "./build/bench_rs"
+    },
+    "go": {
+      "build": "go build -o build/bench_go bench.go",
+      "run": "./build/bench_go"
+    },
+    "dart": {
+      "build": "dart compile exe bench.dart -o build/bench_dart > /dev/null 2>&1",
+      "run": "./build/bench_dart"
+    },
+    "python": {
+      "run": "python3.15 bench.py"
+    }
+  }
+}

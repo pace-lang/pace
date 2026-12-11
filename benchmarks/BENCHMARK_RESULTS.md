@@ -1,130 +1,64 @@
-# Pace Language Benchmarking Report
+# Pace v0.1.0 Benchmarks
 
-> **Multi-language performance comparison across system, allocation, collection, string, and concurrency workloads.**  
-> Generated using the automated Pace benchmarking harness ([`pace_bench.py`](file:///home/aniket/Documents/Projects/pace-team/pace/benchmarks/pace_bench.py)).
-
----
-
-## 1. System & Toolchain Environment
-
-- **Host Machine**: AMD Ryzen 7 7730U with Radeon Graphics (8 Cores, 16 Threads)
-- **Memory**: 15 GiB RAM
-- **Operating System**: Linux x86_64
-- **Methodology**: 3 warmup runs + 10 measured runs per benchmark target; medians reported via `os.wait4` (`ru_maxrss`, CPU utilization) and wall-clock compile latency.
-
-### Tested Compiler & Runtime Versions
-
-| Tool | Version |
-| :--- | :--- |
-| **Pace** | `v0.1.0` (C Backend via GCC `-O3`, mimalloc allocator) |
-| **Rust** | `rustc 1.100.0` (LLVM, `-O`) |
-| **Zig** | `zig 0.17.1` (`-O ReleaseFast`) |
-| **Go** | `go1.27.4` (`linux/amd64`) |
-| **Java** | `javac 27.0.1` |
-| **Dart** | `Dart SDK 3.14.0` (Native AOT exe) |
-| **Python** | `Python 3.15.2` (CPython) |
+*Tested on **AMD Ryzen 7 7730U with Radeon Graphics**, **15GiB RAM**, **Linux x86_64** (`pace_bench.py --warmups 2 --iterations 5`).*  
+*Toolchains: `pace 0.1.0` (C11 `-O3`, `mimalloc`), `rustc 1.100.1`, `zig 0.17.1`, `go1.27.4`, `javac 27.0.1`, `Dart SDK 3.14.0`, `Python 3.15.2`.*
 
 ---
 
-## 2. Benchmark Results
+## Real-World Workloads (Observed)
 
-### 1. Startup Time
-*Measures process startup, runtime initialization (including lazy actor pool initialization), and clean exit.*
+### 1. Actor Fanout (`8 Workers x 12.5K Tasks = 100K Tasks`)
+| Language | Median Time | p99 Time | Peak Memory | CPU Usage | Binary Size | Compile Time |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| Go (`goroutines + chan`) | 1.408 ms | 1.497 ms | 18.09 MB | 121% | 2300.2 KB | 131.441 ms |
+| Rust (`std::thread + mpsc`) | 1.834 ms | 2.089 ms | 18.09 MB | 266% | 4491.7 KB | 294.789 ms |
+| **Pace (`actor` pool)** | **1.940 ms** | **2.581 ms** | **18.09 MB** | **150%** | **184.2 KB** | **136.806 ms** |
+| Dart (`Isolate.run`) | 3.606 ms | 4.279 ms | 18.09 MB | 153% | 6560.3 KB | 1659.962 ms |
+| Java (`VirtualThread`) | 42.250 ms | 44.581 ms | 42.28 MB | 242% | N/A | 557.814 ms |
 
-| Language | Execution Time (Median) | Peak Memory (RSS) | CPU Usage | Compile Latency |
-| :--- | :--- | :--- | :--- | :--- |
-| **Zig** | **0.533 ms** | 15.63 MB | 81% | 221.095 ms |
-| **Pace** | **0.964 ms** | 15.63 MB | 90% | 122.905 ms |
-| **Rust** | **1.003 ms** | 15.63 MB | 88% | 74.868 ms |
-| **Go** | **1.770 ms** | 15.63 MB | 107% | 43.825 ms |
-| **Dart** | **3.765 ms** | 15.63 MB | 98% | 1857.073 ms |
-| **Python** | **23.177 ms** | 15.63 MB | 98% | N/A |
-| **Java** | **25.590 ms** | 37.39 MB | 159% | 636.400 ms |
+### 2. CLI Log Grep (`2.3MB / 30K Structured Lines`)
+| Language | Median Time | p99 Time | Peak Memory | CPU Usage | Binary Size | Compile Time |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| Rust | 4.606 ms | 4.965 ms | 18.09 MB | 97% | 4418.5 KB | 211.975 ms |
+| Go | 6.870 ms | 7.170 ms | 18.09 MB | 117% | 2451.5 KB | 134.254 ms |
+| **Pace** | **14.609 ms** | **15.088 ms** | **18.09 MB** | **99%** | **193.9 KB** | **157.760 ms** |
+| Dart AOT | 21.180 ms | 21.681 ms | 18.09 MB | 104% | 6450.5 KB | 1474.824 ms |
+| Python 3.15 | 24.566 ms | 26.380 ms | 18.09 MB | 99% | N/A | N/A |
 
----
+### 3. JSON 1MB Pipeline (`microsoftedge/Demos/json-dummy-data/1MB.json`, 3,168 records)
+| Language | Median Time | p99 Time | Peak Memory | CPU Usage | Binary Size | Compile Time |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| Go (`encoding/json`) | 11.350 ms | 11.693 ms | 18.09 MB | 120% | 3834.4 KB | 166.587 ms |
+| Dart AOT (`dart:convert`) | 15.977 ms | 16.609 ms | 18.09 MB | 102% | 6476.3 KB | 1520.838 ms |
+| **Pace (`std.json`)** | **16.959 ms** | **18.007 ms** | **26.65 MB** | **99%** | **261.6 KB** | **1361.698 ms** |
+| Python 3.15 (`json`) | 29.626 ms | 31.143 ms | 18.09 MB | 99% | N/A | N/A |
 
-### 2. Object Allocation & Classes ($N = 1,000,000$ Instances)
-*Evaluates small object construction, method dispatch, MIR Escape Analysis / `@inline` / direct heap placement, and ARC elision.*
+### 4. Object Churn Cache (`200K Ops / 2048 Cap`, ARC vs Tracing GC)
+| Language | Median Time | p99 Time | Peak Memory | CPU Usage | Binary Size | Compile Time |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| Go | 27.711 ms | 29.139 ms | 18.09 MB | 109% | 2320.2 KB | 117.551 ms |
+| Rust | 30.187 ms | 31.565 ms | 18.09 MB | 99% | 4416.5 KB | 220.822 ms |
+| Dart AOT | 41.587 ms | 42.662 ms | 18.09 MB | 100% | 6410.1 KB | 1488.954 ms |
+| **Pace (ARC)** | **60.411 ms** | **61.009 ms** | **18.09 MB** | **100%** | **189.7 KB** | **158.641 ms** |
+| Java | 89.695 ms | 93.250 ms | 59.69 MB | 246% | N/A | 458.904 ms |
+| Python 3.15 | 99.052 ms | 99.950 ms | 18.21 MB | 100% | N/A | N/A |
 
-| Language | Execution Time (Median) | Peak Memory (RSS) | CPU Usage | Compile Latency |
-| :--- | :--- | :--- | :--- | :--- |
-| **Rust** | **0.899 ms** | 15.57 MB | 89% | 85.335 ms |
-| **Pace** | **0.963 ms** | 15.51 MB | 90% | 121.553 ms |
-| **Go** | **2.654 ms** | 15.63 MB | 106% | 246.907 ms |
-| **Dart** | **3.197 ms** | 15.63 MB | 99% | 1790.549 ms |
-| **Java** | **32.541 ms** | 42.66 MB | 156% | 642.012 ms |
-| **Python** | **191.230 ms** | 15.63 MB | 100% | N/A |
+### 5. SQLite C FFI (`10K Inserts + Indexed Query`)
+| Language | Median Time | p99 Time | Peak Memory | CPU Usage | Binary Size | Compile Time |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **Pace (`@link sqlite3`)** | **7.905 ms** | **8.029 ms** | **18.21 MB** | **98%** | **185.9 KB** | **153.813 ms** |
+| Dart AOT (`dart:ffi`) | 11.615 ms | 12.513 ms | 18.21 MB | 99% | 6428.7 KB | 1494.026 ms |
+| Python 3.15 (`sqlite3`) | 31.370 ms | 32.620 ms | 18.21 MB | 99% | N/A | N/A |
 
-> **Key Finding**: Thanks to MIR Escape Analysis, `CopyPropagator`, `TreeShaker`, and in-place heap initialization, Pace executes 1M class operations in **0.963 ms / 15.51 MB** (down from 25.896 ms / 65.91 MB in v0.4.0 — **26.9x faster**), matching Rust and outperforming Go (**2.8x**) and Dart (**3.3x**).
-
----
-
-### 3. Recursive Fibonacci ($\text{fib}(35)$)
-*Stress tests recursive call overhead, stack frames, and leaf returns.*
-
-| Language | Execution Time (Median) | Peak Memory (RSS) | CPU Usage | Compile Latency |
-| :--- | :--- | :--- | :--- | :--- |
-| **Pace** | **17.905 ms** | 15.63 MB | 99% | 130.213 ms |
-| **Zig** | **26.081 ms** | 15.63 MB | 99% | 16125.002 ms |
-| **Rust** | **28.522 ms** | 15.63 MB | 99% | 86.975 ms |
-| **Go** | **51.377 ms** | 15.63 MB | 101% | 51.802 ms |
-| **Java** | **60.952 ms** | 37.87 MB | 124% | 561.264 ms |
-| **Dart** | **73.716 ms** | 15.63 MB | 100% | 1626.299 ms |
-| **Python** | **1097.631 ms** | 15.63 MB | 100% | N/A |
-
-> **Key Finding**: Pace leads all 7 languages on recursive `fib(35)` at **17.905 ms** (**1.6x faster** than Rust, **2.9x faster** than Go, **4.1x faster** than Dart).
-
----
-
-### 4. Tight Loops ($N = 10,000,000$ Iterations)
-*Measures integer loop arithmetic, register allocation, and native branch prediction.*
-
-| Language | Execution Time (Median) | Peak Memory (RSS) | CPU Usage | Compile Latency |
-| :--- | :--- | :--- | :--- | :--- |
-| **Zig** | **0.569 ms** | 15.63 MB | 86% | 16251.331 ms |
-| **Pace** | **0.887 ms** | 15.63 MB | 90% | 96.261 ms |
-| **Rust** | **1.077 ms** | 15.63 MB | 90% | 67.993 ms |
-| **Go** | **4.222 ms** | 15.63 MB | 106% | 50.911 ms |
-| **Dart** | **6.545 ms** | 15.63 MB | 99% | 1639.648 ms |
-| **Java** | **28.000 ms** | 38.00 MB | 154% | 601.682 ms |
-| **Python** | **464.780 ms** | 15.63 MB | 100% | N/A |
+### 6. HTTP JSON Server (`400 Requests / 16 Concurrency`, Python `urllib` Harness)
+- **Pace (`std.http`):** ~212 ms total wall time (client-bound by Python `urllib` connection setup; Go ~216 ms, Dart ~225 ms). *(High-concurrency `wrk`/keep-alive stress test needed after Milestone 2 replaces `net.c` `1 ms` polling with `epoll`/`kqueue`/IOCP.)*
 
 ---
 
-### 5. Maps ($N = 10,000$ Operations)
-*Evaluates native open-addressing linear-probing hash table insertions and lookups (`SplitMix64` / `FNV-1a`).*
+## Baseline Microbenchmarks (Reference Only)
 
-| Language | Execution Time (Median) | Peak Memory (RSS) | CPU Usage | Compile Latency |
-| :--- | :--- | :--- | :--- | :--- |
-| **Zig** | **1.426 ms** | 15.63 MB | 94% | 16589.259 ms |
-| **Rust** | **1.615 ms** | 15.63 MB | 94% | 217.397 ms |
-| **Pace** | **2.840 ms** | 15.63 MB | 95% | 107.537 ms |
-| **Go** | **4.334 ms** | 15.63 MB | 106% | 54.881 ms |
-| **Dart** | **4.997 ms** | 15.63 MB | 98% | 1763.295 ms |
-| **Python** | **19.297 ms** | 15.63 MB | 98% | N/A |
-| **Java** | **32.498 ms** | 39.91 MB | 182% | 650.630 ms |
-
----
-
-### 6. String Concatenation ($N = 10,000$ Appends via `StringBuilder`)
-*Evaluates contiguous buffer growth, appends, and UTF-8 memory efficiency.*
-
-| Language | Execution Time (Median) | Peak Memory (RSS) | CPU Usage | Compile Latency |
-| :--- | :--- | :--- | :--- | :--- |
-| **Rust** | **1.285 ms** | 15.63 MB | 90% | 177.197 ms |
-| **Pace** | **2.362 ms** | 15.63 MB | 92% | 158.208 ms |
-| **Go** | **2.986 ms** | 15.63 MB | 105% | 64.699 ms |
-| **Dart** | **3.589 ms** | 15.63 MB | 98% | 1706.956 ms |
-| **Python** | **17.210 ms** | 15.63 MB | 98% | N/A |
-| **Java** | **24.749 ms** | 38.05 MB | 167% | 816.283 ms |
-
----
-
-### 7. Actors & Message Passing ($N = 100,000$ Messages)
-*Evaluates multi-threaded worker pools, detached `void` actor dispatch, and batch mailbox draining.*
-
-| Language | Execution Time (Median) | Peak Memory (RSS) | CPU Usage | Compile Latency |
-| :--- | :--- | :--- | :--- | :--- |
-| **Pace** | **30.555 ms** | 17.65 MB | 152% | 135.636 ms |
-
-> **Key Finding**: Batch-drained actor mailboxes, zero-alloc single-`self` actor dispatch, on-demand fiber `ucontext_t`, and detached `void` message passing reduced `Actors (N=100K)` from **112.555 ms / 111.60 MB** to **30.555 ms / 17.65 MB** (**3.7x faster**, **6.3x less memory**, ~3.27M messages/sec).
+- **Startup Time:** Zig `0.755 ms`, **Pace `1.486 ms`**, Rust `1.755 ms`, Go `2.213 ms`, Dart `3.128 ms`, Python `21.567 ms`, Java `34.028 ms`.
+- **Maps (`N=10K`, unseeded splitmix64 in Pace vs SipHash in Rust):** Zig `1.424 ms`, Rust `2.195 ms`, **Pace `2.718 ms`**, Dart `3.542 ms`, Go `3.628 ms`.
+- **String Concat (`N=10K`):** Rust `1.367 ms`, **Pace `1.755 ms`**, Go `2.445 ms`, Dart `2.933 ms`.
+- **Classes (`N=1M`, primitive-only stack-promoted):** Rust `0.762 ms`, **Pace `0.888 ms`**, Go `1.947 ms`, Dart `3.023 ms`.
+- **Fibonacci (`N=35`):** **Pace `17.232 ms`**, Rust `27.009 ms`, Zig `27.075 ms`, Go `49.157 ms`, Java `59.246 ms`, Dart `69.533 ms`.

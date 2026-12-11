@@ -1,0 +1,17 @@
+{
+  "name": "HTTP JSON Server (400 Req / 16 Concurrency)",
+  "targets": {
+    "pace": {
+      "build": "../../compiler/target/release/pace build bench.pace",
+      "run": "python3 load_test.py ./build/bench 18081"
+    },
+    "go": {
+      "build": "go build -o build/bench_go bench.go",
+      "run": "python3 load_test.py ./build/bench_go 18082"
+    },
+    "dart": {
+      "build": "dart compile exe bench.dart -o build/bench_dart > /dev/null 2>&1",
+      "run": "python3 load_test.py ./build/bench_dart 18083"
+    }
+  }
+}

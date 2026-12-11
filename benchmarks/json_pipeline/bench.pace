@@ -1,0 +1,27 @@
+import std.io
+import std.json as json
+
+fn main() {
+    let raw = File.readText("data_1mb.json") catch err {
+        panic(err)
+    }
+    let items = json.decodeArray(raw) catch err {
+        panic(err)
+    }
+    var matched = 0
+    var langCounts: Map<string, int> = {}
+    for item in items {
+        let obj = item as? Map<string, Any>
+        if obj == null {
+            continue
+        }
+        let ver = obj["version"] as? float ?? 0.0
+        if ver >= 5.0 {
+            matched = matched + 1
+            let lang = obj["language"] as? string ?? "unknown"
+            langCounts[lang] = (langCounts[lang] ?? 0) + 1
+        }
+    }
+    let out = json.encode({"matched": matched, "languages": langCounts.len})
+    println(out)
+}

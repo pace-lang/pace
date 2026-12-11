@@ -1,0 +1,58 @@
+class CacheEntry {
+    var key: string
+    var value: string
+    var hits: int
+
+    fn init(key: string, value: string, hits: int) {
+        self.key = key
+        self.value = value
+        self.hits = hits
+    }
+}
+
+fn main() {
+    let cap = 2048
+    let ops = 200000
+    var map: Map<string, CacheEntry> = {}
+    var ring: List<string> = []
+    var r = 0
+    while r < cap {
+        ring.push("")
+        r = r + 1
+    }
+
+    var ringIdx = 0
+    var count = 0
+    var hits = 0
+    var misses = 0
+    var checksum = 0
+
+    var i = 0
+    while i < ops {
+        var idx = (i * 2654435761) % 1024
+        if i % 3 == 0 {
+            idx = (i * 2654435761) % 4096
+        }
+        let k = "k_${idx}"
+        let existing = map.get(k)
+        if existing != null {
+            var entry = existing!
+            entry.hits = entry.hits + 1
+            hits = hits + 1
+            checksum = checksum + entry.hits
+        } else {
+            misses = misses + 1
+            if count == cap {
+                let _ = map.remove(ring[ringIdx])
+            } else {
+                count = count + 1
+            }
+            ring[ringIdx] = k
+            ringIdx = (ringIdx + 1) % cap
+            map.set(k, CacheEntry(key: k, value: "val_${i}_${idx}", hits: 1))
+        }
+        i = i + 1
+    }
+
+    println("hits=${hits} misses=${misses} checksum=${checksum}")
+}

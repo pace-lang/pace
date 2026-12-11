@@ -1,0 +1,20 @@
+{
+  "name": "JSON 1MB Pipeline (Parse + Filter + Encode)",
+  "targets": {
+    "pace": {
+      "build": "../../compiler/target/release/pace build bench.pace",
+      "run": "./build/bench"
+    },
+    "go": {
+      "build": "go build -o build/bench_go bench.go",
+      "run": "./build/bench_go"
+    },
+    "dart": {
+      "build": "dart compile exe bench.dart -o build/bench_dart > /dev/null 2>&1",
+      "run": "./build/bench_dart"
+    },
+    "python": {
+      "run": "python3.15 bench.py"
+    }
+  }
+}

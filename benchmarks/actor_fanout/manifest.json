@@ -1,0 +1,25 @@
+{
+  "name": "Actor Fanout (8 Workers x 12.5K Tasks)",
+  "targets": {
+    "pace": {
+      "build": "../../compiler/target/release/pace build bench.pace",
+      "run": "./build/bench"
+    },
+    "rust": {
+      "build": "rustc -O bench.rs -o build/bench_rs",
+      "run": "./build/bench_rs"
+    },
+    "go": {
+      "build": "go build -o build/bench_go bench.go",
+      "run": "./build/bench_go"
+    },
+    "dart": {
+      "build": "dart compile exe bench.dart -o build/bench_dart > /dev/null 2>&1",
+      "run": "./build/bench_dart"
+    },
+    "java": {
+      "build": "javac --release 27 -d build Bench.java",
+      "run": "java -cp build Bench"
+    }
+  }
+}

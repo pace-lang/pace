@@ -1,0 +1,39 @@
+import std.io
+
+fn extractField(line: string, key: string) -> string {
+    let idx = line.indexOf(key)
+    if idx < 0 {
+        return ""
+    }
+    let start = idx + key.len
+    let rest = line.slice(start, line.len)
+    let end = rest.indexOf(" ")
+    if end < 0 {
+        return rest
+    }
+    return rest.slice(0, end)
+}
+
+fn main() {
+    let raw = File.readText("data.log") catch err {
+        eprintln(err)
+        return
+    }
+    let lines = raw.split("\n")
+    var errorCount = 0
+    var maxLatency = 0
+    var svcCounts: Map<string, int> = {}
+    for line in lines {
+        if !line.contains("LEVEL=ERROR") {
+            continue
+        }
+        errorCount = errorCount + 1
+        let svc = extractField(line, "service=")
+        svcCounts[svc] = (svcCounts[svc] ?? 0) + 1
+        let lat = extractField(line, "latency_ms=").toInt() catch => 0
+        if lat > maxLatency {
+            maxLatency = lat
+        }
+    }
+    println("errors=${errorCount} services=${svcCounts.len} max_latency=${maxLatency}")
+}

@@ -1,0 +1,54 @@
+extern fn calloc(count: int, size: int) -> Ptr
+extern fn free(ptr: Ptr)
+
+@link("pkg-config:sqlite3")
+extern fn sqlite3_open(filename: string, ppDb: Ptr) -> int
+extern fn sqlite3_close(db: Ptr) -> int
+extern fn sqlite3_exec(db: Ptr, sql: string, cb: Ptr, arg: Ptr, errmsg: Ptr) -> int
+extern fn sqlite3_prepare_v2(db: Ptr, sql: string, nByte: int, ppStmt: Ptr, pzTail: Ptr) -> int
+extern fn sqlite3_step(stmt: Ptr) -> int
+extern fn sqlite3_finalize(stmt: Ptr) -> int
+extern fn sqlite3_reset(stmt: Ptr) -> int
+extern fn sqlite3_bind_int64(stmt: Ptr, idx: int, value: int) -> int
+extern fn sqlite3_bind_text(stmt: Ptr, idx: int, value: string, nBytes: int, destructor: Ptr) -> int
+extern fn sqlite3_column_int64(stmt: Ptr, iCol: int) -> int
+
+fn main() {
+    let dbBox = calloc(1, 8)
+    let rc = sqlite3_open(":memory:", dbBox)
+    let db = dbBox.readPtr()
+    free(dbBox)
+    if rc != 0 {
+        panic("sqlite3_open failed")
+    }
+    let _ = sqlite3_exec(db, "CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT, score INTEGER)", Ptr.zero(), Ptr.zero(), Ptr.zero())
+    let _ = sqlite3_exec(db, "BEGIN", Ptr.zero(), Ptr.zero(), Ptr.zero())
+
+    let stmtBox = calloc(1, 8)
+    let _ = sqlite3_prepare_v2(db, "INSERT INTO items (id, name, score) VALUES (?1, ?2, ?3)", -1, stmtBox, Ptr.zero())
+    let stmt = stmtBox.readPtr()
+    free(stmtBox)
+
+    var i = 0
+    while i < 10000 {
+        let _ = sqlite3_bind_int64(stmt, 1, i)
+        let _ = sqlite3_bind_text(stmt, 2, "item_${i}", -1, Ptr.zero())
+        let _ = sqlite3_bind_int64(stmt, 3, (i * 37) % 1000)
+        let _ = sqlite3_step(stmt)
+        let _ = sqlite3_reset(stmt)
+        i = i + 1
+    }
+    let _ = sqlite3_finalize(stmt)
+    let _ = sqlite3_exec(db, "COMMIT", Ptr.zero(), Ptr.zero(), Ptr.zero())
+
+    let qBox = calloc(1, 8)
+    let _ = sqlite3_prepare_v2(db, "SELECT COUNT(*), SUM(score) FROM items WHERE score >= 500", -1, qBox, Ptr.zero())
+    let qStmt = qBox.readPtr()
+    free(qBox)
+    let _ = sqlite3_step(qStmt)
+    let cnt = sqlite3_column_int64(qStmt, 0)
+    let total = sqlite3_column_int64(qStmt, 1)
+    let _ = sqlite3_finalize(qStmt)
+    let _ = sqlite3_close(db)
+    println("count=${cnt} sum=${total}")
+}
