@@ -93,10 +93,11 @@ pub(crate) fn ensure_runtime_pch(
     if !matches!(kind, CompilerKind::GnuLike) {
         return None;
     }
-    type PchCacheMap = std::collections::HashMap<(PathBuf, bool), Option<PchArtifact>>;
+    type PchCacheMap = std::collections::HashMap<(PathBuf, bool, String), Option<PchArtifact>>;
     static PCH_CACHE: OnceLock<std::sync::Mutex<PchCacheMap>> = OnceLock::new();
     let cache = PCH_CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()));
-    let cache_key = (compiler.to_path_buf(), release);
+    let cflags = std::env::var("CFLAGS").unwrap_or_default();
+    let cache_key = (compiler.to_path_buf(), release, cflags.clone());
     if let Ok(guard) = cache.lock()
         && let Some(cached) = guard.get(&cache_key)
     {
@@ -117,6 +118,8 @@ pub(crate) fn ensure_runtime_pch(
     let mut h = Sha256::new();
     h.update(compiler.to_string_lossy().as_bytes());
     h.update(ver_out.stdout);
+    h.update(b"|cflags=");
+    h.update(cflags.as_bytes());
     let comp_hash = &hex_digest(h)[..12];
     let pch_dir = runtime_dir.join(format!(
         "pch_{}_{}",
@@ -152,12 +155,16 @@ pub(crate) fn ensure_runtime_pch(
 
     if !target_pch.is_file() {
         let mut cmd = Command::new(compiler);
+        cmd.arg("-fwrapv");
         if release {
             cmd.arg("-O3")
                 .arg("-ffunction-sections")
                 .arg("-fdata-sections");
         } else {
             cmd.arg("-O0");
+        }
+        for flag in cflags.split_whitespace() {
+            cmd.arg(flag);
         }
         cmd.arg("-x")
             .arg("c-header")
