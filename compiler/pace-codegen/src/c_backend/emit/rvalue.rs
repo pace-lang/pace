@@ -825,18 +825,34 @@ impl CGenerator {
                     Ty::Float => { let _ = write!(&mut self.output, "pace_any_unbox_float(_{})", src.0); },
                     Ty::Bool => { let _ = write!(&mut self.output, "pace_any_unbox_bool(_{})", src.0); },
                     Ty::Struct(id) => {
-                        let _ = write!(
-                            &mut self.output,
-                            "*(struct pace_{}*)pace_any_unbox_boxed_ptr(_{}, PACE_ANY_STRUCT, {})",
-                            id.0, src.0, id.0
-                        );
+                        if self.ty_has_rc_ownership(target_ty) {
+                            let _ = write!(
+                                &mut self.output,
+                                "pace_struct_{}_unbox_retain(pace_any_unbox_boxed_ptr(_{}, PACE_ANY_STRUCT, {}))",
+                                id.0, src.0, id.0
+                            );
+                        } else {
+                            let _ = write!(
+                                &mut self.output,
+                                "*(struct pace_{}*)pace_any_unbox_boxed_ptr(_{}, PACE_ANY_STRUCT, {})",
+                                id.0, src.0, id.0
+                            );
+                        }
                     }
                     Ty::Enum(id) => {
-                        let _ = write!(
-                            &mut self.output,
-                            "*(struct pace_{}*)pace_any_unbox_boxed_ptr(_{}, PACE_ANY_ENUM, {})",
-                            id.0, src.0, id.0
-                        );
+                        if self.ty_has_rc_ownership(target_ty) {
+                            let _ = write!(
+                                &mut self.output,
+                                "pace_enum_{}_unbox_retain(pace_any_unbox_boxed_ptr(_{}, PACE_ANY_ENUM, {}))",
+                                id.0, src.0, id.0
+                            );
+                        } else {
+                            let _ = write!(
+                                &mut self.output,
+                                "*(struct pace_{}*)pace_any_unbox_boxed_ptr(_{}, PACE_ANY_ENUM, {})",
+                                id.0, src.0, id.0
+                            );
+                        }
                     }
                     Ty::Optional(inner) => {
                         match inner.as_ref() {

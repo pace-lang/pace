@@ -340,8 +340,12 @@ static void drain_fiber_ctx_pool(void) {}
 
 static void platform_free_fiber_ctx(PaceFiber* fiber) {
 #ifndef _WIN32
-    if (fiber->stack) {
-        mi_free(fiber->stack);
+    if (fiber->stack_base) {
+        free_guarded_fiber_stack(fiber->stack_base, fiber->stack_alloc_size);
+        fiber->stack_base = NULL;
+        fiber->stack_alloc_size = 0;
+        fiber->stack = NULL;
+    } else if (fiber->stack) {
         fiber->stack = NULL;
     }
     if (fiber->ctx) {

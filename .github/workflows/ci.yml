@@ -30,6 +30,13 @@ jobs:
         with:
           components: clippy
 
+      - name: Rust Cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            compiler
+            runtime
+
       - name: Check & Clippy
         run: |
           cargo check --workspace
@@ -67,6 +74,13 @@ jobs:
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
 
+      - name: Rust Cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            compiler
+            runtime
+
       - name: Build Pace CLI (system-alloc)
         run: cargo build --bin pace --features pace-driver/system-alloc
         working-directory: compiler
@@ -92,6 +106,13 @@ jobs:
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust Cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            compiler
+            runtime
 
       - name: Build Pace CLI (system-alloc)
         run: cargo build --bin pace --features pace-driver/system-alloc

@@ -343,7 +343,7 @@ pub(crate) fn build_c_compile_command(spec: &CCompileSpec<'_>) -> Command {
     let mut cmd = Command::new(compiler);
     match kind {
         CompilerKind::Msvc => {
-            cmd.arg("/nologo").arg("/std:c11");
+            cmd.arg("/nologo").arg("/std:c11").arg("/MD");
             if release {
                 cmd.arg("/O2");
             } else {
@@ -588,6 +588,7 @@ mod tests {
             .map(|a| a.to_string_lossy().to_string())
             .collect();
         assert!(msvc_args.contains(&"/nologo".to_string()));
+        assert!(msvc_args.contains(&"/MD".to_string()));
         assert!(msvc_args.contains(&"/O2".to_string()));
         assert!(msvc_args.iter().any(|a| a.starts_with("/Fo:") && a.ends_with("app.obj")));
         assert!(msvc_args.iter().any(|a| a.starts_with("/Fe:") && a.ends_with("app.exe")));

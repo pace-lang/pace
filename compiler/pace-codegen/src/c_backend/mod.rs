@@ -622,6 +622,10 @@ impl CGenerator {
                     }
                     self.output.push_str("}\n");
                     self.output.push_str(&format!(
+                        "static inline struct pace_{} pace_struct_{}_unbox_retain(void* ptr) {{\n    struct pace_{} v = *(struct pace_{}*)ptr;\n    pace_struct_{}_retain_val(v);\n    return v;\n}}\n",
+                        id.0, id.0, id.0, id.0, id.0
+                    ));
+                    self.output.push_str(&format!(
                         "static inline void pace_struct_{}_box_deinit(void* ptr) {{\n    pace_struct_{}_release_val(*(struct pace_{}*)ptr);\n}}\n",
                         id.0, id.0, id.0
                     ));
@@ -682,6 +686,10 @@ impl CGenerator {
                         }
                         self.output.push_str("        default: break;\n    }\n}\n");
                     }
+                    self.output.push_str(&format!(
+                        "static inline struct pace_{} pace_enum_{}_unbox_retain(void* ptr) {{\n    struct pace_{} v = *(struct pace_{}*)ptr;\n    pace_enum_{}_retain_val(v);\n    return v;\n}}\n",
+                        id.0, id.0, id.0, id.0, id.0
+                    ));
                     self.output.push_str(&format!(
                         "static inline void pace_enum_{}_box_deinit(void* ptr) {{\n    pace_enum_{}_release_val(*(struct pace_{}*)ptr);\n}}\n",
                         id.0, id.0, id.0
