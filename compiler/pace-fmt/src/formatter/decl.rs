@@ -187,7 +187,8 @@ impl Formatter {
                     self.write(" -> ");
                     self.format_type(rt);
                 }
-                if *is_extern {
+                let is_bodiless = body.statements.is_empty() && body.span.start == body.span.end;
+                if *is_extern || is_bodiless {
                     self.newline();
                 } else {
                     self.write(" ");

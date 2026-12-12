@@ -74,6 +74,8 @@ impl TypeChecker {
                 let hir_id = match &arg_ty {
                     Ty::Struct(id) => Some(*id),
                     Ty::Class(id) => Some(*id),
+                    Ty::Enum(id) => Some(*id),
+                    Ty::Actor(id) => Some(*id),
                     _ => None,
                 };
 
@@ -101,6 +103,73 @@ impl TypeChecker {
                         "Type {} does not implement any traits, required for generic parameter",
                         self.display_ty(&arg_ty)
                     ));
+                } else if matches!(arg_ty, Ty::Int | Ty::Float | Ty::Bool | Ty::String | Ty::Bytes) {
+                    for bound in &trait_bounds {
+                        let bound_name = if let pace_ast::Type::Named(ident) = bound {
+                            ident.name.to_string()
+                        } else {
+                            let bound_ty = self.resolve_type(bound)?;
+                            self.display_ty(&bound_ty)
+                        };
+                        let resolved_trait = self
+                            .current_module
+                            .as_ref()
+                            .and_then(|m| self.module_scopes.get(m))
+                            .and_then(|s| s.visible_symbols.get(&bound_name))
+                            .and_then(|mangled| self.trait_defs.get(mangled))
+                            .or_else(|| self.trait_defs.get(&bound_name))
+                            .cloned();
+                        let Some(pace_hir::Decl::Trait { methods: t_methods, .. }) = resolved_trait else {
+                            return Err(format!(
+                                "Type {} cannot satisfy unknown trait bound {}",
+                                self.display_ty(&arg_ty),
+                                bound_name
+                            ));
+                        };
+                        let prefix = format!("{}_", bound_name);
+                        for t_method in &t_methods {
+                            if let pace_hir::Decl::Function {
+                                name: t_m_name,
+                                params: t_params,
+                                return_type: t_ret,
+                                ..
+                            } = t_method
+                            {
+                                let actual_name = t_m_name.trim_prefix(&prefix);
+                                let dummy_span = pace_span::Span::DUMMY;
+                                let member_ty = self.check_member_on_ty(
+                                    arg_ty.clone(),
+                                    &pace_span::intern(actual_name),
+                                    dummy_span,
+                                );
+                                let Ok(Ty::Function(m_params, m_ret)) = member_ty else {
+                                    return Err(format!(
+                                        "Type {} does not implement required trait {} (missing '{}')",
+                                        self.display_ty(&arg_ty),
+                                        bound_name,
+                                        actual_name
+                                    ));
+                                };
+                                let mut t_param_tys = Vec::new();
+                                for (_, _, pty) in t_params.iter().skip(1) {
+                                    t_param_tys.push(self.resolve_type(pty)?);
+                                }
+                                let t_ret_ty = if let Some(rty) = t_ret {
+                                    self.resolve_type(rty)?
+                                } else {
+                                    Ty::Void
+                                };
+                                if m_params != t_param_tys || *m_ret != t_ret_ty {
+                                    return Err(format!(
+                                        "Type {} does not implement required trait {} (signature mismatch on '{}')",
+                                        self.display_ty(&arg_ty),
+                                        bound_name,
+                                        actual_name
+                                    ));
+                                }
+                            }
+                        }
+                    }
                 } else {
                     return Err(format!(
                         "Type {} cannot satisfy trait bounds",

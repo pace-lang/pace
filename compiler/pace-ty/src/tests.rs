@@ -786,7 +786,7 @@ fn test_init_definite_assignment_and_static_override_errors() {
         tc.check_program(&hir)
     };
 
-    let init_err = check("class Bad { x: int y: int init() { self.x = 1 } } fn main() {}")
+    let init_err = check("class Bad { x: int y: int fn init() { self.x = 1 } } fn main() {}")
         .expect_err("Missing field in init should fail");
     assert!(init_err.contains("Definite assignment error"), "got: {init_err}");
 
@@ -1909,4 +1909,10 @@ fn test_rejects_mutating_immutable_struct_bindings_and_params() {
         "struct Point { var x: int }\nfn main() { var p = Point(x: 1)\np.x = 2\np.x += 3 }\n",
     );
     assert!(res4.is_ok(), "unexpected error: {:?}", diags4);
+
+    // 5. Bare struct field defaults to immutable `let`
+    let (_, diags5) = check_src(
+        "struct BareImmut { x: int }\nfn main() { var b = BareImmut(x: 1)\nb.x = 2 }\n",
+    );
+    assert!(diags5.iter().any(|d| d.code == Some(pace_errors::ErrorCode::ImmutableAssignment)));
 }

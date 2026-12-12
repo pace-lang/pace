@@ -1,16 +1,23 @@
 trait Describable {
-    fn describe() -> string {
-    }
+    fn describe() -> string
     fn tag() -> string {
         return "[item]"
     }
     fn onHook() {
+        return
     }
 }
 
 trait Scorable {
-    fn score() -> int {
-    }
+    fn score() -> int
+}
+
+trait Stringify {
+    fn toString() -> string
+}
+
+fn showValue<T: Stringify>(x: T) -> string {
+    return x.toString()
 }
 
 class Article with Describable, Scorable {
@@ -60,4 +67,6 @@ fn main() {
     let s = SecondDefaultTag()
     s.onHook()
     assert(s.tag() == "[item]", "second implementor inheriting default trait method without HirId collision")
+    assert(showValue<int>(42) == "42", "primitive int satisfies trait bound")
+    assert(showValue<bool>(true) == "true", "primitive bool satisfies trait bound")
 }

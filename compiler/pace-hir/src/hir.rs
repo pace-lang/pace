@@ -123,6 +123,13 @@ impl Program {
                     methods,
                     span,
                     ..
+                }
+                | Decl::Actor {
+                    name,
+                    with,
+                    methods,
+                    span,
+                    ..
                 } = decl
                 {
                     for trait_name in with {
@@ -151,7 +158,7 @@ impl Program {
                                     });
 
                                     if !has_method {
-                                        if body.statements.is_empty() && body.span.start == body.span.end {
+                                        if body.statements.is_empty() {
                                             reporter.report(pace_errors::Diagnostic::error(format!("Class/Struct '{}' must implement required method '{}' from Trait '{}'", name, actual_name, trait_name))
                                             .with_span(*span));
                                         } else {

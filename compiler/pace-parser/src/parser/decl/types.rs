@@ -155,11 +155,11 @@ impl<'a> Parser<'a> {
                     })
                 )
             {
-                let mut is_mut = true;
+                let mut is_mut = false;
                 if self.check(&TokenKind::Let) {
-                    is_mut = false;
                     self.advance();
                 } else if self.check(&TokenKind::Var) {
+                    is_mut = true;
                     self.advance();
                 }
 
@@ -168,33 +168,11 @@ impl<'a> Parser<'a> {
                     span,
                 }) = self.current.clone()
                 {
-                    if name == "init" && is_mut {
-                        let init_span_start = span;
-                        self.advance(); // consume 'init'
-                        let ident = Ident {
-                            name: pace_span::intern("init"),
-                            span: init_span_start,
-                        };
-
-                        let (params, param_defaults, _) = self.parse_param_list(true)?;
-
-                        let body = self.parse_block()?;
-                        methods.push(Decl::Function {
-                            name: ident,
-                            generic_params: None,
-                            params,
-                            param_defaults,
-                            return_type: None,
-                            body: body.clone(),
-                            is_static: false,
-                            is_private: is_field_private,
-                            is_async: false,
-                            is_extern: false,
-                            is_unsafe: false,
-                            annotations: member_annotations,
-                            span: init_span_start.merge(body.span),
-                        });
-                        return Ok(());
+                    if name == "init" {
+                        return Err(Diagnostic::error(
+                            "Constructors must be declared with 'fn init(...)' instead of bare 'init(...)'",
+                        )
+                        .with_span(span));
                     }
 
                     let field_name = Ident {
@@ -225,7 +203,7 @@ impl<'a> Parser<'a> {
                         .with_span(self.current_span()));
                 }
 
-                if self.check(&TokenKind::Comma) {
+                if self.check(&TokenKind::Comma) || self.check(&TokenKind::Semi) {
                     self.advance();
                 }
             } else {
@@ -518,11 +496,11 @@ impl<'a> Parser<'a> {
                     })
                 )
             {
-                let mut is_mut = true;
+                let mut is_mut = false;
                 if self.check(&TokenKind::Let) {
-                    is_mut = false;
                     self.advance();
                 } else if self.check(&TokenKind::Var) {
+                    is_mut = true;
                     self.advance();
                 }
 
@@ -531,33 +509,11 @@ impl<'a> Parser<'a> {
                     span,
                 }) = self.current.clone()
                 {
-                    if name == "init" && is_mut {
-                        let init_span_start = span;
-                        self.advance(); // consume 'init'
-                        let ident = Ident {
-                            name: pace_span::intern("init"),
-                            span: init_span_start,
-                        };
-
-                        let (params, param_defaults, _) = self.parse_param_list(true)?;
-
-                        let body = self.parse_block()?;
-                        methods.push(Decl::Function {
-                            name: ident,
-                            generic_params: None,
-                            params,
-                            param_defaults,
-                            return_type: None,
-                            body: body.clone(),
-                            is_static: false,
-                            is_private: is_field_private,
-                            is_async: false,
-                            is_extern: false,
-                            is_unsafe: false,
-                            annotations: member_annotations,
-                            span: init_span_start.merge(body.span),
-                        });
-                        return Ok(());
+                    if name == "init" {
+                        return Err(Diagnostic::error(
+                            "Constructors must be declared with 'fn init(...)' instead of bare 'init(...)'",
+                        )
+                        .with_span(span));
                     }
 
                     let field_name = Ident {
@@ -588,7 +544,7 @@ impl<'a> Parser<'a> {
                         .with_span(self.current_span()));
                 }
 
-                if self.check(&TokenKind::Comma) {
+                if self.check(&TokenKind::Comma) || self.check(&TokenKind::Semi) {
                     self.advance();
                 }
             } else {
@@ -691,11 +647,11 @@ impl<'a> Parser<'a> {
                     })
                 )
             {
-                let mut is_mut = true;
+                let mut is_mut = false;
                 if self.check(&TokenKind::Let) {
-                    is_mut = false;
                     self.advance();
                 } else if self.check(&TokenKind::Var) {
+                    is_mut = true;
                     self.advance();
                 }
 
@@ -704,33 +660,11 @@ impl<'a> Parser<'a> {
                     span,
                 }) = self.current.clone()
                 {
-                    if name == "init" && is_mut {
-                        let init_span_start = span;
-                        self.advance(); // consume 'init'
-                        let ident = Ident {
-                            name: pace_span::intern("init"),
-                            span: init_span_start,
-                        };
-
-                        let (params, param_defaults, _) = self.parse_param_list(true)?;
-
-                        let body = self.parse_block()?;
-                        methods.push(Decl::Function {
-                            name: ident,
-                            generic_params: None,
-                            params,
-                            param_defaults,
-                            return_type: None,
-                            body: body.clone(),
-                            is_static: false,
-                            is_private: is_field_private,
-                            is_async: false,
-                            is_extern: false,
-                            is_unsafe: false,
-                            annotations: member_annotations,
-                            span: init_span_start.merge(body.span),
-                        });
-                        return Ok(());
+                    if name == "init" {
+                        return Err(Diagnostic::error(
+                            "Constructors must be declared with 'fn init(...)' instead of bare 'init(...)'",
+                        )
+                        .with_span(span));
                     }
 
                     let field_name = Ident {
@@ -761,7 +695,7 @@ impl<'a> Parser<'a> {
                         .with_span(self.current_span()));
                 }
 
-                if self.check(&TokenKind::Semi) {
+                if self.check(&TokenKind::Comma) || self.check(&TokenKind::Semi) {
                     self.advance();
                 }
             } else {

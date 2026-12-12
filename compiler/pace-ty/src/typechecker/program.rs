@@ -222,8 +222,24 @@ impl TypeChecker {
                             .insert(name.to_string(), mangled_name);
                     }
                 }
-                Decl::Trait { name, .. } => {
+                Decl::Trait {
+                    name,
+                    is_private,
+                    ..
+                } => {
+                    let mangled_name = format!("{}_{}", module_name, name);
+                    if *is_private
+                        && let Some(scope) = self.module_scopes.get_mut(module_name)
+                    {
+                        scope.private_symbols.insert(name.to_string());
+                    }
+                    self.trait_defs.insert(mangled_name.clone(), decl.clone());
                     self.trait_defs.insert(name.to_string(), decl.clone());
+                    if let Some(scope) = self.module_scopes.get_mut(module_name) {
+                        scope
+                            .visible_symbols
+                            .insert(name.to_string(), mangled_name);
+                    }
                 }
                 Decl::Enum {
                     id,
@@ -987,15 +1003,26 @@ impl TypeChecker {
                 let mangled_type_name = format!("{}_{}", module_name, decl_name);
                 for trait_ident in with {
                     let trait_name = trait_ident.to_string();
+                    let resolved_trait_name = self
+                        .module_scopes
+                        .get(module_name)
+                        .and_then(|s| s.visible_symbols.get(&trait_name))
+                        .cloned()
+                        .unwrap_or_else(|| trait_name.clone());
                     if let Some(Decl::Trait {
                         methods: t_methods, ..
-                    }) = self.trait_defs.get(&trait_name).cloned()
+                    }) = self
+                        .trait_defs
+                        .get(&resolved_trait_name)
+                        .or_else(|| self.trait_defs.get(&trait_name))
+                        .cloned()
                     {
                         for t_method in &t_methods {
                             if let Decl::Function {
                                 name: t_m_name,
                                 params: t_params,
                                 return_type: t_ret,
+                                body: t_body,
                                 ..
                             } = t_method
                             {
@@ -1006,6 +1033,17 @@ impl TypeChecker {
                                 let Some(Ty::Function(impl_params, impl_ret)) =
                                     self.methods_env.get(&impl_mangled).cloned()
                                 else {
+                                    if t_body.statements.is_empty() {
+                                        let msg = format!(
+                                            "Type '{}' must implement required method '{}' from trait '{}'",
+                                            decl_name, actual_name, trait_name
+                                        );
+                                        self.reporter.report(
+                                            pace_errors::Diagnostic::error(msg.clone())
+                                                .with_span(*span),
+                                        );
+                                        return Err(msg);
+                                    }
                                     continue;
                                 };
                                 let mut trait_param_tys = Vec::new();

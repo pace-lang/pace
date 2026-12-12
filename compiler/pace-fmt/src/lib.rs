@@ -45,7 +45,7 @@ return a + x }";
     #[test]
     fn test_format_struct() {
         let source = "struct Point { x: int, y: int }";
-        let expected = "struct Point {\n    var x: int\n    var y: int\n}\n";
+        let expected = "struct Point {\n    let x: int\n    let y: int\n}\n";
         assert_eq!(format_source(source), expected);
     }
 
@@ -119,7 +119,7 @@ Val(x: int)
 fn id<T: Show>(x: T) -> T {
 return x
 }";
-        let expected = "@derive(Eq)\nstruct Box<T: Show + Eq> {\n    let v: T\n}\n\n@serializable\nclass Node {\n    let id: int\n}\n\n@isolated\nactor Worker {\n    var count: int = 0\n}\n\n@marker\ntrait Show {\n    fn show() -> string {\n    }\n}\n\n@repr\nenum Kind {\n    Empty\n    Val(x: int)\n}\n\nfn id<T: Show>(x: T) -> T {\n    return x\n}\n";
+        let expected = "@derive(Eq)\nstruct Box<T: Show + Eq> {\n    let v: T\n}\n\n@serializable\nclass Node {\n    let id: int\n}\n\n@isolated\nactor Worker {\n    var count: int = 0\n}\n\n@marker\ntrait Show {\n    fn show() -> string\n}\n\n@repr\nenum Kind {\n    Empty\n    Val(x: int)\n}\n\nfn id<T: Show>(x: T) -> T {\n    return x\n}\n";
         assert_eq!(format_source(source), expected);
     }
 

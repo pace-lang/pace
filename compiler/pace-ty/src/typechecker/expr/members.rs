@@ -80,7 +80,7 @@ impl TypeChecker {
         }
     }
 
-    pub(super) fn check_member_on_ty(
+    pub(crate) fn check_member_on_ty(
         &mut self,
         obj_ty: Ty,
         member: &pace_span::Symbol,
