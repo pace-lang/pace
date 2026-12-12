@@ -1067,12 +1067,30 @@ pub fn compile_and_capture(opts: CompileOptions) -> Result<String, String> {
 
     fs::create_dir_all(opts.output_dir)
         .map_err(|e| format!("Failed to create output dir: {}", e))?;
-    let c_file = opts.output_dir.join(format!("{}.c", opts.output_name));
-    fs::write(&c_file, c_code).map_err(|e| format!("Failed to write C file: {}", e))?;
     if opts.emit_c {
+        let c_file = opts.output_dir.join(format!("{}.c", opts.output_name));
+        fs::write(&c_file, c_code).map_err(|e| format!("Failed to write C file: {}", e))?;
         println!("Emitted C to {}", c_file.display());
         return Ok(String::new());
     }
+
+    struct TempCGuard(std::path::PathBuf);
+    impl Drop for TempCGuard {
+        fn drop(&mut self) {
+            let _ = fs::remove_file(&self.0);
+            if cfg!(windows) {
+                let _ = fs::remove_file(self.0.with_extension("obj"));
+            }
+        }
+    }
+
+    let c_file = std::env::temp_dir().join(format!(
+        "pace-{}-{}.c",
+        opts.output_name,
+        std::process::id()
+    ));
+    fs::write(&c_file, c_code).map_err(|e| format!("Failed to write C file: {}", e))?;
+    let _c_guard = TempCGuard(c_file.clone());
 
     let cache_key_for_deps = cache_key.clone();
     let (bin_file, cache_target) = if let (Some(cache_dir), Some(key)) = (opts.cache_dir, cache_key) {

@@ -8,6 +8,22 @@
 
 #define FIBER_STACK_SIZE (64 * 1024)
 
+static inline int fiber_is_done(volatile int* flag) {
+#ifdef _MSC_VER
+    return *flag;
+#else
+    return __atomic_load_n(flag, __ATOMIC_ACQUIRE);
+#endif
+}
+
+static inline void fiber_set_done(volatile int* flag) {
+#ifdef _MSC_VER
+    *flag = 1;
+#else
+    __atomic_store_n(flag, 1, __ATOMIC_RELEASE);
+#endif
+}
+
 #ifndef _WIN32
 #include <pthread.h>
 #ifdef __APPLE__
@@ -89,22 +105,6 @@ static void platform_wait_cond(volatile int* done_flag, long long timeout_ms) {
         }
     }
     pthread_mutex_unlock(&sched_mutex);
-}
-
-static inline int fiber_is_done(volatile int* flag) {
-#ifdef _MSC_VER
-    return *flag;
-#else
-    return __atomic_load_n(flag, __ATOMIC_ACQUIRE);
-#endif
-}
-
-static inline void fiber_set_done(volatile int* flag) {
-#ifdef _MSC_VER
-    *flag = 1;
-#else
-    __atomic_store_n(flag, 1, __ATOMIC_RELEASE);
-#endif
 }
 
 static uint64_t platform_read_sched_epoch(void) {
