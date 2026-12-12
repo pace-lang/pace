@@ -12,6 +12,11 @@ struct VerifyResponse {
     scopes: Option<String>,
 }
 
+#[derive(Debug, Deserialize)]
+struct GitHubOidcTokenResponse {
+    value: String,
+}
+
 
 fn save_credentials(token: &str) -> Result<std::path::PathBuf, String> {
     let trimmed = token.trim();
@@ -77,6 +82,56 @@ fn resolve_auth_token_with_source() -> Result<(String, String), String> {
 
 pub(crate) fn resolve_auth_token() -> Result<String, String> {
     resolve_auth_token_with_source().map(|(tok, _)| tok)
+}
+
+/// Resolves an API token from `PACE_TOKEN` / `credentials.toml`, or falls back to
+/// GitHub Actions OIDC (`ACTIONS_ID_TOKEN_REQUEST_URL`) for Trusted Publishing.
+pub(crate) async fn resolve_publish_token(
+    client: &reqwest::Client,
+    audience: &str,
+) -> Result<String, String> {
+    if let Ok(token) = resolve_auth_token() {
+        return Ok(token);
+    }
+
+    if let (Ok(req_url), Ok(req_token)) = (
+        env::var("ACTIONS_ID_TOKEN_REQUEST_URL"),
+        env::var("ACTIONS_ID_TOKEN_REQUEST_TOKEN"),
+    ) && !req_url.trim().is_empty()
+        && !req_token.trim().is_empty()
+    {
+        let sep = if req_url.contains('?') { '&' } else { '?' };
+        let oidc_url = format!("{}{}audience={}", req_url.trim(), sep, audience);
+        let res = client
+            .get(&oidc_url)
+            .bearer_auth(req_token.trim())
+            .send()
+            .await
+            .map_err(|e| format!("Failed to request GitHub OIDC token: {}", e))?;
+
+        if !res.status().is_success() {
+            let status = res.status();
+            let text = res.text().await.unwrap_or_default();
+            return Err(format!(
+                "Failed to obtain GitHub OIDC token ({}): {}",
+                status, text
+            ));
+        }
+
+        let body = res
+            .json::<GitHubOidcTokenResponse>()
+            .await
+            .map_err(|e| format!("Invalid GitHub OIDC response: {}", e))?;
+        let jwt = body.value.trim().to_string();
+        if !jwt.is_empty() {
+            return Ok(jwt);
+        }
+    }
+
+    Err(
+        "Not authenticated: set PACE_TOKEN, run `pace login`, or configure GitHub OIDC Trusted Publishing"
+            .to_string(),
+    )
 }
 
 async fn verify_token_with_registry(token: &str) -> Result<VerifyResponse, String> {

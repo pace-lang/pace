@@ -1,4 +1,4 @@
-use super::auth::resolve_auth_token;
+use super::auth::resolve_publish_token;
 use super::registry_base_url;
 use crate::{find_manifest, parse_manifest, semver_req::VersionConstraint, validate_package_name};
 use flate2::Compression;
@@ -277,6 +277,35 @@ async fn check_version_already_published(
     }
 }
 
+fn collect_manifest_warnings(toml: &crate::PaceToml) -> Vec<String> {
+    let mut warnings = Vec::new();
+    match toml.package.description.as_deref().map(str::trim) {
+        None | Some("") | Some("A pace package") => {
+            warnings.push(
+                "pace.toml: package.description is missing or still set to the default placeholder"
+                    .to_string(),
+            );
+        }
+        _ => {}
+    }
+    match toml.package.license.as_deref().map(str::trim) {
+        None | Some("") => {
+            warnings.push("pace.toml: package.license is missing".to_string());
+        }
+        _ => {}
+    }
+    match toml.package.repository.as_deref().map(str::trim) {
+        None | Some("") | Some("https://github.com/your/repo") => {
+            warnings.push(
+                "pace.toml: package.repository is missing or still set to the default placeholder"
+                    .to_string(),
+            );
+        }
+        _ => {}
+    }
+    warnings
+}
+
 fn confirm_publish(pkg_name: &str, version: &str, base_url: &str) -> Result<bool, String> {
     if !io::stdin().is_terminal() {
         return Err(
@@ -432,6 +461,14 @@ pub async fn publish_with_confirmation(
         Err(e) => return Err(e),
     }
 
+    for warning in collect_manifest_warnings(&toml) {
+        eprintln!("warning: {}", warning);
+    }
+
+    for warning in collect_manifest_warnings(&toml) {
+        eprintln!("warning: {}", warning);
+    }
+
     if dry_run {
         println!(
             "Dry run passed for {} v{} ({} files, {:.1} KB compressed):",
@@ -451,7 +488,7 @@ pub async fn publish_with_confirmation(
         return Err("Package upload canceled.".to_string());
     }
 
-    let token = resolve_auth_token()?;
+    let token = resolve_publish_token(&client, &base_url).await?;
 
     let description = toml.package.description.unwrap_or_default();
 
@@ -614,5 +651,22 @@ mod tests {
         assert!(included2.contains(&"notes.tmp".to_string()));
 
         let _ = fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn test_collect_manifest_warnings_detects_placeholders() {
+        let raw = r#"
+[package]
+name = "demo_pkg"
+version = "0.1.0"
+description = "A pace package"
+repository = "https://github.com/your/repo"
+
+[environment]
+sdk = ">=0.1.0"
+"#;
+        let manifest: crate::PaceToml = toml::from_str(raw).unwrap();
+        let warnings = collect_manifest_warnings(&manifest);
+        assert_eq!(warnings.len(), 3);
     }
 }

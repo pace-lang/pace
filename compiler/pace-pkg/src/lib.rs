@@ -61,6 +61,10 @@ pub struct Package {
     pub authors: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub repository: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub homepage: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub keywords: Option<Vec<String>>,
 }
 
 pub fn validate_package_name(name: &str) -> Result<(), String> {
@@ -128,7 +132,7 @@ fn write_project_files(
     let sdk = resolve::default_sdk_constraint();
     let toml_content = if is_lib {
         format!(
-            "[package]\nname = \"{}\"\nversion = \"0.1.0\"\ndescription = \"A pace package\"\nlicense = \"MIT\"\nauthors = [\"Your Name <you@example.com>\"]\nrepository = \"https://github.com/your/repo\"\n\n[environment]\nsdk = \"{}\"\n",
+            "[package]\nname = \"{}\"\nversion = \"0.1.0\"\ndescription = \"A pace package\"\nlicense = \"MIT\"\nauthors = [\"Your Name <you@example.com>\"]\nrepository = \"https://github.com/your/repo\"\nkeywords = [\"library\", \"pace\"]\n\n[environment]\nsdk = \"{}\"\n",
             pkg_name, sdk
         )
     } else {
