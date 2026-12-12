@@ -2,7 +2,7 @@ use crate::{
     ExtraBuildOptions, LockOptions, execute_build_or_run, execute_test, fatal_exit, get_project_info,
 };
 
-pub async fn execute_publish(dry_run: bool, allow_dirty: bool) {
+pub async fn execute_publish(dry_run: bool, allow_dirty: bool, yes: bool) {
     println!("Verifying package build and tests before publishing...");
     if let Err(e) = execute_build_or_run(
         None,
@@ -35,7 +35,7 @@ pub async fn execute_publish(dry_run: bool, allow_dirty: bool) {
         }
     }
 
-    if let Err(e) = pace_pkg::commands::publish_full(dry_run, allow_dirty).await {
+    if let Err(e) = pace_pkg::commands::publish_with_confirmation(dry_run, allow_dirty, yes).await {
         fatal_exit(format!("Error: {}", e));
     }
 }

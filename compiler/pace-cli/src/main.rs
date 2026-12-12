@@ -222,6 +222,9 @@ enum Commands {
         /// Allow publishing when the git working tree has uncommitted changes
         #[arg(long)]
         allow_dirty: bool,
+        /// Skip interactive confirmation prompt
+        #[arg(long, short = 'y')]
+        yes: bool,
     },
     /// Login to the registry
     Login {
@@ -1183,8 +1186,9 @@ async fn main() {
         Commands::Publish {
             dry_run,
             allow_dirty,
+            yes,
         } => {
-            commands::pkg::execute_publish(dry_run, allow_dirty).await;
+            commands::pkg::execute_publish(dry_run, allow_dirty, yes).await;
         }
         Commands::Login { token, with_stdin } => {
             commands::pkg::unwrap_pkg_result(

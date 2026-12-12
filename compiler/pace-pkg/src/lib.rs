@@ -145,6 +145,10 @@ fn write_project_files(
         "/build\n/target\n/.pace\n"
     };
     write_if_missing(&project_dir.join(".gitignore"), gitignore_content, overwrite)?;
+    if is_lib {
+        let paceignore_content = "# Files excluded when publishing to the Pace registry\n/test\n/example\n/.gitignore\n/.github\n";
+        write_if_missing(&project_dir.join(".paceignore"), paceignore_content, overwrite)?;
+    }
 
     let readme_content = if is_lib {
         format!(
@@ -352,6 +356,12 @@ mod tests {
         assert!(temp_dir.join("example/src/main.pace").exists());
         assert!(temp_dir.join("example/test/main.pace").exists());
         assert!(temp_dir.join("example/.gitignore").exists());
+        assert!(temp_dir.join(".paceignore").exists());
+        let paceignore = fs::read_to_string(temp_dir.join(".paceignore")).unwrap();
+        assert!(paceignore.contains("/test"));
+        assert!(paceignore.contains("/example"));
+        assert!(paceignore.contains("/.gitignore"));
+        assert!(paceignore.contains("/.github"));
 
         let parsed = parse_manifest(&temp_dir.join("pace.toml")).unwrap();
         assert_eq!(parsed.environment.sdk, resolve::default_sdk_constraint());

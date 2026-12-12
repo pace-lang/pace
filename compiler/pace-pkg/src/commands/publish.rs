@@ -6,6 +6,7 @@ use flate2::write::GzEncoder;
 use reqwest::multipart;
 use std::env;
 use std::fs;
+use std::io::{self, IsTerminal, Write};
 use std::path::Path;
 
 const MAX_PUBLISH_BYTES: usize = 50 * 1024 * 1024;
@@ -120,6 +121,42 @@ fn changelog_has_version(changelog: &str, version: &str) -> bool {
     })
 }
 
+fn collect_ignore_patterns(root: &Path) -> Vec<String> {
+    let mut patterns = vec![
+        "target".to_string(),
+        "build".to_string(),
+        ".git".to_string(),
+        ".pace".to_string(),
+        "pace.lock".to_string(),
+        ".env".to_string(),
+        ".env.*".to_string(),
+        ".DS_Store".to_string(),
+        "/test".to_string(),
+        "/tests".to_string(),
+        "/example".to_string(),
+        "/examples".to_string(),
+        "/.gitignore".to_string(),
+        "/.paceignore".to_string(),
+        "/.github".to_string(),
+    ];
+
+    for filename in [".gitignore", ".paceignore"] {
+        let ignore_path = root.join(filename);
+        if ignore_path.exists()
+            && let Ok(content) = fs::read_to_string(&ignore_path)
+        {
+            for line in content.lines() {
+                let trimmed = line.trim();
+                if !trimmed.is_empty() && !trimmed.starts_with('#') {
+                    patterns.push(trimmed.trim_end_matches('/').to_string());
+                }
+            }
+        }
+    }
+
+    patterns
+}
+
 fn build_package_tarball(
     root: &Path,
     gitignore_patterns: &[String],
@@ -127,7 +164,7 @@ fn build_package_tarball(
     let mut tar_bytes = Vec::new();
     let mut included_files = Vec::new();
     {
-        let enc = GzEncoder::new(&mut tar_bytes, Compression::default());
+        let enc = GzEncoder::new(&mut tar_bytes, Compression::best());
         let mut tar = tar::Builder::new(enc);
 
         let walker = walkdir::WalkDir::new(root).follow_links(false).into_iter();
@@ -172,9 +209,6 @@ fn build_package_tarball(
                 tar.append_path_with_name(path, relative)
                     .map_err(|e| format!("Failed to add to tarball: {}", e))?;
                 included_files.push(relative.to_string_lossy().replace('\\', "/"));
-            } else if ftype.is_dir() {
-                tar.append_dir(relative, path)
-                    .map_err(|e| format!("Failed to add directory to tarball: {}", e))?;
             }
         }
 
@@ -215,6 +249,67 @@ pub async fn publish_with_options(dry_run: bool) -> Result<(), String> {
 }
 
 pub async fn publish_full(dry_run: bool, allow_dirty: bool) -> Result<(), String> {
+    publish_with_confirmation(dry_run, allow_dirty, false).await
+}
+
+async fn check_version_already_published(
+    client: &reqwest::Client,
+    base_url: &str,
+    pkg_name: &str,
+    version: &str,
+) -> Result<bool, String> {
+    let url = format!("{}/api/packages/{}/versions/{}", base_url, pkg_name, version);
+    let res = client
+        .get(&url)
+        .send()
+        .await
+        .map_err(|e| format!("Failed to check existing package version: {}", e))?;
+
+    if res.status().is_success() {
+        Ok(true)
+    } else if res.status() == reqwest::StatusCode::NOT_FOUND {
+        Ok(false)
+    } else {
+        Err(format!(
+            "Failed to check existing package version ({})",
+            res.status()
+        ))
+    }
+}
+
+fn confirm_publish(pkg_name: &str, version: &str, base_url: &str) -> Result<bool, String> {
+    if !io::stdin().is_terminal() {
+        return Err(
+            "Publishing requires confirmation. Re-run with --yes (-y) in non-interactive environments."
+                .to_string(),
+        );
+    }
+
+    println!("Publishing is forever; packages cannot be unpublished.");
+    println!("Policy details are available at {}/terms", base_url);
+    println!();
+    print!(
+        "Do you want to publish {} {} to {} (y/N)? ",
+        pkg_name, version, base_url
+    );
+    io::stdout()
+        .flush()
+        .map_err(|e| format!("Failed to flush stdout: {}", e))?;
+
+    let mut input = String::new();
+    io::stdin()
+        .read_line(&mut input)
+        .map_err(|e| format!("Failed to read confirmation input: {}", e))?;
+
+    let answer = input.trim().to_ascii_lowercase();
+    Ok(answer == "y" || answer == "yes")
+}
+
+pub async fn publish_with_confirmation(
+    dry_run: bool,
+    allow_dirty: bool,
+    yes: bool,
+) -> Result<(), String> {
     let current_dir = env::current_dir().map_err(|_| "Failed to get current directory")?;
     let manifest_path = find_manifest(&current_dir)
         .ok_or("No pace.toml found in this directory or any parent directory")?;
@@ -286,22 +381,7 @@ pub async fn publish_full(dry_run: bool, allow_dirty: bool) -> Result<(), String
         ));
     }
 
-    let mut gitignore_patterns: Vec<String> = vec![
-        ".env".to_string(),
-        ".env.*".to_string(),
-        ".DS_Store".to_string(),
-    ];
-    let gitignore_path = root.join(".gitignore");
-    if gitignore_path.exists()
-        && let Ok(content) = fs::read_to_string(&gitignore_path)
-    {
-        for line in content.lines() {
-            let trimmed = line.trim();
-            if !trimmed.is_empty() && !trimmed.starts_with('#') {
-                gitignore_patterns.push(trimmed.trim_end_matches('/').to_string());
-            }
-        }
-    }
+    let gitignore_patterns = collect_ignore_patterns(root);
 
     let root_owned = root.to_path_buf();
     let (tarball_bytes, included_files) = tokio::task::spawn_blocking(move || {
@@ -329,6 +409,29 @@ pub async fn publish_full(dry_run: bool, allow_dirty: bool) -> Result<(), String
         }
     };
 
+    let base_url = registry_base_url();
+    let client = crate::resolve::build_http_client();
+
+    match check_version_already_published(&client, &base_url, &toml.package.name, &toml.package.version).await {
+        Ok(true) if dry_run => {
+            eprintln!(
+                "warning: version {} of '{}' is already published on {}. Bump the version in pace.toml before publishing.",
+                toml.package.version, toml.package.name, base_url
+            );
+        }
+        Ok(true) => {
+            return Err(format!(
+                "Version {} of '{}' is already published on {}. Bump the version in pace.toml before publishing.",
+                toml.package.version, toml.package.name, base_url
+            ));
+        }
+        Ok(false) => {}
+        Err(e) if dry_run => {
+            eprintln!("warning: {}", e);
+        }
+        Err(e) => return Err(e),
+    }
+
     if dry_run {
         println!(
             "Dry run passed for {} v{} ({} files, {:.1} KB compressed):",
@@ -344,11 +447,14 @@ pub async fn publish_full(dry_run: bool, allow_dirty: bool) -> Result<(), String
         return Ok(());
     }
 
+    if !yes && !confirm_publish(&toml.package.name, &toml.package.version, &base_url)? {
+        return Err("Package upload canceled.".to_string());
+    }
+
     let token = resolve_auth_token()?;
 
     let description = toml.package.description.unwrap_or_default();
 
-    let base_url = registry_base_url();
     let url = format!("{}/api/packages/{}/publish", base_url, toml.package.name);
 
     let form = multipart::Form::new()
@@ -365,7 +471,6 @@ pub async fn publish_full(dry_run: bool, allow_dirty: bool) -> Result<(), String
                 .map_err(|e| format!("Failed to set mime string: {}", e))?,
         );
 
-    let client = crate::resolve::build_http_client();
     let res = client
         .post(&url)
         .header("Authorization", format!("Bearer {}", token))
@@ -473,5 +578,41 @@ mod tests {
         assert!(changelog_has_version(log, "0.1.0"));
         assert!(!changelog_has_version("## [0.2.0-rc.1]\n", "0.2.0"));
         assert!(!changelog_has_version("## [10.2.0]\n", "0.2.0"));
+    }
+
+    #[test]
+    fn test_paceignore_layers_and_excludes_test_and_example() {
+        let temp_dir =
+            std::env::temp_dir().join(format!("pace_publish_ignore_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&temp_dir);
+
+        crate::scaffold_project(temp_dir.to_str().unwrap(), true).unwrap();
+        fs::create_dir_all(temp_dir.join(".github/workflows")).unwrap();
+        fs::write(temp_dir.join(".github/workflows/ci.yml"), "name: CI\n").unwrap();
+
+        let patterns = collect_ignore_patterns(&temp_dir);
+        let (tar_bytes, included) = build_package_tarball(&temp_dir, &patterns).unwrap();
+
+        assert!(!tar_bytes.is_empty());
+        assert_eq!(
+            included,
+            vec![
+                "CHANGELOG.md",
+                "LICENSE",
+                "README.md",
+                "pace.toml",
+                "src/lib.pace",
+            ]
+        );
+
+        // Verify .paceignore can re-include a gitignored file via `!`
+        fs::write(temp_dir.join("notes.tmp"), "keep me\n").unwrap();
+        fs::write(temp_dir.join(".gitignore"), "*.tmp\n").unwrap();
+        fs::write(temp_dir.join(".paceignore"), "!notes.tmp\n").unwrap();
+        let patterns2 = collect_ignore_patterns(&temp_dir);
+        let (_, included2) = build_package_tarball(&temp_dir, &patterns2).unwrap();
+        assert!(included2.contains(&"notes.tmp".to_string()));
+
+        let _ = fs::remove_dir_all(&temp_dir);
     }
 }
