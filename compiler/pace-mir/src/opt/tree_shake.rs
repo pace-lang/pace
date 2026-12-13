@@ -301,6 +301,7 @@ mod tests {
             global_vars: vec![],
             function_modules: std::collections::HashMap::new(),
             function_spans: std::collections::HashMap::new(),
+            thread_local_locals: std::collections::HashMap::new(),
         };
 
         TreeShaker::new().optimize_program(&mut prog);
@@ -373,6 +374,7 @@ mod tests {
             ],
             function_modules: HashMap::new(),
             function_spans: HashMap::new(),
+            thread_local_locals: std::collections::HashMap::new(),
         };
 
         assert!(TreeShaker::new().optimize_program(&mut prog));
@@ -427,6 +429,7 @@ mod tests {
             global_vars: vec![],
             function_modules: std::collections::HashMap::new(),
             function_spans: std::collections::HashMap::new(),
+            thread_local_locals: std::collections::HashMap::new(),
         };
 
         assert!(TreeShaker::new().optimize_program(&mut prog));

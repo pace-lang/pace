@@ -42,6 +42,7 @@ fn test_c_generation() {
         global_vars: vec![],
         function_modules: std::collections::HashMap::new(),
         function_spans: std::collections::HashMap::new(),
+        thread_local_locals: std::collections::HashMap::new(),
     };
 
     let mut generator = CGenerator::new();
@@ -53,7 +54,7 @@ fn test_c_generation() {
     assert!(code.contains("static PaceStaticString __pace_str_lit_0"));
     assert!(code.contains("\"hello\""));
     assert!(code.contains("_1 = (&__pace_str_lit_0.str);"));
-    assert!(code.contains("pace_retain(_1);"));
+    assert!(code.contains("pace_retain_local(_1);"));
 }
 
 #[test]
@@ -148,6 +149,7 @@ fn test_class_deinit_releases_rc_fields_and_runs_user_deinit() {
         global_vars: vec![],
         function_modules: std::collections::HashMap::new(),
         function_spans: std::collections::HashMap::new(),
+        thread_local_locals: std::collections::HashMap::new(),
     };
 
     let mut generator = CGenerator::new();
@@ -250,6 +252,7 @@ fn test_closure_deinit_and_boxed_opt_int_sizing() {
         global_vars: vec![],
         function_modules: std::collections::HashMap::new(),
         function_spans: std::collections::HashMap::new(),
+        thread_local_locals: std::collections::HashMap::new(),
     };
 
     let mut generator = CGenerator::new();
@@ -309,6 +312,7 @@ fn test_global_write_releases_previous_rc_value() {
         ],
         function_modules: std::collections::HashMap::new(),
         function_spans: std::collections::HashMap::new(),
+        thread_local_locals: std::collections::HashMap::new(),
     };
 
     let mut generator = CGenerator::new();
@@ -381,6 +385,7 @@ fn test_collection_take_boxing_and_opt_zero_helpers() {
         global_vars: vec![],
         function_modules: std::collections::HashMap::new(),
         function_spans: std::collections::HashMap::new(),
+        thread_local_locals: std::collections::HashMap::new(),
     };
 
     let mut generator = CGenerator::new();
@@ -442,6 +447,7 @@ fn test_float_map_key_codegen() {
         global_vars: vec![],
         function_modules: std::collections::HashMap::new(),
         function_spans: std::collections::HashMap::new(),
+        thread_local_locals: std::collections::HashMap::new(),
     };
 
     let mut generator = CGenerator::new();
@@ -549,6 +555,7 @@ fn test_async_fn_float_and_struct_return_boxing() {
         global_vars: vec![],
         function_modules: std::collections::HashMap::new(),
         function_spans: std::collections::HashMap::new(),
+        thread_local_locals: std::collections::HashMap::new(),
     };
 
     let mut generator = CGenerator::new();
@@ -628,6 +635,7 @@ fn test_direct_heap_object_initialization_without_memcpy() {
         global_vars: vec![],
         function_modules: std::collections::HashMap::new(),
         function_spans: std::collections::HashMap::new(),
+        thread_local_locals: std::collections::HashMap::new(),
     };
 
     let mut generator = CGenerator::new();
@@ -684,6 +692,7 @@ fn test_list_pop_and_remove_at_release_boxed_elements() {
         global_vars: vec![],
         function_modules: std::collections::HashMap::new(),
         function_spans: std::collections::HashMap::new(),
+        thread_local_locals: std::collections::HashMap::new(),
     };
 
     let mut generator = CGenerator::new();
@@ -740,6 +749,7 @@ fn test_print_vs_println_codegen() {
         global_vars: vec![],
         function_modules: std::collections::HashMap::new(),
         function_spans: std::collections::HashMap::new(),
+        thread_local_locals: std::collections::HashMap::new(),
     };
 
     let mut generator = CGenerator::new();
@@ -810,6 +820,7 @@ fn test_extern_fn_prototype_and_string_marshaling() {
         global_vars: vec![],
         function_modules: std::collections::HashMap::new(),
         function_spans: std::collections::HashMap::new(),
+        thread_local_locals: std::collections::HashMap::new(),
     };
 
     let mut generator = CGenerator::new();
@@ -911,6 +922,7 @@ fn test_nested_struct_and_enum_c_declaration_order() {
         global_vars: vec![],
         function_modules: std::collections::HashMap::new(),
         function_spans: std::collections::HashMap::new(),
+        thread_local_locals: std::collections::HashMap::new(),
     };
 
     let mut generator = CGenerator::new();
@@ -963,6 +975,7 @@ fn test_int_div_and_mod_use_guarded_helpers() {
         global_vars: vec![],
         function_modules: std::collections::HashMap::new(),
         function_spans: std::collections::HashMap::new(),
+        thread_local_locals: std::collections::HashMap::new(),
     };
 
     let mut generator = CGenerator::new();
@@ -1037,6 +1050,7 @@ fn test_ffi_c_abi_types_and_stdlib_symbols() {
         global_vars: vec![],
         function_modules: std::collections::HashMap::new(),
         function_spans: std::collections::HashMap::new(),
+        thread_local_locals: std::collections::HashMap::new(),
     };
 
     let mut generator = CGenerator::new();
@@ -1144,6 +1158,7 @@ fn test_ffi_callback_prototype_and_trampoline() {
         global_vars: vec![],
         function_modules: std::collections::HashMap::new(),
         function_spans: std::collections::HashMap::new(),
+        thread_local_locals: std::collections::HashMap::new(),
     };
 
     let mut generator = CGenerator::new();
@@ -1225,6 +1240,7 @@ fn test_deterministic_c_codegen_across_runs() {
         global_vars: vec![],
         function_modules: std::collections::HashMap::new(),
         function_spans: std::collections::HashMap::new(),
+        thread_local_locals: std::collections::HashMap::new(),
     };
 
     let first = CGenerator::new().generate(&make_program());
@@ -1314,6 +1330,7 @@ fn test_multi_tu_codegen_and_line_directives() {
         global_vars: vec![],
         function_modules,
         function_spans: std::collections::HashMap::new(),
+        thread_local_locals: std::collections::HashMap::new(),
     };
 
     let generated = CGenerator::new().generate_modules(&program, Some(&sm));
@@ -1337,4 +1354,44 @@ fn test_multi_tu_codegen_and_line_directives() {
     assert!(!util_unit.c_source.contains("pace_main("));
 
     assert!(entry_unit.c_source.contains("int main(int argc, char** argv)"));
+}
+
+#[test]
+fn test_thread_local_nonatomic_arc_emission() {
+    let cid = pace_hir::HirId(10);
+    let mut class_defs = std::collections::HashMap::new();
+    class_defs.insert(cid, vec![]);
+
+    let program = MirProgram {
+        functions: vec![],
+        extern_functions: vec![],
+        extern_consts: vec![],
+        link_libs: vec![],
+        main_body: MirBody {
+            locals: vec![Ty::Class(cid), Ty::Int],
+            blocks: vec![BasicBlock {
+                statements: vec![
+                    Statement::Retain(Lvalue::Local(Local(0))),
+                    Statement::Release(Lvalue::Local(Local(0))),
+                ],
+                terminator: Some(Terminator::Return(Local(1))),
+            }],
+        },
+        struct_defs: Default::default(),
+        class_defs,
+        class_vtables: Default::default(),
+        trait_vtables: Default::default(),
+        trait_impls: Default::default(),
+        enum_defs: Default::default(),
+        actor_defs: Default::default(),
+        class_parents: Default::default(),
+        global_vars: vec![],
+        function_modules: std::collections::HashMap::new(),
+        function_spans: std::collections::HashMap::new(),
+        thread_local_locals: std::collections::HashMap::new(),
+    };
+
+    let code = CGenerator::new().generate(&program);
+    assert!(code.contains("pace_retain_local(_0);"));
+    assert!(code.contains("pace_release_local(_0);"));
 }

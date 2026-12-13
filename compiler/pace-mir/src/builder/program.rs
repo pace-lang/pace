@@ -477,6 +477,7 @@ impl<'a> MirBuilder<'a> {
             global_vars,
             function_modules,
             function_spans,
+            thread_local_locals: HashMap::new(),
         }
     }
 }

@@ -36,6 +36,8 @@ pub struct CGenerator {
     ffi_callback_protos: Vec<String>,
     ffi_callback_defs: Vec<String>,
     current_fn_global_reads: std::collections::HashMap<pace_mir::Local, String>,
+    current_fn_thread_local: std::collections::HashSet<pace_mir::Local>,
+    program_is_single_threaded: bool,
     last_emitted_line: Option<(String, usize)>,
 }
 
@@ -60,6 +62,8 @@ impl CGenerator {
             ffi_callback_protos: Vec::new(),
             ffi_callback_defs: Vec::new(),
             current_fn_global_reads: std::collections::HashMap::new(),
+            current_fn_thread_local: std::collections::HashSet::new(),
+            program_is_single_threaded: false,
             last_emitted_line: None,
         }
     }
@@ -614,6 +618,9 @@ impl CGenerator {
     fn init_program_state(&mut self, program: &MirProgram) {
         self.output.clear();
         self.last_emitted_line = None;
+        self.current_fn_thread_local.clear();
+        self.program_is_single_threaded =
+            program.actor_defs.is_empty() && !program.functions.iter().any(|f| f.is_async);
         self.closure_env_deinits.clear();
         self.string_pool.clear();
         self.extern_fns.clear();
@@ -1254,6 +1261,11 @@ impl CGenerator {
     ) {
         // Generate pace_init for top-level code (like static initializers)
         self.current_fn_global_reads.clear();
+        self.current_fn_thread_local = program
+            .thread_local_locals
+            .get("__main_body")
+            .cloned()
+            .unwrap_or_default();
         self.output.push_str("void pace_init(void) {\n");
         for (i, ty) in program.main_body.locals.iter().enumerate() {
             let c_ty = self.emit_c_type(ty);
@@ -1307,6 +1319,11 @@ impl CGenerator {
         self.emit_class_deinits_and_vtables(program);
         self.emit_dyn_trait_runtime(program, true);
         for func in &program.functions {
+            self.current_fn_thread_local = program
+                .thread_local_locals
+                .get(&func.name)
+                .cloned()
+                .unwrap_or_default();
             self.generate_function(func, None);
             self.output.push('\n');
         }
@@ -1395,6 +1412,11 @@ impl CGenerator {
                 if let Some(&span) = program.function_spans.get(&func.name) {
                     self.emit_line_directive(span, source_map);
                 }
+                self.current_fn_thread_local = program
+                    .thread_local_locals
+                    .get(&func.name)
+                    .cloned()
+                    .unwrap_or_default();
                 self.generate_function(func, source_map);
                 self.output.push('\n');
             }
@@ -1410,6 +1432,9 @@ impl CGenerator {
         // 3. Emit entry/runtime-glue unit (`__entry.c`)
         self.output.clear();
         self.last_emitted_line = None;
+        self.current_fn_thread_local.clear();
+        self.program_is_single_threaded =
+            program.actor_defs.is_empty() && !program.functions.iter().any(|f| f.is_async);
         self.output.push_str("#include \"pace_program.h\"\n\n");
         self.emit_string_pool_for_bodies(std::iter::once(&program.main_body), false);
         self.emit_global_var_decls(program, false);

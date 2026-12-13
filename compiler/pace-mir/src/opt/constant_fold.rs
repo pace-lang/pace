@@ -621,6 +621,7 @@ mod tests {
             global_vars: vec![],
             function_modules: std::collections::HashMap::new(),
             function_spans: std::collections::HashMap::new(),
+            thread_local_locals: std::collections::HashMap::new(),
         };
 
         assert!(ConstantFolder::new().optimize_program(&mut prog));

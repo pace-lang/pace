@@ -17,11 +17,13 @@ impl EscapeAnalyzer {
         let trivial_classes = Self::find_trivial_classes(program);
         let summaries = Self::compute_param_summaries(program);
 
-        if !trivial_classes.is_empty() {
+        if !program.class_defs.is_empty() {
             for func in &mut program.functions {
                 if Self::optimize_body(
                     &mut func.body,
                     &trivial_classes,
+                    &program.class_defs,
+                    &program.actor_defs,
                     &summaries,
                     program.class_vtables.values(),
                 ) {
@@ -31,6 +33,8 @@ impl EscapeAnalyzer {
             if Self::optimize_body(
                 &mut program.main_body,
                 &trivial_classes,
+                &program.class_defs,
+                &program.actor_defs,
                 &summaries,
                 program.class_vtables.values(),
             ) {
@@ -46,7 +50,164 @@ impl EscapeAnalyzer {
         if Self::elide_borrowed_list_reads(&mut program.main_body, &summaries) {
             changed = true;
         }
+
+        let single_threaded_prog =
+            program.actor_defs.is_empty() && !program.functions.iter().any(|f| f.is_async);
+        let async_fn_names: HashSet<String> = program
+            .functions
+            .iter()
+            .filter(|f| f.is_async)
+            .map(|f| f.name.clone())
+            .collect();
+        let mut tl_map = HashMap::new();
+        for func in &program.functions {
+            let tl = Self::find_thread_local_locals(
+                &func.body,
+                func.is_async,
+                &func.params,
+                &program.actor_defs,
+                single_threaded_prog,
+                &async_fn_names,
+            );
+            if !tl.is_empty() {
+                tl_map.insert(func.name.clone(), tl);
+            }
+        }
+        let main_tl = Self::find_thread_local_locals(
+            &program.main_body,
+            false,
+            &[],
+            &program.actor_defs,
+            single_threaded_prog,
+            &async_fn_names,
+        );
+        if !main_tl.is_empty() {
+            tl_map.insert("__main_body".to_string(), main_tl);
+        }
+        program.thread_local_locals = tl_map;
+
         changed
+    }
+
+    fn is_thread_local_candidate_ty(ty: &Ty, actor_defs: &HashSet<HirId>) -> bool {
+        match ty {
+            Ty::String
+            | Ty::StringBuilder
+            | Ty::Bytes
+            | Ty::List(_)
+            | Ty::Map(_, _)
+            | Ty::Set(_) => true,
+            Ty::Class(id) => !actor_defs.contains(id),
+            _ => false,
+        }
+    }
+
+    fn find_thread_local_locals(
+        body: &MirBody,
+        is_async: bool,
+        params: &[Local],
+        actor_defs: &HashSet<HirId>,
+        single_threaded_prog: bool,
+        async_fn_names: &HashSet<String>,
+    ) -> HashSet<Local> {
+        if is_async {
+            return HashSet::new();
+        }
+        let mut candidates: HashSet<Local> = body
+            .locals
+            .iter()
+            .enumerate()
+            .filter_map(|(i, ty)| {
+                let l = Local(i as u32);
+                if Self::is_thread_local_candidate_ty(ty, actor_defs)
+                    && (single_threaded_prog || !params.contains(&l))
+                {
+                    Some(l)
+                } else {
+                    None
+                }
+            })
+            .collect();
+        if single_threaded_prog || candidates.is_empty() {
+            return candidates;
+        }
+
+        let mut escaping: HashSet<Local> = params.iter().copied().collect();
+        for block in &body.blocks {
+            for stmt in &block.statements {
+                match stmt {
+                    Statement::GlobalWrite(_, l) => {
+                        escaping.insert(*l);
+                    }
+                    Statement::BoxSet(c, v) => {
+                        escaping.insert(*c);
+                        escaping.insert(*v);
+                    }
+                    Statement::Assign(lval, rval) => {
+                        if matches!(
+                            lval,
+                            Lvalue::FieldAccess(_, _) | Lvalue::EnumFieldAccess(_, _, _)
+                        ) {
+                            for l in &candidates {
+                                if Self::rvalue_uses_any(rval, &HashSet::from([*l])) {
+                                    escaping.insert(*l);
+                                }
+                            }
+                        }
+                        match rval {
+                            Rvalue::Use(_)
+                            | Rvalue::FieldAccess(_, _)
+                            | Rvalue::OptionalFieldAccess(_, _)
+                            | Rvalue::OptionIsSome(_)
+                            | Rvalue::ResultIsOk(_)
+                            | Rvalue::ListGet(_, _)
+                            | Rvalue::MapGet(_, _)
+                            | Rvalue::BinaryOp(_, _, _) => {}
+                            Rvalue::GlobalCall(name, args) if !async_fn_names.contains(name) => {
+                                let _ = args;
+                            }
+                            Rvalue::BuiltinCall(name, args)
+                                if !name.starts_with("pace_actor_")
+                                    && !name.starts_with("pace_task_")
+                                    && !name.starts_with("pace_future_") =>
+                            {
+                                let _ = args;
+                            }
+                            other => {
+                                for &l in &candidates {
+                                    if Self::rvalue_uses_any(other, &HashSet::from([l])) {
+                                        escaping.insert(l);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Statement::Retain(_) | Statement::Release(_) | Statement::Line(_) => {}
+                }
+            }
+            if let Some(Terminator::Return(l)) = &block.terminator {
+                escaping.insert(*l);
+            }
+        }
+        // Propagate escaping across Use aliases
+        loop {
+            let mut added = false;
+            for block in &body.blocks {
+                for stmt in &block.statements {
+                    if let Statement::Assign(Lvalue::Local(dst), Rvalue::Use(src)) = stmt
+                        && ((escaping.contains(src) && escaping.insert(*dst))
+                            || (escaping.contains(dst) && escaping.insert(*src)))
+                    {
+                        added = true;
+                    }
+                }
+            }
+            if !added {
+                break;
+            }
+        }
+        candidates.retain(|l| !escaping.contains(l));
+        candidates
     }
 
     fn find_trivial_classes(program: &MirProgram) -> HashSet<HirId> {
@@ -309,6 +470,8 @@ impl EscapeAnalyzer {
     fn optimize_body<'a>(
         body: &mut MirBody,
         trivial_classes: &HashSet<HirId>,
+        class_defs: &HashMap<HirId, Vec<pace_ty::ResolvedField>>,
+        actor_defs: &HashSet<HirId>,
         summaries: &HashMap<String, Vec<bool>>,
         vtables: impl Iterator<Item = &'a Vec<pace_ty::VTableEntry>> + Clone,
     ) -> bool {
@@ -320,7 +483,8 @@ impl EscapeAnalyzer {
                 if let Statement::Assign(Lvalue::Local(dst), rval) = stmt {
                     *def_counts.entry(*dst).or_insert(0) += 1;
                     if let Rvalue::Instantiate(Ty::Class(cid), _) = rval
-                        && trivial_classes.contains(cid)
+                        && class_defs.contains_key(cid)
+                        && !actor_defs.contains(cid)
                     {
                         candidates.push((bi, si, *dst, *cid));
                     }
@@ -329,10 +493,11 @@ impl EscapeAnalyzer {
         }
 
         let mut stack_locals: HashSet<Local> = HashSet::new();
+        let mut stack_deinit_locals: HashMap<Local, HirId> = HashMap::new();
         let mut stack_inst_sites: HashSet<(usize, usize)> = HashSet::new();
         let fn_map: HashMap<String, &MirFunction> = HashMap::new();
 
-        for (bi, si, cand, _cid) in candidates {
+        for (bi, si, cand, cid) in candidates {
             if def_counts.get(&cand).copied().unwrap_or(0) != 1 {
                 continue;
             }
@@ -537,8 +702,34 @@ impl EscapeAnalyzer {
             let _ = &fn_map;
 
             if !escapes {
-                stack_inst_sites.insert((bi, si));
-                stack_locals.extend(aliases);
+                if trivial_classes.contains(&cid) {
+                    stack_inst_sites.insert((bi, si));
+                    stack_locals.extend(aliases);
+                } else {
+                    // Non-trivial class (RC/struct fields or custom deinit):
+                    // safe when no Retain exists on aliases and at most one alias owns Release.
+                    let mut has_retain = false;
+                    let mut released_aliases: HashSet<Local> = HashSet::new();
+                    for block in &body.blocks {
+                        for stmt in &block.statements {
+                            match stmt {
+                                Statement::Retain(Lvalue::Local(l)) if aliases.contains(l) => {
+                                    has_retain = true;
+                                }
+                                Statement::Release(Lvalue::Local(l)) if aliases.contains(l) => {
+                                    released_aliases.insert(*l);
+                                }
+                                _ => {}
+                            }
+                        }
+                    }
+                    if !has_retain && released_aliases.len() <= 1 {
+                        stack_inst_sites.insert((bi, si));
+                        for l in released_aliases {
+                            stack_deinit_locals.insert(l, cid);
+                        }
+                    }
+                }
             }
         }
 
@@ -552,6 +743,23 @@ impl EscapeAnalyzer {
                 ) {
                     *rval = Rvalue::StackInstantiate(ty, fields);
                 }
+        }
+
+        if !stack_deinit_locals.is_empty() {
+            let void_local = Local(body.locals.len() as u32);
+            body.locals.push(Ty::Void);
+            for block in &mut body.blocks {
+                for stmt in &mut block.statements {
+                    if let Statement::Release(Lvalue::Local(l)) = stmt
+                        && let Some(cid) = stack_deinit_locals.get(l)
+                    {
+                        *stmt = Statement::Assign(
+                            Lvalue::Local(void_local),
+                            Rvalue::GlobalCall(format!("pace_{}_deinit", cid.0), vec![*l]),
+                        );
+                    }
+                }
+            }
         }
 
         if !stack_locals.is_empty() {
@@ -863,6 +1071,7 @@ mod tests {
             global_vars: vec![],
             function_modules: std::collections::HashMap::new(),
             function_spans: std::collections::HashMap::new(),
+            thread_local_locals: std::collections::HashMap::new(),
             struct_defs: HashMap::new(),
             class_defs,
             class_vtables: HashMap::new(),
@@ -1147,6 +1356,7 @@ mod tests {
             global_vars: vec![],
             function_modules: std::collections::HashMap::new(),
             function_spans: std::collections::HashMap::new(),
+            thread_local_locals: std::collections::HashMap::new(),
         };
 
         assert!(EscapeAnalyzer::new().optimize_program(&mut prog));
@@ -1203,11 +1413,107 @@ mod tests {
             global_vars: vec![],
             function_modules: std::collections::HashMap::new(),
             function_spans: std::collections::HashMap::new(),
+            thread_local_locals: std::collections::HashMap::new(),
         };
 
         assert!(!EscapeAnalyzer::new().optimize_program(&mut prog));
         let stmts = &prog.main_body.blocks[0].statements;
         assert!(stmts.iter().any(|s| matches!(s, Statement::Retain(_))));
         assert!(stmts.iter().any(|s| matches!(s, Statement::Release(_))));
+    }
+
+    #[test]
+    fn test_stack_allocates_nontrivial_class_with_deinit_and_rc_field() {
+        let cid = HirId(42);
+        let mut class_defs = HashMap::new();
+        class_defs.insert(
+            cid,
+            vec![pace_ty::ResolvedField {
+                name: "label".to_string(),
+                ty: Ty::String,
+                is_private: false,
+                is_mut: false,
+            }],
+        );
+        let mut prog = make_trivial_program(
+            vec![],
+            MirBody {
+                locals: vec![Ty::String, Ty::Class(cid), Ty::Int],
+                blocks: vec![BasicBlock {
+                    statements: vec![
+                        Statement::Assign(
+                            Lvalue::Local(Local(1)),
+                            Rvalue::Instantiate(Ty::Class(cid), vec![Local(0)]),
+                        ),
+                        Statement::Release(Lvalue::Local(Local(1))),
+                    ],
+                    terminator: Some(Terminator::Return(Local(2))),
+                }],
+            },
+        );
+        prog.class_defs = class_defs;
+
+        assert!(EscapeAnalyzer::new().optimize_program(&mut prog));
+        let stmts = &prog.main_body.blocks[0].statements;
+        assert!(matches!(
+            &stmts[0],
+            Statement::Assign(Lvalue::Local(Local(1)), Rvalue::StackInstantiate(Ty::Class(id), _)) if *id == cid
+        ));
+        assert!(matches!(
+            &stmts[1],
+            Statement::Assign(_, Rvalue::GlobalCall(name, args)) if name == "pace_42_deinit" && args == &vec![Local(1)]
+        ));
+    }
+
+    #[test]
+    fn test_thread_local_locals_excludes_escaping_in_actor_program() {
+        let actor_id = HirId(99);
+        let class_id = HirId(100);
+        let mut class_defs = HashMap::new();
+        class_defs.insert(class_id, vec![]);
+        let mut actor_defs = HashSet::new();
+        actor_defs.insert(actor_id);
+
+        let sync_fn = MirFunction {
+            name: "sync_work".to_string(),
+            params: vec![],
+            return_type: Ty::Class(class_id),
+            is_async: false,
+            is_inline: false,
+            env_layout: None,
+            body: MirBody {
+                locals: vec![Ty::String, Ty::Class(class_id)],
+                blocks: vec![BasicBlock {
+                    statements: vec![
+                        Statement::Assign(
+                            Lvalue::Local(Local(0)),
+                            Rvalue::Constant(crate::mir::Constant::String("\"hi\"".to_string())),
+                        ),
+                        Statement::Assign(
+                            Lvalue::Local(Local(1)),
+                            Rvalue::Instantiate(Ty::Class(class_id), vec![]),
+                        ),
+                    ],
+                    terminator: Some(Terminator::Return(Local(1))),
+                }],
+            },
+        };
+        let mut prog = make_trivial_program(
+            vec![sync_fn],
+            MirBody {
+                locals: vec![Ty::Int],
+                blocks: vec![BasicBlock {
+                    statements: vec![],
+                    terminator: Some(Terminator::Return(Local(0))),
+                }],
+            },
+        );
+        prog.class_defs = class_defs;
+        prog.actor_defs = actor_defs;
+
+        EscapeAnalyzer::new().optimize_program(&mut prog);
+        let tl = prog.thread_local_locals.get("sync_work").unwrap();
+        assert!(tl.contains(&Local(0)), "non-escaping String should be thread-local");
+        assert!(!tl.contains(&Local(1)), "returned Class should not be marked thread-local");
     }
 }

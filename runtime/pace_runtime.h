@@ -68,6 +68,26 @@ static inline void pace_retain_fast(void* obj) { pace_retain(obj); }
 static inline void pace_release_fast(void* obj) { pace_release(obj); }
 #endif
 
+static inline void pace_retain_local(void* obj) {
+    if (!obj) return;
+    PaceArcHeader* h = (PaceArcHeader*)((char*)obj - sizeof(PaceArcHeader));
+    size_t rc = h->ref_count;
+    if (rc == SIZE_MAX) return;
+    h->ref_count = rc + 1;
+}
+static inline void pace_release_local(void* obj) {
+    if (!obj) return;
+    PaceArcHeader* h = (PaceArcHeader*)((char*)obj - sizeof(PaceArcHeader));
+    size_t rc = h->ref_count;
+    if (rc == SIZE_MAX) return;
+    if (rc == 1) {
+        h->ref_count = 0;
+        pace_release_slow(obj);
+    } else {
+        h->ref_count = rc - 1;
+    }
+}
+
 struct PaceString {
     char* data;
     size_t length;

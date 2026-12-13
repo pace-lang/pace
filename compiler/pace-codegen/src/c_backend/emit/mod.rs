@@ -766,7 +766,16 @@ impl CGenerator {
                             self.output.push_str(");\n");
                         }
                         _ => {
-                            self.output.push_str("    pace_retain(");
+                            let use_local = self.program_is_single_threaded
+                                || matches!(
+                                    lval,
+                                    Lvalue::Local(l) if self.current_fn_thread_local.contains(l)
+                                );
+                            if use_local {
+                                self.output.push_str("    pace_retain_local(");
+                            } else {
+                                self.output.push_str("    pace_retain(");
+                            }
                             self.generate_lvalue(lval, locals);
                             self.output.push_str(");\n");
                         }
@@ -796,7 +805,16 @@ impl CGenerator {
                             self.output.push_str(");\n");
                         }
                         _ => {
-                            self.output.push_str("    pace_release(");
+                            let use_local = self.program_is_single_threaded
+                                || matches!(
+                                    lval,
+                                    Lvalue::Local(l) if self.current_fn_thread_local.contains(l)
+                                );
+                            if use_local {
+                                self.output.push_str("    pace_release_local(");
+                            } else {
+                                self.output.push_str("    pace_release(");
+                            }
                             self.generate_lvalue(lval, locals);
                             self.output.push_str(");\n");
                         }
