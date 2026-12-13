@@ -915,6 +915,8 @@ async fn execute_test(
         }));
     }
 
+    let mut failures: Vec<(PathBuf, String, String)> = Vec::new();
+
     for handle in handles {
         let (rel_path, outcome) = handle
             .await
@@ -944,11 +946,22 @@ async fn execute_test(
                     rel_path.display(),
                     duration_str
                 );
-                eprintln!(
-                    "    \x1b[31mError:\x1b[0m {}",
-                    e.lines().collect::<Vec<_>>().join("\n    ")
-                );
+                failures.push((rel_path, duration_str, e));
                 failed += 1;
+            }
+        }
+    }
+
+    if !failures.is_empty() {
+        eprintln!("\n\x1b[31m\x1b[1m── FAILURES ──────────────────────────────────────────────\x1b[0m");
+        for (rel_path, duration_str, err) in &failures {
+            eprintln!(
+                "\n  \x1b[31m✗\x1b[0m \x1b[1m{}\x1b[0m \x1b[2m({})\x1b[0m",
+                rel_path.display(),
+                duration_str
+            );
+            for line in err.trim_end().lines() {
+                eprintln!("    {}", line);
             }
         }
     }

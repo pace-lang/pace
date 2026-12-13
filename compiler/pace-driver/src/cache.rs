@@ -128,6 +128,9 @@ pub(crate) fn ensure_runtime_pch(
     ));
     fs::create_dir_all(&pch_dir).ok()?;
 
+    static PCH_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _pch_guard = PCH_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+
     let hdr_path = pch_dir.join("pace_runtime.h");
     let pid = std::process::id();
     if !hdr_path.is_file() {
