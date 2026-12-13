@@ -735,6 +735,69 @@ impl TypeChecker {
         result
     }
 
+    pub(super) fn is_sendable(&mut self, ty: &Ty) -> bool {
+        fn check(
+            tc: &mut TypeChecker,
+            ty: &Ty,
+            visited: &mut std::collections::HashSet<pace_hir::HirId>,
+        ) -> bool {
+            match ty {
+                Ty::Int
+                | Ty::Float
+                | Ty::String
+                | Ty::Bool
+                | Ty::CStr
+                | Ty::UInt8
+                | Ty::Void
+                | Ty::Never
+                | Ty::Actor(_)
+                | Ty::Function(_, _) => true,
+                Ty::Optional(inner) | Ty::Future(inner) => check(tc, inner, visited),
+                Ty::Weak(inner) => matches!(inner.as_ref(), Ty::Actor(_)),
+                Ty::Result(ok, err) => check(tc, ok, visited) && check(tc, err, visited),
+                Ty::Struct(id) => {
+                    if !visited.insert(*id) {
+                        return true;
+                    }
+                    let fields = tc.struct_defs.get(id).cloned();
+                    let ok = fields.is_some_and(|fields| {
+                        fields.iter().all(|f| check(tc, &f.ty, visited))
+                    });
+                    visited.remove(id);
+                    ok
+                }
+                Ty::Enum(id) => {
+                    if !visited.insert(*id) {
+                        return true;
+                    }
+                    let variants = tc.enum_defs.get(id).cloned();
+                    let ok = variants.is_some_and(|variants| {
+                        variants.iter().all(|v| match &v.fields {
+                            None => true,
+                            Some(fields) => fields.iter().all(|(_, fty)| {
+                                tc.resolve_type(fty)
+                                    .is_ok_and(|resolved| check(tc, &resolved, visited))
+                            }),
+                        })
+                    });
+                    visited.remove(id);
+                    ok
+                }
+                Ty::Class(_)
+                | Ty::DynTrait(_)
+                | Ty::Closure(_, _)
+                | Ty::List(_)
+                | Ty::Map(_, _)
+                | Ty::Set(_)
+                | Ty::StringBuilder
+                | Ty::Bytes
+                | Ty::Ptr(_)
+                | Ty::Any => false,
+            }
+        }
+        check(self, ty, &mut std::collections::HashSet::new())
+    }
+
     pub(super) fn is_strong_rc_ty(ty: &Ty) -> bool {
         matches!(
             ty,

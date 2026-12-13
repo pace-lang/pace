@@ -1912,3 +1912,100 @@ fn test_rejects_mutating_immutable_struct_bindings_and_params() {
     );
     assert!(diags5.iter().any(|d| d.code == Some(pace_errors::ErrorCode::ImmutableAssignment)));
 }
+
+#[test]
+fn test_actor_sendable_isolation() {
+    let check_src = |src: &str| {
+        let mut sm = pace_span::SourceMap::new();
+        let fid = sm.add_file("test.pace".to_string(), src.to_string());
+        let mut p = Parser::new(Lexer::new(src, fid));
+        let (decls, pdiags, _) = p.parse_program();
+        assert!(pdiags.is_empty(), "parse error: {:?}", pdiags);
+        let mut modules = std::collections::HashMap::new();
+        modules.insert(
+            pace_span::intern("main"),
+            pace_ast::Module {
+                name: pace_span::intern("main"),
+                file_id: fid,
+                declarations: decls,
+                comments: vec![],
+            },
+        );
+        let prog = pace_ast::Program {
+            modules,
+            module_order: vec![pace_span::intern("main")],
+            span: pace_span::Span::DUMMY,
+        };
+        let hir = LoweringContext::new().lower_program(prog).unwrap();
+        let mut tc = TypeChecker::new();
+        let res = tc.check_program(&hir);
+        (res, tc.reporter.diagnostics)
+    };
+
+    // 1. Valid Sendable types: primitives, string, Sendable struct/enum, Optional, Result, actor
+    let (res_ok, diags_ok) = check_src(
+        r#"
+struct Msg { id: int, label: string }
+enum Status { Ok, Err(code: int) }
+actor Peer { fn ping() -> int { return 1 } }
+actor Worker {
+    fn handle(m: Msg, s: Status, peer: Peer, opt: int?) -> Result<Msg, string> {
+        return ok(m)
+    }
+}
+fn main() {}
+"#,
+    );
+    assert!(res_ok.is_ok(), "expected Sendable actor to pass, got {:?}", diags_ok);
+
+    // 2. Reject Class parameter on actor method
+    let (res_cls, diags_cls) = check_src(
+        r#"
+class Boxed { val: int }
+actor Worker {
+    fn take(b: Boxed) {}
+}
+fn main() {}
+"#,
+    );
+    assert!(res_cls.is_err());
+    assert!(diags_cls.iter().any(|d| d.message.contains("non-Sendable")));
+
+    // 3. Reject List return on actor method
+    let (res_list, diags_list) = check_src(
+        r#"
+actor Worker {
+    fn items() -> List<string> { return [] }
+}
+fn main() {}
+"#,
+    );
+    assert!(res_list.is_err());
+    assert!(diags_list.iter().any(|d| d.message.contains("non-Sendable")));
+
+    // 4. Reject Struct containing a Class on actor boundary
+    let (res_nested, diags_nested) = check_src(
+        r#"
+class Inner { x: int }
+struct Wrapper { inner: Inner }
+actor Worker {
+    fn take(w: Wrapper) {}
+}
+fn main() {}
+"#,
+    );
+    assert!(res_nested.is_err());
+    assert!(diags_nested.iter().any(|d| d.message.contains("non-Sendable")));
+
+    // 5. Reject Closure parameter on actor method
+    let (res_fn, diags_fn) = check_src(
+        r#"
+actor Worker {
+    fn run(cb: (int) -> int) -> int { return cb(1) }
+}
+fn main() {}
+"#,
+    );
+    assert!(res_fn.is_err());
+    assert!(diags_fn.iter().any(|d| d.message.contains("non-Sendable")));
+}

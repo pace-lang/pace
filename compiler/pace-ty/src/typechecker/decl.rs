@@ -726,7 +726,63 @@ impl TypeChecker {
                     return Ok(());
                 }
                 self.env.insert(*id, Ty::Actor(*id));
-                self.check_methods(methods)
+                let mut sendable_err: Option<String> = None;
+                for method in methods {
+                    if let Decl::Function {
+                        name: mname,
+                        params,
+                        return_type,
+                        ..
+                    } = method
+                    {
+                        for (_, pname, pty) in params {
+                            if pname.as_str() == "self" {
+                                continue;
+                            }
+                            if let Ok(param_ty) = self.resolve_type(pty)
+                                && !self.is_sendable(&param_ty)
+                            {
+                                let msg = format!(
+                                    "Actor method '{}' parameter '{}' has non-Sendable type '{}'",
+                                    mname,
+                                    pname,
+                                    self.display_ty(&param_ty)
+                                );
+                                self.reporter.report(
+                                    pace_errors::Diagnostic::error(msg.clone())
+                                        .with_span(pty.span())
+                                        .with_hint("Actor boundaries only accept Sendable types (primitives, string, actor, Sendable struct/enum, or Optional/Result/Future of Sendable)."),
+                                );
+                                if sendable_err.is_none() {
+                                    sendable_err = Some(msg);
+                                }
+                            }
+                        }
+                        if let Some(rty) = return_type
+                            && let Ok(ret_ty) = self.resolve_type(rty)
+                            && !self.is_sendable(&ret_ty)
+                        {
+                            let msg = format!(
+                                "Actor method '{}' returns non-Sendable type '{}'",
+                                mname,
+                                self.display_ty(&ret_ty)
+                            );
+                            self.reporter.report(
+                                pace_errors::Diagnostic::error(msg.clone())
+                                    .with_span(rty.span())
+                                    .with_hint("Actor boundaries only accept Sendable types (primitives, string, actor, Sendable struct/enum, or Optional/Result/Future of Sendable)."),
+                            );
+                            if sendable_err.is_none() {
+                                sendable_err = Some(msg);
+                            }
+                        }
+                    }
+                }
+                let methods_res = self.check_methods(methods);
+                if let Some(err) = sendable_err {
+                    return Err(err);
+                }
+                methods_res
             }
             Decl::Trait { generic_params, .. } => {
                 if generic_params.is_some() {
