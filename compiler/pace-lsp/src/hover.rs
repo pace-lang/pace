@@ -392,7 +392,6 @@ pub(crate) fn annotation_hover_at(text: &str, offset: usize) -> Option<&'static 
         end += 1;
     }
     match &text[start..end] {
-        "override" => Some("`@override` — Marks a method as overriding a base class method."),
         "deprecated" => {
             Some("`@deprecated(\"reason\")` — Marks a function, type, or method as deprecated.")
         }

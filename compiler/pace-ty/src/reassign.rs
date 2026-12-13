@@ -224,8 +224,7 @@ pub fn reassign_expr_ids(
         | Expr::FloatLiteral(..)
         | Expr::BoolLiteral(..)
         | Expr::StringLiteral(..)
-        | Expr::Null(_)
-        | Expr::Super(_) => {}
+        | Expr::Null(_) => {}
         Expr::Closure { params, body, .. } => {
             for param in params {
                 let new_id = tc.generate_id();

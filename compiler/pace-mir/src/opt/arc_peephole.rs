@@ -75,6 +75,7 @@ impl ArcPeephole {
             | Rvalue::UnboxAny(l, _)
             | Rvalue::AnyIs(l, _)
             | Rvalue::AnyAsOpt(l, _)
+            | Rvalue::MakeDynTrait(l, _, _)
             | Rvalue::OptionIsSome(l)
             | Rvalue::BoxNew(l)
             | Rvalue::BoxGet(l, _)
@@ -92,7 +93,9 @@ impl ArcPeephole {
             Rvalue::ListSet(a, b, c) | Rvalue::MapSet(a, b, c) => {
                 *a == target || *b == target || *c == target
             }
-            Rvalue::Call(c, args) | Rvalue::VirtualCall(_, c, args) => {
+            Rvalue::Call(c, args)
+            | Rvalue::VirtualCall(_, c, args)
+            | Rvalue::DynCall(_, _, c, args) => {
                 *c == target || args.contains(&target)
             }
             Rvalue::BuiltinCall(_, args)

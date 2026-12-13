@@ -866,7 +866,6 @@ fn collect_type_completions(
 
 pub(crate) fn annotation_completions() -> Vec<CompletionItem> {
     [
-        ("override", "Override a method from a base class"),
         ("deprecated", "Mark a symbol as deprecated"),
         ("inline", "Hint to inline this function"),
         ("link", "Link against a C library (e.g. @link(\"sqlite3\"))"),

@@ -5,7 +5,7 @@ import std.json show JsonSerializable, JsonValue
 
 type ApiHeaders = Map<string, string>
 
-class CreateNoteRequest extends JsonSerializable {
+class CreateNoteRequest with JsonSerializable {
     var title: string
     var body: string
 
@@ -14,7 +14,6 @@ class CreateNoteRequest extends JsonSerializable {
         self.body = body
     }
 
-    @override
     fn toJson() -> Any {
         let m: Map<string, JsonValue> = {"title": json.stringVal(self.title), "body": json.stringVal(self.body)}
         return json.objectVal(m)

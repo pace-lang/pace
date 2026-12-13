@@ -357,6 +357,56 @@ impl<'a> MirBuilder<'a> {
             }
         }
 
+        let mut trait_vtables = std::collections::HashMap::new();
+        for (&trait_id, methods) in &tc.trait_methods {
+            trait_vtables.insert(
+                trait_id,
+                methods.iter().map(|(_, ty)| ty.clone()).collect(),
+            );
+        }
+
+        let mut trait_impls = Vec::new();
+        for (&type_id, trait_ids) in &tc.type_trait_ids {
+            let mut type_mangled = None;
+            let mut concrete_ty = None;
+            for (name, &(nid, kind)) in &tc.named_types {
+                if nid == type_id {
+                    type_mangled = Some(name.clone());
+                    concrete_ty = Some(match kind {
+                        0 => Ty::Struct(nid),
+                        1 => Ty::Class(nid),
+                        2 => Ty::Enum(nid),
+                        3 => Ty::Actor(nid),
+                        _ => Ty::Struct(nid),
+                    });
+                    break;
+                }
+            }
+            if let (Some(tm), Some(cty)) = (type_mangled, concrete_ty) {
+                for &trait_id in trait_ids {
+                    if let Some(methods) = tc.trait_methods.get(&trait_id) {
+                        let trait_mangled = tc
+                            .trait_id_to_name
+                            .get(&trait_id)
+                            .cloned()
+                            .unwrap_or_default();
+                        let impl_names: Vec<String> = methods
+                            .iter()
+                            .map(|(mname, _)| {
+                                let specific = format!("{}_{}", tm, mname);
+                                if tc.methods_env.contains_key(&specific) {
+                                    specific
+                                } else {
+                                    format!("{}_{}", trait_mangled, mname)
+                                }
+                            })
+                            .collect();
+                        trait_impls.push((cty.clone(), trait_id, impl_names));
+                    }
+                }
+            }
+        }
+
         MirProgram {
             functions,
             extern_functions,
@@ -368,6 +418,8 @@ impl<'a> MirBuilder<'a> {
             class_parents: tc.class_parents.clone(),
             actor_defs,
             class_vtables: tc.class_vtables.clone(),
+            trait_vtables,
+            trait_impls,
             enum_defs: resolved_enum_defs,
             global_vars,
         }
@@ -621,7 +673,6 @@ fn collect_captures_and_mutations_in_expr(
         | pace_hir::Expr::BoolLiteral(_, _)
         | pace_hir::Expr::StringLiteral(_, _)
         | pace_hir::Expr::Null(_)
-        | pace_hir::Expr::Ident(_, _, _, _)
-        | pace_hir::Expr::Super(_) => {}
+        | pace_hir::Expr::Ident(_, _, _, _) => {}
     }
 }

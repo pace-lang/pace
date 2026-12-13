@@ -15,21 +15,21 @@ class BaseItem with Scorable {
     }
 }
 
-class BonusItem extends BaseItem {
+class BonusItem with Scorable {
+    var points: int
     var bonus: int
 
     fn init(points: int, bonus: int) {
-        super.init(points)
+        self.points = points
         self.bonus = bonus
     }
 
-    @override
     fn score() -> int {
         return self.points + self.bonus
     }
 }
 
-fn totalScore(items: List<BaseItem>) -> int {
+fn totalScore(items: List<dyn Scorable>) -> int {
     var total = 0
     for item in items {
         total = total + item.score()
@@ -38,6 +38,6 @@ fn totalScore(items: List<BaseItem>) -> int {
 }
 
 fn main() {
-    let items: List<BaseItem> = [BaseItem(10), BonusItem(20, 5)]
+    let items: List<dyn Scorable> = [BaseItem(10), BonusItem(20, 5)]
     assert(totalScore(items) == 35, "polymorphic dispatch should sum scores")
 }

@@ -161,6 +161,24 @@ impl TypeChecker {
                 }
                 Err(self.report_err(msg, span, ErrorCode::UnknownField))
             }
+            Ty::DynTrait(trait_id) => {
+                if let Some(methods) = self.trait_methods.get(&trait_id)
+                    && let Some((slot_idx, (_, mty))) = methods
+                        .iter()
+                        .enumerate()
+                        .find(|(_, (mname, _))| mname == member)
+                {
+                    self.resolved_dyn_methods.insert(span, (trait_id, slot_idx));
+                    return Ok(mty.clone());
+                }
+                let tname = self
+                    .trait_id_to_name
+                    .get(&trait_id)
+                    .map(|s| s.as_str())
+                    .unwrap_or("Trait");
+                let msg = format!("Trait '{}' has no method '{}'", tname, member);
+                Err(self.report_err(msg, span, ErrorCode::UnknownField))
+            }
             Ty::Class(hir_id) | Ty::Actor(hir_id) => {
                 let is_actor = matches!(obj_ty, Ty::Actor(_));
                 let mut class_name = "";

@@ -315,7 +315,6 @@ impl Formatter {
             Decl::Class {
                 name,
                 generic_params,
-                extends,
                 with,
                 fields,
                 static_fields,
@@ -333,10 +332,6 @@ impl Formatter {
                 self.write(&name.name);
                 if let Some(gps) = generic_params {
                     self.format_generic_params(gps);
-                }
-                if let Some(ext) = extends {
-                    self.write(" extends ");
-                    self.write(&ext.name);
                 }
                 if !with.is_empty() {
                     self.write(" with ");
@@ -685,6 +680,10 @@ impl Formatter {
                 }
                 self.write(") -> ");
                 self.format_type(ret);
+            }
+            Type::DynTrait(inner, _) => {
+                self.write("dyn ");
+                self.format_type(inner);
             }
         }
     }

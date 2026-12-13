@@ -1,4 +1,4 @@
-class JsonSerializable {
+trait JsonSerializable {
 
     fn toJson() -> Any {
         return null

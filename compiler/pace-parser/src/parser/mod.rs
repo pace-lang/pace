@@ -193,6 +193,13 @@ impl<'a> Parser<'a> {
             return Ok(ty);
         }
 
+        let dyn_span = if self.check(&TokenKind::Dyn) {
+            let tok = self.expect(TokenKind::Dyn)?;
+            Some(tok.span)
+        } else {
+            None
+        };
+
         let (ident_name, ident_span) = match &self.current {
             Some(Token {
                 kind: TokenKind::Ident(name),
@@ -229,7 +236,7 @@ impl<'a> Parser<'a> {
             span: ident_span,
         };
 
-        let mut base_type = if self.check(&TokenKind::Lt) {
+        let base_type = if self.check(&TokenKind::Lt) {
             let mut args = Vec::new();
             self.advance();
             let mut end_span = ident_span;
@@ -265,6 +272,13 @@ impl<'a> Parser<'a> {
             )
         } else {
             Type::Named(ident)
+        };
+
+        let mut base_type = if let Some(ds) = dyn_span {
+            let span = ds.merge(base_type.span());
+            Type::DynTrait(Box::new(base_type), span)
+        } else {
+            base_type
         };
 
         if let Some(q_tok) = self

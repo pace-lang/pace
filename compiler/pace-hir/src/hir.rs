@@ -193,14 +193,6 @@ impl Program {
                                     }
                                 }
                             }
-                        } else {
-                            reporter.report(
-                                pace_errors::Diagnostic::error(format!(
-                                    "Trait '{}' not found",
-                                    trait_name
-                                ))
-                                .with_span(*span),
-                            );
                         }
                     }
                 }
@@ -516,7 +508,6 @@ pub enum Decl {
         id: HirId,
         name: Symbol,
         generic_params: Option<GenericParams>,
-        extends: Option<Symbol>,
         with: Vec<Symbol>,
         fields: Vec<HirFieldDef>,
         static_fields: Vec<HirStaticFieldDef>,
@@ -635,7 +626,6 @@ pub enum Expr {
     InterpolatedString(Vec<Expr>, Span),
     Null(Span),
     Ident(HirId, Symbol, Option<Vec<Type>>, Span),
-    Super(Span),
     Binary {
         left: Box<Expr>,
         op: BinaryOp,
@@ -795,7 +785,6 @@ impl Expr {
             Expr::StringLiteral(_, span) => *span,
             Expr::InterpolatedString(_, span) => *span,
             Expr::Ident(_, _, _, span) => *span,
-            Expr::Super(span) => *span,
             Expr::Binary { span, .. } => *span,
             Expr::MemberAccess { span, .. } => *span,
             Expr::OptionalMemberAccess { span, .. } => *span,

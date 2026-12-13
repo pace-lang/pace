@@ -5,7 +5,7 @@ import std.json as json
 import std.json show JsonSerializable
 import std.os show OS
 
-class UserDto extends JsonSerializable {
+class UserDto with JsonSerializable {
     var name: string
     var age: int
 
@@ -14,7 +14,6 @@ class UserDto extends JsonSerializable {
         self.age = age
     }
 
-    @override
     fn toJson() -> Any {
         return {"name": self.name, "age": self.age}
     }

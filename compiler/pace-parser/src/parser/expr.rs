@@ -620,7 +620,10 @@ impl<'a> Parser<'a> {
                 let _rparen = self.expect(TokenKind::RParen)?;
                 Ok(expr) // For now, we drop the span of the parens to keep AST simple, or we could add Expr::Paren. But returning the inner expr is fine.
             }
-            TokenKind::Super => Ok(Expr::Super(tok.span)),
+            TokenKind::Super => Err(Diagnostic::error(
+                "'super' is not supported in Pace because class inheritance was removed",
+            )
+            .with_span(tok.span)),
             _ => Err(
                 Diagnostic::error(format!("Unexpected token in expression: {:?}", tok.kind))
                     .with_span(self.current_span()),

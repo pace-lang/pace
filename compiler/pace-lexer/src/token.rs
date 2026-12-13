@@ -173,6 +173,8 @@ pub enum TokenKind<'a> {
     As,
     #[token("with")]
     With,
+    #[token("dyn")]
+    Dyn,
     #[token("extends")]
     Extends,
     #[token("super")]

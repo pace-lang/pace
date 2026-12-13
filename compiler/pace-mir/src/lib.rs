@@ -48,6 +48,7 @@ mod tests {
         let global_functions_env = HashMap::new();
         let global_vars_env = HashMap::new();
         let resolved_global_names = HashMap::new();
+        let empty_trait_methods = HashMap::new();
 
         let mut builder = MirBuilder::new(global_fns, MirTypeEnv {
             struct_defs: &struct_defs,
@@ -63,6 +64,7 @@ mod tests {
             global_functions_env: &global_functions_env,
             global_vars_env: &global_vars_env,
             resolved_global_names: &resolved_global_names,
+            trait_methods: &empty_trait_methods,
         });
         builder.locals.push(pace_ty::Ty::Int);
         builder.hir_to_local.insert(HirId(1), Local(0));
@@ -157,6 +159,7 @@ mod tests {
         let global_functions_env = HashMap::new();
         let global_vars_env = HashMap::new();
         let resolved_global_names = HashMap::new();
+        let empty_trait_methods = HashMap::new();
 
         let mut builder = MirBuilder::new(HashMap::new(), MirTypeEnv {
             struct_defs: &struct_defs,
@@ -172,6 +175,7 @@ mod tests {
             global_functions_env: &global_functions_env,
             global_vars_env: &global_vars_env,
             resolved_global_names: &resolved_global_names,
+            trait_methods: &empty_trait_methods,
         });
         builder.locals.push(pace_ty::Ty::List(Box::new(pace_ty::Ty::Class(HirId(10)))));
         builder.locals.push(pace_ty::Ty::Class(HirId(10)));
@@ -275,6 +279,7 @@ mod tests {
         let global_functions_env = HashMap::new();
         let global_vars_env = HashMap::new();
         let resolved_global_names = HashMap::new();
+        let empty_trait_methods = HashMap::new();
 
         let mut builder = MirBuilder::new(HashMap::new(), MirTypeEnv {
             struct_defs: &struct_defs,
@@ -290,6 +295,7 @@ mod tests {
             global_functions_env: &global_functions_env,
             global_vars_env: &global_vars_env,
             resolved_global_names: &resolved_global_names,
+            trait_methods: &empty_trait_methods,
         });
         builder.locals.push(pace_ty::Ty::List(Box::new(pace_ty::Ty::Int)));
         builder.hir_to_local.insert(HirId(1), Local(0));
@@ -342,6 +348,7 @@ mod tests {
         let class_parents = HashMap::new();
         let global_functions_env = HashMap::new();
         let mut global_vars_env = HashMap::new();
+        let empty_trait_methods = HashMap::new();
         global_vars_env.insert("cfg".to_string(), pace_ty::Ty::Class(HirId(10)));
 
         let mut builder = MirBuilder::new(HashMap::new(), MirTypeEnv {
@@ -358,6 +365,7 @@ mod tests {
             global_functions_env: &global_functions_env,
             global_vars_env: &global_vars_env,
             resolved_global_names: &resolved_global_names,
+            trait_methods: &empty_trait_methods,
         });
         builder.locals.push(pace_ty::Ty::Class(HirId(10)));
         let written = builder.emit_global_write(
@@ -453,6 +461,7 @@ mod tests {
         let global_functions_env = HashMap::new();
         let global_vars_env = HashMap::new();
         let resolved_global_names = HashMap::new();
+        let empty_trait_methods = HashMap::new();
 
         let mut builder = MirBuilder::new(HashMap::new(), MirTypeEnv {
             struct_defs: &struct_defs,
@@ -468,6 +477,7 @@ mod tests {
             global_functions_env: &global_functions_env,
             global_vars_env: &global_vars_env,
             resolved_global_names: &resolved_global_names,
+            trait_methods: &empty_trait_methods,
         });
         builder.locals.push(pace_ty::Ty::Bool);
         builder.hir_to_local.insert(HirId(3), Local(0));
@@ -512,6 +522,7 @@ mod tests {
         let global_functions_env = HashMap::new();
         let global_vars_env = HashMap::new();
         let resolved_global_names = HashMap::new();
+        let empty_trait_methods = HashMap::new();
 
         let block = pace_hir::Block {
             statements: vec![pace_hir::Stmt::Let {
@@ -541,6 +552,7 @@ mod tests {
             global_functions_env: &global_functions_env,
             global_vars_env: &global_vars_env,
             resolved_global_names: &resolved_global_names,
+            trait_methods: &empty_trait_methods,
         });
         builder.scope_stack.push(Vec::new());
         builder.build_block(&block);

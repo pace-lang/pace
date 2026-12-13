@@ -257,6 +257,7 @@ impl Devirtualizer {
                                 | Rvalue::UnboxAny(l, _)
                                 | Rvalue::AnyIs(l, _)
                                 | Rvalue::AnyAsOpt(l, _)
+                                | Rvalue::MakeDynTrait(l, _, _)
                                 | Rvalue::BoxGet(l, _) => mark_bad(*l, &local_to_fn, eligible),
                                 Rvalue::BinaryOp(_, a, b)
                                 | Rvalue::ListGet(a, b)
@@ -269,7 +270,8 @@ impl Devirtualizer {
                                     mark_bad(*b, &local_to_fn, eligible);
                                     mark_bad(*c, &local_to_fn, eligible);
                                 }
-                                Rvalue::VirtualCall(_, f, args) => {
+                                Rvalue::VirtualCall(_, f, args)
+                                | Rvalue::DynCall(_, _, f, args) => {
                                     mark_bad(*f, &local_to_fn, eligible);
                                     for a in args {
                                         mark_bad(*a, &local_to_fn, eligible);
@@ -518,6 +520,7 @@ impl DceOptimizer {
                                 | Rvalue::UnboxAny(l, _)
                                 | Rvalue::AnyIs(l, _)
                                 | Rvalue::AnyAsOpt(l, _)
+                                | Rvalue::MakeDynTrait(l, _, _)
             | Rvalue::BoxGet(l, _) => {
                 used.insert(*l);
             }
@@ -540,7 +543,9 @@ impl DceOptimizer {
                 used.insert(*b);
                 used.insert(*c);
             }
-            Rvalue::Call(f, args) | Rvalue::VirtualCall(_, f, args) => {
+            Rvalue::Call(f, args)
+            | Rvalue::VirtualCall(_, f, args)
+            | Rvalue::DynCall(_, _, f, args) => {
                 used.insert(*f);
                 used.extend(args.iter().copied());
             }
@@ -664,6 +669,8 @@ mod tests {
             actor_defs: Default::default(),
             class_parents: Default::default(),
             class_vtables,
+            trait_vtables: HashMap::new(),
+            trait_impls: Vec::new(),
             enum_defs: HashMap::new(),
             global_vars: vec![],
         };

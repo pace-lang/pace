@@ -61,6 +61,7 @@ impl CGenerator {
             ty,
             Ty::Class(_)
                 | Ty::Actor(_)
+                | Ty::DynTrait(_)
                 | Ty::String
                 | Ty::List(_)
                 | Ty::Map(_, _)
@@ -77,6 +78,7 @@ impl CGenerator {
         match ty {
             Ty::Class(_)
             | Ty::Actor(_)
+            | Ty::DynTrait(_)
             | Ty::String
             | Ty::List(_)
             | Ty::Map(_, _)
@@ -89,6 +91,7 @@ impl CGenerator {
                 inner.as_ref(),
                 Ty::Class(_)
                     | Ty::Actor(_)
+                    | Ty::DynTrait(_)
                     | Ty::Struct(_)
                     | Ty::Enum(_)
                     | Ty::Result(_, _)
@@ -166,6 +169,7 @@ impl CGenerator {
             Ty::String => "struct PaceString*".to_string(),
             Ty::Struct(id) => format!("struct pace_{}", id.0),
             Ty::Class(id) | Ty::Actor(id) => format!("struct pace_{}*", id.0),
+            Ty::DynTrait(id) => format!("struct pace_dyn_{}*", id.0),
             Ty::Enum(id) => format!("struct pace_{}", id.0),
             Ty::Closure(_, _) => "PaceClosure*".to_string(),
             Ty::Function(_, _) => "void*".to_string(),
@@ -208,7 +212,7 @@ impl CGenerator {
             }
         match ty {
             Ty::Int | Ty::Bool | Ty::Float | Ty::UInt8 => "0".to_string(),
-            Ty::String | Ty::CStr | Ty::Class(_) | Ty::Actor(_) | Ty::Function(_, _) | Ty::Closure(_, _) | Ty::List(_) | Ty::Map(_, _) | Ty::Set(_) | Ty::StringBuilder | Ty::Bytes | Ty::Any => "NULL".to_string(),
+            Ty::String | Ty::CStr | Ty::Class(_) | Ty::Actor(_) | Ty::DynTrait(_) | Ty::Function(_, _) | Ty::Closure(_, _) | Ty::List(_) | Ty::Map(_, _) | Ty::Set(_) | Ty::StringBuilder | Ty::Bytes | Ty::Any => "NULL".to_string(),
             Ty::Struct(_) | Ty::Enum(_) => "{0}".to_string(),
             Ty::Optional(inner) => {
                 let default_val = self.emit_c_default_val(inner);

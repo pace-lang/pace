@@ -449,6 +449,31 @@ impl CGenerator {
                 }
                 let _ = write!(&mut self.output, ")");
             }
+            Rvalue::MakeDynTrait(src, src_ty, trait_id) => {
+                let (tag, type_id) = Self::any_tag_and_id(src_ty);
+                let data_expr = match src_ty {
+                    Ty::Class(_) | Ty::Actor(_) => format!("pace_retain_ptr((void*)_{})", src.0),
+                    Ty::Struct(sid) => format!("pace_struct_{}_box_alloc(_{})", sid.0, src.0),
+                    Ty::Enum(eid) => format!("pace_enum_{}_box_alloc(_{})", eid.0, src.0),
+                    _ => "NULL".to_string(),
+                };
+                let _ = write!(
+                    &mut self.output,
+                    "pace_make_dyn_trait({}, &pace_dyn_vtable_{}_{}_{})",
+                    data_expr, tag, type_id, trait_id.0
+                );
+            }
+            Rvalue::DynCall(trait_id, idx, obj_local, args) => {
+                let _ = write!(
+                    &mut self.output,
+                    "((struct pace_dyn_{}*)_{})->vtable->m{}(((struct pace_dyn_{}*)_{})->data",
+                    trait_id.0, obj_local.0, idx, trait_id.0, obj_local.0
+                );
+                for arg in args {
+                    let _ = write!(&mut self.output, ", _{}", arg.0);
+                }
+                let _ = write!(&mut self.output, ")");
+            }
             Rvalue::GlobalRead(name) => {
                 if let Some(ec) = self.extern_consts.get(name) {
                     if ec.ty == Ty::String {
@@ -839,6 +864,12 @@ impl CGenerator {
                 };
                 if *inner_ty == Ty::Any {
                     let _ = write!(&mut self.output, "(_{} != NULL)", src.0);
+                } else if let Ty::DynTrait(trait_id) = inner_ty {
+                    let _ = write!(
+                        &mut self.output,
+                        "(_{} != NULL && pace_trait_vtable_lookup(_{}->tag, _{}->type_id, {}) != NULL)",
+                        src.0, src.0, src.0, trait_id.0
+                    );
                 } else {
                     let (tag, type_id) = Self::any_tag_and_id(inner_ty);
                     let _ = write!(
@@ -858,6 +889,13 @@ impl CGenerator {
                     Ty::Float => { let _ = write!(&mut self.output, "pace_any_as_opt_float(_{})", src.0); },
                     Ty::Bool => { let _ = write!(&mut self.output, "pace_any_as_opt_bool(_{})", src.0); },
                     Ty::Any => { let _ = write!(&mut self.output, "(struct PaceAny*)pace_retain_ptr((void*)_{})", src.0); },
+                    Ty::DynTrait(trait_id) => {
+                        let _ = write!(
+                            &mut self.output,
+                            "(struct pace_dyn_{}*)pace_any_to_dyn(_{}, {})",
+                            trait_id.0, src.0, trait_id.0
+                        );
+                    }
                     _ => {
                         let (tag, type_id) = Self::any_tag_and_id(inner_ty);
                         let opt_c_ty = self.emit_c_type(&Ty::Optional(Box::new(inner_ty.clone())));
@@ -909,6 +947,13 @@ impl CGenerator {
                             Ty::Int => { let _ = write!(&mut self.output, "pace_any_as_opt_int(_{})", src.0); },
                             Ty::Float => { let _ = write!(&mut self.output, "pace_any_as_opt_float(_{})", src.0); },
                             Ty::Bool => { let _ = write!(&mut self.output, "pace_any_as_opt_bool(_{})", src.0); },
+                            Ty::DynTrait(trait_id) => {
+                                let _ = write!(
+                                    &mut self.output,
+                                    "(struct pace_dyn_{}*)pace_any_to_dyn(_{}, {})",
+                                    trait_id.0, src.0, trait_id.0
+                                );
+                            }
                             other => {
                                 let (tag, type_id) = Self::any_tag_and_id(other);
                                 let opt_c_ty = self.emit_c_type(target_ty);
@@ -919,6 +964,13 @@ impl CGenerator {
                                 );
                             }
                         }
+                    }
+                    Ty::DynTrait(trait_id) => {
+                        let _ = write!(
+                            &mut self.output,
+                            "(struct pace_dyn_{}*)pace_any_to_dyn(_{}, {})",
+                            trait_id.0, src.0, trait_id.0
+                        );
                     }
                     _ => {
                         let (tag, type_id) = Self::any_tag_and_id(target_ty);
@@ -951,6 +1003,7 @@ impl CGenerator {
             Ty::Struct(id) => ("PACE_ANY_STRUCT", id.0),
             Ty::Enum(id) => ("PACE_ANY_ENUM", id.0),
             Ty::Actor(id) => ("PACE_ANY_ACTOR", id.0),
+            Ty::DynTrait(id) => ("PACE_ANY_CLASS", id.0),
             Ty::Ptr(_) | Ty::CStr => ("PACE_ANY_PTR", 0),
             Ty::UInt8 => ("PACE_ANY_INT", 0),
             Ty::Any | Ty::Optional(_) | Ty::Future(_) | Ty::Result(_, _) => ("PACE_ANY_UNIT", 0),
@@ -1021,6 +1074,10 @@ impl CGenerator {
                 }
                 Ty::Actor(id) => {
                     mix(h, 19);
+                    mix_u32(h, id.0);
+                }
+                Ty::DynTrait(id) => {
+                    mix(h, 21);
                     mix_u32(h, id.0);
                 }
                 Ty::Function(ps, r) | Ty::Closure(ps, r) => {
@@ -1401,6 +1458,13 @@ impl CGenerator {
                 let _ = writeln!(
                     &mut self.output,
                     "        if ({}) pace_sb_append_cstr_len({}, \"<actor>\", 7); else pace_sb_append_cstr_len({}, \"null\", 4);",
+                    expr, sb, sb
+                );
+            }
+            Ty::DynTrait(_) => {
+                let _ = writeln!(
+                    &mut self.output,
+                    "        if ({}) pace_sb_append_cstr_len({}, \"<dyn>\", 5); else pace_sb_append_cstr_len({}, \"null\", 4);",
                     expr, sb, sb
                 );
             }

@@ -790,10 +790,6 @@ fn test_init_definite_assignment_and_static_override_errors() {
         .expect_err("Missing field in init should fail");
     assert!(init_err.contains("Definite assignment error"), "got: {init_err}");
 
-    let static_err = check("class A { static fn f() -> int { return 1 } } class B extends A { @override static fn f() -> int { return 2 } } fn main() {}")
-        .expect_err("@override static should fail");
-    assert!(static_err.contains("Invalid static override"), "got: {static_err}");
-
     let trait_sig_err = check("trait Greeter { fn greet(name: string) -> string } class BadUser with Greeter { fn greet(x: int) -> string { return \"hi\" } } fn main() {}")
         .expect_err("Mismatched trait method signature should fail");
     assert!(trait_sig_err.contains("does not match signature in trait"), "got: {trait_sig_err}");

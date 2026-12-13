@@ -1,0 +1,54 @@
+trait Shape {
+    fn name() -> string
+    fn area() -> float
+}
+
+struct Circle with Shape {
+    let radius: float
+
+    fn name() -> string {
+        return "Circle"
+    }
+
+    fn area() -> float {
+        return 3.0 * self.radius * self.radius
+    }
+}
+
+class Rectangle with Shape {
+    var width: float
+    var height: float
+
+    fn init(width: float, height: float) {
+        self.width = width
+        self.height = height
+    }
+
+    fn name() -> string {
+        return "Rectangle"
+    }
+
+    fn area() -> float {
+        return self.width * self.height
+    }
+}
+
+fn describe(s: dyn Shape) -> string {
+    return "${s.name()}:${s.area()}"
+}
+
+fn main() {
+    let c = Circle(radius: 2.0)
+    let r = Rectangle(width: 4.0, height: 5.0)
+    let shapes: List<dyn Shape> = [c, r]
+    assert(shapes.len() == 2, "list of dyn Shape")
+    assert(describe(shapes[0]) == "Circle:12", "struct dyn dispatch")
+    assert(describe(shapes[1]) == "Rectangle:20", "class dyn dispatch")
+
+    let a: Any = c
+    assert(a is Shape, "Any is Trait")
+    let ds = a as? dyn Shape
+    assert(ds != null, "Any as? dyn Trait")
+    assert(ds.name() == "Circle", "unboxed dyn Trait call")
+    println("dyn_trait ok")
+}

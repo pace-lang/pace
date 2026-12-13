@@ -178,6 +178,7 @@ impl CopyPropagator {
             | Rvalue::UnboxAny(l, _)
             | Rvalue::AnyIs(l, _)
             | Rvalue::AnyAsOpt(l, _)
+            | Rvalue::MakeDynTrait(l, _, _)
             | Rvalue::BoxGet(l, _) => sub(l),
             Rvalue::BinaryOp(_, a, b) | Rvalue::ListGet(a, b) | Rvalue::MapGet(a, b) => {
                 sub(a);
@@ -188,7 +189,9 @@ impl CopyPropagator {
                 sub(b);
                 sub(c);
             }
-            Rvalue::Call(f, args) | Rvalue::VirtualCall(_, f, args) => {
+            Rvalue::Call(f, args)
+            | Rvalue::VirtualCall(_, f, args)
+            | Rvalue::DynCall(_, _, f, args) => {
                 sub(f);
                 for a in args {
                     sub(a);

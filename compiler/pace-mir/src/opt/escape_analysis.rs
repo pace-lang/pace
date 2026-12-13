@@ -279,7 +279,9 @@ impl EscapeAnalyzer {
             Rvalue::ListSet(a, b, c) | Rvalue::MapSet(a, b, c) => {
                 set.contains(a) || set.contains(b) || set.contains(c)
             }
-            Rvalue::Call(f, args) | Rvalue::VirtualCall(_, f, args) => {
+            Rvalue::Call(f, args)
+            | Rvalue::VirtualCall(_, f, args)
+            | Rvalue::DynCall(_, _, f, args) => {
                 set.contains(f) || args.iter().any(|a| set.contains(a))
             }
             Rvalue::BuiltinCall(_, args)
@@ -295,6 +297,7 @@ impl EscapeAnalyzer {
             | Rvalue::UnboxAny(l, _)
             | Rvalue::AnyIs(l, _)
             | Rvalue::AnyAsOpt(l, _)
+            | Rvalue::MakeDynTrait(l, _, _)
             | Rvalue::PtrAlloc(_, l)
             | Rvalue::PtrRead(l, _)
             | Rvalue::PtrCast(l, _)
@@ -860,6 +863,8 @@ mod tests {
             struct_defs: HashMap::new(),
             class_defs,
             class_vtables: HashMap::new(),
+            trait_vtables: HashMap::new(),
+            trait_impls: Vec::new(),
             enum_defs: HashMap::new(),
             actor_defs: HashSet::new(),
             class_parents: HashMap::new(),
@@ -1133,6 +1138,8 @@ mod tests {
             actor_defs: Default::default(),
             class_parents: Default::default(),
             class_vtables: HashMap::new(),
+            trait_vtables: HashMap::new(),
+            trait_impls: Vec::new(),
             enum_defs: HashMap::new(),
             global_vars: vec![],
         };
@@ -1185,6 +1192,8 @@ mod tests {
             actor_defs: Default::default(),
             class_parents: Default::default(),
             class_vtables: HashMap::new(),
+            trait_vtables: HashMap::new(),
+            trait_impls: Vec::new(),
             enum_defs: HashMap::new(),
             global_vars: vec![],
         };

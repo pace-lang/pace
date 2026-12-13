@@ -100,7 +100,10 @@ impl TypeChecker {
                 ..
             } => {
                 if let Expr::Ident(id, _, _, _) = &**inner
-                    && let Ok(resolved) = self.resolve_type(ty)
+                    && let Ok(resolved) = self.resolve_type(ty).or_else(|_| {
+                        self.resolve_trait_hir_id(ty, self.current_module.as_deref())
+                            .map(Ty::DynTrait)
+                    })
                 {
                     (vec![(*id, resolved)], vec![])
                 } else {

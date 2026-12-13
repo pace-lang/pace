@@ -422,6 +422,7 @@ impl CGenerator {
                 }
             }
         };
+
         for func in &program.functions {
             scan_body(&func.body);
         }
@@ -833,6 +834,37 @@ impl CGenerator {
         }
         self.output.push('\n');
 
+        // Emit dyn Trait vtable and fat-pointer structs
+        self.output.push_str(
+            "struct pace_dyn_obj { void* data; const void* vtable; };\n\
+             static void pace_dyn_obj_deinit(void* ptr) {\n\
+                 struct pace_dyn_obj* o = (struct pace_dyn_obj*)ptr;\n\
+                 if (o && o->data) { pace_release(o->data); o->data = NULL; }\n\
+             }\n\n",
+        );
+        let mut trait_ids: Vec<_> = program.trait_vtables.keys().copied().collect();
+        trait_ids.sort_by_key(|id| id.0);
+        for tid in &trait_ids {
+            let methods = &program.trait_vtables[tid];
+            self.output
+                .push_str(&format!("struct pace_dyn_{}_vtable {{\n", tid.0));
+            for (i, mty) in methods.iter().enumerate() {
+                if let Ty::Function(params, ret) = mty {
+                    self.output
+                        .push_str(&format!("    {} (*m{})(void*", self.emit_c_type(ret), i));
+                    for p in params.iter().skip(1) {
+                        self.output.push_str(&format!(", {}", self.emit_c_type(p)));
+                    }
+                    self.output.push_str(");\n");
+                }
+            }
+            self.output.push_str("};\n");
+            self.output.push_str(&format!(
+                "struct pace_dyn_{} {{ void* data; const struct pace_dyn_{}_vtable* vtable; }};\n\n",
+                tid.0, tid.0
+            ));
+        }
+
         for id in &vtable_ids {
             let methods = &program.class_vtables[id];
             self.output
@@ -1035,6 +1067,95 @@ impl CGenerator {
             }
             self.output.push_str("};\n\n");
         }
+
+        // dyn Trait helpers, trampolines, and vtables
+        self.output.push_str(
+            "static void* pace_make_dyn_trait(void* data, const void* vtable) {\n\
+                 struct pace_dyn_obj* o = (struct pace_dyn_obj*)pace_alloc(sizeof(struct pace_dyn_obj), pace_dyn_obj_deinit);\n\
+                 o->data = data;\n\
+                 o->vtable = vtable;\n\
+                 return (void*)o;\n\
+             }\n\n",
+        );
+
+        for (cty, trait_id, impl_names) in &program.trait_impls {
+            let (tag, type_id) = match cty {
+                Ty::Struct(id) => ("PACE_ANY_STRUCT", id.0),
+                Ty::Class(id) => ("PACE_ANY_CLASS", id.0),
+                Ty::Enum(id) => ("PACE_ANY_ENUM", id.0),
+                Ty::Actor(id) => ("PACE_ANY_ACTOR", id.0),
+                _ => continue,
+            };
+            let Some(trait_sigs) = program.trait_vtables.get(trait_id) else {
+                continue;
+            };
+            for (slot, (mty, impl_name)) in trait_sigs.iter().zip(impl_names.iter()).enumerate() {
+                if let Ty::Function(params, ret) = mty {
+                    let ret_c = self.emit_c_type(ret);
+                    let tramp_name = format!(
+                        "pace_dyn_tramp_{}_{}_{}_{}",
+                        tag, type_id, trait_id.0, slot
+                    );
+                    self.output
+                        .push_str(&format!("static {} {}(void* self_ptr", ret_c, tramp_name));
+                    for (j, p) in params.iter().skip(1).enumerate() {
+                        self.output
+                            .push_str(&format!(", {} a{}", self.emit_c_type(p), j));
+                    }
+                    self.output.push_str(") {\n    ");
+                    if **ret != Ty::Void {
+                        self.output.push_str("return ");
+                    }
+                    let self_arg = match cty {
+                        Ty::Struct(id) | Ty::Enum(id) => format!("*(struct pace_{}*)self_ptr", id.0),
+                        Ty::Class(id) | Ty::Actor(id) => format!("(struct pace_{}*)self_ptr", id.0),
+                        _ => "self_ptr".to_string(),
+                    };
+                    self.output.push_str(&format!("{}({}", impl_name, self_arg));
+                    for j in 0..params.len().saturating_sub(1) {
+                        self.output.push_str(&format!(", a{}", j));
+                    }
+                    self.output.push_str(");\n}\n");
+                }
+            }
+            self.output.push_str(&format!(
+                "static const struct pace_dyn_{}_vtable pace_dyn_vtable_{}_{}_{} = {{\n",
+                trait_id.0, tag, type_id, trait_id.0
+            ));
+            for slot in 0..trait_sigs.len() {
+                self.output.push_str(&format!(
+                    "    pace_dyn_tramp_{}_{}_{}_{},\n",
+                    tag, type_id, trait_id.0, slot
+                ));
+            }
+            self.output.push_str("};\n\n");
+        }
+
+        self.output.push_str(
+            "static const void* pace_trait_vtable_lookup(int tag, uint32_t type_id, uint32_t trait_id) {\n",
+        );
+        for (cty, trait_id, _) in &program.trait_impls {
+            let (tag, type_id) = match cty {
+                Ty::Struct(id) => ("PACE_ANY_STRUCT", id.0),
+                Ty::Class(id) => ("PACE_ANY_CLASS", id.0),
+                Ty::Enum(id) => ("PACE_ANY_ENUM", id.0),
+                Ty::Actor(id) => ("PACE_ANY_ACTOR", id.0),
+                _ => continue,
+            };
+            self.output.push_str(&format!(
+                "    if (tag == {} && type_id == {} && trait_id == {}) return (const void*)&pace_dyn_vtable_{}_{}_{};\n",
+                tag, type_id, trait_id.0, tag, type_id, trait_id.0
+            ));
+        }
+        self.output.push_str("    return NULL;\n}\n\n");
+        self.output.push_str(
+            "static void* pace_any_to_dyn(PaceAny* a, uint32_t trait_id) {\n\
+                 if (!a) return NULL;\n\
+                 const void* vt = pace_trait_vtable_lookup(a->tag, a->type_id, trait_id);\n\
+                 if (!vt) return NULL;\n\
+                 return pace_make_dyn_trait(pace_retain_ptr(a->data.ptr), vt);\n\
+             }\n\n",
+        );
 
         for func in &program.functions {
             self.generate_function(func);

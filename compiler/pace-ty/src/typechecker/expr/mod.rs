@@ -89,35 +89,6 @@ impl TypeChecker {
                 }
                 Ok(Ty::String)
             }
-            Expr::Super(span) => {
-                // Find "self" in current environment
-                for (id, ty) in &self.env {
-                    if let Some((_, name, _)) = self
-                        .declared_bindings
-                        .iter()
-                        .find(|(b_id, _, _)| b_id == id)
-                        && name == "self"
-                        && let Ty::Class(class_id) = ty
-                    {
-                        if let Some(&parent_id) = self.class_parents.get(class_id) {
-                            return Ok(Ty::Class(parent_id));
-                        } else {
-                            self.reporter.report(
-                                pace_errors::Diagnostic::error(
-                                    "Cannot use 'super' in a class with no parent",
-                                )
-                                .with_span(*span),
-                            );
-                            return Err("Cannot use 'super' in a class with no parent".to_string());
-                        }
-                    }
-                }
-                self.reporter.report(
-                    pace_errors::Diagnostic::error("Cannot use 'super' outside of a class method")
-                        .with_span(*span),
-                );
-                Err("Cannot use 'super' outside of a class method".to_string())
-            }
             Expr::Null(_span) => {
                 if let Some(expected) = &self.current_expected_ty
                     && let Ty::Optional(_) = expected
@@ -1092,6 +1063,11 @@ impl TypeChecker {
                     self.current_expected_ty = prev_exp;
                     if let Some(unified) = self.unify_types(&first_elem_ty, &elem_ty) {
                         first_elem_ty = unified;
+                    } else if let Some(ref exp) = expected_elem
+                        && self.is_assignable(exp, &first_elem_ty)
+                        && self.is_assignable(exp, &elem_ty)
+                    {
+                        first_elem_ty = exp.clone();
                     } else if allow_any_unify {
                         first_elem_ty = Ty::Any;
                     } else {
@@ -1292,7 +1268,14 @@ impl TypeChecker {
         span: pace_span::Span,
     ) -> Result<Ty, String> {
         self.check_expr(expr)?;
-        let target_ty = self.resolve_type(ty).inspect_err(|e| {
+        let target_ty = self
+            .resolve_type(ty)
+            .or_else(|orig_err| {
+                self.resolve_trait_hir_id(ty, self.current_module.as_deref())
+                    .map(Ty::DynTrait)
+                    .map_err(|_| orig_err)
+            })
+            .inspect_err(|e| {
             self.reporter.report(
                 Diagnostic::error(e.clone())
                     .with_span(ty.span())

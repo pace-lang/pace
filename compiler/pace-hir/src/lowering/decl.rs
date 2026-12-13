@@ -360,7 +360,6 @@ impl LoweringContext {
             ast::Decl::Class {
                 name,
                 generic_params,
-                extends,
                 with,
                 fields,
                 static_fields,
@@ -469,18 +468,8 @@ impl LoweringContext {
                             && m_name.name == "init"
                         {
                             has_init = true;
-                            let mut inject_idx = 0;
-                            if let Some(first_stmt) = body.statements.first()
-                                && let ast::Stmt::ExprStmt(ast::Expr::Call { callee, .. }, _) =
-                                    first_stmt
-                                && let ast::Expr::MemberAccess { object, member, .. } = &**callee
-                                && let ast::Expr::Super(_) = &**object
-                                && member.name == "init"
-                            {
-                                inject_idx = 1;
-                            }
                             for (i, init) in initializers.iter().enumerate() {
-                                body.statements.insert(inject_idx + i, init.clone());
+                                body.statements.insert(i, init.clone());
                             }
                         }
                     }
@@ -571,12 +560,10 @@ impl LoweringContext {
                         .collect()
                 });
                 let hir_with = with.into_iter().map(|w| w.name).collect();
-                let hir_extends = extends.map(|e| e.name);
                 Ok(Some(Decl::Class {
                     id,
                     name: name.name,
                     generic_params: hir_generic_params,
-                    extends: hir_extends,
                     with: hir_with,
                     fields: lowered_fields,
                     static_fields: lowered_static,

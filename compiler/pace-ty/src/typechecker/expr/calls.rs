@@ -1039,11 +1039,12 @@ impl TypeChecker {
 
             if let Ty::Function(ref param_tys, _) | Ty::Closure(ref param_tys, _) = callee_ty {
                 let (fn_key, p_names) = self.resolve_callee_param_names(callee);
-                let is_super_call = matches!(
-                    callee,
-                    Expr::MemberAccess { object, .. } if matches!(&**object, Expr::Super(_))
-                );
-                let has_self_param = is_super_call
+                let has_self_param = matches!(
+                        callee,
+                        Expr::MemberAccess { span: cspan, .. }
+                            | Expr::OptionalMemberAccess { span: cspan, .. }
+                            if self.resolved_dyn_methods.contains_key(cspan)
+                    )
                     || p_names
                         .as_ref()
                         .is_some_and(|ns| ns.first().map(|s| s.as_str()) == Some("self"));
@@ -1683,6 +1684,7 @@ fn ty_to_ast_type(
             .iter()
             .find(|(_, (tid, _))| tid == id)
             .map(|(name, _)| named(name)),
+        Ty::DynTrait(_) => None,
         Ty::Closure(params, ret) | Ty::Function(params, ret) => {
             let p: Option<Vec<_>> = params
                 .iter()

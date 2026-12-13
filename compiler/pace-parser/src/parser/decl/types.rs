@@ -341,23 +341,12 @@ impl<'a> Parser<'a> {
 
         let generic_params = self.parse_generic_params()?;
 
-        let mut extends = None;
         if self.check(&TokenKind::Extends) {
-            self.advance();
-            if let Some(Token {
-                kind: TokenKind::Ident(name),
-                span,
-            }) = &self.current
-            {
-                extends = Some(Ident {
-                    name: pace_span::intern(name),
-                    span: *span,
-                });
-                self.advance();
-            } else {
-                return Err(Diagnostic::error("Expected class name after 'extends'")
-                    .with_span(self.current_span()));
-            }
+            return Err(Diagnostic::error(
+                "Class inheritance ('extends') is not supported in Pace; use composition with 'trait' and 'with'",
+            )
+            .with_span(self.current_span())
+            .with_hint("Replace 'extends Base' with 'with MyTrait' or composition fields"));
         }
 
         let with = self.parse_with_clause()?;
@@ -467,10 +456,9 @@ impl<'a> Parser<'a> {
             } else if matches!(&self.current, Some(Token { kind: TokenKind::Ident("override"), .. })) {
                 let span = self.current_span();
                 return Err(Diagnostic::error(
-                    "The 'override' keyword is not supported; use '@override' instead",
+                    "The 'override' keyword is not supported; class inheritance was removed in favor of 'trait' and 'with'",
                 )
-                .with_span(span)
-                .with_hint("Use '@override fn ...' instead of 'override fn ...'"));
+                .with_span(span));
             } else if self.check(&TokenKind::Async) || self.check(&TokenKind::Fn) {
                 let mut is_async = false;
                 if self.check(&TokenKind::Async) {
@@ -564,7 +552,6 @@ impl<'a> Parser<'a> {
         Ok(Decl::Class {
             name: name_tok,
             generic_params,
-            extends,
             with,
             fields,
             static_fields,

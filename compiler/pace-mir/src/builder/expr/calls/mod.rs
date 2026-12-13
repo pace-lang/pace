@@ -455,7 +455,6 @@ impl<'a> MirBuilder<'a> {
 
                 if !is_static_method && !is_instantiation {
                     // It's an instance method
-                    let is_super = matches!(&**object, Expr::Super(_));
                     let prev_expected = self.current_expected_ty.take();
                     let obj_local = self.build_expr(object);
                     self.current_expected_ty = prev_expected;
@@ -962,10 +961,7 @@ impl<'a> MirBuilder<'a> {
                             _ => {}
                         }
                     } else if let Ty::Struct(id) | Ty::Class(id) | Ty::Actor(id) = obj_ty {
-                        let mut target_id = id;
-                        if is_super && let Some(&parent_id) = self.class_parents.get(&id) {
-                            target_id = parent_id;
-                        }
+                        let target_id = id;
                         let mut curr_id = Some(target_id);
                         let mut resolved_method_name = None;
                         while let Some(cid) = curr_id {
@@ -1011,7 +1007,6 @@ impl<'a> MirBuilder<'a> {
                             }
 
                             if matches!(obj_ty, Ty::Class(_))
-                                && !is_super
                                 && let Some(vtable) = self.class_vtables.get(&id)
                                 && let Some(vtable_idx) =
                                     vtable.iter().position(|v| &v.name == member)
@@ -1036,6 +1031,31 @@ impl<'a> MirBuilder<'a> {
                             self.push_stmt(Statement::Assign(
                                 Lvalue::Local(temp),
                                 Rvalue::GlobalCall(global_name, new_arg_locals),
+                            ));
+                            return temp;
+                        }
+                    } else if let Ty::DynTrait(trait_id) = obj_ty {
+                        if let Some((slot_idx, mty)) = self.trait_methods.get(&trait_id).and_then(|methods| {
+                            methods
+                                .iter()
+                                .enumerate()
+                                .find(|(_, (mname, _))| mname == member)
+                                .map(|(idx, (_, ty))| (idx, ty.clone()))
+                        }) {
+                            let (param_tys, ret_ty) = match mty {
+                                Ty::Function(pts, r) => (pts[1..].to_vec(), *r),
+                                _ => (Vec::new(), Ty::Void),
+                            };
+                            let ordered_args = self.build_ordered_call_args(
+                                args,
+                                None,
+                                None,
+                                &param_tys,
+                            );
+                            let temp = self.new_local(ret_ty);
+                            self.push_stmt(Statement::Assign(
+                                Lvalue::Local(temp),
+                                Rvalue::DynCall(trait_id, slot_idx, obj_local, ordered_args),
                             ));
                             return temp;
                         }

@@ -49,6 +49,18 @@ impl TypeChecker {
                 curr = self.class_parents.get(&pid).copied();
             }
         }
+        if let Ty::DynTrait(trait_id) = target
+            && let Some(type_id) = match source {
+                Ty::Struct(id) | Ty::Class(id) | Ty::Actor(id) | Ty::Enum(id) => Some(*id),
+                _ => None,
+            }
+            && self
+                .type_trait_ids
+                .get(&type_id)
+                .is_some_and(|traits| traits.contains(trait_id))
+        {
+            return true;
+        }
         false
     }
 
@@ -349,6 +361,35 @@ impl TypeChecker {
                 let ret_ty = self.get_type_with_context(ret, curr_mod, subst, visited)?;
                 Ok(Ty::Closure(param_tys, Box::new(ret_ty)))
             }
+            pace_ast::Type::DynTrait(inner, _) => {
+                let trait_id = self.resolve_trait_hir_id(inner, curr_mod)?;
+                Ok(Ty::DynTrait(trait_id))
+            }
+        }
+    }
+
+    pub(super) fn resolve_trait_hir_id(
+        &self,
+        inner: &pace_ast::Type,
+        curr_mod: Option<&str>,
+    ) -> Result<pace_hir::HirId, String> {
+        let name = match inner {
+            pace_ast::Type::Named(ident) => ident.name.as_str(),
+            _ => return Err("Expected trait name after 'dyn'".to_string()),
+        };
+        let resolved = curr_mod
+            .and_then(|m| self.module_scopes.get(m))
+            .and_then(|s| s.visible_symbols.get(name))
+            .map(|s| s.as_str())
+            .unwrap_or(name);
+        if let Some(pace_hir::Decl::Trait { id, .. }) = self
+            .trait_defs
+            .get(resolved)
+            .or_else(|| self.trait_defs.get(name))
+        {
+            Ok(*id)
+        } else {
+            Err(format!("Unknown trait '{}' in 'dyn {}'", name, name))
         }
     }
 
@@ -597,6 +638,10 @@ impl TypeChecker {
                 let ret_ty = self.resolve_type(ret)?;
                 Ok(Ty::Closure(param_tys, Box::new(ret_ty)))
             }
+            pace_ast::Type::DynTrait(inner, _) => {
+                let trait_id = self.resolve_trait_hir_id(inner, self.current_module.as_deref())?;
+                Ok(Ty::DynTrait(trait_id))
+            }
         }
     }
 
@@ -703,6 +748,15 @@ impl TypeChecker {
                     .collect::<Vec<_>>()
                     .join(", ");
                 format!("({}) => {}", args_str, self.display_ty(ret))
+            }
+            Ty::DynTrait(id) => {
+                if let Some(name) = self.trait_id_to_name.get(id) {
+                    if let Some((_, base)) = name.split_once('_') {
+                        return format!("dyn {}", base);
+                    }
+                    return format!("dyn {}", name);
+                }
+                format!("dyn Trait({})", id.0)
             }
             Ty::Struct(id) | Ty::Class(id) | Ty::Enum(id) | Ty::Actor(id) => {
                 // Try to find the name in named_types (reverse lookup)

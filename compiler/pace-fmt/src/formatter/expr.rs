@@ -41,7 +41,6 @@ impl Formatter {
                     self.write(">");
                 }
             }
-            Expr::Super(_) => self.write("super"),
             Expr::Binary {
                 left, op, right, ..
             } => {

@@ -368,7 +368,7 @@ impl TypeChecker {
                 self.resolved_global_names.insert(*id, name.to_string());
                 self.implemented_traits
                     .insert(*id, with.iter().map(|w| w.to_string()).collect());
-                let mut resolved_fields = Vec::new();
+                let mut resolved_fields: Vec<ResolvedField> = Vec::new();
                 for pace_hir::HirFieldDef {
                     name: f_name,
                     ty: f_ty,
@@ -421,7 +421,6 @@ impl TypeChecker {
             pace_hir::Decl::Class {
                 id,
                 name,
-                extends,
                 with,
                 fields,
                 methods,
@@ -432,36 +431,8 @@ impl TypeChecker {
                 self.implemented_traits
                     .insert(*id, with.iter().map(|w| w.to_string()).collect());
 
-                let mut resolved_fields = Vec::new();
-                let mut parent_id_opt = None;
-                if let Some(parent_sym) = extends {
-                    let mangled_parent = if let Some(curr) = &self.current_module {
-                        if let Some(scope) = self.module_scopes.get(curr) {
-                            if let Some(mangled) = scope.visible_symbols.get(parent_sym.as_str()) {
-                                let mangled = mangled.clone();
-                                self.mark_import_symbol_used(curr, parent_sym.as_str());
-                                mangled
-                            } else {
-                                parent_sym.to_string()
-                            }
-                        } else {
-                            parent_sym.to_string()
-                        }
-                    } else {
-                        parent_sym.to_string()
-                    };
-                    if let Some(&(pid, 1)) = self
-                        .named_types
-                        .get(&mangled_parent)
-                        .or_else(|| self.named_types.get(parent_sym.as_str()))
-                    {
-                        self.class_parents.insert(*id, pid);
-                        parent_id_opt = Some(pid);
-                        if let Some(p_fields) = self.class_defs.get(&pid) {
-                            resolved_fields.extend(p_fields.clone());
-                        }
-                    }
-                }
+                let mut resolved_fields: Vec<ResolvedField> = Vec::new();
+                let parent_id_opt: Option<pace_hir::HirId> = None;
 
                 for pace_hir::HirFieldDef {
                     name: f_name,
@@ -614,6 +585,9 @@ pub fn substitute_type(
         pace_ast::Type::Closure(params, ret, span) => {
             let sub_params = params.iter().map(|p| substitute_type(p, mapping)).collect();
             pace_ast::Type::Closure(sub_params, Box::new(substitute_type(ret, mapping)), *span)
+        }
+        pace_ast::Type::DynTrait(inner, span) => {
+            pace_ast::Type::DynTrait(Box::new(substitute_type(inner, mapping)), *span)
         }
     }
 }
@@ -769,7 +743,6 @@ fn substitute_types_in_expr(
         | pace_hir::Expr::BoolLiteral(_, _)
         | pace_hir::Expr::StringLiteral(_, _)
         | pace_hir::Expr::Null(_)
-        | pace_hir::Expr::Ident(_, _, None, _)
-        | pace_hir::Expr::Super(_) => {}
+        | pace_hir::Expr::Ident(_, _, None, _) => {}
     }
 }

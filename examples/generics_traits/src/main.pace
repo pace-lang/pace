@@ -6,40 +6,34 @@ trait Printable {
     }
 }
 
-class Shape with Printable {
-
-    fn name() -> string {
-        return "Shape"
+trait Shape {
+    fn name() -> string
+    fn area() -> float
+    fn label() -> string {
+        return "[shape]"
     }
-
-    fn area() -> float {
-        return 0.0
-    }
-
     fn summary() -> string {
         return "${self.label()} ${self.name()} (area=${self.area()})"
     }
 }
 
-class Circle extends Shape {
+class Circle with Shape, Printable {
     var radius: float
 
     fn init(radius: float) {
         self.radius = radius
     }
 
-    @override
     fn name() -> string {
         return "Circle"
     }
 
-    @override
     fn area() -> float {
         return math.pi() * self.radius * self.radius
     }
 }
 
-class Rectangle extends Shape {
+class Rectangle with Shape, Printable {
     var width: float
     var height: float
 
@@ -48,12 +42,10 @@ class Rectangle extends Shape {
         self.height = height
     }
 
-    @override
     fn name() -> string {
         return "Rectangle"
     }
 
-    @override
     fn area() -> float {
         return self.width * self.height
     }
@@ -76,7 +68,7 @@ class Repository<T> {
 }
 
 fn main() {
-    let repo = Repository<Shape>()
+    let repo = Repository<dyn Shape>()
     repo.add(Circle(3.0))
     repo.add(Rectangle(4.0, 5.0))
     repo.add(Circle(1.5))
@@ -84,6 +76,6 @@ fn main() {
     for shape in repo.all() {
         println(" - ${shape.summary()}")
     }
-    let large = repo.all().filter((s: Shape) -> bool => s.area() > 15.0)
+    let large = repo.all().filter((s: dyn Shape) -> bool => s.area() > 15.0)
     println("Large shapes count: ${large.len}")
 }

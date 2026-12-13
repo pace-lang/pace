@@ -265,6 +265,7 @@ impl MirInliner {
             | Rvalue::UnboxAny(l, _)
             | Rvalue::AnyIs(l, _)
             | Rvalue::AnyAsOpt(l, _)
+            | Rvalue::MakeDynTrait(l, _, _)
             | Rvalue::BoxGet(l, _) => s(l),
             Rvalue::BinaryOp(_, a, b) | Rvalue::ListGet(a, b) | Rvalue::MapGet(a, b) => {
                 s(a);
@@ -275,7 +276,9 @@ impl MirInliner {
                 s(b);
                 s(c);
             }
-            Rvalue::Call(f, args) | Rvalue::VirtualCall(_, f, args) => {
+            Rvalue::Call(f, args)
+            | Rvalue::VirtualCall(_, f, args)
+            | Rvalue::DynCall(_, _, f, args) => {
                 s(f);
                 for a in args {
                     s(a);
@@ -373,6 +376,8 @@ mod tests {
             actor_defs: Default::default(),
             class_parents: Default::default(),
             class_vtables: HashMap::new(),
+            trait_vtables: HashMap::new(),
+            trait_impls: Vec::new(),
             enum_defs: HashMap::new(),
             global_vars: vec![],
         };
@@ -466,6 +471,8 @@ mod tests {
             actor_defs: Default::default(),
             class_parents: Default::default(),
             class_vtables: HashMap::new(),
+            trait_vtables: HashMap::new(),
+            trait_impls: Vec::new(),
             enum_defs: HashMap::new(),
             global_vars: vec![],
         };
@@ -556,6 +563,8 @@ mod tests {
             actor_defs: Default::default(),
             class_parents: Default::default(),
             class_vtables: HashMap::new(),
+            trait_vtables: HashMap::new(),
+            trait_impls: Vec::new(),
             enum_defs: HashMap::new(),
             global_vars: vec![],
         };
@@ -631,6 +640,8 @@ mod tests {
             actor_defs: Default::default(),
             class_parents: Default::default(),
             class_vtables: HashMap::new(),
+            trait_vtables: HashMap::new(),
+            trait_impls: Vec::new(),
             enum_defs: HashMap::new(),
             global_vars: vec![],
         };

@@ -35,10 +35,6 @@ impl<'a> MirBuilder<'a> {
 
     pub fn build_expr(&mut self, expr: &Expr) -> Local {
         match expr {
-            Expr::Super(_) => {
-                self.current_self_local
-                    .expect("Super used outside of a method")
-            }
             Expr::Closure {
                 params,
                 return_type,
@@ -75,6 +71,7 @@ impl<'a> MirBuilder<'a> {
                         global_functions_env: self.global_functions_env,
                         global_vars_env: self.global_vars_env,
                         resolved_global_names: self.resolved_global_names,
+                        trait_methods: self.trait_methods,
                     },
                 );
                 fn_builder.fn_param_names = self.fn_param_names.clone();
@@ -1750,6 +1747,8 @@ impl<'a> MirBuilder<'a> {
     pub(super) fn coerce_if_any(&mut self, local: Local, target_ty: &Ty) -> Local {
         if *target_ty == Ty::Any
             || matches!(target_ty, Ty::Optional(inner) if **inner == Ty::Any)
+            || matches!(target_ty, Ty::DynTrait(_))
+            || matches!(target_ty, Ty::Optional(inner) if matches!(inner.as_ref(), Ty::DynTrait(_)))
         {
             self.coerce_to_ty(local, target_ty)
         } else {
@@ -1781,6 +1780,23 @@ impl<'a> MirBuilder<'a> {
             self.push_stmt(Statement::Assign(
                 Lvalue::Local(coerced),
                 Rvalue::UnboxAny(local, target_ty.clone()),
+            ));
+            return coerced;
+        }
+        let target_dyn_id = match target_ty {
+            Ty::DynTrait(id) => Some(*id),
+            Ty::Optional(inner) if let Ty::DynTrait(id) = inner.as_ref() => Some(*id),
+            _ => None,
+        };
+        if let Some(trait_id) = target_dyn_id
+            && !matches!(src_ty, Ty::DynTrait(_))
+            && !matches!(&src_ty, Ty::Optional(inner) if matches!(inner.as_ref(), Ty::DynTrait(_)))
+            && !src_is_null
+        {
+            let coerced = self.new_local(target_ty.clone());
+            self.push_stmt(Statement::Assign(
+                Lvalue::Local(coerced),
+                Rvalue::MakeDynTrait(local, src_ty, trait_id),
             ));
             return coerced;
         }

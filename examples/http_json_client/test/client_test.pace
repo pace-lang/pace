@@ -2,14 +2,13 @@ import std.http
 import std.json as json
 import std.json show JsonSerializable, JsonValue
 
-class NotePayload extends JsonSerializable {
+class NotePayload with JsonSerializable {
     var title: string
 
     fn init(title: string) {
         self.title = title
     }
 
-    @override
     fn toJson() -> Any {
         let m: Map<string, JsonValue> = {"title": json.stringVal(self.title)}
         return json.objectVal(m)

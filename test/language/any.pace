@@ -35,20 +35,21 @@ enum Status {
     Err(code: int, msg: string)
 }
 
-class Animal {
-    var name: string
-
-    fn init(name: string) {
-        self.name = name
-    }
+trait Animal {
+    fn animalName() -> string
 }
 
-class Dog extends Animal {
+class Dog with Animal {
+    var name: string
     var breed: string
 
     fn init(name: string, breed: string) {
-        super.init(name)
+        self.name = name
         self.breed = breed
+    }
+
+    fn animalName() -> string {
+        return self.name
     }
 }
 
@@ -111,8 +112,8 @@ async fn main() -> Future<Unit> {
     let dogAny: Any = Dog("Rex", "Beagle")
     assert(dogAny is Dog, "Dog Any is Dog")
     assert(dogAny is Animal, "Dog Any is Animal")
-    let animalCast = dogAny as? Animal
-    assert(animalCast != null && animalCast.name == "Rex", "Dog Any as? Animal")
+    let animalCast = dogAny as? dyn Animal
+    assert(animalCast != null && animalCast.animalName() == "Rex", "Dog Any as? dyn Animal")
     // Equality, interpolation, and Any?
     let a1: Any = 99
     let a2: Any = 99

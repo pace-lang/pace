@@ -609,26 +609,6 @@ impl TypeChecker {
                         .get(mangled_type_name)
                         .or_else(|| self.named_types.get(type_name))
                     {
-                        if kind == 1 {
-                            let mut calls_super = false;
-                            for stmt in &body.statements {
-                                if let Stmt::ExprStmt(Expr::Call { callee, .. }, _) = stmt
-                                    && let Expr::MemberAccess { object, .. } = &**callee
-                                    && matches!(&**object, Expr::Super(_))
-                                {
-                                    calls_super = true;
-                                }
-                            }
-                            if calls_super
-                                && let Some(parent_id) = self.class_parents.get(&hir_id)
-                                && let Some(parent_fields) = self.class_defs.get(parent_id)
-                            {
-                                for ResolvedField { name: fname, .. } in parent_fields {
-                                    assigned_fields.insert(fname.clone());
-                                }
-                            }
-                        }
-
                         let fields = if kind == 1 {
                             self.class_defs.get(&hir_id)
                         } else if kind == 0 {

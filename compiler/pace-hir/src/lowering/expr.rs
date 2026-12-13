@@ -36,7 +36,6 @@ impl LoweringContext {
                 let lowered_args = generic_args.map(|args| args.into_iter().collect());
                 Ok(Expr::Ident(id, ident.name, lowered_args, ident.span))
             }
-            ast::Expr::Super(span) => Ok(Expr::Super(span)),
             ast::Expr::Binary {
                 left,
                 op,

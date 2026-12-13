@@ -306,11 +306,11 @@ mod tests {
 
     #[test]
     fn test_annotation_hover_and_completions() {
-        let src = "@override\nfn speak() {}";
+        let src = "@inline\nfn speak() {}";
         assert!(hover::annotation_hover_at(src, 3).is_some());
-        assert!(hover::annotation_hover_at(src, 12).is_none());
+        assert!(hover::annotation_hover_at(src, 10).is_none());
         let comps = completion::annotation_completions();
-        assert!(comps.iter().any(|c| c.label == "override"));
+        assert!(comps.iter().any(|c| c.label == "inline"));
         assert!(comps.iter().any(|c| c.label == "deprecated"));
     }
 

@@ -153,6 +153,8 @@ mod tests {
             actor_defs: Default::default(),
             class_parents: Default::default(),
             class_vtables: HashMap::new(),
+            trait_vtables: HashMap::new(),
+            trait_impls: Vec::new(),
             enum_defs: HashMap::new(),
             global_vars: vec![],
         };

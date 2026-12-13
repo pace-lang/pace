@@ -223,11 +223,13 @@ impl TypeChecker {
                     }
                 }
                 Decl::Trait {
+                    id,
                     name,
                     is_private,
                     ..
                 } => {
                     let mangled_name = format!("{}_{}", module_name, name);
+                    self.trait_id_to_name.insert(*id, mangled_name.clone());
                     if *is_private
                         && let Some(scope) = self.module_scopes.get_mut(module_name)
                     {
@@ -654,72 +656,6 @@ impl TypeChecker {
             }
         }
 
-        // Pass 2.5: Hierarchy Resolution & Field Inheritance
-        for (module_name, decl) in &declarations {
-            self.current_module = Some(module_name.to_string());
-            if let Decl::Class {
-                id, extends, span, ..
-            } = decl
-                && let Some(parent_name) = extends
-            {
-                let mangled_parent_name = if let Some(scope) = self.module_scopes.get(module_name) {
-                    if let Some(mangled) = scope.visible_symbols.get(&parent_name.to_string()) {
-                        let mangled = mangled.clone();
-                        self.mark_import_symbol_used(module_name, parent_name.as_str());
-                        mangled
-                    } else {
-                        parent_name.to_string()
-                    }
-                } else {
-                    parent_name.to_string()
-                };
-                if let Some(&(parent_id, 1)) = self.named_types.get(&mangled_parent_name) {
-                    if parent_id == *id {
-                        self.reporter.report(
-                            pace_errors::Diagnostic::error("Class cannot inherit from itself")
-                                .with_span(*span),
-                        );
-                        return Err("Class cannot inherit from itself".to_string());
-                    }
-                    self.class_parents.insert(*id, parent_id);
-                } else {
-                    self.reporter.report(
-                        pace_errors::Diagnostic::error("Class extends a non-class or unknown type")
-                            .with_span(*span),
-                    );
-                    return Err("Class extends a non-class or unknown type".to_string());
-                }
-            }
-        }
-
-        let mut class_ids: Vec<HirId> = self.class_defs.keys().copied().collect();
-        class_ids.sort_by_key(|id| id.0);
-        let original_class_defs = self.class_defs.clone();
-        for &id in &class_ids {
-            let mut all_fields = Vec::new();
-            let mut curr = Some(id);
-            let mut hierarchy = Vec::new();
-
-            while let Some(c_id) = curr {
-                if hierarchy.contains(&c_id) {
-                    self.reporter.report(
-                        pace_errors::Diagnostic::error("Circular inheritance detected")
-                            .with_span(pace_span::Span::new(pace_span::FileId::DUMMY, 0, 0)),
-                    );
-                    return Err("Circular inheritance detected".to_string());
-                }
-                hierarchy.push(c_id);
-                curr = self.class_parents.get(&c_id).copied();
-            }
-
-            for &c_id in hierarchy.iter().rev() {
-                if let Some(fields) = original_class_defs.get(&c_id) {
-                    all_fields.extend(fields.clone());
-                }
-            }
-            self.class_defs.insert(id, all_fields);
-        }
-
         // Pass 3: Register functions
         for (module_name, decl) in &declarations {
             self.current_module = Some(module_name.to_string());
@@ -884,6 +820,8 @@ impl TypeChecker {
             }
         }
 
+        let mut class_ids: Vec<HirId> = self.class_defs.keys().copied().collect();
+        class_ids.sort_by_key(|id| id.0);
         for &id in &class_ids {
             let mut vtable: Vec<VTableEntry> = Vec::new();
             let mut hierarchy = Vec::new();
@@ -976,6 +914,7 @@ impl TypeChecker {
         for (module_name, decl) in &declarations {
             self.current_module = Some(module_name.to_string());
             if let Decl::Struct {
+                id,
                 name: decl_name,
                 generic_params,
                 with,
@@ -983,6 +922,7 @@ impl TypeChecker {
                 ..
             }
             | Decl::Class {
+                id,
                 name: decl_name,
                 generic_params,
                 with,
@@ -990,6 +930,7 @@ impl TypeChecker {
                 ..
             }
             | Decl::Actor {
+                id,
                 name: decl_name,
                 generic_params,
                 with,
@@ -1010,13 +951,16 @@ impl TypeChecker {
                         .cloned()
                         .unwrap_or_else(|| trait_name.clone());
                     if let Some(Decl::Trait {
-                        methods: t_methods, ..
+                        id: trait_id,
+                        methods: t_methods,
+                        ..
                     }) = self
                         .trait_defs
                         .get(&resolved_trait_name)
                         .or_else(|| self.trait_defs.get(&trait_name))
                         .cloned()
                     {
+                        self.type_trait_ids.entry(*id).or_default().push(trait_id);
                         for t_method in &t_methods {
                             if let Decl::Function {
                                 name: t_m_name,
@@ -1075,8 +1019,53 @@ impl TypeChecker {
                                 }
                             }
                         }
+                    } else {
+                        let msg = format!("Trait '{}' not found", trait_name);
+                        self.reporter.report(
+                            pace_errors::Diagnostic::error(msg.clone()).with_span(*span),
+                        );
+                        return Err(msg);
                     }
                 }
+            }
+        }
+
+        // Populate trait_methods for all non-generic traits before checking decl bodies.
+        for (module_name, decl) in &declarations {
+            self.current_module = Some(module_name.to_string());
+            if let Decl::Trait {
+                id: trait_id,
+                name: trait_name,
+                generic_params: None,
+                methods: t_methods,
+                ..
+            } = decl
+            {
+                let mut sigs = Vec::new();
+                for t_method in t_methods {
+                    if let Decl::Function {
+                        name: t_m_name,
+                        params: t_params,
+                        return_type: t_ret,
+                        ..
+                    } = t_method
+                    {
+                        let actual_name = t_m_name
+                            .trim_prefix(&format!("{}_", trait_name))
+                            .to_string();
+                        let mut param_tys = vec![Ty::DynTrait(*trait_id)];
+                        for (_, _, pty) in t_params.iter().skip(1) {
+                            param_tys.push(self.resolve_type_or_report(pty)?);
+                        }
+                        let ret_ty = if let Some(rty) = t_ret {
+                            self.resolve_type_or_report(rty)?
+                        } else {
+                            Ty::Void
+                        };
+                        sigs.push((actual_name, Ty::Function(param_tys, Box::new(ret_ty))));
+                    }
+                }
+                self.trait_methods.insert(*trait_id, sigs);
             }
         }
 

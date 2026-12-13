@@ -99,6 +99,17 @@ impl TreeShaker {
                         enqueue_fn(&entry.mangled_name, &mut reachable_fns, &mut fn_queue);
                     }
                 }
+                for (cty, _, impl_names) in &program.trait_impls {
+                    let cid = match cty {
+                        Ty::Struct(id) | Ty::Class(id) | Ty::Enum(id) | Ty::Actor(id) => Some(*id),
+                        _ => None,
+                    };
+                    if cid == Some(tid) {
+                        for mname in impl_names {
+                            enqueue_fn(mname, &mut reachable_fns, &mut fn_queue);
+                        }
+                    }
+                }
             }
         }
 
@@ -284,6 +295,8 @@ mod tests {
             actor_defs: Default::default(),
             class_parents: Default::default(),
             class_vtables: HashMap::new(),
+            trait_vtables: HashMap::new(),
+            trait_impls: Vec::new(),
             enum_defs: HashMap::new(),
             global_vars: vec![],
         };
@@ -349,6 +362,8 @@ mod tests {
             actor_defs: Default::default(),
             class_parents: Default::default(),
             class_vtables: HashMap::new(),
+            trait_vtables: HashMap::new(),
+            trait_impls: Vec::new(),
             enum_defs,
             global_vars: vec![
                 ("used_global".to_string(), Ty::Int),
@@ -402,6 +417,8 @@ mod tests {
             actor_defs: Default::default(),
             class_parents: Default::default(),
             class_vtables: HashMap::new(),
+            trait_vtables: HashMap::new(),
+            trait_impls: Vec::new(),
             enum_defs: HashMap::new(),
             global_vars: vec![],
         };

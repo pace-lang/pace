@@ -148,6 +148,7 @@ fn format_ast_type(ty: &Type) -> String {
             let p_strs: Vec<String> = params.iter().map(format_ast_type).collect();
             format!("({}) -> {}", p_strs.join(", "), format_ast_type(ret))
         }
+        Type::DynTrait(inner, _) => format!("dyn {}", format_ast_type(inner)),
     }
 }
 
@@ -368,7 +369,6 @@ pub fn generate_docs(
                 Decl::Class {
                     name,
                     generic_params,
-                    extends,
                     with,
                     fields,
                     static_fields,
@@ -377,9 +377,6 @@ pub fn generate_docs(
                     ..
                 } if !*is_private => {
                     let mut sig = format!("class {}{}", name.name, format_generics(generic_params));
-                    if let Some(sup) = extends {
-                        sig.push_str(&format!(" extends {}", sup.name));
-                    }
                     if !with.is_empty() {
                         let traits: Vec<String> = with.iter().map(|t| t.name.to_string()).collect();
                         sig.push_str(&format!(" with {}", traits.join(", ")));

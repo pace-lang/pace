@@ -73,6 +73,8 @@ pub enum Rvalue {
     UnboxAny(Local, pace_ty::Ty),
     AnyIs(Local, pace_ty::Ty),
     AnyAsOpt(Local, pace_ty::Ty),
+    MakeDynTrait(Local, pace_ty::Ty, pace_hir::HirId),
+    DynCall(pace_hir::HirId, usize, Local, Vec<Local>),
     OptionIsSome(Local),
     BoxNew(Local),
     BoxGet(Local, pace_ty::Ty),
@@ -141,6 +143,8 @@ pub struct MirProgram {
     pub class_parents: std::collections::HashMap<pace_hir::HirId, pace_hir::HirId>,
     pub actor_defs: std::collections::HashSet<pace_hir::HirId>,
     pub class_vtables: std::collections::HashMap<pace_hir::HirId, Vec<pace_ty::VTableEntry>>,
+    pub trait_vtables: std::collections::HashMap<pace_hir::HirId, Vec<pace_ty::Ty>>,
+    pub trait_impls: Vec<(pace_ty::Ty, pace_hir::HirId, Vec<String>)>,
     #[allow(clippy::type_complexity)]
     pub enum_defs: std::collections::HashMap<
         pace_hir::HirId,

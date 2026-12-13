@@ -143,7 +143,6 @@ pub enum Decl {
     Class {
         name: Ident,
         generic_params: Option<Vec<GenericParam>>,
-        extends: Option<Ident>,
         with: Vec<Ident>,
         fields: Vec<FieldDef>,
         static_fields: Vec<StaticFieldDef>,
@@ -204,6 +203,7 @@ pub enum Type {
     Generic(Box<Type>, Vec<Type>, Span),
     Optional(Box<Type>, Span),
     Closure(Vec<Type>, Box<Type>, Span),
+    DynTrait(Box<Type>, Span),
 }
 
 impl Type {
@@ -213,6 +213,7 @@ impl Type {
             Type::Generic(_, _, span) => *span,
             Type::Optional(_, span) => *span,
             Type::Closure(_, _, span) => *span,
+            Type::DynTrait(_, span) => *span,
         }
     }
 }
@@ -257,7 +258,6 @@ pub enum Expr {
     InterpolatedString(Vec<Expr>, Span),
     Null(Span),
     Ident(Ident, Option<Vec<Type>>),
-    Super(Span),
     Binary {
         left: Box<Expr>,
         op: BinaryOp,
@@ -469,7 +469,6 @@ impl Expr {
                 }
                 ident.span
             }
-            Expr::Super(span) => *span,
             Expr::Binary { span, .. } => *span,
             Expr::MemberAccess { span, .. } => *span,
             Expr::OptionalMemberAccess { span, .. } => *span,

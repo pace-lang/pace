@@ -78,13 +78,13 @@ return a + x }";
 
     #[test]
     fn test_format_annotation_indentation() {
-        let source = "class Child extends Base {
-@override
+        let source = "class Child with Greetable {
+@inline
 fn greet() -> string {
 return \"hi\"
 }
 }";
-        let expected = "class Child extends Base {\n\n    @override\n    fn greet() -> string {\n        return \"hi\"\n    }\n}\n";
+        let expected = "class Child with Greetable {\n\n    @inline\n    fn greet() -> string {\n        return \"hi\"\n    }\n}\n";
         assert_eq!(format_source(source), expected);
     }
 

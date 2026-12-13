@@ -97,6 +97,7 @@ pub(super) fn resolve_ast_type(
             let r_ty = resolve_ast_type(named_types, ret)?;
             Some(Ty::Closure(p_tys?, Box::new(r_ty)))
         }
+        pace_ast::Type::DynTrait(_, _) => None,
     }
 }
 
@@ -145,6 +146,7 @@ pub struct MirBuilder<'a> {
     pub narrowed_ident_types: HashMap<pace_span::Span, Ty>,
     pub resolved_type_casts: HashMap<pace_span::Span, Ty>,
     pub resolved_member_methods: HashMap<pace_span::Span, String>,
+    pub trait_methods: &'a HashMap<HirId, Vec<(String, Ty)>>,
     pub extern_fn_names: std::collections::HashSet<String>,
 }
 
@@ -162,6 +164,7 @@ pub struct MirTypeEnv<'a> {
     pub global_functions_env: &'a HashMap<String, Ty>,
     pub global_vars_env: &'a HashMap<String, Ty>,
     pub resolved_global_names: &'a HashMap<pace_hir::HirId, String>,
+    pub trait_methods: &'a HashMap<HirId, Vec<(String, Ty)>>,
 }
 
 impl<'a> MirTypeEnv<'a> {
@@ -180,6 +183,7 @@ impl<'a> MirTypeEnv<'a> {
             global_functions_env: &tc.global_functions,
             global_vars_env: &tc.global_vars,
             resolved_global_names: &tc.resolved_global_names,
+            trait_methods: &tc.trait_methods,
         }
     }
 }
@@ -227,6 +231,7 @@ impl<'a> MirBuilder<'a> {
             narrowed_ident_types: HashMap::new(),
             resolved_type_casts: HashMap::new(),
             resolved_member_methods: HashMap::new(),
+            trait_methods: env.trait_methods,
             extern_fn_names: std::collections::HashSet::new(),
         }
     }
@@ -235,6 +240,7 @@ impl<'a> MirBuilder<'a> {
         match ty {
             Ty::Class(_)
             | Ty::Actor(_)
+            | Ty::DynTrait(_)
             | Ty::String
             | Ty::List(_)
             | Ty::Map(_, _)

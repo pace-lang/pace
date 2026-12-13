@@ -1,7 +1,7 @@
 import std.json as json
 import std.json show JsonSerializable, JsonValue
 
-class PointDto extends JsonSerializable {
+class PointDto with JsonSerializable {
     var x: int
     var y: int
 
@@ -10,7 +10,6 @@ class PointDto extends JsonSerializable {
         self.y = y
     }
 
-    @override
     fn toJson() -> Any {
         let m: Map<string, JsonValue> = {"x": JsonValue.intVal(self.x), "y": JsonValue.intVal(self.y)}
         return JsonValue.objectVal(m)
