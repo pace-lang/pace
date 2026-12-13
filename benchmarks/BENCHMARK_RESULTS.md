@@ -36,12 +36,12 @@
 ### 4. Object Churn Cache (`200K Ops / 2048 Cap`, ARC vs Tracing GC)
 | Language | Median Time | p99 Time | Peak Memory | CPU Usage | Binary Size | Compile Time |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| Go | 30.674 ms | 31.919 ms | 18.68 MB | 109% | 2320.2 KB | 131.671 ms |
-| Rust | 32.848 ms | 34.837 ms | 18.68 MB | 99% | 4416.5 KB | 237.549 ms |
-| Dart AOT | 42.664 ms | 43.639 ms | 18.68 MB | 100% | 6410.1 KB | 1592.622 ms |
-| **Pace (ARC)** | **64.396 ms** | **65.501 ms** | **18.68 MB** | **100%** | **190.7 KB** | **173.287 ms** |
-| Java | 101.902 ms | 105.382 ms | 59.43 MB | 235% | N/A | 510.043 ms |
-| Python 3.15 | 105.569 ms | 106.165 ms | 18.68 MB | 100% | N/A | N/A |
+| Go | 29.288 ms | 33.373 ms | 18.08 MB | 108% | 2320.2 KB | 156.567 ms |
+| Rust | 30.965 ms | 31.706 ms | 18.08 MB | 99% | 4416.5 KB | 230.971 ms |
+| Dart AOT | 41.277 ms | 43.078 ms | 18.08 MB | 100% | 6410.1 KB | 1638.414 ms |
+| **Pace (ARC)** | **59.957 ms** | **60.535 ms** | **18.08 MB** | **100%** | **190.7 KB** | **224.372 ms** |
+| Java | 90.622 ms | 91.989 ms | 60.23 MB | 243% | N/A | 471.934 ms |
+| Python 3.15 | 101.675 ms | 102.524 ms | 18.08 MB | 100% | N/A | N/A |
 
 ### 5. SQLite C FFI (`10K Inserts + Indexed Query`)
 | Language | Median Time | p99 Time | Peak Memory | CPU Usage | Binary Size | Compile Time |
@@ -58,7 +58,7 @@
 ## Baseline Microbenchmarks (Reference Only)
 
 - **Startup Time:** Zig `0.414 ms`, **Pace `0.893 ms`**, Rust `0.920 ms`, Go `1.438 ms`, Dart `2.793 ms`, Python `13.950 ms`, Java `19.477 ms`.
-- **Maps (`N=10K`, unseeded splitmix64 in Pace vs SipHash in Rust):** Rust `1.922 ms`, Go `2.490 ms`, **Pace `3.683 ms`**, Dart `4.828 ms`, Python `22.019 ms`, Java `36.073 ms`.
+- **Maps (`N=10K`, inlined seed + splitmix64 in Pace vs SipHash in Rust):** Rust `1.490 ms`, **Pace `2.437 ms`**, Go `2.515 ms`, Dart `3.729 ms`, Python `16.909 ms`, Java `26.290 ms`.
 - **String Concat (`N=10K`):** Rust `0.888 ms`, **Pace `1.410 ms`**, Go `1.646 ms`, Dart `2.844 ms`, Python `14.483 ms`, Java `22.253 ms`.
 - **Classes (`N=1M`, with `black_box` in Rust to prevent constant-folding):** **Pace `0.922 ms`**, Rust `1.660 ms`, Go `2.294 ms`, Dart `3.294 ms`, Java `29.619 ms`, Python `176.022 ms`.
 - **Fibonacci (`N=35`):** **Pace `15.766 ms`**, Rust `26.957 ms`, Go `52.572 ms`, Java `56.443 ms`, Dart `70.747 ms`, Python `1076.343 ms`.

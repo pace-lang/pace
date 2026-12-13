@@ -11,10 +11,17 @@
 #define MAP_STATE_OCCUPIED 1
 #define MAP_STATE_TOMBSTONE 2
 
+extern uint64_t pace_hash_seed_cached;
 uint64_t pace_hash_seed(void);
 
+static inline uint64_t pace_fast_hash_seed(void) {
+    uint64_t s = pace_hash_seed_cached;
+    if (__builtin_expect(s != 0, 1)) return s;
+    return pace_hash_seed();
+}
+
 static inline uint64_t hash_int(int64_t x) {
-    uint64_t z = (uint64_t)x ^ pace_hash_seed();
+    uint64_t z = (uint64_t)x ^ pace_fast_hash_seed();
     z = (z ^ (z >> 30)) * UINT64_C(0xbf58476d1ce4e5b9);
     z = (z ^ (z >> 27)) * UINT64_C(0x94d049bb133111eb);
     return z ^ (z >> 31);
@@ -36,11 +43,30 @@ static inline uint64_t hash_float(double x) {
 
 static inline uint64_t hash_str(struct PaceString* str) {
     if (!str || !str->data) return 0;
-    uint64_t h = UINT64_C(14695981039346656037) ^ pace_hash_seed();
+    size_t len = str->length;
+    uint64_t h = pace_fast_hash_seed() ^ ((uint64_t)len * UINT64_C(0x9e3779b97f4a7c15));
     const uint8_t* p = (const uint8_t*)str->data;
-    for (size_t i = 0; i < str->length; i++) {
-        h ^= (uint64_t)p[i];
+    while (len >= 8) {
+        uint64_t v;
+        memcpy(&v, p, 8);
+        h ^= v;
+        h *= UINT64_C(0xbf58476d1ce4e5b9);
+        h = (h ^ (h >> 30));
+        p += 8;
+        len -= 8;
+    }
+    if (len >= 4) {
+        uint32_t v;
+        memcpy(&v, p, 4);
+        h ^= (uint64_t)v;
+        h *= UINT64_C(0x94d049bb133111eb);
+        p += 4;
+        len -= 4;
+    }
+    while (len > 0) {
+        h ^= (uint64_t)(*p++);
         h *= UINT64_C(1099511628211);
+        len--;
     }
     h = (h ^ (h >> 30)) * UINT64_C(0xbf58476d1ce4e5b9);
     h = (h ^ (h >> 27)) * UINT64_C(0x94d049bb133111eb);

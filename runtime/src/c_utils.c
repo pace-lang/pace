@@ -51,15 +51,16 @@ static uint64_t pace_mix_seed(uint64_t x) {
     return x ? x : UINT64_C(0x9e3779b97f4a7c15);
 }
 
+uint64_t pace_hash_seed_cached = 0;
+
 uint64_t pace_hash_seed(void) {
-    static volatile int64_t cached_seed = 0;
 #ifdef _MSC_VER
-    int64_t cur = InterlockedCompareExchange64(&cached_seed, 0, 0);
+    int64_t cur = InterlockedCompareExchange64((volatile int64_t*)&pace_hash_seed_cached, 0, 0);
 #else
-    uint64_t cur = (uint64_t)__atomic_load_n(&cached_seed, __ATOMIC_RELAXED);
+    uint64_t cur = __atomic_load_n(&pace_hash_seed_cached, __ATOMIC_RELAXED);
 #endif
     if (cur != 0) {
-        return (uint64_t)cur;
+        return cur;
     }
 
     uint64_t seed = 0;
@@ -82,13 +83,13 @@ uint64_t pace_hash_seed(void) {
     seed = pace_mix_seed(seed);
 
 #ifdef _MSC_VER
-    int64_t prev = InterlockedCompareExchange64(&cached_seed, (int64_t)seed, 0);
+    int64_t prev = InterlockedCompareExchange64((volatile int64_t*)&pace_hash_seed_cached, (int64_t)seed, 0);
     return prev != 0 ? (uint64_t)prev : seed;
 #else
-    int64_t expected = 0;
-    if (__atomic_compare_exchange_n(&cached_seed, &expected, (int64_t)seed, 0, __ATOMIC_RELAXED, __ATOMIC_RELAXED)) {
+    uint64_t expected = 0;
+    if (__atomic_compare_exchange_n(&pace_hash_seed_cached, &expected, seed, 0, __ATOMIC_RELAXED, __ATOMIC_RELAXED)) {
         return seed;
     }
-    return (uint64_t)expected;
+    return expected;
 #endif
 }
