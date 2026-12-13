@@ -1,9 +1,9 @@
 import std.env as env
-import std.http show Http, HttpRequest, HttpServer, HttpServerResponse
-import std.io show Directory, File, FileHandle, Path
+import std.http show fetch, HttpServer, Request, Response
+import std.io show Directory, File, FileHandle
 import std.json as json
-import std.json show JsonSerializable
-import std.os show OS
+import std.os as os
+import std.path as path
 
 class UserDto with JsonSerializable {
     var name: string
@@ -24,65 +24,65 @@ async fn serveTestServer(srv: HttpServer) -> Future<Unit> {
 }
 
 async fn runHttpHardeningTest() -> Future<Unit> {
-    let staticRoot = Path.join(OS.tempDir(), "pace_http_static_test")
+    let staticRoot = path.join([os.tempDir(), "pace_http_static_test"])
     let _ = Directory.makeAll(staticRoot)
-    let _ = File.writeText(Path.join(staticRoot, "hello.txt"), "static-ok")
-    let srv = HttpServer.bind("127.0.0.1", 0) catch e {
+    let _ = File.writeText(path.join([staticRoot, "hello.txt"]), "static-ok")
+    let srv = HttpServer.listen("127.0.0.1", 0) catch e {
         assert(false, e)
         return
     }
     srv.staticDir("/assets", staticRoot)
-    srv.put("/item", (req: HttpRequest) -> HttpServerResponse => {
-        return HttpServerResponse.text(200, "put:${req.body}")
+    srv.put("/item", (req: Request) -> Response => {
+        return Response.text("put:${req.body}")
     })
-    srv.patch("/item", (req: HttpRequest) -> HttpServerResponse => {
-        return HttpServerResponse.text(200, "patch:${req.body}")
+    srv.patch("/item", (req: Request) -> Response => {
+        return Response.text("patch:${req.body}")
     })
-    srv.options("/item", (_req: HttpRequest) -> HttpServerResponse => {
-        return HttpServerResponse.text(204, "")
+    srv.options("/item", (_req: Request) -> Response => {
+        return Response.noContent()
     })
     let port = srv.localPort() catch _ {
         0
     }
     let srvFut = serveTestServer(srv)
-    let rStatic = Http.get("http://127.0.0.1:${port}/assets/hello.txt") catch e {
+    let rStatic = fetch("http://127.0.0.1:${port}/assets/hello.txt") catch e {
         assert(false, e)
         return
     }
     assertEq(rStatic.status, 200)
     assert(rStatic.body == "static-ok")
-    let rPut = Http.put("http://127.0.0.1:${port}/item", "p1") catch e {
+    let rPut = fetch("http://127.0.0.1:${port}/item", method: "PUT", body: "p1") catch e {
         assert(false, e)
         return
     }
     assert(rPut.body == "put:p1")
-    let rPatch = Http.patch("http://127.0.0.1:${port}/item", "p2") catch e {
+    let rPatch = fetch("http://127.0.0.1:${port}/item", method: "PATCH", body: "p2") catch e {
         assert(false, e)
         return
     }
     assert(rPatch.body == "patch:p2")
-    let rOpt = Http.options("http://127.0.0.1:${port}/item") catch e {
+    let rOpt = fetch("http://127.0.0.1:${port}/item", method: "OPTIONS") catch e {
         assert(false, e)
         return
     }
     assertEq(rOpt.status, 204)
     await srvFut
     srv.close()
-    let _ = File.remove(Path.join(staticRoot, "hello.txt"))
+    let _ = File.remove(path.join([staticRoot, "hello.txt"]))
     let _ = Directory.remove(staticRoot)
 }
 
 async fn main() -> Future<Unit> {
     test("FileHandle streaming read/write", () => {
-        let path = Path.join(OS.tempDir(), "pace_fh_test.txt")
-        let wf = FileHandle.open(path, "w") catch e {
+        let filePath = path.join([os.tempDir(), "pace_fh_test.txt"])
+        let wf = FileHandle.open(filePath, "w") catch e {
             assert(false, e)
             return
         }
         let _ = wf.writeText("alpha\nbeta\n")
         let _ = wf.flush()
         wf.close()
-        let rf = FileHandle.open(path, "r") catch e {
+        let rf = FileHandle.open(filePath, "r") catch e {
             assert(false, e)
             return
         }
@@ -99,12 +99,12 @@ async fn main() -> Future<Unit> {
         assert(l1 == "alpha")
         assert(l2 == "beta")
         assert(l3 == null)
-        let _ = File.remove(path)
+        let _ = File.remove(filePath)
     })
     test("std.env.require and loadDotEnv", () => {
-        let path = Path.join(OS.tempDir(), "pace_dotenv_test.env")
-        let _ = File.writeText(path, "# comment\nPACE_TEST_KEY=hello_world\nexport PACE_QUOTED=\"val with spaces\"\n")
-        let loaded = env.loadDotEnv(path) catch _ {
+        let envPath = path.join([os.tempDir(), "pace_dotenv_test.env"])
+        let _ = File.writeText(envPath, "# comment\nPACE_TEST_KEY=hello_world\nexport PACE_QUOTED=\"val with spaces\"\n")
+        let loaded = env.loadDotEnv(envPath) catch _ {
             -1
         }
         assertEq(loaded, 2)
@@ -115,7 +115,7 @@ async fn main() -> Future<Unit> {
             ""
         }) == "val with spaces")
         assert(env.require("PACE_DEFINITELY_MISSING_XYZ").isError())
-        let _ = File.remove(path)
+        let _ = File.remove(envPath)
     })
     test("json.encode JsonSerializable .toJson() hook", () => {
         let u = UserDto("Ada", 36)

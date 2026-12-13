@@ -6,8 +6,8 @@ async fn runWsServer(server: HttpServer) -> Future<Unit> {
 }
 
 async fn checkWsEcho() -> Future<Result<Unit, string>> {
-    let server = HttpServer.bind(host: "127.0.0.1", port: 0)?
-    let _ = server.ws("/chat/:room", (req: HttpRequest, ws: WebSocket) -> Unit => {
+    let server = HttpServer.listen("127.0.0.1", 0)?
+    let _ = server.ws("/chat/:room", (req: Request, ws: WebSocket) -> Unit => {
         let room = req.param("room") ?? ""
         while true {
             let msg = ws.recv(5000) catch _ {

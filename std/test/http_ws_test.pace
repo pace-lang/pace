@@ -1,24 +1,83 @@
-import std.http show Cookie, HttpRouter, HttpServerResponse
+import std.http show Cookie, HttpClientConfig, HttpHeaders, HttpRouter, HttpServerConfig, Request, Response, StaticDirConfig
 import std.ws show wsAcceptKey
 
 fn main() {
-    test("std.http response and cookie builders", () => {
-        let resp = HttpServerResponse.text(200, "hello").withHeader("X-Test", "1").withCookie(Cookie(name: "sid", value: "abc"))
+    test("std.http Response and Cookie builders", () => {
+        let resp = Response.text("hello").withHeader("X-Test", "1").withHeader("x-test", "2").withCookie(Cookie(name: "sid", value: "abc"))
         assertEq(resp.status, 200)
         assertEq(resp.body, "hello")
-        let jResp = HttpServerResponse.json(200, "{\"ok\":true}")
+        assertEq(resp.headers.get("x-test") ?? "", "2")
+        assertEq(resp.headers.getAll("x-test").len, 1)
+
+        let multi = Response.ok("ok").addHeader("X-Tag", "a").addHeader("X-Tag", "b")
+        assertEq(multi.headers.getAll("x-tag").len, 2)
+
+        let jResp = Response.json({"ok": true})
         assertEq(jResp.status, 200)
+        assertTrue((jResp.headers.get("content-type") ?? "").contains("application/json"))
+
+        let created = Response.created("done")
+        assertEq(created.status, 201)
+        let nc = Response.noContent()
+        assertEq(nc.status, 204)
+        let redir = Response.redirect("/login", 301)
+        assertEq(redir.status, 301)
+        assertEq(redir.headers.get("location") ?? "", "/login")
+        let html = Response.html("<h1>hi</h1>")
+        assertEq(html.status, 200)
+        assertTrue((html.headers.get("content-type") ?? "").contains("text/html"))
     })
-    test("std.http router registration", () => {
+
+    test("std.http config classes", () => {
+        let clientCfg = HttpClientConfig(baseUrl: "https://api.example.com", timeoutMs: 3000)
+            .withHeader("X-Api-Key", "secret")
+            .withMaxBodyBytes(1024)
+        assertEq(clientCfg.baseUrl, "https://api.example.com")
+        assertEq(clientCfg.timeoutMs, 3000)
+        assertEq(clientCfg.maxBodyBytes, 1024)
+        assertEq(clientCfg.defaultHeaders.get("X-Api-Key") ?? "", "secret")
+
+        let serverCfg = HttpServerConfig(host: "0.0.0.0", port: 9090)
+            .withReadTimeout(8000)
+            .withShutdownTimeout(2500)
+            .withKeepAlive(false)
+        assertEq(serverCfg.host, "0.0.0.0")
+        assertEq(serverCfg.port, 9090)
+        assertEq(serverCfg.readTimeoutMs, 8000)
+        assertEq(serverCfg.shutdownTimeoutMs, 2500)
+        assertFalse(serverCfg.keepAlive)
+
+        let staticCfg = StaticDirConfig().withIndexFile("app.html").withCacheControl("max-age=60").withSpaFallback(true)
+        assertEq(staticCfg.indexFile, "app.html")
+        assertEq(staticCfg.cacheControl, "max-age=60")
+        assertTrue(staticCfg.spaFallback)
+    })
+
+    test("std.http HttpRouter registration and HEAD fallback", () => {
         let router = HttpRouter()
-        router.get("/ping", (req) => HttpServerResponse.text(200, "pong"))
-        router.post("/echo", (req) => HttpServerResponse.text(200, req.body))
-        router.put("/item", (req) => HttpServerResponse.text(200, "put"))
-        router.patch("/item", (req) => HttpServerResponse.text(200, "patch"))
-        router.delete("/item", (req) => HttpServerResponse.text(200, "del"))
-        router.options("/item", (req) => HttpServerResponse.text(200, "opt"))
-        assert(true, "router methods registered")
+        router.get("/ping", (_req) => Response.text("pong"))
+        router.post("/echo", (req) => Response.text(req.body))
+        router.put("/item", (_req) => Response.text("put"))
+        router.patch("/item", (_req) => Response.text("patch"))
+        router.delete("/item", (_req) => Response.text("del"))
+        router.options("/item", (_req) => Response.text("opt"))
+
+        let getReq = Request("GET", "/ping", "/ping", {}, {}, HttpHeaders(), "")
+        let getResp = router.handle(getReq)
+        assertEq(getResp.status, 200)
+        assertEq(getResp.body, "pong")
+
+        let postReq = Request("POST", "/echo", "/echo", {}, {}, HttpHeaders(), "hi")
+        let postResp = router.handle(postReq)
+        assertEq(postResp.status, 200)
+        assertEq(postResp.body, "hi")
+
+        let headReq = Request("HEAD", "/ping", "/ping", {}, {}, HttpHeaders(), "")
+        let headResp = router.handle(headReq)
+        assertEq(headResp.status, 200)
+        assertEq(headResp.body, "pong")
     })
+
     test("std.ws RFC 6455 Sec-WebSocket-Accept", () => {
         let accept = wsAcceptKey("dGhlIHNhbXBsZSBub25jZQ==")
         assertEq(accept, "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=")

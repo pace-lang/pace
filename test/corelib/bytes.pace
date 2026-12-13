@@ -1,6 +1,7 @@
 import std.io
 import std.net
-import std.os
+import std.os as os
+import std.path as path
 
 fn testConstructorsAndOps() {
     var b = Bytes()
@@ -54,7 +55,7 @@ fn testConversionsAndSlices() {
 }
 
 fn testFileHandleBytes() {
-    let p = Path.join(OS.tempDir(), "pace_bytes_fh_test.bin")
+    let p = path.join([os.tempDir(), "pace_bytes_fh_test.bin"])
     let wf = FileHandle.open(p, "wb") catch err {
         assert(false, err)
         return
@@ -95,7 +96,7 @@ fn testTcpBytes() {
         listener.close()
         return
     }
-    let server = listener.acceptTimeout(3000) catch err {
+    let server = listener.accept(3000) catch err {
         assert(false, err)
         client.close()
         listener.close()

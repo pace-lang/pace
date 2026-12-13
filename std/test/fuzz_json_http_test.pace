@@ -1,4 +1,4 @@
-import std.http show Cookie, HttpRequest, HttpServerResponse
+import std.http show Cookie, HttpHeaders, Request, Response
 import std.json as json
 import std.json show JsonValue
 import std.url as url
@@ -237,7 +237,7 @@ fn main() {
             } else {
                 fuzz
             }}
-            let req = HttpRequest("POST", "/fuzz", "/fuzz?${fuzz}", url.parseQuery(fuzz), {}, hdrs, fuzz)
+            let req = Request("POST", "/fuzz", "/fuzz?${fuzz}", url.parseQuery(fuzz), {}, HttpHeaders(hdrs), fuzz)
             let _ = req.form()
             let _ = req.cookies()
             let mp = req.multipart()
@@ -247,15 +247,15 @@ fn main() {
             i = i + 1
         }
         // Valid multipart boundary + malformed body fuzzing
-        let validMpReq = HttpRequest("POST", "/upload", "/upload", {}, {}, {"content-type": "multipart/form-data; boundary=abc123"}, "--abc123\r\nContent-Disposition: form-data; name=\"field\"\r\n\r\nhello\r\n--abc123--\r\n")
+        let validMpReq = Request("POST", "/upload", "/upload", {}, {}, HttpHeaders({"content-type": "multipart/form-data; boundary=abc123"}), "--abc123\r\nContent-Disposition: form-data; name=\"field\"\r\n\r\nhello\r\n--abc123--\r\n")
         let parts = validMpReq.multipart()
         assertOk(parts)
         assertEq(parts!.len, 1)
         assertEq(parts![0].name, "field")
         assertEq(parts![0].body, "hello")
-        let noBoundaryReq = HttpRequest("POST", "/upload", "/upload", {}, {}, {}, "body")
+        let noBoundaryReq = Request("POST", "/upload", "/upload", {}, {}, HttpHeaders(), "body")
         assertErr(noBoundaryReq.multipart())
-        let resp = HttpServerResponse.text(200, "ok").withCookie(Cookie(name: "c", value: "v"))
+        let resp = Response.text("ok").withCookie(Cookie(name: "c", value: "v"))
         assertEq(resp.status, 200)
     })
     finishTests()

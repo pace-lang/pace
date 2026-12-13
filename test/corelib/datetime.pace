@@ -74,7 +74,7 @@ fn main() {
             assertErr<DateTime, string>(DateTime.parseIso("2025-01-01T10:00:00+99:00"))
         })
         test("Stopwatch monotonic timer", () => {
-            let sw = Stopwatch.startNew()
+            let sw = time.Stopwatch.startNew()
             time.sleep(5)
             sw.stop()
             let t1 = sw.elapsedMs()

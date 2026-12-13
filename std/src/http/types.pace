@@ -6,43 +6,192 @@ import std.net
 import std.path as path
 import std.tls
 
+/// Case-insensitive HTTP header collection supporting both single-value replacement and multi-value headers.
+///
+/// ```pace
+/// let headers = HttpHeaders()
+/// headers.set("Content-Type", "application/json")
+/// headers.add("Set-Cookie", "a=1")
+/// headers.add("Set-Cookie", "b=2")
+/// ```
+class HttpHeaders {
+    var _lowerNames: List<string>
+    var _displayNames: List<string>
+    var _values: List<string>
+
+    /// Creates an empty `HttpHeaders` collection, optionally initialized from a `Map<string, string>`.
+    fn init(initial: Map<string, string> = {}) {
+        self._lowerNames = []
+        self._displayNames = []
+        self._values = []
+        for k in initial.keys() {
+            self.set(k, initial.get(k) ?? "")
+        }
+    }
+
+    /// Sets `name` to a single `value`, replacing any existing values (case-insensitive).
+    fn set(name: string, value: string) -> Unit {
+        self.remove(name)
+        self._lowerNames.push(name.toLower())
+        self._displayNames.push(name)
+        self._values.push(value)
+    }
+
+    /// Appends `value` under `name` without removing existing values (case-insensitive).
+    fn add(name: string, value: string) -> Unit {
+        self._lowerNames.push(name.toLower())
+        self._displayNames.push(name)
+        self._values.push(value)
+    }
+
+    /// Returns the first value for `name` (case-insensitive), or `null` if absent.
+    fn get(name: string) -> string? {
+        let lk = name.toLower()
+        var i = 0
+        while i < self._lowerNames.len {
+            if self._lowerNames[i] == lk {
+                return self._values[i]
+            }
+            i = i + 1
+        }
+        return null
+    }
+
+    /// Returns all values recorded for `name` (case-insensitive).
+    fn getAll(name: string) -> List<string> {
+        let lk = name.toLower()
+        var out: List<string> = []
+        var i = 0
+        while i < self._lowerNames.len {
+            if self._lowerNames[i] == lk {
+                out.push(self._values[i])
+            }
+            i = i + 1
+        }
+        return out
+    }
+
+    /// Returns `true` if `name` is present (case-insensitive).
+    fn has(name: string) -> bool {
+        let lk = name.toLower()
+        var i = 0
+        while i < self._lowerNames.len {
+            if self._lowerNames[i] == lk {
+                return true
+            }
+            i = i + 1
+        }
+        return false
+    }
+
+    /// Removes all values for `name` (case-insensitive).
+    fn remove(name: string) -> Unit {
+        let lk = name.toLower()
+        var newLower: List<string> = []
+        var newDisp: List<string> = []
+        var newVals: List<string> = []
+        var i = 0
+        while i < self._lowerNames.len {
+            if self._lowerNames[i] != lk {
+                newLower.push(self._lowerNames[i])
+                newDisp.push(self._displayNames[i])
+                newVals.push(self._values[i])
+            }
+            i = i + 1
+        }
+        self._lowerNames = newLower
+        self._displayNames = newDisp
+        self._values = newVals
+    }
+
+    /// Returns all unique lowercased header names in insertion order.
+    fn keys() -> List<string> {
+        var out: List<string> = []
+        var i = 0
+        while i < self._lowerNames.len {
+            let lk = self._lowerNames[i]
+            if !out.contains(lk) {
+                out.push(lk)
+            }
+            i = i + 1
+        }
+        return out
+    }
+
+    /// Returns the display casing for a lowercased header key.
+    fn displayName(lowerKey: string) -> string {
+        var i = 0
+        while i < self._lowerNames.len {
+            if self._lowerNames[i] == lowerKey {
+                return self._displayNames[i]
+            }
+            i = i + 1
+        }
+        return lowerKey
+    }
+
+    /// Returns a flattened `Map<string, string>` mapping each lowercased header name to its first value.
+    fn toMap() -> Map<string, string> {
+        var out: Map<string, string> = {}
+        var i = 0
+        while i < self._lowerNames.len {
+            let lk = self._lowerNames[i]
+            if !out.containsKey(lk) {
+                out[lk] = self._values[i]
+            }
+            i = i + 1
+        }
+        return out
+    }
+}
+
+/// HTTP client response returned by `fetch` and `HttpClient` methods.
 class HttpResponse {
     var status: int
     var statusText: string
-    var headers: Map<string, string>
+    var headers: HttpHeaders
     var body: string
 
-    fn init(status: int, statusText: string, headers: Map<string, string>, body: string) {
+    /// Creates an `HttpResponse` with the given status code, reason phrase, headers, and body.
+    fn init(status: int, statusText: string, headers: HttpHeaders, body: string) {
         self.status = status
         self.statusText = statusText
         self.headers = headers
         self.body = body
     }
 
+    /// Returns `true` if `status` is in the 2xx success range (`200..299`).
     fn isOk() -> bool {
         return self.status >= 200 && self.status < 300
     }
 
+    /// Returns the first value of header `name` (case-insensitive), or `null` if absent.
     fn header(name: string) -> string? {
-        return self.headers.get(name.toLower())
+        return self.headers.get(name)
     }
 
+    /// Returns all values of header `name` (case-insensitive), useful for repeated headers like `Set-Cookie`.
+    fn headerValues(name: string) -> List<string> {
+        return self.headers.getAll(name)
+    }
+
+    /// Parses the response body as JSON.
     fn json() -> Result<JsonValue, string> {
         return json.parse(self.body)
     }
 }
 
-fn _parseHeaders(lines: List<string>, startIdx: int) -> Map<string, string> {
-    var headers: Map<string, string> = {}
+fn _parseHeaders(lines: List<string>, startIdx: int) -> HttpHeaders {
+    let headers = HttpHeaders()
     var i = startIdx
     while i < lines.len {
         let line = lines[i].trim()
         if !line.isEmpty {
             let colon = line.indexOf(":")
             if colon > 0 {
-                let k = line.slice(0, colon).trim().toLower()
-                let v = line.slice(colon + 1, line.byteLen).trim()
-                headers[k] = v
+                let k = line.sliceBytes(0, colon).trim()
+                let v = line.sliceBytes(colon + 1, line.byteLen).trim()
+                headers.add(k, v)
             }
         }
         i = i + 1
@@ -50,16 +199,19 @@ fn _parseHeaders(lines: List<string>, startIdx: int) -> Map<string, string> {
     return headers
 }
 
-class HttpRequest {
+/// Incoming HTTP/1.1 server request passed to route handlers and middleware.
+class Request {
     var method: string
     var path: string
     var rawTarget: string
     var query: Map<string, string>
     var params: Map<string, string>
-    var headers: Map<string, string>
+    var headers: HttpHeaders
     var body: string
+    var remoteAddr: string
 
-    fn init(method: string, path: string, rawTarget: string, query: Map<string, string>, params: Map<string, string>, headers: Map<string, string>, body: string) {
+    /// Creates a server `Request`.
+    fn init(method: string, path: string, rawTarget: string, query: Map<string, string>, params: Map<string, string>, headers: HttpHeaders, body: string, remoteAddr: string = "") {
         self.method = method
         self.path = path
         self.rawTarget = rawTarget
@@ -67,24 +219,35 @@ class HttpRequest {
         self.params = params
         self.headers = headers
         self.body = body
+        self.remoteAddr = remoteAddr
     }
 
+    /// Returns the first value of header `name` (case-insensitive), or `null` if absent.
     fn header(name: string) -> string? {
-        return self.headers.get(name.toLower())
+        return self.headers.get(name)
     }
 
+    /// Returns all values of header `name` (case-insensitive).
+    fn headerValues(name: string) -> List<string> {
+        return self.headers.getAll(name)
+    }
+
+    /// Returns the matched route path parameter `name` (e.g. `:id`), or `null` if absent.
     fn param(name: string) -> string? {
         return self.params.get(name)
     }
 
+    /// Returns the decoded URL query parameter `name`, or `null` if absent.
     fn queryParam(name: string) -> string? {
         return self.query.get(name)
     }
 
+    /// Parses the request body as JSON.
     fn json() -> Result<JsonValue, string> {
         return json.parse(self.body)
     }
 
+    /// Parses the `Cookie` request header into a `Map<string, string>`.
     fn cookies() -> Map<string, string> {
         var out: Map<string, string> = {}
         let rawOpt = self.header("cookie")
@@ -98,10 +261,10 @@ class HttpRequest {
             if !trimmed.isEmpty {
                 let eq = trimmed.indexOf("=")
                 if eq > 0 {
-                    let k = trimmed.slice(0, eq).trim()
-                    var v = trimmed.slice(eq + 1, trimmed.byteLen).trim()
+                    let k = trimmed.sliceBytes(0, eq).trim()
+                    var v = trimmed.sliceBytes(eq + 1, trimmed.byteLen).trim()
                     if v.byteLen >= 2 && v.startsWith("\"") && v.endsWith("\"") {
-                        v = v.slice(1, v.byteLen - 1)
+                        v = v.sliceBytes(1, v.byteLen - 1)
                     }
                     out[k] = v
                 }
@@ -110,14 +273,17 @@ class HttpRequest {
         return out
     }
 
+    /// Returns the value of cookie `name` from the `Cookie` header, or `null` if absent.
     fn cookie(name: string) -> string? {
         return self.cookies().get(name)
     }
 
+    /// Parses an `application/x-www-form-urlencoded` request body into a `Map<string, string>`.
     fn form() -> Map<string, string> {
         return _parseQuery(self.body)
     }
 
+    /// Parses a `multipart/form-data` request body into a list of `MultipartPart` entries.
     fn multipart() -> Result<List<MultipartPart>, string> {
         let ct = self.header("content-type") ?? ""
         let boundary = _extractMultipartBoundary(ct)
@@ -128,6 +294,11 @@ class HttpRequest {
     }
 }
 
+/// HTTP `Set-Cookie` builder.
+///
+/// ```pace
+/// let c = Cookie("sid", "abc").withHttpOnly().withMaxAge(3600)
+/// ```
 class Cookie {
     var name: string
     var value: string
@@ -138,6 +309,7 @@ class Cookie {
     var secure: bool
     var sameSite: string
 
+    /// Creates a `Cookie` with the given `name` and `value`, defaulting `path` to `"/"`.
     fn init(name: string, value: string) {
         self.name = name
         self.value = value
@@ -149,36 +321,43 @@ class Cookie {
         self.sameSite = ""
     }
 
+    /// Sets the `Path` attribute.
     fn withPath(p: string) -> Cookie {
         self.path = p
         return self
     }
 
+    /// Sets the `Domain` attribute.
     fn withDomain(d: string) -> Cookie {
         self.domain = d
         return self
     }
 
+    /// Sets the `Max-Age` attribute in seconds.
     fn withMaxAge(seconds: int) -> Cookie {
         self.maxAge = seconds
         return self
     }
 
+    /// Sets the `HttpOnly` flag.
     fn withHttpOnly(enabled: bool = true) -> Cookie {
         self.httpOnly = enabled
         return self
     }
 
+    /// Sets the `Secure` flag.
     fn withSecure(enabled: bool = true) -> Cookie {
         self.secure = enabled
         return self
     }
 
+    /// Sets the `SameSite` attribute (e.g. `"Lax"`, `"Strict"`, `"None"`).
     fn withSameSite(mode: string) -> Cookie {
         self.sameSite = mode
         return self
     }
 
+    /// Formats the cookie for use in a `Set-Cookie` header.
     fn toHeaderValue() -> string {
         var sb = StringBuilder()
         sb.append("${self.name}=${self.value}")
@@ -204,14 +383,16 @@ class Cookie {
     }
 }
 
+/// A single part decoded from a `multipart/form-data` request body.
 class MultipartPart {
     var name: string
     var filename: string?
     var contentType: string
-    var headers: Map<string, string>
+    var headers: HttpHeaders
     var body: string
 
-    fn init(name: string, filename: string?, contentType: string, headers: Map<string, string>, body: string) {
+    /// Creates a `MultipartPart`.
+    fn init(name: string, filename: string?, contentType: string, headers: HttpHeaders, body: string) {
         self.name = name
         self.filename = filename
         self.contentType = contentType
@@ -229,13 +410,13 @@ fn _extractMultipartBoundary(contentType: string) -> string {
     if idx < 0 {
         return ""
     }
-    var b = contentType.slice(idx + 9, contentType.byteLen).trim()
+    var b = contentType.sliceBytes(idx + 9, contentType.byteLen).trim()
     let semi = b.indexOf(";")
     if semi >= 0 {
-        b = b.slice(0, semi).trim()
+        b = b.sliceBytes(0, semi).trim()
     }
     if b.byteLen >= 2 && b.startsWith("\"") && b.endsWith("\"") {
-        b = b.slice(1, b.byteLen - 1)
+        b = b.sliceBytes(1, b.byteLen - 1)
     }
     return b
 }
@@ -245,10 +426,10 @@ fn _extractDispositionAttr(disp: string, attr: string) -> string? {
     let target = "${attr}=${q}"
     let idx = disp.indexOf(target)
     if idx >= 0 {
-        let rest = disp.slice(idx + target.byteLen, disp.byteLen)
+        let rest = disp.sliceBytes(idx + target.byteLen, disp.byteLen)
         let endQ = rest.indexOf(q)
         if endQ >= 0 {
-            return rest.slice(0, endQ)
+            return rest.sliceBytes(0, endQ)
         }
     }
     return null
@@ -265,28 +446,28 @@ fn _parseMultipartBody(raw: string, boundary: string) -> Result<List<MultipartPa
     }
     while pos >= 0 && pos < n {
         let afterDelim = pos + dLen
-        if afterDelim + 2 <= n && raw.slice(afterDelim, afterDelim + 2) == "--" {
+        if afterDelim + 2 <= n && raw.sliceBytes(afterDelim, afterDelim + 2) == "--" {
             break
         }
         var partStart = afterDelim
-        if partStart + 2 <= n && raw.slice(partStart, partStart + 2) == "\r\n" {
+        if partStart + 2 <= n && raw.sliceBytes(partStart, partStart + 2) == "\r\n" {
             partStart = partStart + 2
         } else {
-            if partStart + 1 <= n && raw.slice(partStart, partStart + 1) == "\n" {
+            if partStart + 1 <= n && raw.sliceBytes(partStart, partStart + 1) == "\n" {
                 partStart = partStart + 1
             }
         }
-        let nextRel = raw.slice(partStart, n).indexOf(delim)
+        let nextRel = raw.sliceBytes(partStart, n).indexOf(delim)
         if nextRel < 0 {
             break
         }
         let partEnd = partStart + nextRel
-        var segment = raw.slice(partStart, partEnd)
+        var segment = raw.sliceBytes(partStart, partEnd)
         if segment.endsWith("\r\n") {
-            segment = segment.slice(0, segment.byteLen - 2)
+            segment = segment.sliceBytes(0, segment.byteLen - 2)
         } else {
             if segment.endsWith("\n") {
-                segment = segment.slice(0, segment.byteLen - 1)
+                segment = segment.sliceBytes(0, segment.byteLen - 1)
             }
         }
         let hdrEnd = segment.indexOf("\r\n\r\n")
@@ -297,9 +478,9 @@ fn _parseMultipartBody(raw: string, boundary: string) -> Result<List<MultipartPa
             hdrSepLen = 2
         }
         if sepIdx >= 0 {
-            let hdrStr = segment.slice(0, sepIdx)
-            let bodyStr = segment.slice(sepIdx + hdrSepLen, segment.byteLen)
-            let hdrLines = hdrStr.split("\r\n")
+            let hdrStr = segment.sliceBytes(0, sepIdx)
+            let bodyStr = segment.sliceBytes(sepIdx + hdrSepLen, segment.byteLen)
+            let hdrLines = hdrStr.split("\n")
             let hdrs = _parseHeaders(hdrLines, 0)
             let disp = hdrs.get("content-disposition") ?? ""
             let fieldName = _extractDispositionAttr(disp, "name") ?? ""
@@ -359,67 +540,138 @@ fn _guessMimeType(filePath: string) -> string {
     return "application/octet-stream"
 }
 
-class HttpServerResponse {
+/// Outgoing HTTP/1.1 server response returned by route handlers and middleware.
+///
+/// ```pace
+/// router.get("/health", (req) => Response.json({"ok": true}))
+/// ```
+class Response {
     var status: int
-    var headers: Map<string, string>
+    var headers: HttpHeaders
     var setCookies: List<string>
     var body: string
 
-    fn init(status: int, headers: Map<string, string>, body: string) {
+    /// Creates a `Response` with the given status code, headers, and body.
+    fn init(status: int, headers: HttpHeaders, body: string) {
         self.status = status
         self.headers = headers
         self.setCookies = []
         self.body = body
     }
 
-    static fn ok(body: string) -> HttpServerResponse {
-        return HttpServerResponse.text(200, body)
+    /// Returns a `200 OK` plain-text response.
+    static fn ok(body: string = "") -> Response {
+        return Response.text(body, 200)
     }
 
-    static fn notFound(body: string) -> HttpServerResponse {
-        return HttpServerResponse.text(404, body)
+    /// Returns a `201 Created` plain-text response.
+    static fn created(body: string = "") -> Response {
+        return Response.text(body, 201)
     }
 
-    static fn text(status: int, body: string) -> HttpServerResponse {
-        var h: Map<string, string> = {}
-        h["Content-Type"] = "text/plain; charset=utf-8"
-        return HttpServerResponse(status, h, body)
+    /// Returns a `204 No Content` response with an empty body.
+    static fn noContent() -> Response {
+        return Response(204, HttpHeaders(), "")
     }
 
-    static fn json(status: int, val: Any) -> HttpServerResponse {
-        var h: Map<string, string> = {}
-        h["Content-Type"] = "application/json; charset=utf-8"
-        return HttpServerResponse(status, h, json.encode(val))
+    /// Returns a `text/plain; charset=utf-8` response (defaults to `200 OK`).
+    static fn text(body: string, status: int = 200) -> Response {
+        let h = HttpHeaders()
+        h.set("Content-Type", "text/plain; charset=utf-8")
+        return Response(status, h, body)
     }
 
-    static fn file(path: string, contentType: string = "") -> HttpServerResponse {
-        if !File.exists(path) {
-            return HttpServerResponse.notFound("Not Found")
+    /// Returns a `text/html; charset=utf-8` response (defaults to `200 OK`).
+    static fn html(body: string, status: int = 200) -> Response {
+        let h = HttpHeaders()
+        h.set("Content-Type", "text/html; charset=utf-8")
+        return Response(status, h, body)
+    }
+
+    /// Encodes `val` as JSON and returns an `application/json; charset=utf-8` response (defaults to `200 OK`).
+    static fn json(val: Any, status: int = 200) -> Response {
+        let h = HttpHeaders()
+        h.set("Content-Type", "application/json; charset=utf-8")
+        return Response(status, h, json.encode(val))
+    }
+
+    /// Returns a binary `Bytes` response (defaults to `application/octet-stream` and `200 OK`).
+    static fn bytes(data: Bytes, contentType: string = "application/octet-stream", status: int = 200) -> Response {
+        let h = HttpHeaders()
+        h.set("Content-Type", contentType)
+        return Response(status, h, data.toString())
+    }
+
+    /// Reads a file from disk and returns it with an inferred or explicit `Content-Type`, or `404` if missing.
+    static fn file(filePath: string, contentType: string = "") -> Response {
+        if !File.exists(filePath) {
+            return Response.notFound()
         }
-        let bytes = File.readBytes(path) catch _ {
-            return HttpServerResponse.notFound("Not Found")
+        let data = File.readBytes(filePath) catch _ {
+            return Response.notFound()
         }
         let mime = if contentType.isEmpty {
-            _guessMimeType(path)
+            _guessMimeType(filePath)
         } else {
             contentType
         }
-        var h: Map<string, string> = {}
-        h["Content-Type"] = mime
-        return HttpServerResponse(200, h, bytes.toString())
+        let h = HttpHeaders()
+        h.set("Content-Type", mime)
+        return Response(200, h, data.toString())
     }
 
-    fn withHeader(k: string, v: string) -> HttpServerResponse {
-        self.headers[k] = v
+    /// Returns an HTTP redirect response with a `Location` header (defaults to `302 Found`).
+    static fn redirect(url: string, status: int = 302) -> Response {
+        let h = HttpHeaders()
+        h.set("Location", url)
+        return Response(status, h, "")
+    }
+
+    /// Returns a `400 Bad Request` plain-text response.
+    static fn badRequest(body: string = "Bad Request") -> Response {
+        return Response.text(body, 400)
+    }
+
+    /// Returns a `401 Unauthorized` plain-text response.
+    static fn unauthorized(body: string = "Unauthorized") -> Response {
+        return Response.text(body, 401)
+    }
+
+    /// Returns a `403 Forbidden` plain-text response.
+    static fn forbidden(body: string = "Forbidden") -> Response {
+        return Response.text(body, 403)
+    }
+
+    /// Returns a `404 Not Found` plain-text response.
+    static fn notFound(body: string = "Not Found") -> Response {
+        return Response.text(body, 404)
+    }
+
+    /// Returns a `500 Internal Server Error` plain-text response.
+    static fn internalError(body: string = "Internal Server Error") -> Response {
+        return Response.text(body, 500)
+    }
+
+    /// Sets header `k` to `v`, replacing any existing value (case-insensitive).
+    fn withHeader(k: string, v: string) -> Response {
+        self.headers.set(k, v)
         return self
     }
 
-    fn withCookie(cookie: Cookie) -> HttpServerResponse {
+    /// Appends header `k` with value `v` without replacing existing values.
+    fn addHeader(k: string, v: string) -> Response {
+        self.headers.add(k, v)
+        return self
+    }
+
+    /// Appends a `Set-Cookie` header from a `Cookie` instance.
+    fn withCookie(cookie: Cookie) -> Response {
         self.setCookies.push(cookie.toHeaderValue())
         return self
     }
 
-    fn setCookie(name: string, value: string, path: string = "/", maxAge: int = -1, httpOnly: bool = false, secure: bool = false, sameSite: string = "") -> HttpServerResponse {
+    /// Appends a `Set-Cookie` header from inline cookie parameters.
+    fn setCookie(name: string, value: string, path: string = "/", maxAge: int = -1, httpOnly: bool = false, secure: bool = false, sameSite: string = "") -> Response {
         var c = Cookie(name, value)
         c.path = path
         c.maxAge = maxAge
@@ -445,10 +697,12 @@ fn _statusReason(status: int) -> string {
         403 => "Forbidden"
         404 => "Not Found"
         405 => "Method Not Allowed"
+        408 => "Request Timeout"
         409 => "Conflict"
         413 => "Payload Too Large"
         422 => "Unprocessable Entity"
         429 => "Too Many Requests"
+        431 => "Request Header Fields Too Large"
         500 => "Internal Server Error"
         502 => "Bad Gateway"
         503 => "Service Unavailable"
@@ -466,7 +720,7 @@ fn _normalizePath(path: string) -> string {
     }
     var p = path
     while p.byteLen > 1 && p.endsWith("/") {
-        p = p.slice(0, p.byteLen - 1)
+        p = p.sliceBytes(0, p.byteLen - 1)
     }
     return p
 }
@@ -531,14 +785,14 @@ fn _isChunkedBodyComplete(raw: string) -> bool {
     var pos = 0
     let n = raw.byteLen
     while pos < n {
-        let lineEnd = raw.slice(pos, n).indexOf("\r\n")
+        let lineEnd = raw.sliceBytes(pos, n).indexOf("\r\n")
         if lineEnd < 0 {
             return false
         }
-        var sizeHex = raw.slice(pos, pos + lineEnd).trim()
+        var sizeHex = raw.sliceBytes(pos, pos + lineEnd).trim()
         let semi = sizeHex.indexOf(";")
         if semi >= 0 {
-            sizeHex = sizeHex.slice(0, semi).trim()
+            sizeHex = sizeHex.sliceBytes(0, semi).trim()
         }
         if sizeHex.isEmpty {
             return false
@@ -546,19 +800,7 @@ fn _isChunkedBodyComplete(raw: string) -> bool {
         var chunkSize = 0
         var hi = 0
         while hi < sizeHex.byteLen {
-            let b = sizeHex.byteAt(hi)
-            var d = -1
-            if b >= 48 && b <= 57 {
-                d = b - 48
-            } else {
-                if b >= 97 && b <= 102 {
-                    d = b - 87
-                } else {
-                    if b >= 65 && b <= 70 {
-                        d = b - 55
-                    }
-                }
-            }
+            let d = _internal.hexDigitVal(sizeHex.byteAt(hi))
             if d < 0 {
                 return false
             }
@@ -567,10 +809,10 @@ fn _isChunkedBodyComplete(raw: string) -> bool {
         }
         pos = pos + lineEnd + 2
         if chunkSize == 0 {
-            if pos + 2 <= n && raw.slice(pos, pos + 2) == "\r\n" {
+            if pos + 2 <= n && raw.sliceBytes(pos, pos + 2) == "\r\n" {
                 return true
             }
-            return raw.slice(pos, n).contains("\r\n\r\n")
+            return raw.sliceBytes(pos, n).contains("\r\n\r\n")
         }
         let endPos = pos + chunkSize
         if endPos + 2 > n {
@@ -614,9 +856,15 @@ class _HttpClientConn {
     }
 }
 
-fn _readHttpMessage(stream: _HttpClientConn, timeoutMs: int, skipBody: bool = false, drainEof: bool = false, sendContinue: bool = false) -> Result<List<string>, string> {
-    let maxHeaderBytes = 65536
-    let maxBodyBytes = 67108864
+fn _readHttpMessage(
+    stream: _HttpClientConn,
+    timeoutMs: int,
+    skipBody: bool = false,
+    drainEof: bool = false,
+    sendContinue: bool = false,
+    maxHeaderBytes: int = 65536,
+    maxBodyBytes: int = 67108864
+) -> Result<List<string>, string> {
     var buf = StringBuilder()
     var headerEnd = -1
     var bodyStart = 0
@@ -628,7 +876,7 @@ fn _readHttpMessage(stream: _HttpClientConn, timeoutMs: int, skipBody: bool = fa
         }
         buf.append(chunk)
         if buf.len > maxHeaderBytes {
-            return error("HTTP headers exceed maximum size (${maxHeaderBytes} bytes)")
+            return error("HEADER_TOO_LARGE: HTTP headers exceed maximum size (${maxHeaderBytes} bytes)")
         }
         if chunk.contains("\n") || prevLen > 0 {
             let current = buf.toString()
@@ -666,20 +914,73 @@ fn _readHttpMessage(stream: _HttpClientConn, timeoutMs: int, skipBody: bool = fa
     }
     let te = headers.get("transfer-encoding") ?? ""
     if te.toLower().contains("chunked") {
-        var bodyBuf = StringBuilder()
-        bodyBuf.append(leftover)
-        while !_isChunkedBodyComplete(bodyBuf.toString()) {
-            if bodyBuf.len > maxBodyBytes {
-                return error("Chunked HTTP body exceeds maximum size")
+        var decoded = StringBuilder()
+        var pending = leftover
+        var pos = 0
+        var done = false
+        while !done {
+            while true {
+                let crlfIdx = pending.indexOfFrom("\r\n", pos)
+                if crlfIdx < 0 {
+                    break
+                }
+                var sizeHex = pending.sliceBytes(pos, crlfIdx).trim()
+                let semi = sizeHex.indexOf(";")
+                if semi >= 0 {
+                    sizeHex = sizeHex.sliceBytes(0, semi).trim()
+                }
+                if sizeHex.isEmpty {
+                    done = true
+                    break
+                }
+                var chunkSize = 0
+                var hi = 0
+                while hi < sizeHex.byteLen {
+                    let d = _internal.hexDigitVal(sizeHex.byteAt(hi))
+                    if d < 0 {
+                        break
+                    }
+                    chunkSize = chunkSize * 16 + d
+                    hi = hi + 1
+                }
+                let dataStart = crlfIdx + 2
+                if chunkSize == 0 {
+                    if dataStart + 2 <= pending.byteLen && pending.sliceBytes(dataStart, dataStart + 2) == "\r\n" {
+                        done = true
+                        break
+                    }
+                    if pending.sliceBytes(dataStart, pending.byteLen).contains("\r\n\r\n") {
+                        done = true
+                        break
+                    }
+                    break
+                }
+                let dataEnd = dataStart + chunkSize
+                if dataEnd + 2 > pending.byteLen {
+                    break
+                }
+                if decoded.len + chunkSize > maxBodyBytes {
+                    return error("BODY_TOO_LARGE: Chunked HTTP body exceeds maximum size (${maxBodyBytes} bytes)")
+                }
+                decoded.append(pending.sliceBytes(dataStart, dataEnd))
+                pos = dataEnd + 2
             }
-            let more = stream.recv(4096, timeoutMs)?
-            if more.byteLen == 0 {
-                break
+            if !done {
+                if pos > 0 {
+                    pending = pending.sliceBytes(pos, pending.byteLen)
+                    pos = 0
+                }
+                if decoded.len + pending.byteLen > maxBodyBytes {
+                    return error("BODY_TOO_LARGE: Chunked HTTP body exceeds maximum size (${maxBodyBytes} bytes)")
+                }
+                let more = stream.recv(32768, timeoutMs)?
+                if more.byteLen == 0 {
+                    break
+                }
+                pending = "${pending}${more}"
             }
-            bodyBuf.append(more)
         }
-        let decoded = _decodeChunkedBody(bodyBuf.toString())
-        return ok([headStr, decoded])
+        return ok([headStr, decoded.toString()])
     }
     let clOpt = headers.get("content-length")
     if clOpt != null {
@@ -691,12 +992,12 @@ fn _readHttpMessage(stream: _HttpClientConn, timeoutMs: int, skipBody: bool = fa
             return error("Negative Content-Length header: ${cl}")
         }
         if cl > maxBodyBytes {
-            return error("Content-Length exceeds maximum body size: ${cl}")
+            return error("BODY_TOO_LARGE: Content-Length exceeds maximum body size: ${cl}")
         }
         var bodyBuf = StringBuilder()
         bodyBuf.append(leftover)
         while bodyBuf.len < cl {
-            let more = stream.recv(4096, timeoutMs)?
+            let more = stream.recv(32768, timeoutMs)?
             if more.byteLen == 0 {
                 break
             }
@@ -713,9 +1014,9 @@ fn _readHttpMessage(stream: _HttpClientConn, timeoutMs: int, skipBody: bool = fa
         bodyBuf.append(leftover)
         while true {
             if bodyBuf.len > maxBodyBytes {
-                return error("HTTP body exceeds maximum size")
+                return error("BODY_TOO_LARGE: HTTP body exceeds maximum size (${maxBodyBytes} bytes)")
             }
-            let more = stream.recv(4096, timeoutMs)?
+            let more = stream.recv(32768, timeoutMs)?
             if more.byteLen == 0 {
                 break
             }

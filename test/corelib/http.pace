@@ -3,8 +3,8 @@ import std.io
 import std.json as json
 import std.json show JsonValue
 import std.net
-import std.os
-import std.time
+import std.os as os
+import std.path as path
 
 async fn runServer(server: HttpServer) -> Future<Result<Unit, string>> {
     return server.serveN(3)
@@ -12,14 +12,14 @@ async fn runServer(server: HttpServer) -> Future<Result<Unit, string>> {
 
 async fn checkHttpClientAndServer() -> Future<Result<Unit, string>> {
     var router = HttpRouter()
-    router.get("/hello", (req: HttpRequest) -> HttpServerResponse => {
+    router.get("/hello", (req: Request) -> Response => {
         let lang = req.queryParam("lang") ?? "world"
-        return HttpServerResponse.ok("hello ${lang}")
+        return Response.ok("hello ${lang}")
     })
-    router.post("/users/:id", (req: HttpRequest) -> HttpServerResponse => {
+    router.post("/users/:id", (req: Request) -> Response => {
         let id = req.param("id") ?? ""
         let bodyJson = req.json() catch _ {
-            return HttpServerResponse.text(400, "invalid json")
+            return Response.badRequest("invalid json")
         }
         let nameNode = bodyJson.get("name")
         let name = nameNode?.asString() ?? "anon"
@@ -27,19 +27,19 @@ async fn checkHttpClientAndServer() -> Future<Result<Unit, string>> {
         out["id"] = json.stringVal(id)
         out["name"] = json.stringVal(name)
         out["role"] = json.stringVal(req.header("x-role") ?? "user")
-        return HttpServerResponse.json(201, json.objectVal(out))
+        return Response.json(json.objectVal(out), status: 201)
     })
-    let server = HttpServer.bind("127.0.0.1", 0, router)?
+    let server = HttpServer.listen("127.0.0.1", 0, router)?
     let port = server.localPort()?
     let serverFut = runServer(server)
-    let r1 = Http.get("http://127.0.0.1:${port}/hello?lang=pace")?
+    let r1 = fetch("http://127.0.0.1:${port}/hello?lang=pace")?
     assertEq<int>(r1.status, 200)
     assertTrue(r1.isOk())
     assertEq<string>(r1.body, "hello pace")
     var postHeaders: Map<string, string> = {}
     postHeaders["Content-Type"] = "application/json"
     postHeaders["X-Role"] = "admin"
-    let r2 = Http.post("http://127.0.0.1:${port}/users/42", "{\"name\":\"ada\"}", postHeaders)?
+    let r2 = fetch("http://127.0.0.1:${port}/users/42", method: "POST", body: "{\"name\":\"ada\"}", headers: postHeaders)?
     assertEq<int>(r2.status, 201)
     assertTrue(r2.isOk())
     let parsed = r2.json()?
@@ -49,7 +49,7 @@ async fn checkHttpClientAndServer() -> Future<Result<Unit, string>> {
     assertEq<string>(pId?.asString() ?? "", "42")
     assertEq<string>(pName?.asString() ?? "", "ada")
     assertEq<string>(pRole?.asString() ?? "", "admin")
-    let r3 = Http.get("http://127.0.0.1:${port}/missing")?
+    let r3 = fetch("http://127.0.0.1:${port}/missing")?
     assertEq<int>(r3.status, 404)
     assertFalse(r3.isOk())
     let srvRes = await serverFut
@@ -58,57 +58,68 @@ async fn checkHttpClientAndServer() -> Future<Result<Unit, string>> {
 }
 
 async fn runClientRefinementsServer(server: HttpServer) -> Future<Result<Unit, string>> {
-    return server.serveN(9)
+    return server.serveN(10)
 }
 
-async fn checkClientRefinements() -> Future<Result<Unit, string>> {
+async fn checkClientAndConfig() -> Future<Result<Unit, string>> {
     var router = HttpRouter()
-    router.get("/hello", (req: HttpRequest) -> HttpServerResponse => {
+    router.get("/hello", (req: Request) -> Response => {
         let lang = req.queryParam("lang") ?? "world"
-        return HttpServerResponse.ok("hello ${lang}")
+        return Response.ok("hello ${lang}")
     })
-    router.post("/echo", (req: HttpRequest) -> HttpServerResponse => {
-        return HttpServerResponse.json(200, {"body": req.body, "hdr": req.header("x-req") ?? ""})
+    router.post("/echo", (req: Request) -> Response => {
+        return Response.json({"body": req.body, "hdr": req.header("x-req") ?? "", "auth": req.header("x-api") ?? ""})
     })
-    router.put("/item", (req: HttpRequest) -> HttpServerResponse => {
-        return HttpServerResponse.json(200, {"updated": req.body})
+    router.put("/item", (req: Request) -> Response => {
+        return Response.json({"updated": req.body})
     })
-    router.delete("/item", (req: HttpRequest) -> HttpServerResponse => {
-        return HttpServerResponse.text(200, "deleted")
+    router.delete("/item", (_req: Request) -> Response => {
+        return Response.text("deleted")
     })
-    router.route("HEAD", "/head", (req: HttpRequest) -> HttpServerResponse => {
-        return HttpServerResponse.ok("ignored-body")
+    router.get("/redir", (_req: Request) -> Response => {
+        return Response.redirect("/hello?lang=redir")
     })
-    router.get("/redir", (req: HttpRequest) -> HttpServerResponse => {
-        return HttpServerResponse.text(302, "redirecting").withHeader("Location", "/hello?lang=redir")
+    router.post("/redir307", (_req: Request) -> Response => {
+        return Response.redirect("/echo", status: 307)
     })
-    router.post("/redir307", (req: HttpRequest) -> HttpServerResponse => {
-        return HttpServerResponse.text(307, "").withHeader("Location", "/echo")
-    })
-    let server = HttpServer.bind("127.0.0.1", 0, router)?
+    let server = HttpServer.listen("127.0.0.1", 0, router)?
     let port = server.localPort()?
     let serverFut = runClientRefinementsServer(server)
     let base = "http://127.0.0.1:${port}"
-    let pj = Http.postJson("${base}/echo", {"k": "v"})?
+
+    let client = HttpClient(HttpClientConfig(baseUrl: base, timeoutMs: 2000).withHeader("X-Api", "secret"))
+    let pj = client.post("/echo", {"k": "v"})?
     assertEq<int>(pj.status, 200)
     assertTrue(pj.body.contains("v"))
-    let putR = Http.putJson("${base}/item", {"id": 9})?
+    assertTrue(pj.body.contains("secret"))
+
+    let putR = client.put("/item", {"id": 9})?
     assertEq<int>(putR.status, 200)
     assertTrue(putR.body.contains("9"))
-    let delR = Http.delete("${base}/item", timeoutMs: 2000)?
+
+    let delR = client.delete("/item")?
     assertEq<string>(delR.body, "deleted")
-    let headR = Http.head("${base}/head")?
+
+    // HEAD fallback to GET route
+    let headR = client.head("/hello", query: {"lang": "head"})?
     assertEq<int>(headR.status, 200)
     assertEq<string>(headR.body, "")
-    let redirR = Http.get("${base}/redir")?
+
+    let redirR = client.get("/redir")?
     assertEq<int>(redirR.status, 200)
     assertEq<string>(redirR.body, "hello redir")
-    let noRedirR = Http.client("GET", "${base}/redir").redirects(false).send()?
+
+    let noRedirR = client.fetch("/redir", followRedirects: false)?
     assertEq<int>(noRedirR.status, 302)
-    let r307 = Http.client("POST", "${base}/redir307").header("X-Req", "99").json({"msg": "keep"}).timeout(2000).send()?
+
+    let r307 = client.fetch("/redir307", method: "POST", body: {"msg": "keep"}, headers: {"X-Req": "99"}, timeoutMs: 2000)?
     assertEq<int>(r307.status, 200)
     assertTrue(r307.body.contains("keep"))
     assertTrue(r307.body.contains("99"))
+
+    let qResp = client.get("/hello", query: {"lang": "query"})?
+    assertEq<string>(qResp.body, "hello query")
+
     let srvRes = await serverFut
     server.close()
     return srvRes
@@ -128,7 +139,7 @@ async fn checkEofDrain() -> Future<Result<Unit, string>> {
     let listener = TcpListener.bind("127.0.0.1", 0)?
     let port = listener.localPort()?
     let serverFut = eofChunkedServer(listener)
-    let res = Http.get("http://127.0.0.1:${port}/eof", timeoutMs: 2000)?
+    let res = fetch("http://127.0.0.1:${port}/eof", timeoutMs: 2000)?
     assertEq<int>(res.status, 200)
     assertEq<string>(res.body, "part1-part2")
     let srvRes = await serverFut
@@ -142,42 +153,42 @@ async fn runServerV2(server: HttpServer) -> Future<Result<Unit, string>> {
 
 async fn checkServerRoutingAndKeepAlive() -> Future<Result<Unit, string>> {
     var api = HttpRouter()
-    api.use((req: HttpRequest, next: (HttpRequest) -> HttpServerResponse) -> HttpServerResponse => {
+    api.use((req: Request, next: (Request) -> Response) -> Response => {
         return next(req).withHeader("X-Sub", "1")
     })
-    api.get("/ping", (req: HttpRequest) -> HttpServerResponse => {
-        return HttpServerResponse.ok("pong")
+    api.get("/ping", (_req: Request) -> Response => {
+        return Response.ok("pong")
     })
-    api.get("/items/:name", (req: HttpRequest) -> HttpServerResponse => {
+    api.get("/items/:name", (req: Request) -> Response => {
         let name = req.param("name") ?? ""
         let q = req.queryParam("q") ?? ""
-        return HttpServerResponse.ok("${name}|${q}")
+        return Response.ok("${name}|${q}")
     })
-    let server = HttpServer.bind(host: "127.0.0.1", port: 0)?
-    let _ = server.use((req: HttpRequest, next: (HttpRequest) -> HttpServerResponse) -> HttpServerResponse => {
+    let server = HttpServer.listen("127.0.0.1", 0)?
+    let _ = server.use((req: Request, next: (Request) -> Response) -> Response => {
         return next(req).withHeader("X-Global", "yes")
-    }).mount("/api", api).patch("/p", (req: HttpRequest) -> HttpServerResponse => {
-        return HttpServerResponse.ok("patched:${req.body}")
-    }).options("/opt", (req: HttpRequest) -> HttpServerResponse => {
-        return HttpServerResponse.text(204, "")
-    }).any("/static/*", (req: HttpRequest) -> HttpServerResponse => {
-        return HttpServerResponse.ok(req.param("*") ?? "")
+    }).mount("/api", api).patch("/p", (req: Request) -> Response => {
+        return Response.ok("patched:${req.body}")
+    }).options("/opt", (_req: Request) -> Response => {
+        return Response.noContent()
+    }).any("/static/*", (req: Request) -> Response => {
+        return Response.ok(req.param("*") ?? "")
     })
     let port = server.localPort()?
     let serverFut = runServerV2(server)
     let base = "http://127.0.0.1:${port}"
-    let rPing = Http.get("${base}/api/ping/")?
+    let rPing = fetch("${base}/api/ping/")?
     assertEq<int>(rPing.status, 200)
     assertEq<string>(rPing.body, "pong")
     assertEq<string>(rPing.header("x-global") ?? "", "yes")
     assertEq<string>(rPing.header("x-sub") ?? "", "1")
-    let rDec = Http.get("${base}/api/items/hello%20world?q=a+b%21")?
+    let rDec = fetch("${base}/api/items/hello%20world?q=a+b%21")?
     assertEq<string>(rDec.body, "hello world|a b!")
-    let rWild = Http.get("${base}/static/css/app.css")?
+    let rWild = fetch("${base}/static/css/app.css")?
     assertEq<string>(rWild.body, "css/app.css")
-    let rPatch = Http.client("PATCH", "${base}/p").body("delta").send()?
+    let rPatch = fetch("${base}/p", method: "PATCH", body: "delta")?
     assertEq<string>(rPatch.body, "patched:delta")
-    let rOpt = Http.client("OPTIONS", "${base}/opt").send()?
+    let rOpt = fetch("${base}/opt", method: "OPTIONS")?
     assertEq<int>(rOpt.status, 204)
     // Keep-Alive: 2 requests over 1 TcpStream
     let ka = TcpStream.connect("127.0.0.1", port, 2000)?
@@ -208,9 +219,9 @@ async fn runConcurrentServe(server: HttpServer) -> Future<Unit> {
 }
 
 async fn checkConcurrentServe() -> Future<Result<Unit, string>> {
-    let server = HttpServer.bind(host: "127.0.0.1", port: 0)?
-    let _ = server.get("/fast", (req: HttpRequest) -> HttpServerResponse => {
-        return HttpServerResponse.ok("fast-ok")
+    let server = HttpServer.listen("127.0.0.1", 0)?
+    let _ = server.get("/fast", (_req: Request) -> Response => {
+        return Response.ok("fast-ok")
     })
     let port = server.localPort()?
     let _srvFut = runConcurrentServe(server)
@@ -218,7 +229,7 @@ async fn checkConcurrentServe() -> Future<Result<Unit, string>> {
     let slow = TcpStream.connect("127.0.0.1", port, 2000)?
     slow.sendAll("GET /fast HTTP/1.1\r\n")?
     // Client 2 must still be served concurrently without waiting for Client 1
-    let r2 = Http.get("http://127.0.0.1:${port}/fast", timeoutMs: 2000)?
+    let r2 = fetch("http://127.0.0.1:${port}/fast", timeoutMs: 2000)?
     assertEq<int>(r2.status, 200)
     assertEq<string>(r2.body, "fast-ok")
     slow.close()
@@ -232,35 +243,35 @@ async fn runCookiesFormsServer(server: HttpServer) -> Future<Result<Unit, string
 }
 
 async fn checkCookiesFormsAndFiles() -> Future<Result<Unit, string>> {
-    let tmpDir = OS.tempDir()
-    let htmlPath = Path.join(tmpDir, "pace_http_static_test.html")
-    let missingPath = Path.join(tmpDir, "pace_http_missing_test.html")
+    let tmpDir = os.tempDir()
+    let htmlPath = path.join([tmpDir, "pace_http_static_test.html"])
+    let missingPath = path.join([tmpDir, "pace_http_missing_test.html"])
     File.writeText(htmlPath, "<h1>Hello Pace</h1>")?
-    let server = HttpServer.bind(host: "127.0.0.1", port: 0)?
-    let _ = server.get("/cookies", (req: HttpRequest) -> HttpServerResponse => {
+    let server = HttpServer.listen("127.0.0.1", 0)?
+    let _ = server.get("/cookies", (req: Request) -> Response => {
         let sid = req.cookie("session") ?? ""
         let theme = req.cookie("theme") ?? ""
         let c1 = Cookie("sid", sid).withPath("/").withMaxAge(3600).withHttpOnly().withSecure().withSameSite("Lax")
-        return HttpServerResponse.ok("${sid}|${theme}").withCookie(c1).setCookie("prefs", "1", httpOnly: true)
-    }).post("/form", (req: HttpRequest) -> HttpServerResponse => {
+        return Response.ok("${sid}|${theme}").withCookie(c1).setCookie("prefs", "1", httpOnly: true)
+    }).post("/form", (req: Request) -> Response => {
         let f = req.form()
         let u = f.get("user") ?? ""
         let msg = f.get("msg") ?? ""
-        return HttpServerResponse.ok("${u}:${msg}")
-    }).post("/upload", (req: HttpRequest) -> HttpServerResponse => {
+        return Response.ok("${u}:${msg}")
+    }).post("/upload", (req: Request) -> Response => {
         let parts = req.multipart() catch err {
-            return HttpServerResponse.text(400, err)
+            return Response.badRequest(err)
         }
         var sb = StringBuilder()
         for p in parts {
             let fnStr = p.filename ?? ""
             sb.append("${p.name}[${fnStr}]=${p.body};")
         }
-        return HttpServerResponse.ok(sb.toString())
-    }).get("/static-file", (req: HttpRequest) -> HttpServerResponse => {
-        return HttpServerResponse.file(htmlPath)
-    }).get("/missing-file", (req: HttpRequest) -> HttpServerResponse => {
-        return HttpServerResponse.file(missingPath)
+        return Response.ok(sb.toString())
+    }).get("/static-file", (_req: Request) -> Response => {
+        return Response.file(htmlPath)
+    }).get("/missing-file", (_req: Request) -> Response => {
+        return Response.file(missingPath)
     })
     let port = server.localPort()?
     let serverFut = runCookiesFormsServer(server)
@@ -274,21 +285,21 @@ async fn checkCookiesFormsAndFiles() -> Future<Result<Unit, string>> {
     assertTrue(cRaw.contains("Set-Cookie: sid=abc123; Path=/; Max-Age=3600; HttpOnly; Secure; SameSite=Lax"))
     assertTrue(cRaw.contains("Set-Cookie: prefs=1; Path=/; HttpOnly"))
     // application/x-www-form-urlencoded
-    let formResp = Http.client("POST", "${base}/form").header("Content-Type", "application/x-www-form-urlencoded").body("user=alice+smith&msg=hi%21").send()?
+    let formResp = fetch("${base}/form", method: "POST", body: "user=alice+smith&msg=hi%21", headers: {"Content-Type": "application/x-www-form-urlencoded"})?
     assertEq<int>(formResp.status, 200)
     assertEq<string>(formResp.body, "alice smith:hi!")
     // multipart/form-data
     let boundary = "----PaceBoundary123"
     let mpBody = "--${boundary}\r\nContent-Disposition: form-data; name=\"title\"\r\n\r\nhello\r\n--${boundary}\r\nContent-Disposition: form-data; name=\"doc\"; filename=\"note.txt\"\r\nContent-Type: text/plain\r\n\r\nfile-data\r\n--${boundary}--\r\n"
-    let mpResp = Http.client("POST", "${base}/upload").header("Content-Type", "multipart/form-data; boundary=${boundary}").body(mpBody).send()?
+    let mpResp = fetch("${base}/upload", method: "POST", body: mpBody, headers: {"Content-Type": "multipart/form-data; boundary=${boundary}"})?
     assertEq<int>(mpResp.status, 200)
     assertEq<string>(mpResp.body, "title[]=hello;doc[note.txt]=file-data;")
     // Static file serving & 404
-    let fResp = Http.get("${base}/static-file")?
+    let fResp = fetch("${base}/static-file")?
     assertEq<int>(fResp.status, 200)
     assertEq<string>(fResp.body, "<h1>Hello Pace</h1>")
     assertTrue((fResp.header("content-type") ?? "").startsWith("text/html"))
-    let mResp = Http.get("${base}/missing-file")?
+    let mResp = fetch("${base}/missing-file")?
     assertEq<int>(mResp.status, 404)
     let srvRes = await serverFut
     server.close()
@@ -296,21 +307,54 @@ async fn checkCookiesFormsAndFiles() -> Future<Result<Unit, string>> {
     return srvRes
 }
 
+async fn runServerLimits(server: HttpServer) -> Future<Result<Unit, string>> {
+    return server.serveN(2)
+}
+
+async fn checkServerConfigLimits() -> Future<Result<Unit, string>> {
+    let cfg = HttpServerConfig(host: "127.0.0.1", port: 0, maxHeaderBytes: 256, maxBodyBytes: 16)
+    let server = HttpServer.bind(cfg)?
+    let _ = server.post("/echo", (req: Request) -> Response => {
+        return Response.ok(req.body)
+    })
+    let port = server.localPort()?
+    let srvFut = runServerLimits(server)
+
+    // Exceeds maxBodyBytes (16) -> 413 Payload Too Large
+    let r413 = fetch("http://127.0.0.1:${port}/echo", method: "POST", body: "01234567890123456789")?
+    assertEq<int>(r413.status, 413)
+
+    // Exceeds maxHeaderBytes (256) -> 431 Request Header Fields Too Large
+    var bigVal = StringBuilder()
+    var i = 0
+    while i < 300 {
+        bigVal.append("a")
+        i = i + 1
+    }
+    let r431 = fetch("http://127.0.0.1:${port}/echo", headers: {"X-Big": bigVal.toString()})?
+    assertEq<int>(r431.status, 431)
+
+    let srvRes = await srvFut
+    server.close()
+    return srvRes
+}
+
 async fn main() -> Future<Unit> {
     let e2eRes = await checkHttpClientAndServer()
-    let refRes = await checkClientRefinements()
+    let refRes = await checkClientAndConfig()
     let eofRes = await checkEofDrain()
     let srvV2Res = await checkServerRoutingAndKeepAlive()
     let concRes = await checkConcurrentServe()
     let cfRes = await checkCookiesFormsAndFiles()
+    let limRes = await checkServerConfigLimits()
     group("std.http", () => {
-        test("HttpClient and HttpServer REST router", () => {
+        test("fetch and HttpServer REST router", () => {
             assertOk<Unit, string>(e2eRes)
         })
-        test("Http client helpers, fluent builder, and redirects", () => {
+        test("HttpClient config, unified body, HEAD fallback, and redirects", () => {
             assertOk<Unit, string>(refRes)
         })
-        test("Http EOF body draining without Content-Length", () => {
+        test("EOF body draining without Content-Length", () => {
             assertOk<Unit, string>(eofRes)
         })
         test("HttpServer middleware, mount, wildcard, percent-decode, keep-alive, and 100-continue", () => {
@@ -322,9 +366,12 @@ async fn main() -> Future<Unit> {
         test("Cookies, form/multipart parsing, and static file serving", () => {
             assertOk<Unit, string>(cfRes)
         })
+        test("HttpServerConfig maxHeaderBytes (431) and maxBodyBytes (413)", () => {
+            assertOk<Unit, string>(limRes)
+        })
         test("invalid URLs return errors", () => {
-            assertErr<HttpResponse, string>(Http.get("ftp://example.com"))
-            assertErr<HttpResponse, string>(Http.get("http://"))
+            assertErr<HttpResponse, string>(fetch("ftp://example.com"))
+            assertErr<HttpResponse, string>(fetch("http://"))
         })
     })
     finishTests()

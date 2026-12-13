@@ -5,21 +5,143 @@ import std.net
 import std.path as path
 import std.ws
 
+/// Configuration for `HttpServer`.
+///
+/// ```pace
+/// let cfg = HttpServerConfig(host: "0.0.0.0", port: 8080, readTimeoutMs: 10000)
+/// let server = HttpServer.bind(cfg, router)?
+/// ```
+class HttpServerConfig {
+    var host: string
+    var port: int
+    var readTimeoutMs: int
+    var maxHeaderBytes: int
+    var maxBodyBytes: int
+    var keepAlive: bool
+    var acceptPollMs: int
+    var shutdownTimeoutMs: int
+
+    /// Creates an `HttpServerConfig` with sensible HTTP/1.1 defaults.
+    fn init(
+        host: string = "127.0.0.1",
+        port: int = 8080,
+        readTimeoutMs: int = 5000,
+        maxHeaderBytes: int = 65536,
+        maxBodyBytes: int = 67108864,
+        keepAlive: bool = true,
+        acceptPollMs: int = 100,
+        shutdownTimeoutMs: int = 1000
+    ) {
+        self.host = host
+        self.port = port
+        self.readTimeoutMs = readTimeoutMs
+        self.maxHeaderBytes = maxHeaderBytes
+        self.maxBodyBytes = maxBodyBytes
+        self.keepAlive = keepAlive
+        self.acceptPollMs = acceptPollMs
+        self.shutdownTimeoutMs = shutdownTimeoutMs
+    }
+
+    /// Sets the bind host address.
+    fn withHost(host: string) -> HttpServerConfig {
+        self.host = host
+        return self
+    }
+
+    /// Sets the bind port (use `0` for an ephemeral OS-assigned port).
+    fn withPort(port: int) -> HttpServerConfig {
+        self.port = port
+        return self
+    }
+
+    /// Sets the per-request read timeout in milliseconds.
+    fn withReadTimeout(ms: int) -> HttpServerConfig {
+        self.readTimeoutMs = ms
+        return self
+    }
+
+    /// Sets the maximum allowed request header size in bytes.
+    fn withMaxHeaderBytes(bytes: int) -> HttpServerConfig {
+        self.maxHeaderBytes = bytes
+        return self
+    }
+
+    /// Sets the maximum allowed request body size in bytes.
+    fn withMaxBodyBytes(bytes: int) -> HttpServerConfig {
+        self.maxBodyBytes = bytes
+        return self
+    }
+
+    /// Enables or disables HTTP/1.1 keep-alive connections.
+    fn withKeepAlive(enabled: bool) -> HttpServerConfig {
+        self.keepAlive = enabled
+        return self
+    }
+
+    /// Sets the accept loop poll interval in milliseconds.
+    fn withAcceptPollMs(ms: int) -> HttpServerConfig {
+        self.acceptPollMs = ms
+        return self
+    }
+
+    /// Sets the graceful shutdown wait timeout in milliseconds.
+    fn withShutdownTimeout(ms: int) -> HttpServerConfig {
+        self.shutdownTimeoutMs = ms
+        return self
+    }
+}
+
+/// Configuration for `HttpRouter.staticDir`.
+///
+/// ```pace
+/// router.staticDir("/app", "./public", StaticDirConfig(cacheControl: "public, max-age=3600", spaFallback: true))
+/// ```
+class StaticDirConfig {
+    var indexFile: string
+    var cacheControl: string
+    var spaFallback: bool
+
+    /// Creates a `StaticDirConfig` with default `"index.html"` index file.
+    fn init(indexFile: string = "index.html", cacheControl: string = "", spaFallback: bool = false) {
+        self.indexFile = indexFile
+        self.cacheControl = cacheControl
+        self.spaFallback = spaFallback
+    }
+
+    /// Sets the directory index file name.
+    fn withIndexFile(name: string) -> StaticDirConfig {
+        self.indexFile = name
+        return self
+    }
+
+    /// Sets the `Cache-Control` header value for served static files.
+    fn withCacheControl(value: string) -> StaticDirConfig {
+        self.cacheControl = value
+        return self
+    }
+
+    /// Enables or disables single-page application fallback to `indexFile` on missing paths.
+    fn withSpaFallback(enabled: bool = true) -> StaticDirConfig {
+        self.spaFallback = enabled
+        return self
+    }
+}
+
 class _HttpRoute {
     var method: string
     var pattern: string
-    var handler: (HttpRequest) -> HttpServerResponse
+    var handler: (Request) -> Response
 
-    fn init(method: string, pattern: string, handler: (HttpRequest) -> HttpServerResponse) {
+    fn init(method: string, pattern: string, handler: (Request) -> Response) {
         self.method = method
         self.pattern = pattern
         self.handler = handler
     }
 }
 
-fn _matchRoutePath(pattern: string, path: string) -> Map<string, string>? {
+fn _matchRoutePath(pattern: string, reqPath: string) -> Map<string, string>? {
     let np = _normalizePath(pattern)
-    let na = _normalizePath(path)
+    let na = _normalizePath(reqPath)
     let pSegs = np.split("/")
     let aSegs = na.split("/")
     var params: Map<string, string> = {}
@@ -31,11 +153,10 @@ fn _matchRoutePath(pattern: string, path: string) -> Map<string, string>? {
         var i = 0
         while i < prefixLen {
             let p = pSegs[i]
-            let a = aSegs[i]
             if p.startsWith(":") {
-                params[p.slice(1, p.byteLen)] = a
+                params[p.sliceBytes(1, p.byteLen)] = aSegs[i]
             } else {
-                if p != a {
+                if p != aSegs[i] {
                     return null
                 }
             }
@@ -59,12 +180,11 @@ fn _matchRoutePath(pattern: string, path: string) -> Map<string, string>? {
     var i = 0
     while i < pSegs.len {
         let p = pSegs[i]
-        let a = aSegs[i]
         if p.startsWith(":") {
-            let key = p.slice(1, p.byteLen)
-            params[key] = a
+            let key = p.sliceBytes(1, p.byteLen)
+            params[key] = aSegs[i]
         } else {
-            if p != a {
+            if p != aSegs[i] {
                 return null
             }
         }
@@ -73,21 +193,21 @@ fn _matchRoutePath(pattern: string, path: string) -> Map<string, string>? {
     return params
 }
 
-fn _runMiddlewares(mws: List<(HttpRequest, (HttpRequest) -> HttpServerResponse) -> HttpServerResponse>, idx: int, req: HttpRequest, finalHandler: (HttpRequest) -> HttpServerResponse) -> HttpServerResponse {
+fn _runMiddlewares(mws: List<(Request, (Request) -> Response) -> Response>, idx: int, req: Request, finalHandler: (Request) -> Response) -> Response {
     if idx >= mws.len {
         return finalHandler(req)
     }
     let mw = mws[idx]
-    return mw(req, (r: HttpRequest) -> HttpServerResponse => {
+    return mw(req, (r: Request) -> Response => {
         return _runMiddlewares(mws, idx + 1, r, finalHandler)
     })
 }
 
 class _WsRoute {
     var pattern: string
-    var handler: (HttpRequest, WebSocket) -> Unit
+    var handler: (Request, WebSocket) -> Unit
 
-    fn init(pattern: string, handler: (HttpRequest, WebSocket) -> Unit) {
+    fn init(pattern: string, handler: (Request, WebSocket) -> Unit) {
         self.pattern = pattern
         self.handler = handler
     }
@@ -97,59 +217,71 @@ class _WsRoute {
 ///
 /// ```pace
 /// let router = HttpRouter()
-/// router.get("/users/:id", (req) => HttpServerResponse.text(200, req.param("id") ?? ""))
+/// router.get("/users/:id", (req) => Response.json({"id": req.param("id") ?? ""}))
 /// ```
 class HttpRouter {
     var routes: List<_HttpRoute>
     var wsRoutes: List<_WsRoute>
-    var middlewares: List<(HttpRequest, (HttpRequest) -> HttpServerResponse) -> HttpServerResponse>
+    var middlewares: List<(Request, (Request) -> Response) -> Response>
 
+    /// Creates an empty `HttpRouter`.
     fn init() {
         self.routes = []
         self.wsRoutes = []
         self.middlewares = []
     }
 
-    fn ws(pattern: string, handler: (HttpRequest, WebSocket) -> Unit) -> Unit {
+    /// Registers a WebSocket route at `pattern`.
+    fn ws(pattern: string, handler: (Request, WebSocket) -> Unit) -> Unit {
         self.wsRoutes.push(_WsRoute(_normalizePath(pattern), handler))
     }
 
-    fn use(mw: (HttpRequest, (HttpRequest) -> HttpServerResponse) -> HttpServerResponse) -> Unit {
+    /// Registers a middleware function executed before route dispatch.
+    fn use(mw: (Request, (Request) -> Response) -> Response) -> Unit {
         self.middlewares.push(mw)
     }
 
-    fn route(method: string, pattern: string, handler: (HttpRequest) -> HttpServerResponse) -> Unit {
+    /// Registers a route for an arbitrary HTTP `method` and `pattern`.
+    fn route(method: string, pattern: string, handler: (Request) -> Response) -> Unit {
         self.routes.push(_HttpRoute(method.toUpper(), _normalizePath(pattern), handler))
     }
 
-    fn get(pattern: string, handler: (HttpRequest) -> HttpServerResponse) -> Unit {
+    /// Registers a `GET` route.
+    fn get(pattern: string, handler: (Request) -> Response) -> Unit {
         self.route("GET", pattern, handler)
     }
 
-    fn post(pattern: string, handler: (HttpRequest) -> HttpServerResponse) -> Unit {
+    /// Registers a `POST` route.
+    fn post(pattern: string, handler: (Request) -> Response) -> Unit {
         self.route("POST", pattern, handler)
     }
 
-    fn put(pattern: string, handler: (HttpRequest) -> HttpServerResponse) -> Unit {
+    /// Registers a `PUT` route.
+    fn put(pattern: string, handler: (Request) -> Response) -> Unit {
         self.route("PUT", pattern, handler)
     }
 
-    fn patch(pattern: string, handler: (HttpRequest) -> HttpServerResponse) -> Unit {
+    /// Registers a `PATCH` route.
+    fn patch(pattern: string, handler: (Request) -> Response) -> Unit {
         self.route("PATCH", pattern, handler)
     }
 
-    fn delete(pattern: string, handler: (HttpRequest) -> HttpServerResponse) -> Unit {
+    /// Registers a `DELETE` route.
+    fn delete(pattern: string, handler: (Request) -> Response) -> Unit {
         self.route("DELETE", pattern, handler)
     }
 
-    fn options(pattern: string, handler: (HttpRequest) -> HttpServerResponse) -> Unit {
+    /// Registers an `OPTIONS` route.
+    fn options(pattern: string, handler: (Request) -> Response) -> Unit {
         self.route("OPTIONS", pattern, handler)
     }
 
-    fn any(pattern: string, handler: (HttpRequest) -> HttpServerResponse) -> Unit {
+    /// Registers a route matching any HTTP method.
+    fn any(pattern: string, handler: (Request) -> Response) -> Unit {
         self.route("*", pattern, handler)
     }
 
+    /// Mounts a sub-router under `prefix`, preserving its routes, middleware, and WebSocket routes.
     fn mount(prefix: string, sub: HttpRouter) -> Unit {
         let subMws = sub.middlewares
         for r in sub.routes {
@@ -158,7 +290,7 @@ class HttpRouter {
                 self.routes.push(_HttpRoute(r.method, fullPattern, r.handler))
             } else {
                 let orig = r.handler
-                self.routes.push(_HttpRoute(r.method, fullPattern, (req: HttpRequest) -> HttpServerResponse => {
+                self.routes.push(_HttpRoute(r.method, fullPattern, (req: Request) -> Response => {
                     return _runMiddlewares(subMws, 0, req, orig)
                 }))
             }
@@ -168,7 +300,7 @@ class HttpRouter {
         }
     }
 
-    fn _matchWs(req: HttpRequest) -> _WsRoute? {
+    fn _matchWs(req: Request) -> _WsRoute? {
         for wr in self.wsRoutes {
             let matched = _matchRoutePath(wr.pattern, req.path)
             if matched != null {
@@ -179,14 +311,13 @@ class HttpRouter {
         return null
     }
 
-    fn _dispatch(req: HttpRequest) -> HttpServerResponse {
+    fn _dispatch(req: Request) -> Response {
         var allowed: List<string> = []
+        var headFallback: _HttpRoute? = null
+        var headParams: Map<string, string> = {}
         for r in self.routes {
             var methodOk = false
-            if r.method == "*" {
-                methodOk = true
-            }
-            if r.method == req.method {
+            if r.method == "*" || r.method == req.method {
                 methodOk = true
             }
             let matched = _matchRoutePath(r.pattern, req.path)
@@ -196,34 +327,45 @@ class HttpRouter {
                     let h = r.handler
                     return h(req)
                 }
+                if req.method == "HEAD" && r.method == "GET" && headFallback == null {
+                    headFallback = r
+                    headParams = matched ?? {}
+                }
                 if r.method != "*" && !allowed.contains(r.method) {
                     allowed.push(r.method)
                 }
             }
         }
-        if allowed.len > 0 {
-            return HttpServerResponse.text(405, "Method Not Allowed").withHeader("Allow", allowed.join(", "))
+        if headFallback != null {
+            req.params = headParams
+            let h = headFallback!.handler
+            return h(req)
         }
-        return HttpServerResponse.notFound("Not Found")
+        if allowed.len > 0 {
+            return Response.text("Method Not Allowed", 405).withHeader("Allow", allowed.join(", "))
+        }
+        return Response.notFound()
     }
 
-    fn handle(req: HttpRequest) -> HttpServerResponse {
+    /// Runs registered middleware and dispatches `req` to the matching route handler.
+    fn handle(req: Request) -> Response {
         if self.middlewares.len == 0 {
             return self._dispatch(req)
         }
-        return _runMiddlewares(self.middlewares, 0, req, (r: HttpRequest) -> HttpServerResponse => {
+        return _runMiddlewares(self.middlewares, 0, req, (r: Request) -> Response => {
             return self._dispatch(r)
         })
     }
 
-    fn staticDir(prefix: string, dirPath: string) -> HttpRouter {
+    /// Serves static files from `dirPath` under URL `prefix` using optional `StaticDirConfig`.
+    fn staticDir(prefix: string, dirPath: string, config: StaticDirConfig = StaticDirConfig()) -> HttpRouter {
         let normPrefix = _normalizePath(prefix)
         let routePattern = if normPrefix == "/" {
             "/*"
         } else {
             "${normPrefix}/*"
         }
-        self.get(routePattern, (req: HttpRequest) -> HttpServerResponse => {
+        self.get(routePattern, (req: Request) -> Response => {
             let rel = req.param("*") ?? ""
             let cleanRel = if rel.startsWith("/") {
                 rel.sliceBytes(1, rel.byteLen)
@@ -233,7 +375,7 @@ class HttpRouter {
             let relParts = cleanRel.split("/")
             for part in relParts {
                 if part == ".." || part.contains("\\") {
-                    return HttpServerResponse.text(403, "Forbidden")
+                    return Response.forbidden()
                 }
             }
             var target = if cleanRel.isEmpty {
@@ -242,111 +384,163 @@ class HttpRouter {
                 path.join([dirPath, cleanRel])
             }
             if Directory.exists(target) {
-                target = path.join([target, "index.html"])
+                target = path.join([target, config.indexFile])
             }
             if !File.exists(target) {
-                return HttpServerResponse.notFound("Not Found")
+                if config.spaFallback {
+                    let fallback = path.join([dirPath, config.indexFile])
+                    if File.exists(fallback) {
+                        var fbResp = Response.file(fallback)
+                        if !config.cacheControl.isEmpty {
+                            fbResp = fbResp.withHeader("Cache-Control", config.cacheControl)
+                        }
+                        return fbResp
+                    }
+                }
+                return Response.notFound()
             }
-            return HttpServerResponse.file(target)
+            var resp = Response.file(target)
+            if !config.cacheControl.isEmpty {
+                resp = resp.withHeader("Cache-Control", config.cacheControl)
+            }
+            return resp
         })
         return self
     }
 }
 
-fn _handleClientConnection(client: TcpStream, router: HttpRouter) -> Unit {
+fn _sendSimpleError(client: TcpStream, status: int, message: string) -> Unit {
+    let reason = _statusReason(status)
+    let _ = client.sendAll("HTTP/1.1 ${status} ${reason}\r\nContent-Length: ${message.byteLen}\r\nConnection: close\r\n\r\n${message}")
+}
+
+fn _handleSingleRequest(client: TcpStream, conn: _HttpClientConn, router: HttpRouter, config: HttpServerConfig, remote: string) -> bool {
+    let msg = _readHttpMessage(
+        conn,
+        config.readTimeoutMs,
+        false,
+        false,
+        true,
+        config.maxHeaderBytes,
+        config.maxBodyBytes
+    ) catch err {
+        if err != "EOF" {
+            if err.startsWith("HEADER_TOO_LARGE:") {
+                _sendSimpleError(client, 431, "Request Header Fields Too Large")
+            } else if err.startsWith("BODY_TOO_LARGE:") {
+                _sendSimpleError(client, 413, "Payload Too Large")
+            } else if err.toLower().contains("timed out") || err.toLower().contains("timeout") {
+                _sendSimpleError(client, 408, "Request Timeout")
+            } else {
+                _sendSimpleError(client, 400, "Bad Request")
+            }
+        }
+        return false
+    }
+    if msg[0].isEmpty {
+        return false
+    }
+    let headLines = msg[0].split("\r\n")
+    let reqLine = headLines[0]
+    let parts = reqLine.split(" ")
+    if parts.len != 3 {
+        _sendSimpleError(client, 400, "Bad Request")
+        return false
+    }
+    let method = parts[0].toUpper()
+    let target = parts[1]
+    let version = parts[2].toUpper()
+    var rawPath = target
+    var queryStr = ""
+    let qIdx = target.indexOf("?")
+    if qIdx >= 0 {
+        rawPath = target.sliceBytes(0, qIdx)
+        queryStr = target.sliceBytes(qIdx + 1, target.byteLen)
+    }
+    let reqPath = _normalizePath(_urlDecode(rawPath))
+    let query = _parseQuery(queryStr)
+    let headers = _parseHeaders(headLines, 1)
+    let connHdr = (headers.get("connection") ?? "").toLower()
+    let clientWantsKeepAlive = if version == "HTTP/1.0" {
+        connHdr == "keep-alive"
+    } else {
+        connHdr != "close"
+    }
+    let keepAlive = config.keepAlive && clientWantsKeepAlive
+    let emptyParams: Map<string, string> = {}
+    let req = Request(method, reqPath, target, query, emptyParams, headers, msg[1], remote)
+    let upgradeHdr = (req.header("upgrade") ?? "").toLower()
+    if upgradeHdr == "websocket" && method == "GET" && connHdr.contains("upgrade") {
+        let wsKey = req.header("sec-websocket-key") ?? ""
+        let wsRoute = router._matchWs(req)
+        if wsRoute != null && !wsKey.isEmpty {
+            let accept = wsAcceptKey(wsKey)
+            let hs = "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n"
+            if client.sendAll(hs).isOk() {
+                let ws = WebSocket(client, null, false, msg[1])
+                let h = wsRoute!.handler
+                h(req, ws)
+                ws.close()
+                return false
+            }
+            return false
+        }
+    }
+    let resp = router.handle(req)
+    var sb = StringBuilder()
+    sb.append("HTTP/1.1 ${resp.status} ${_statusReason(resp.status)}\r\n")
+    var hasContentLen = false
+    for lk in resp.headers.keys() {
+        let disp = resp.headers.displayName(lk)
+        if !_internal.hasCrlfOrNul(disp) {
+            for v in resp.headers.getAll(lk) {
+                if !_internal.hasCrlfOrNul(v) {
+                    if lk == "content-length" {
+                        hasContentLen = true
+                    }
+                    sb.append("${disp}: ${v}\r\n")
+                }
+            }
+        }
+    }
+    for sc in resp.setCookies {
+        if !_internal.hasCrlfOrNul(sc) {
+            sb.append("Set-Cookie: ${sc}\r\n")
+        }
+    }
+    if !hasContentLen && resp.status != 204 && resp.status != 304 && method != "HEAD" {
+        sb.append("Content-Length: ${resp.body.byteLen}\r\n")
+    }
+    if keepAlive {
+        sb.append("Connection: keep-alive\r\n\r\n")
+    } else {
+        sb.append("Connection: close\r\n\r\n")
+    }
+    let hdrRes = client.sendAll(sb.toString())
+    if hdrRes.isError() {
+        return false
+    }
+    if method != "HEAD" && resp.status != 204 && resp.status != 304 && resp.body.byteLen > 0 {
+        let bodyRes = client.sendAll(resp.body)
+        if bodyRes.isError() {
+            return false
+        }
+    }
+    if !keepAlive {
+        return false
+    }
+    return true
+}
+
+fn _handleClientConnection(client: TcpStream, router: HttpRouter, config: HttpServerConfig) -> Unit {
     defer {
         client.close()
     }
+    let remote = client.peerAddr() catch _ {
+        ""
+    }
     let conn = _HttpClientConn(client, null)
-    while true {
-        let msg = _readHttpMessage(conn, 5000, false, false, true) catch err {
-            if err != "EOF" {
-                let _ = client.sendAll("HTTP/1.1 400 Bad Request\r\nContent-Length: 11\r\nConnection: close\r\n\r\nBad Request")
-            }
-            break
-        }
-        if msg[0].isEmpty {
-            break
-        }
-        let headLines = msg[0].split("\r\n")
-        let reqLine = headLines[0]
-        let parts = reqLine.split(" ")
-        if parts.len != 3 {
-            let _ = client.sendAll("HTTP/1.1 400 Bad Request\r\nContent-Length: 11\r\nConnection: close\r\n\r\nBad Request")
-            break
-        }
-        let method = parts[0].toUpper()
-        let target = parts[1]
-        let version = parts[2].toUpper()
-        var rawPath = target
-        var queryStr = ""
-        let qIdx = target.indexOf("?")
-        if qIdx >= 0 {
-            rawPath = target.sliceBytes(0, qIdx)
-            queryStr = target.sliceBytes(qIdx + 1, target.byteLen)
-        }
-        let path = _normalizePath(_urlDecode(rawPath))
-        let query = _parseQuery(queryStr)
-        let headers = _parseHeaders(headLines, 1)
-        let connHdr = (headers.get("connection") ?? "").toLower()
-        let keepAlive = if version == "HTTP/1.0" {
-            connHdr == "keep-alive"
-        } else {
-            connHdr != "close"
-        }
-        let emptyParams: Map<string, string> = {}
-        let req = HttpRequest(method, path, target, query, emptyParams, headers, msg[1])
-        let upgradeHdr = (req.header("upgrade") ?? "").toLower()
-        if upgradeHdr == "websocket" && method == "GET" && connHdr.contains("upgrade") {
-            let wsKey = req.header("sec-websocket-key") ?? ""
-            let wsRoute = router._matchWs(req)
-            if wsRoute != null && !wsKey.isEmpty {
-                let accept = wsAcceptKey(wsKey)
-                let hs = "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n"
-                if client.sendAll(hs).isOk() {
-                    let ws = WebSocket(client, null, false, msg[1])
-                    let h = wsRoute!.handler
-                    h(req, ws)
-                    ws.close()
-                    return
-                }
-                break
-            }
-        }
-        let resp = router.handle(req)
-        var sb = StringBuilder()
-        sb.append("HTTP/1.1 ${resp.status} ${_statusReason(resp.status)}\r\n")
-        var hasContentLen = false
-        let rKeys = resp.headers.keys()
-        for k in rKeys {
-            let v = resp.headers.get(k) ?? ""
-            if !_internal.hasCrlfOrNul(k) && !_internal.hasCrlfOrNul(v) {
-                if k.toLower() == "content-length" {
-                    hasContentLen = true
-                }
-                sb.append("${k}: ${v}\r\n")
-            }
-        }
-        for sc in resp.setCookies {
-            if !_internal.hasCrlfOrNul(sc) {
-                sb.append("Set-Cookie: ${sc}\r\n")
-            }
-        }
-        if !hasContentLen && resp.status != 204 && resp.status != 304 && method != "HEAD" {
-            sb.append("Content-Length: ${resp.body.byteLen}\r\n")
-        }
-        if keepAlive {
-            sb.append("Connection: keep-alive\r\n\r\n")
-        } else {
-            sb.append("Connection: close\r\n\r\n")
-        }
-        if method != "HEAD" && resp.status != 204 && resp.status != 304 {
-            sb.append(resp.body)
-        }
-        let sendRes = client.sendAll(sb.toString())
-        if sendRes.isError() || !keepAlive {
-            break
-        }
+    while _handleSingleRequest(client, conn, router, config, remote) {
     }
 }
 
@@ -358,110 +552,134 @@ class _ActiveFiberTracker {
     }
 }
 
-async fn _serveClientFiber(client: TcpStream, router: HttpRouter, tracker: _ActiveFiberTracker) -> Future<Unit> {
+async fn _serveClientFiber(client: TcpStream, router: HttpRouter, config: HttpServerConfig, tracker: _ActiveFiberTracker) -> Future<Unit> {
     defer {
         if tracker.count > 0 {
             tracker.count = tracker.count - 1
         }
     }
-    _handleClientConnection(client, router)
+    _handleClientConnection(client, router, config)
 }
 
 /// Multi-fiber HTTP/1.1 & WebSocket server.
 ///
 /// ```pace
-/// let server = HttpServer.bind("127.0.0.1", 8080)?
-/// server.serve(router)
+/// let server = HttpServer.bind(HttpServerConfig(port: 8080), router)?
+/// server.serve()?
 /// ```
 class HttpServer {
     var listener: TcpListener
     var router: HttpRouter
+    var config: HttpServerConfig
     var _tracker: _ActiveFiberTracker
 
-    fn init(listener: TcpListener, router: HttpRouter) {
+    /// Creates an `HttpServer` wrapping an existing `TcpListener`, `HttpRouter`, and `HttpServerConfig`.
+    fn init(listener: TcpListener, router: HttpRouter, config: HttpServerConfig = HttpServerConfig()) {
         self.listener = listener
         self.router = router
+        self.config = config
         self._tracker = _ActiveFiberTracker()
     }
 
-    static fn bind(host: string = "127.0.0.1", port: int = 8080, router: HttpRouter? = null) -> Result<HttpServer, string> {
-        let listener = TcpListener.bind(host, port)?
+    /// Binds a new `HttpServer` using the provided `HttpServerConfig` and optional `HttpRouter`.
+    static fn bind(config: HttpServerConfig = HttpServerConfig(), router: HttpRouter? = null) -> Result<HttpServer, string> {
+        let listener = TcpListener.bind(config.host, config.port)?
         let r = router ?? HttpRouter()
-        return ok(HttpServer(listener, r))
+        return ok(HttpServer(listener, r, config))
     }
 
-    fn use(mw: (HttpRequest, (HttpRequest) -> HttpServerResponse) -> HttpServerResponse) -> HttpServer {
+    /// Convenience helper to bind an `HttpServer` directly on `host:port` with default settings.
+    static fn listen(host: string = "127.0.0.1", port: int = 8080, router: HttpRouter? = null) -> Result<HttpServer, string> {
+        return HttpServer.bind(HttpServerConfig(host, port), router)
+    }
+
+    /// Registers a middleware on the server's router.
+    fn use(mw: (Request, (Request) -> Response) -> Response) -> HttpServer {
         self.router.use(mw)
         return self
     }
 
+    /// Mounts a sub-router under `prefix`.
     fn mount(prefix: string, sub: HttpRouter) -> HttpServer {
         self.router.mount(prefix, sub)
         return self
     }
 
-    fn route(method: string, pattern: string, handler: (HttpRequest) -> HttpServerResponse) -> HttpServer {
+    /// Registers a route for `method` and `pattern`.
+    fn route(method: string, pattern: string, handler: (Request) -> Response) -> HttpServer {
         self.router.route(method, pattern, handler)
         return self
     }
 
-    fn get(pattern: string, handler: (HttpRequest) -> HttpServerResponse) -> HttpServer {
+    /// Registers a `GET` route.
+    fn get(pattern: string, handler: (Request) -> Response) -> HttpServer {
         self.router.get(pattern, handler)
         return self
     }
 
-    fn post(pattern: string, handler: (HttpRequest) -> HttpServerResponse) -> HttpServer {
+    /// Registers a `POST` route.
+    fn post(pattern: string, handler: (Request) -> Response) -> HttpServer {
         self.router.post(pattern, handler)
         return self
     }
 
-    fn put(pattern: string, handler: (HttpRequest) -> HttpServerResponse) -> HttpServer {
+    /// Registers a `PUT` route.
+    fn put(pattern: string, handler: (Request) -> Response) -> HttpServer {
         self.router.put(pattern, handler)
         return self
     }
 
-    fn patch(pattern: string, handler: (HttpRequest) -> HttpServerResponse) -> HttpServer {
+    /// Registers a `PATCH` route.
+    fn patch(pattern: string, handler: (Request) -> Response) -> HttpServer {
         self.router.patch(pattern, handler)
         return self
     }
 
-    fn delete(pattern: string, handler: (HttpRequest) -> HttpServerResponse) -> HttpServer {
+    /// Registers a `DELETE` route.
+    fn delete(pattern: string, handler: (Request) -> Response) -> HttpServer {
         self.router.delete(pattern, handler)
         return self
     }
 
-    fn options(pattern: string, handler: (HttpRequest) -> HttpServerResponse) -> HttpServer {
+    /// Registers an `OPTIONS` route.
+    fn options(pattern: string, handler: (Request) -> Response) -> HttpServer {
         self.router.options(pattern, handler)
         return self
     }
 
-    fn any(pattern: string, handler: (HttpRequest) -> HttpServerResponse) -> HttpServer {
+    /// Registers a route matching any HTTP method.
+    fn any(pattern: string, handler: (Request) -> Response) -> HttpServer {
         self.router.any(pattern, handler)
         return self
     }
 
-    fn ws(pattern: string, handler: (HttpRequest, WebSocket) -> Unit) -> HttpServer {
+    /// Registers a WebSocket route at `pattern`.
+    fn ws(pattern: string, handler: (Request, WebSocket) -> Unit) -> HttpServer {
         self.router.ws(pattern, handler)
         return self
     }
 
-    fn staticDir(prefix: string, dirPath: string) -> HttpServer {
-        self.router.staticDir(prefix, dirPath)
+    /// Serves static files from `dirPath` under `prefix`.
+    fn staticDir(prefix: string, dirPath: string, config: StaticDirConfig = StaticDirConfig()) -> HttpServer {
+        self.router.staticDir(prefix, dirPath, config)
         return self
     }
 
+    /// Returns the local bound port (useful when binding port `0`).
     fn localPort() -> Result<int, string> {
         let l = self.listener
         return l.localPort()
     }
 
-    fn serveOne(timeoutMs: int) -> Result<Unit, string> {
+    /// Accepts and handles a single client connection within `timeoutMs` milliseconds.
+    fn serveOne(timeoutMs: int = -1) -> Result<Unit, string> {
         let l = self.listener
         let client = l.accept(timeoutMs)?
-        _handleClientConnection(client, self.router)
+        _handleClientConnection(client, self.router, self.config)
         return ok()
     }
 
+    /// Accepts and handles `count` sequential client connections.
     fn serveN(count: int) -> Result<Unit, string> {
         var i = 0
         while i < count {
@@ -471,24 +689,26 @@ class HttpServer {
         return ok()
     }
 
+    /// Runs the multi-fiber accept loop until `close()` is called.
     fn serve() -> Result<Unit, string> {
         let l = self.listener
         while !l.closed {
-            let clientRes = l.accept(100)
+            let clientRes = l.accept(self.config.acceptPollMs)
             if clientRes.isOk() {
                 let client = clientRes?
                 self._tracker.count = self._tracker.count + 1
-                let _ = _serveClientFiber(client, self.router, self._tracker)
+                let _ = _serveClientFiber(client, self.router, self.config, self._tracker)
             }
         }
         return ok()
     }
 
+    /// Closes the listener and waits up to `config.shutdownTimeoutMs` for active client fibers to finish.
     fn close() -> Unit {
         let l = self.listener
         l.close()
         var waited = 0
-        while self._tracker.count > 0 && waited < 200 {
+        while self._tracker.count > 0 && waited < self.config.shutdownTimeoutMs {
             pace_fiber_yield_ms(10)
             waited = waited + 10
         }

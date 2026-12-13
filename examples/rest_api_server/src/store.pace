@@ -1,0 +1,60 @@
+class ApiTask {
+    var id: int
+    var title: string
+    var done: bool
+
+    fn init(id: int, title: string, done: bool) {
+        self.id = id
+        self.title = title
+        self.done = done
+    }
+
+    fn toJson() -> Map<string, Any> {
+        return {"id": self.id, "title": self.title, "done": self.done}
+    }
+}
+
+class TaskStore {
+    var items: List<ApiTask>
+    var nextId: int
+
+    fn init() {
+        self.items = [ApiTask(1, "Try Pace std.http", false), ApiTask(2, "Test WebSockets", false)]
+        self.nextId = 3
+    }
+
+    fn listJson() -> Map<string, Any> {
+        return {"tasks": self.items.map((t) => t.toJson()), "count": self.items.len}
+    }
+
+    fn find(id: int) -> ApiTask? {
+        for item in self.items {
+            if item.id == id {
+                return item
+            }
+        }
+        return null
+    }
+
+    fn add(title: string) -> ApiTask {
+        let t = ApiTask(self.nextId, title, false)
+        self.nextId = self.nextId + 1
+        self.items.push(t)
+        return t
+    }
+
+    fn toggle(id: int) -> ApiTask? {
+        var found = self.find(id)
+        if found == null {
+            return null
+        }
+        found.done = !found.done
+        return found
+    }
+
+    fn delete(id: int) -> bool {
+        let before = self.items.len
+        self.items.removeWhere((t) => t.id == id)
+        return self.items.len < before
+    }
+}

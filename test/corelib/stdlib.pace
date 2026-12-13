@@ -1,7 +1,8 @@
 import std.env as env
 import std.io
 import std.math
-import std.os
+import std.os as os
+import std.path as path
 import std.process as process
 import std.time as time
 
@@ -17,14 +18,14 @@ enum Shape {
 }
 
 fn writeAndReadTmp() -> Result<string, string> {
-    let dir = Path.join(OS.tempDir(), "pace_stdlib_test_dir")
+    let dir = path.join([os.tempDir(), "pace_stdlib_test_dir"])
     if !Directory.exists(dir) {
         let _ = Directory.make(dir)?
     }
-    let path = Path.join(dir, "hello.txt")
-    let _ = File.writeText(path, "hello pace stdlib")?
-    assertTrue(File.exists(path))
-    let content = File.readText(path)?
+    let filePath = path.join([dir, "hello.txt"])
+    let _ = File.writeText(filePath, "hello pace stdlib")?
+    assertTrue(File.exists(filePath))
+    let content = File.readText(filePath)?
     return ok(content)
 }
 
@@ -48,14 +49,14 @@ fn checkProcess() -> Result<Unit, string> {
 }
 
 fn checkFsOps() -> Result<Unit, string> {
-    let base = Path.join(OS.tempDir(), "pace_stdlib_fs_test")
+    let base = path.join([os.tempDir(), "pace_stdlib_fs_test"])
     if Directory.exists(base) {
         let _ = Directory.remove(base)?
     }
     let _ = Directory.make(base)?
-    let f1 = Path.join(base, "a.txt")
-    let f2 = Path.join(base, "b.txt")
-    let f3 = Path.join(base, "c.txt")
+    let f1 = path.join([base, "a.txt"])
+    let f2 = path.join([base, "b.txt"])
+    let f3 = path.join([base, "c.txt"])
     let _ = File.writeText(f1, "hello")?
     assertTrue(Directory.remove(f1).isError())
     assertTrue(File.exists(f1))
@@ -82,8 +83,8 @@ fn checkFsOps() -> Result<Unit, string> {
 fn main() {
     group("math", () => {
         test("constants and float ops", () => {
-            assertTrue(pi() > 3.14 && pi() < 3.15)
-            assertTrue(e() > 2.71 && e() < 2.72)
+            assertTrue(PI > 3.14 && PI < 3.15)
+            assertTrue(E > 2.71 && E < 2.72)
             assertTrue(sqrt(16.0) > 3.99 && sqrt(16.0) < 4.01)
             assertTrue(pow(2.0, 10.0) > 1023.9 && pow(2.0, 10.0) < 1024.1)
             assertTrue(abs(-5.5) > 5.49 && abs(-5.5) < 5.51)
@@ -94,25 +95,25 @@ fn main() {
             assertTrue(cos(0.0) > 0.99 && cos(0.0) < 1.01)
         })
         test("int helpers", () => {
-            assertEq<int>(min(10, 25), 10)
-            assertEq<int>(max(10, 25), 25)
+            assertEq<int>(minInt(10, 25), 10)
+            assertEq<int>(maxInt(10, 25), 25)
             assertTrue(isEven(4))
             assertTrue(isOdd(5))
             assertEq<int>(absInt(-42), 42)
             assertEq<int>(absInt(42), 42)
-            assertEq<int>(clamp(-5, 0, 10), 0)
-            assertEq<int>(clamp(15, 0, 10), 10)
-            assertEq<int>(clamp(5, 0, 10), 5)
+            assertEq<int>(clampInt(-5, 0, 10), 0)
+            assertEq<int>(clampInt(15, 0, 10), 10)
+            assertEq<int>(clampInt(5, 0, 10), 5)
         })
         test("extended float math and random", () => {
-            assertApproxEq(minFloat(1.5, 2.5), 1.5, 0.0001)
-            assertApproxEq(maxFloat(1.5, 2.5), 2.5, 0.0001)
-            assertApproxEq(clampFloat(-1.0, 0.0, 1.0), 0.0, 0.0001)
-            assertApproxEq(clampFloat(2.5, 0.0, 1.0), 1.0, 0.0001)
-            assertApproxEq(clampFloat(0.25, 0.0, 1.0), 0.25, 0.0001)
-            assertApproxEq(log(e()), 1.0, 0.0001)
-            assertApproxEq(exp(1.0), e(), 0.0001)
-            assertApproxEq(atan2(0.0, -1.0), pi(), 0.0001)
+            assertApproxEq(min(1.5, 2.5), 1.5, 0.0001)
+            assertApproxEq(max(1.5, 2.5), 2.5, 0.0001)
+            assertApproxEq(clamp(-1.0, 0.0, 1.0), 0.0, 0.0001)
+            assertApproxEq(clamp(2.5, 0.0, 1.0), 1.0, 0.0001)
+            assertApproxEq(clamp(0.25, 0.0, 1.0), 0.25, 0.0001)
+            assertApproxEq(log(E), 1.0, 0.0001)
+            assertApproxEq(exp(1.0), E, 0.0001)
+            assertApproxEq(atan2(0.0, -1.0), PI, 0.0001)
             assertFalse(isNaN(1.0))
             assertTrue(isNaN(sqrt(-1.0)))
             let r = random()
@@ -121,15 +122,15 @@ fn main() {
     })
     group("os, env, process, time", () => {
         test("os and process", () => {
-            assertTrue(OS.name().isNotEmpty)
-            assertTrue(OS.arch().isNotEmpty)
-            assertTrue(OS.tempDir().isNotEmpty)
-            assertTrue(OS.cpus() >= 1)
-            assertTrue(OS.pid() > 0)
-            assertTrue(OS.hostname().isNotEmpty)
-            assertTrue(OS.eol() == "\n" || OS.eol() == "\r\n")
-            assertTrue(OS.isLinux() || OS.isMacos() || OS.isWindows())
-            let home = OS.homeDir()
+            assertTrue(os.name().isNotEmpty)
+            assertTrue(os.arch().isNotEmpty)
+            assertTrue(os.tempDir().isNotEmpty)
+            assertTrue(os.cpus() >= 1)
+            assertTrue(os.pid() > 0)
+            assertTrue(os.hostname().isNotEmpty)
+            assertTrue(os.eol() == "\n" || os.eol() == "\r\n")
+            assertTrue(os.isLinux() || os.isMacos() || os.isWindows())
+            let home = os.homeDir()
             if home != null {
                 assertTrue((home ?? "").isNotEmpty)
             }
@@ -138,24 +139,23 @@ fn main() {
             assertOk<Unit, string>(checkProcess())
         })
         test("env get/set/has/remove/vars", () => {
-            env.set("PACE_STDLIB_TEST", "ok")
+            let _ = env.set("PACE_STDLIB_TEST", "ok")
             assertTrue(env.has("PACE_STDLIB_TEST"))
             assertEq<string>(env.get("PACE_STDLIB_TEST") ?? "", "ok")
             let allVars = env.vars()
             assertEq<string>(allVars.get("PACE_STDLIB_TEST") ?? "", "ok")
-            env.set("PACE_EMPTY_TEST", "")
+            let _ = env.set("PACE_EMPTY_TEST", "")
             assertTrue(env.has("PACE_EMPTY_TEST"))
             assertEq<string>(env.get("PACE_EMPTY_TEST") ?? "missing", "")
-            env.remove("PACE_EMPTY_TEST")
-            env.remove("PACE_STDLIB_TEST")
+            let _ = env.remove("PACE_EMPTY_TEST")
+            let _ = env.remove("PACE_STDLIB_TEST")
             assertFalse(env.has("PACE_STDLIB_TEST"))
             assertNull<string>(env.get("PACE_STDLIB_MISSING_KEY_XYZ"))
         })
         test("time now, monotonicMs, and sleep", () => {
-            let t0 = time.now()
             let m0 = time.monotonicMs()
             time.sleep(5)
-            let dt = time.elapsed(t0)
+            let dt = time.elapsed(m0)
             let m1 = time.monotonicMs()
             assertTrue(dt >= 0)
             assertTrue(m1 >= m0)
@@ -173,35 +173,35 @@ fn main() {
         test("Directory and File read/write", () => {
             let res = checkIo()
             assertTrue(res.isOk())
-            let missingDir = Path.join(OS.tempDir(), "pace_stdlib_test_dir")
+            let missingDir = path.join([os.tempDir(), "pace_stdlib_test_dir"])
             assertFalse(File.exists(missingDir))
-            assertFalse(Directory.exists(Path.join(missingDir, "hello.txt")))
-            let missing = File.readText(Path.join(OS.tempDir(), "pace_nonexistent_file_xyz_999.txt"))
+            assertFalse(Directory.exists(path.join([missingDir, "hello.txt"])))
+            let missing = File.readText(path.join([os.tempDir(), "pace_nonexistent_file_xyz_999.txt"]))
             assertTrue(missing.isError())
             let dirRead = File.readText(".")
             assertTrue(dirRead.isError())
         })
         test("File append/copy/move/size/remove, Directory list/remove, and Path", () => {
-            let expectedJoined = if OS.isWindows() {
+            let expectedJoined = if os.isWindows() {
                 "/tmp/a\\b.txt"
             } else {
                 "/tmp/a/b.txt"
             }
-            assertEq<string>(Path.join("/tmp/a", "b.txt"), expectedJoined)
-            assertEq<string>(Path.join("/tmp/a/", "b.txt"), expectedJoined)
-            assertEq<string>(Path.dirname("/tmp/a/b.txt"), "/tmp/a")
-            assertEq<string>(Path.basename("/tmp/a/b.txt"), "b.txt")
-            assertEq<string>(Path.ext("/tmp/a/b.txt"), ".txt")
-            assertEq<string>(Path.ext("/tmp/a/.hidden"), "")
+            assertEq<string>(path.join(["/tmp/a", "b.txt"]), expectedJoined)
+            assertEq<string>(path.join(["/tmp/a/", "b.txt"]), expectedJoined)
+            assertEq<string>(path.dirname("/tmp/a/b.txt"), "/tmp/a")
+            assertEq<string>(path.basename("/tmp/a/b.txt"), "b.txt")
+            assertEq<string>(path.extname("/tmp/a/b.txt"), ".txt")
+            assertEq<string>(path.extname("/tmp/a/.hidden"), "")
             assertOk<Unit, string>(checkFsOps())
-            assertErr<string, string>(File.readText(Path.join(OS.tempDir(), "pace_nonexistent_file_xyz_999.txt")))
+            assertErr<string, string>(File.readText(path.join([os.tempDir(), "pace_nonexistent_file_xyz_999.txt"])))
         })
         test("Directory.makeAll, File.readLines, File.writeBytes, File.readBytes", () => {
-            let root = Path.join(OS.tempDir(), "pace_stdlib_nested_test")
-            let nested = Path.join(Path.join(root, "sub1"), "sub2")
+            let root = path.join([os.tempDir(), "pace_stdlib_nested_test"])
+            let nested = path.join([root, "sub1", "sub2"])
             assertOk<Unit, string>(Directory.makeAll(nested))
             assertTrue(Directory.exists(nested))
-            let linesFile = Path.join(nested, "lines.txt")
+            let linesFile = path.join([nested, "lines.txt"])
             assertOk<Unit, string>(File.writeText(linesFile, "one\ntwo\nthree"))
             let linesRes = File.readLines(linesFile)
             assertOk<List<string>, string>(linesRes)
@@ -212,7 +212,7 @@ fn main() {
             assertEq<int>(lines.len, 3)
             assertEq<string>(lines[0], "one")
             assertEq<string>(lines[2], "three")
-            let binFile = Path.join(nested, "data.bin")
+            let binFile = path.join([nested, "data.bin"])
             assertOk<Unit, string>(File.writeBytes(binFile, Bytes.fromList([0, 65, 66, 255])))
             let bytesRes = File.readBytes(binFile)
             assertOk<Bytes, string>(bytesRes)
@@ -228,7 +228,7 @@ fn main() {
             let _ = File.remove(linesFile)
             let _ = File.remove(binFile)
             let _ = Directory.remove(nested)
-            let _ = Directory.remove(Path.join(root, "sub1"))
+            let _ = Directory.remove(path.join([root, "sub1"]))
             let _ = Directory.remove(root)
         })
     })

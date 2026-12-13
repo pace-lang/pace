@@ -5,11 +5,11 @@ import std.io
 async fn main() -> Future<Unit> {
     let portStr = env.get("PORT") ?? "18081"
     let port = portStr.toInt() catch => 18081
-    let server = HttpServer.bind(host: "127.0.0.1", port: port) catch err {
+    let server = HttpServer.listen("127.0.0.1", port) catch err {
         eprintln("Bind failed: ${err}")
         return
     }
-    let _ = server.get("/json", (_req) => HttpServerResponse.json(200, {
+    let _ = server.get("/json", (_req) => Response.json({
         "status": "ok",
         "service": "pace-bench",
         "version": 1

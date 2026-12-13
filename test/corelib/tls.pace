@@ -24,7 +24,7 @@ async fn checkHttpsRoutingError() -> Future<Result<Unit, string>> {
     let listener = TcpListener.bind("127.0.0.1", 0)?
     let port = listener.localPort()?
     let serverFut = acceptAndClose(listener)
-    let res = Http.get("https://127.0.0.1:${port}/ping")
+    let res = fetch("https://127.0.0.1:${port}/ping")
     assertErr<HttpResponse, string>(res)
     let errMsg = match res {
         ok(_) => ""
@@ -51,7 +51,7 @@ async fn main() -> Future<Unit> {
             assertOk<Unit, string>(httpsErrRes)
         })
         test("unsupported URL scheme rejected", () => {
-            assertErr<HttpResponse, string>(Http.get("ftp://example.com"))
+            assertErr<HttpResponse, string>(fetch("ftp://example.com"))
         })
     })
     finishTests()
