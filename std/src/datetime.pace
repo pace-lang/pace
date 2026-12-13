@@ -237,6 +237,27 @@ class DateTime {
         return "${hh}:${mm}:${ss}"
     }
 
+    /// Returns `true` if `self` is strictly earlier than `other`.
+    fn isBefore(other: DateTime) -> bool {
+        return self.epochMs < other.epochMs
+    }
+
+    /// Returns `true` if `self` is strictly later than `other`.
+    fn isAfter(other: DateTime) -> bool {
+        return self.epochMs > other.epochMs
+    }
+
+    /// Returns a new `DateTime` shifted by `days` days.
+    fn addDays(days: int) -> DateTime {
+        return self.add(Duration.fromDays(days))
+    }
+
+    /// Formats the date and time as an ISO-8601 string.
+    fn toString() -> string {
+        return self.toIsoString()
+    }
+
+    /// Formats the date and time as an ISO-8601 string.
     fn toIsoString() -> string {
         let datePart = self.toDateString()
         let timePart = self.toTimeString()

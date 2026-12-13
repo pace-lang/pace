@@ -1,9 +1,15 @@
+/// Ratio of a circle's circumference to its diameter (`π`).
 let PI: float = 3.14159265358979323846
+/// Euler's number (`e`).
 let E: float = 2.71828182845904523536
+/// Full circle constant (`2π`).
 let TAU: float = 6.28318530717958647692
+/// Positive floating-point infinity.
 let INF: float = 1.0 / 0.0
+/// IEEE-754 Not-a-Number (`NaN`).
 let NAN: float = 0.0 / 0.0
 
+/// Returns the square root of `x`.
 fn sqrt(x: float) -> float {
     return pace_math_sqrt(x)
 }
@@ -119,6 +125,96 @@ fn isNaN(x: float) -> bool {
     return pace_math_is_nan(x)
 }
 
+/// Returns a pseudo-random float in `[0.0, 1.0)`.
 fn random() -> float {
     return pace_math_random()
+}
+
+/// Returns a pseudo-random integer in `[minVal, maxVal]` (inclusive).
+///
+/// ```pace
+/// let roll = math.randomInt(1, 6)
+/// ```
+fn randomInt(minVal: int, maxVal: int) -> int {
+    if maxVal <= minVal {
+        return minVal
+    }
+    let span = maxVal - minVal + 1
+    let r = pace_math_floor(pace_math_random() * span.toFloat()).toInt()
+    return minInt(maxVal, minVal + r)
+}
+
+/// Returns `-1.0`, `0.0`, or `1.0` indicating the sign of `x`.
+fn sign(x: float) -> float {
+    if x > 0.0 {
+        return 1.0
+    }
+    if x < 0.0 {
+        return -1.0
+    }
+    return 0.0
+}
+
+/// Returns `-1`, `0`, or `1` indicating the sign of `x`.
+fn signInt(x: int) -> int {
+    if x > 0 {
+        return 1
+    }
+    if x < 0 {
+        return -1
+    }
+    return 0
+}
+
+/// Linearly interpolates between `a` and `b` by factor `t`.
+///
+/// ```pace
+/// let mid = math.lerp(0.0, 10.0, 0.5) // 5.0
+/// ```
+fn lerp(a: float, b: float, t: float) -> float {
+    return a + (b - a) * t
+}
+
+/// Converts degrees to radians.
+fn toRadians(deg: float) -> float {
+    return deg * (PI / 180.0)
+}
+
+/// Converts radians to degrees.
+fn toDegrees(rad: float) -> float {
+    return rad * (180.0 / PI)
+}
+
+/// Returns the greatest common divisor of `a` and `b`.
+///
+/// ```pace
+/// let d = math.gcd(48, 18) // 6
+/// ```
+fn gcd(a: int, b: int) -> int {
+    var x = absInt(a)
+    var y = absInt(b)
+    while y != 0 {
+        let t = x % y
+        x = y
+        y = t
+    }
+    return x
+}
+
+/// Returns the least common multiple of `a` and `b`.
+fn lcm(a: int, b: int) -> int {
+    if a == 0 || b == 0 {
+        return 0
+    }
+    return absInt(a / gcd(a, b) * b)
+}
+
+/// Returns `true` if `x` is neither infinite nor `NaN`.
+fn isFinite(x: float) -> bool {
+    return !pace_math_is_nan(x) && x != INF && x != -INF
+}
+
+/// Returns `true` if `x` is positive or negative infinity.
+fn isInf(x: float) -> bool {
+    return x == INF || x == -INF
 }

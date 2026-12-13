@@ -1,19 +1,41 @@
+/// Returns the current wall-clock Unix timestamp in milliseconds.
 fn now() -> int {
     return pace_time_now_ms()
 }
 
+/// Returns the current wall-clock Unix timestamp in seconds.
+fn nowSeconds() -> int {
+    return pace_time_now_ms() / 1000
+}
+
+/// Returns a monotonic clock timestamp in milliseconds (suitable for elapsed durations).
 fn monotonicMs() -> int {
     return pace_time_monotonic_ms()
 }
 
+/// Pauses the current fiber/thread for `ms` milliseconds.
 fn sleep(ms: int) -> Unit {
     pace_time_sleep_ms(ms)
 }
 
+/// Pauses the current fiber/thread for `d`.
+fn sleepDuration(d: Duration) -> Unit {
+    if d.ms > 0 {
+        pace_time_sleep_ms(d.ms)
+    }
+}
+
+/// Returns milliseconds elapsed since `startMs` (obtained from `monotonicMs()`).
 fn elapsed(startMs: int) -> int {
     return pace_time_monotonic_ms() - startMs
 }
 
+/// Represents a signed span of time with millisecond precision.
+///
+/// ```pace
+/// let timeout = Duration.fromSeconds(5)
+/// time.sleepDuration(timeout)
+/// ```
 class Duration {
     var ms: int
 
@@ -65,8 +87,30 @@ class Duration {
         return Duration(self.ms + other.ms)
     }
 
+    /// Returns `self - other`.
     fn sub(other: Duration) -> Duration {
         return Duration(self.ms - other.ms)
+    }
+
+    /// Returns `self * factor`.
+    fn mul(factor: int) -> Duration {
+        return Duration(self.ms * factor)
+    }
+
+    /// Returns `self / divisor`.
+    fn div(divisor: int) -> Duration {
+        return Duration(self.ms / divisor)
+    }
+
+    /// Compares two durations, returning `-1`, `0`, or `1`.
+    fn compareTo(other: Duration) -> int {
+        if self.ms < other.ms {
+            return -1
+        }
+        if self.ms > other.ms {
+            return 1
+        }
+        return 0
     }
 
     fn abs() -> Duration {
@@ -89,6 +133,13 @@ class Duration {
     }
 }
 
+/// Monotonic elapsed-time stopwatch.
+///
+/// ```pace
+/// let sw = Stopwatch.startNew()
+/// // ... work ...
+/// println("Took ${sw.elapsedMs()}ms")
+/// ```
 class Stopwatch {
     var startMs: int
     var accumulatedMs: int

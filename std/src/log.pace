@@ -1,13 +1,18 @@
 import std.time as time
 
+/// Verbose debug log level.
 let LEVEL_DEBUG = 0
 
+/// Informational log level.
 let LEVEL_INFO = 1
 
+/// Warning log level.
 let LEVEL_WARN = 2
 
+/// Error log level.
 let LEVEL_ERROR = 3
 
+/// Disables all log output.
 let LEVEL_SILENT = 4
 
 fn _levelTag(level: int) -> string {
@@ -26,6 +31,7 @@ fn _levelTag(level: int) -> string {
     return "LOG"
 }
 
+/// Configurable leveled logger.
 class Logger {
     var name: string
     var level: int
@@ -74,26 +80,32 @@ class Logger {
 
 let _defaultLogger = Logger("app", LEVEL_INFO, false)
 
+/// Sets the minimum log level for the default module logger.
 fn setLevel(level: int) -> Unit {
     _defaultLogger.level = level
 }
 
+/// Returns the minimum log level of the default module logger.
 fn getLevel() -> int {
     return _defaultLogger.level
 }
 
+/// Logs a debug message using the default module logger.
 fn debug(msg: string) -> Unit {
     _defaultLogger.debug(msg)
 }
 
+/// Logs an informational message using the default module logger.
 fn info(msg: string) -> Unit {
     _defaultLogger.info(msg)
 }
 
+/// Logs a warning message to stderr using the default module logger.
 fn warn(msg: string) -> Unit {
     _defaultLogger.warn(msg)
 }
 
+/// Logs an error message to stderr using the default module logger.
 fn error(msg: string) -> Unit {
     _defaultLogger.error(msg)
 }

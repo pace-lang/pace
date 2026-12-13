@@ -1,45 +1,56 @@
 let _cachedOsName = pace_os_name()
 
+/// Returns the operating system name (e.g. `"linux"`, `"macos"`, `"windows"`).
 fn name() -> string {
     return _cachedOsName
 }
 
+/// Returns the CPU architecture (e.g. `"x86_64"`, `"aarch64"`).
 fn arch() -> string {
     return pace_os_arch()
 }
 
+/// Returns the current user's home directory, or `null` if unavailable.
 fn homeDir() -> string? {
     return pace_os_home_dir()
 }
 
+/// Returns the system temporary directory path.
 fn tempDir() -> string {
     return pace_os_temp_dir()
 }
 
+/// Returns the number of logical CPU cores.
 fn cpus() -> int {
     return pace_os_cpus()
 }
 
+/// Returns the current process ID.
 fn pid() -> int {
     return pace_os_pid()
 }
 
+/// Returns the machine's hostname.
 fn hostname() -> string {
     return pace_os_hostname()
 }
 
+/// Returns `true` when running on Windows.
 fn isWindows() -> bool {
     return _cachedOsName == "windows"
 }
 
+/// Returns `true` when running on Linux.
 fn isLinux() -> bool {
     return _cachedOsName == "linux"
 }
 
+/// Returns `true` when running on macOS.
 fn isMacos() -> bool {
     return _cachedOsName == "macos"
 }
 
+/// Returns the platform line ending (`"\r\n"` on Windows, `"\n"` elsewhere).
 fn eol() -> string {
     if _cachedOsName == "windows" {
         return "\r\n"

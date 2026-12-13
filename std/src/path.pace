@@ -1,5 +1,6 @@
 import std.os as os
 
+/// Returns the platform path separator (`"\\"` on Windows, `"/"` elsewhere).
 fn sep() -> string {
     if os.isWindows() {
         return "\\"
@@ -11,6 +12,7 @@ fn _toSlash(p: string) -> string {
     return p.replace("\\", "/")
 }
 
+/// Returns `true` if `p` is an absolute path.
 fn isAbsolute(p: string) -> bool {
     let s = _toSlash(p)
     if s.startsWith("/") {
@@ -22,6 +24,11 @@ fn isAbsolute(p: string) -> bool {
     return false
 }
 
+/// Joins and normalizes a list of path segments.
+///
+/// ```pace
+/// let p = path.join(["src", "http", "server.pace"])
+/// ```
 fn join(parts: List<string>) -> string {
     if parts.len == 0 {
         return ""
@@ -62,6 +69,11 @@ fn join(parts: List<string>) -> string {
     return normalize(out)
 }
 
+/// Normalizes `.` and `..` segments and redundant separators in `p`.
+///
+/// ```pace
+/// let clean = path.normalize("a/./b/../c") // "a/c"
+/// ```
 fn normalize(p: string) -> string {
     if p == "" {
         return "."

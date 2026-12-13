@@ -1,3 +1,4 @@
+/// Fiber-aware TLS client stream.
 class TlsStream {
     var handle: int
     var closed: bool
@@ -11,6 +12,7 @@ class TlsStream {
         self.close()
     }
 
+    /// Opens a TLS connection to `host:port` with the given timeout in milliseconds.
     static fn connect(host: string, port: int = 443, timeoutMs: int = 10000) -> Result<TlsStream, string> {
         let handle = pace_tls_connect(host, port, timeoutMs)?
         return ok(TlsStream(handle))
@@ -23,6 +25,7 @@ class TlsStream {
         return pace_tls_send(self.handle, data)
     }
 
+    /// Writes all bytes of `data` over the TLS stream.
     fn sendAll(data: string) -> Result<Unit, string> {
         if self.closed {
             return error("TlsStream is closed")
@@ -44,6 +47,7 @@ class TlsStream {
         return ok()
     }
 
+    /// Reads up to `maxBytes` from the TLS stream.
     fn recv(maxBytes: int, timeoutMs: int = 10000) -> Result<string, string> {
         if self.closed {
             return error("TlsStream is closed")

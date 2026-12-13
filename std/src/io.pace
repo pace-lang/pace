@@ -1,11 +1,19 @@
+/// Prints `msg` followed by a newline to standard error.
 fn eprintln(msg: string) -> Unit {
     pace_eprintln(msg)
 }
 
+/// Reads a single line from standard input.
 fn readLine() -> Result<string, string> {
     return pace_read_line()
 }
 
+/// Synchronous file system helpers.
+///
+/// ```pace
+/// File.writeText("hello.txt", "world")?
+/// let text = File.readText("hello.txt")?
+/// ```
 class File {
 
     static fn exists(path: string) -> bool {
@@ -93,11 +101,33 @@ class FileHandle {
         return pace_fh_read_bytes(self._fd, maxBytes)
     }
 
+    /// Reads all remaining bytes from the handle as a UTF-8 string.
+    fn readAll() -> Result<string, string> {
+        if self.closed || self._fd == 0 {
+            return error("FileHandle is closed")
+        }
+        var sb = StringBuilder()
+        while !pace_fh_eof(self._fd) {
+            let chunk = pace_fh_read_bytes(self._fd, 4096)?
+            if chunk.len == 0 {
+                break
+            }
+            sb.append(chunk.toString())
+        }
+        return ok(sb.toString())
+    }
+
+    /// Writes `text` to the file handle.
     fn writeText(text: string) -> Result<Unit, string> {
         if self.closed || self._fd == 0 {
             return error("FileHandle is closed")
         }
         return pace_fh_write_text(self._fd, text)
+    }
+
+    /// Writes `line` followed by `"\n"` to the file handle.
+    fn writeLine(line: string) -> Result<Unit, string> {
+        return self.writeText("${line}\n")
     }
 
     fn writeBytes(bytes: Bytes) -> Result<Unit, string> {
@@ -127,6 +157,12 @@ class FileHandle {
     }
 }
 
+/// Directory inspection and management helpers.
+///
+/// ```pace
+/// Directory.makeAll("build/out")?
+/// let entries = Directory.list("build")?
+/// ```
 class Directory {
 
     static fn exists(path: string) -> bool {

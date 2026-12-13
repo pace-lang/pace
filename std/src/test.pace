@@ -284,6 +284,11 @@ fn assertContains(haystack: string, needle: string, message: string = "") -> Uni
     }
 }
 
+/// Asserts that `actual` is within `tolerance` of `expected` (fails on `NaN`).
+///
+/// ```pace
+/// assertApproxEq(3.1415, math.PI, 0.001)
+/// ```
 fn assertApproxEq(actual: float, expected: float, tolerance: float, message: string = "") -> Unit {
     pace_test_mark_used()
     let diff = pace_math_abs(actual - expected)
@@ -293,6 +298,56 @@ fn assertApproxEq(actual: float, expected: float, tolerance: float, message: str
     }
 }
 
+/// Asserts that string `s` is empty.
+fn assertEmpty(s: string, message: string = "") -> Unit {
+    pace_test_mark_used()
+    if !s.isEmpty {
+        let suf = _msgSuffix(message)
+        recordPaceTestFailure("      Expected empty string, Actual: \"${s}\"${suf}")
+    }
+}
+
+/// Asserts that string `s` is not empty.
+fn assertNotEmpty(s: string, message: string = "") -> Unit {
+    pace_test_mark_used()
+    if s.isEmpty {
+        let suf = _msgSuffix(message)
+        recordPaceTestFailure("      Expected non-empty string${suf}")
+    }
+}
+
+/// Asserts that `list` has length `expected`.
+///
+/// ```pace
+/// assertLen([1, 2, 3], 3)
+/// ```
+fn assertLen<T>(list: List<T>, expected: int, message: string = "") -> Unit {
+    pace_test_mark_used()
+    if list.len != expected {
+        let suf = _msgSuffix(message)
+        recordPaceTestFailure("      Expected length ${expected}, Actual: ${list.len}${suf}")
+    }
+}
+
+/// Asserts that `actual < bound`.
+fn assertLt(actual: int, bound: int, message: string = "") -> Unit {
+    pace_test_mark_used()
+    if !(actual < bound) {
+        let suf = _msgSuffix(message)
+        recordPaceTestFailure("      Expected ${actual} < ${bound}${suf}")
+    }
+}
+
+/// Asserts that `actual > bound`.
+fn assertGt(actual: int, bound: int, message: string = "") -> Unit {
+    pace_test_mark_used()
+    if !(actual > bound) {
+        let suf = _msgSuffix(message)
+        recordPaceTestFailure("      Expected ${actual} > ${bound}${suf}")
+    }
+}
+
+/// Finalizes the test run, runs remaining `afterAll` hooks, and exits non-zero if any test failed.
 fn finishTests() -> Unit {
     pace_test_mark_used()
     while __paceTestAfterAllStack.len > 0 {

@@ -16,6 +16,7 @@ fn _isUnreserved(b: int) -> bool {
     return false
 }
 
+/// Percent-encodes `s` for use in query strings or form bodies (`application/x-www-form-urlencoded`).
 fn urlEncode(s: string) -> string {
     var sb = StringBuilder()
     var i = 0
@@ -36,10 +37,12 @@ fn urlEncode(s: string) -> string {
     return sb.toString()
 }
 
+/// Percent-decodes `s` (treating `+` as space).
 fn urlDecode(s: string) -> string {
     return _internal.urlDecodeBytes(s, true)
 }
 
+/// Parses a query string (with or without leading `?`) into a key-value map.
 fn parseQuery(qs: string) -> Map<string, string> {
     return _internal.parseQueryMap(qs)
 }
@@ -53,6 +56,11 @@ fn formatQuery(params: Map<string, string>) -> string {
     return parts.join("&")
 }
 
+/// Parsed URL with scheme, host, optional port, path, query parameters, and optional fragment.
+///
+/// ```pace
+/// let u = Url.parse("https://api.pace.dev:8443/v1/items?page=2")?
+/// ```
 class Url {
     var scheme: string
     var host: string

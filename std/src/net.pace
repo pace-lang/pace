@@ -2,6 +2,7 @@ fn resolve(host: string) -> Result<List<string>, string> {
     return pace_net_resolve(host)
 }
 
+/// Non-blocking / fiber-aware TCP client stream.
 class TcpStream {
     var fd: int
     var closed: bool
@@ -48,6 +49,29 @@ class TcpStream {
         return ok()
     }
 
+    /// Writes all bytes from `bytes` to the stream, looping on partial writes.
+    fn sendAllBytes(bytes: Bytes) -> Result<Unit, string> {
+        if self.closed {
+            return error("TcpStream is closed")
+        }
+        var offset = 0
+        let total = bytes.len
+        while offset < total {
+            let chunk = if offset == 0 {
+                bytes
+            } else {
+                bytes.slice(offset, total)
+            }
+            let sent = pace_net_send_bytes(self.fd, chunk)?
+            if sent <= 0 {
+                return error("Socket closed while sending")
+            }
+            offset = offset + sent
+        }
+        return ok()
+    }
+
+    /// Writes `bytes` to the stream, returning the number of bytes written.
     fn sendBytes(bytes: Bytes) -> Result<int, string> {
         if self.closed {
             return error("TcpStream is closed")
@@ -119,6 +143,7 @@ class TcpStream {
     }
 }
 
+/// Non-blocking / fiber-aware TCP server listener.
 class TcpListener {
     var fd: int
     var closed: bool
@@ -160,6 +185,7 @@ class TcpListener {
     }
 }
 
+/// Received UDP datagram with sender address and port.
 class UdpPacket {
     var data: string
     var host: string
@@ -172,6 +198,7 @@ class UdpPacket {
     }
 }
 
+/// Non-blocking / fiber-aware UDP socket.
 class UdpSocket {
     var fd: int
     var closed: bool

@@ -1,3 +1,4 @@
+/// Result of parsing command-line arguments into positionals, flags, and key-value options.
 class ParsedArgs {
     var positionals: List<string>
     var flags: Map<string, bool>
@@ -37,6 +38,12 @@ fn _isOptionValue(s: string) -> bool {
     return !s.startsWith("-") || _isNegativeNumber(s)
 }
 
+/// Parses `argv` into positional arguments, boolean flags (`--flag`, `-vf`), and options (`--k=v`, `--k v`).
+///
+/// ```pace
+/// let parsed = cli.parseArgs(process.args())
+/// if parsed.hasFlag("verbose") { println("Verbose mode") }
+/// ```
 fn parseArgs(argv: List<string>) -> ParsedArgs {
     var positionals: List<string> = []
     var flags: Map<string, bool> = {}
