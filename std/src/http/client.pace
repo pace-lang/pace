@@ -173,10 +173,6 @@ class Http {
         return Http.request("GET", url, "", headers, timeoutMs)
     }
 
-    static fn getWithHeaders(url: string, headers: Map<string, string>) -> Result<HttpResponse, string> {
-        return Http.request("GET", url, "", headers)
-    }
-
     static fn post(url: string, body: string = "", headers: Map<string, string> = {}, timeoutMs: int = 10000) -> Result<HttpResponse, string> {
         return Http.request("POST", url, body, headers, timeoutMs)
     }
@@ -225,7 +221,7 @@ class Http {
             let tls = TlsStream.connect(parsed.host, parsed.port, timeoutMs)?
             stream = _HttpClientConn(null, tls)
         } else {
-            let tcp = TcpStream.connectTimeout(parsed.host, parsed.port, timeoutMs)?
+            let tcp = TcpStream.connect(parsed.host, parsed.port, timeoutMs)?
             stream = _HttpClientConn(tcp, null)
         }
         defer {

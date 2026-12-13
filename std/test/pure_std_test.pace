@@ -7,7 +7,7 @@ import std.url show Url
 fn main() {
     test("std.path join, normalize, dirname, basename, extname, stem", () => {
         assertEq(path.join(["/usr", "local", "bin", "..", "lib"]), "/usr/local/lib", "join + ..")
-        assertEq(path.join2("src", "main.pace"), "src/main.pace", "join2")
+        assertEq(path.join(["src", "main.pace"]), "src/main.pace", "join 2 parts")
         assertEq(path.normalize("a/./b/../c"), "a/c", "normalize")
         assertEq(path.dirname("/a/b/c.txt"), "/a/b", "dirname")
         assertEq(path.basename("/a/b/c.txt"), "c.txt", "basename")

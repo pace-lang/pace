@@ -1,6 +1,7 @@
 import std.io
 import std.json as json
-import std.os
+import std.os as os
+import std.path as path
 
 class TodoItem {
     let id: int
@@ -70,7 +71,7 @@ class TodoStore {
 
     fn saveJson(path: string) -> Result<Unit, string> {
         let arr = self.items.map((item) => item.toJson())
-        let payload = json.encodePretty({"host": OS.hostname(), "todos": arr})
+        let payload = json.encodePretty({"host": os.hostname(), "todos": arr})
         return File.writeText(path, payload)
     }
 
@@ -98,9 +99,9 @@ class TodoStore {
 }
 
 fn runApp() -> Result<Unit, string> {
-    let dir = Path.join(OS.tempDir(), "pace_todo_file_app_demo")
+    let dir = path.join([os.tempDir(), "pace_todo_file_app_demo"])
     Directory.makeAll(dir)?
-    let storePath = Path.join(dir, "todos.json")
+    let storePath = path.join([dir, "todos.json"])
     var store = TodoStore()
     store.add("Ship std.json", 3)
     store.add("Write examples", 2)

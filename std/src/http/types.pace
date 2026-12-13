@@ -3,6 +3,7 @@ import std.io
 import std.json as json
 import std.json show JsonValue
 import std.net
+import std.path as path
 import std.tls
 
 class HttpResponse {
@@ -311,8 +312,8 @@ fn _parseMultipartBody(raw: string, boundary: string) -> Result<List<MultipartPa
     return ok(parts)
 }
 
-fn _guessMimeType(path: string) -> string {
-    let ext = Path.ext(path).toLower()
+fn _guessMimeType(filePath: string) -> string {
+    let ext = path.extname(filePath).toLower()
     if ext == ".html" || ext == ".htm" {
         return "text/html; charset=utf-8"
     }
@@ -596,11 +597,11 @@ class _HttpClientConn {
         return self.tcp!.sendAll(data)
     }
 
-    fn recvTimeout(maxBytes: int, timeoutMs: int) -> Result<string, string> {
+    fn recv(maxBytes: int, timeoutMs: int = 10000) -> Result<string, string> {
         if self.tls != null {
             return self.tls!.recv(maxBytes, timeoutMs)
         }
-        return self.tcp!.recvTimeout(maxBytes, timeoutMs)
+        return self.tcp!.recv(maxBytes, timeoutMs)
     }
 
     fn close() -> Unit {
@@ -621,7 +622,7 @@ fn _readHttpMessage(stream: _HttpClientConn, timeoutMs: int, skipBody: bool = fa
     var bodyStart = 0
     while headerEnd < 0 {
         let prevLen = buf.len
-        let chunk = stream.recvTimeout(4096, timeoutMs)?
+        let chunk = stream.recv(4096, timeoutMs)?
         if chunk.byteLen == 0 {
             break
         }
@@ -671,7 +672,7 @@ fn _readHttpMessage(stream: _HttpClientConn, timeoutMs: int, skipBody: bool = fa
             if bodyBuf.len > maxBodyBytes {
                 return error("Chunked HTTP body exceeds maximum size")
             }
-            let more = stream.recvTimeout(4096, timeoutMs)?
+            let more = stream.recv(4096, timeoutMs)?
             if more.byteLen == 0 {
                 break
             }
@@ -695,7 +696,7 @@ fn _readHttpMessage(stream: _HttpClientConn, timeoutMs: int, skipBody: bool = fa
         var bodyBuf = StringBuilder()
         bodyBuf.append(leftover)
         while bodyBuf.len < cl {
-            let more = stream.recvTimeout(4096, timeoutMs)?
+            let more = stream.recv(4096, timeoutMs)?
             if more.byteLen == 0 {
                 break
             }
@@ -714,7 +715,7 @@ fn _readHttpMessage(stream: _HttpClientConn, timeoutMs: int, skipBody: bool = fa
             if bodyBuf.len > maxBodyBytes {
                 return error("HTTP body exceeds maximum size")
             }
-            let more = stream.recvTimeout(4096, timeoutMs)?
+            let more = stream.recv(4096, timeoutMs)?
             if more.byteLen == 0 {
                 break
             }

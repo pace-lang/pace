@@ -16,10 +16,6 @@ class TcpStream {
     }
 
     static fn connect(host: string, port: int, timeoutMs: int = 10000) -> Result<TcpStream, string> {
-        return TcpStream.connectTimeout(host, port, timeoutMs)
-    }
-
-    static fn connectTimeout(host: string, port: int, timeoutMs: int) -> Result<TcpStream, string> {
         let fd = pace_net_tcp_connect(host, port, timeoutMs)?
         return ok(TcpStream(fd))
     }
@@ -60,10 +56,6 @@ class TcpStream {
     }
 
     fn recv(maxBytes: int, timeoutMs: int = 10000) -> Result<string, string> {
-        return self.recvTimeout(maxBytes, timeoutMs)
-    }
-
-    fn recvTimeout(maxBytes: int, timeoutMs: int) -> Result<string, string> {
         if self.closed {
             return error("TcpStream is closed")
         }
@@ -146,10 +138,6 @@ class TcpListener {
     }
 
     fn accept(timeoutMs: int = -1) -> Result<TcpStream, string> {
-        return self.acceptTimeout(timeoutMs)
-    }
-
-    fn acceptTimeout(timeoutMs: int) -> Result<TcpStream, string> {
         if self.closed {
             return error("TcpListener is closed")
         }
@@ -210,10 +198,6 @@ class UdpSocket {
     }
 
     fn recvFrom(maxBytes: int, timeoutMs: int = 10000) -> Result<UdpPacket, string> {
-        return self.recvFromTimeout(maxBytes, timeoutMs)
-    }
-
-    fn recvFromTimeout(maxBytes: int, timeoutMs: int) -> Result<UdpPacket, string> {
         if self.closed {
             return error("UdpSocket is closed")
         }

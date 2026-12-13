@@ -1,7 +1,7 @@
-import std.os show OS
+import std.os as os
 
 fn sep() -> string {
-    if OS.isWindows() {
+    if os.isWindows() {
         return "\\"
     }
     return "/"
@@ -60,10 +60,6 @@ fn join(parts: List<string>) -> string {
         i = i + 1
     }
     return normalize(out)
-}
-
-fn join2(a: string, b: string) -> string {
-    return join([a, b])
 }
 
 fn normalize(p: string) -> string {

@@ -140,7 +140,7 @@ class WebSocket {
         if self.tls != null {
             return self.tls!.recv(maxBytes, timeoutMs)
         }
-        return self.tcp!.recvTimeout(maxBytes, timeoutMs)
+        return self.tcp!.recv(maxBytes, timeoutMs)
     }
 
     fn _readExact(n: int, timeoutMs: int) -> Result<string, string> {
@@ -212,7 +212,7 @@ class WebSocket {
         if useTls {
             tls = TlsStream.connect(host, port, timeoutMs)?
         } else {
-            tcp = TcpStream.connectTimeout(host, port, timeoutMs)?
+            tcp = TcpStream.connect(host, port, timeoutMs)?
         }
         var ws = WebSocket(tcp, tls, true, "")
         let key = _wsRandomKey()

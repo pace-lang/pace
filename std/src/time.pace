@@ -13,3 +13,129 @@ fn sleep(ms: int) -> Unit {
 fn elapsed(startMs: int) -> int {
     return pace_time_monotonic_ms() - startMs
 }
+
+class Duration {
+    var ms: int
+
+    fn init(ms: int) {
+        self.ms = ms
+    }
+
+    static fn fromMs(ms: int) -> Duration {
+        return Duration(ms)
+    }
+
+    static fn fromSeconds(sec: int) -> Duration {
+        return Duration(sec * 1000)
+    }
+
+    static fn fromMinutes(minutes: int) -> Duration {
+        return Duration(minutes * 60000)
+    }
+
+    static fn fromHours(hours: int) -> Duration {
+        return Duration(hours * 3600000)
+    }
+
+    static fn fromDays(days: int) -> Duration {
+        return Duration(days * 86400000)
+    }
+
+    fn inMs() -> int {
+        return self.ms
+    }
+
+    fn inSeconds() -> int {
+        return self.ms / 1000
+    }
+
+    fn inMinutes() -> int {
+        return self.ms / 60000
+    }
+
+    fn inHours() -> int {
+        return self.ms / 3600000
+    }
+
+    fn inDays() -> int {
+        return self.ms / 86400000
+    }
+
+    fn add(other: Duration) -> Duration {
+        return Duration(self.ms + other.ms)
+    }
+
+    fn sub(other: Duration) -> Duration {
+        return Duration(self.ms - other.ms)
+    }
+
+    fn abs() -> Duration {
+        if self.ms < 0 {
+            return Duration(-self.ms)
+        }
+        return Duration(self.ms)
+    }
+
+    fn isNegative() -> bool {
+        return self.ms < 0
+    }
+
+    fn isZero() -> bool {
+        return self.ms == 0
+    }
+
+    fn toString() -> string {
+        return "${self.ms}ms"
+    }
+}
+
+class Stopwatch {
+    var startMs: int
+    var accumulatedMs: int
+    var running: bool
+
+    fn init(running: bool) {
+        self.accumulatedMs = 0
+        self.running = running
+        self.startMs = 0
+        if running {
+            self.startMs = pace_time_monotonic_ms()
+        }
+    }
+
+    static fn startNew() -> Stopwatch {
+        return Stopwatch(true)
+    }
+
+    fn start() -> Unit {
+        if !self.running {
+            self.startMs = pace_time_monotonic_ms()
+            self.running = true
+        }
+    }
+
+    fn stop() -> Unit {
+        if self.running {
+            self.accumulatedMs = self.accumulatedMs + pace_time_monotonic_ms() - self.startMs
+            self.running = false
+        }
+    }
+
+    fn reset() -> Unit {
+        self.accumulatedMs = 0
+        if self.running {
+            self.startMs = pace_time_monotonic_ms()
+        }
+    }
+
+    fn elapsedMs() -> int {
+        if self.running {
+            return self.accumulatedMs + pace_time_monotonic_ms() - self.startMs
+        }
+        return self.accumulatedMs
+    }
+
+    fn elapsed() -> Duration {
+        return Duration(self.elapsedMs())
+    }
+}

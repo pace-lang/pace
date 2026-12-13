@@ -67,23 +67,33 @@ class Logger {
         return self.log(LEVEL_WARN, msg)
     }
 
-    fn errorLog(msg: string) -> Unit {
+    fn error(msg: string) -> Unit {
         return self.log(LEVEL_ERROR, msg)
     }
 }
 
+let _defaultLogger = Logger("app", LEVEL_INFO, false)
+
+fn setLevel(level: int) -> Unit {
+    _defaultLogger.level = level
+}
+
+fn getLevel() -> int {
+    return _defaultLogger.level
+}
+
 fn debug(msg: string) -> Unit {
-    Logger("app", LEVEL_DEBUG, false).debug(msg)
+    _defaultLogger.debug(msg)
 }
 
 fn info(msg: string) -> Unit {
-    Logger("app", LEVEL_INFO, false).info(msg)
+    _defaultLogger.info(msg)
 }
 
 fn warn(msg: string) -> Unit {
-    Logger("app", LEVEL_WARN, false).warn(msg)
+    _defaultLogger.warn(msg)
 }
 
-fn errorLog(msg: string) -> Unit {
-    Logger("app", LEVEL_ERROR, false).errorLog(msg)
+fn error(msg: string) -> Unit {
+    _defaultLogger.error(msg)
 }

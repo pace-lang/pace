@@ -2,6 +2,7 @@ import _internal as _internal
 import std.http.types
 import std.io
 import std.net
+import std.path as path
 import std.ws
 
 class _HttpRoute {
@@ -225,10 +226,10 @@ class HttpRouter {
             var target = if cleanRel.isEmpty {
                 dirPath
             } else {
-                Path.join(dirPath, cleanRel)
+                path.join([dirPath, cleanRel])
             }
             if Directory.exists(target) {
-                target = Path.join(target, "index.html")
+                target = path.join([target, "index.html"])
             }
             if !File.exists(target) {
                 return HttpServerResponse.notFound("Not Found")
@@ -437,7 +438,7 @@ class HttpServer {
 
     fn serveOne(timeoutMs: int) -> Result<Unit, string> {
         let l = self.listener
-        let client = l.acceptTimeout(timeoutMs)?
+        let client = l.accept(timeoutMs)?
         _handleClientConnection(client, self.router)
         return ok()
     }
@@ -454,7 +455,7 @@ class HttpServer {
     fn serve() -> Result<Unit, string> {
         let l = self.listener
         while !l.closed {
-            let clientRes = l.acceptTimeout(100)
+            let clientRes = l.accept(100)
             if clientRes.isOk() {
                 let client = clientRes?
                 self._tracker.count = self._tracker.count + 1

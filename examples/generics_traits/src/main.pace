@@ -29,7 +29,7 @@ class Circle with Shape, Printable {
     }
 
     fn area() -> float {
-        return math.pi() * self.radius * self.radius
+        return math.PI * self.radius * self.radius
     }
 }
 

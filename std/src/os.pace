@@ -1,49 +1,48 @@
-class OS {
+let _cachedOsName = pace_os_name()
 
-    static fn name() -> string {
-        return pace_os_name()
-    }
+fn name() -> string {
+    return _cachedOsName
+}
 
-    static fn arch() -> string {
-        return pace_os_arch()
-    }
+fn arch() -> string {
+    return pace_os_arch()
+}
 
-    static fn homeDir() -> string? {
-        return pace_os_home_dir()
-    }
+fn homeDir() -> string? {
+    return pace_os_home_dir()
+}
 
-    static fn tempDir() -> string {
-        return pace_os_temp_dir()
-    }
+fn tempDir() -> string {
+    return pace_os_temp_dir()
+}
 
-    static fn cpus() -> int {
-        return pace_os_cpus()
-    }
+fn cpus() -> int {
+    return pace_os_cpus()
+}
 
-    static fn pid() -> int {
-        return pace_os_pid()
-    }
+fn pid() -> int {
+    return pace_os_pid()
+}
 
-    static fn hostname() -> string {
-        return pace_os_hostname()
-    }
+fn hostname() -> string {
+    return pace_os_hostname()
+}
 
-    static fn isWindows() -> bool {
-        return pace_os_name() == "windows"
-    }
+fn isWindows() -> bool {
+    return _cachedOsName == "windows"
+}
 
-    static fn isLinux() -> bool {
-        return pace_os_name() == "linux"
-    }
+fn isLinux() -> bool {
+    return _cachedOsName == "linux"
+}
 
-    static fn isMacos() -> bool {
-        return pace_os_name() == "macos"
-    }
+fn isMacos() -> bool {
+    return _cachedOsName == "macos"
+}
 
-    static fn eol() -> string {
-        if pace_os_name() == "windows" {
-            return "\r\n"
-        }
-        return "\n"
+fn eol() -> string {
+    if _cachedOsName == "windows" {
+        return "\r\n"
     }
+    return "\n"
 }
