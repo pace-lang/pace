@@ -1064,31 +1064,31 @@ impl<'a> MirBuilder<'a> {
                             ));
                             return temp;
                         }
-                    } else if let Ty::DynTrait(trait_id) = obj_ty {
-                        if let Some((slot_idx, mty)) = self.trait_methods.get(&trait_id).and_then(|methods| {
+                    } else if let Ty::DynTrait(trait_id) = obj_ty
+                        && let Some((slot_idx, mty)) = self.trait_methods.get(&trait_id).and_then(|methods| {
                             methods
                                 .iter()
                                 .enumerate()
                                 .find(|(_, (mname, _))| mname == member)
                                 .map(|(idx, (_, ty))| (idx, ty.clone()))
-                        }) {
-                            let (param_tys, ret_ty) = match mty {
-                                Ty::Function(pts, r) => (pts[1..].to_vec(), *r),
-                                _ => (Vec::new(), Ty::Void),
-                            };
-                            let ordered_args = self.build_ordered_call_args(
-                                args,
-                                None,
-                                None,
-                                &param_tys,
-                            );
-                            let temp = self.new_local(ret_ty);
-                            self.push_stmt(Statement::Assign(
-                                Lvalue::Local(temp),
-                                Rvalue::DynCall(trait_id, slot_idx, obj_local, ordered_args),
-                            ));
-                            return temp;
-                        }
+                        })
+                    {
+                        let (param_tys, ret_ty) = match mty {
+                            Ty::Function(pts, r) => (pts[1..].to_vec(), *r),
+                            _ => (Vec::new(), Ty::Void),
+                        };
+                        let ordered_args = self.build_ordered_call_args(
+                            args,
+                            None,
+                            None,
+                            &param_tys,
+                        );
+                        let temp = self.new_local(ret_ty);
+                        self.push_stmt(Statement::Assign(
+                            Lvalue::Local(temp),
+                            Rvalue::DynCall(trait_id, slot_idx, obj_local, ordered_args),
+                        ));
+                        return temp;
                     }
                 }
             }

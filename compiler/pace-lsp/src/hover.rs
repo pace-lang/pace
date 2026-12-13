@@ -94,8 +94,8 @@ fn keyword_hover_at(text: &str, offset: usize) -> Option<&'static str> {
 }
 
 fn enrich_builtin_hover(hover_text: &str) -> (String, Option<&'static str>) {
-    if let Some(rest) = hover_text.strip_prefix("fn string.") {
-        if let Some((sig, doc)) = match rest {
+    if let Some(rest) = hover_text.strip_prefix("fn string.")
+        && let Some((sig, doc)) = match rest {
             "split(string) -> List<string>" => Some((
                 "fn string.split(separator: string) -> List<string>",
                 "Splits the string into substrings separated by `separator`.",
@@ -193,9 +193,9 @@ fn enrich_builtin_hover(hover_text: &str) -> (String, Option<&'static str>) {
                 "Pads the end of the string until it reaches `targetLen`.",
             )),
             _ => None,
-        } {
-            return (sig.to_string(), Some(doc));
         }
+    {
+        return (sig.to_string(), Some(doc));
     }
     if hover_text.starts_with("(field) string.len:") {
         return (
@@ -614,29 +614,29 @@ fn find_decl_hover_at(
                 }
                 pace_ast::Decl::Let { name, ty, span, .. }
                 | pace_ast::Decl::Var { name, ty, span, .. }
-                | pace_ast::Decl::Const { name, ty, span, .. } => {
-                    if span_contains(name.span, file_id, offset) {
-                        let kw = match decl {
-                            pace_ast::Decl::Let { .. } => "let",
-                            pace_ast::Decl::Var { .. } => "var",
-                            _ => "const",
-                        };
-                        let ty_str = ty
-                            .as_ref()
-                            .map(|t| format!(": {}", format_ast_type(t)))
-                            .unwrap_or_default();
-                        let doc = pace_driver::doc::extract_doc_comment(
-                            src,
-                            &module.comments,
-                            file_id,
-                            span.start as usize,
-                        );
-                        let mut out = format!("```pace\n{} {}{}\n```", kw, name.name, ty_str);
-                        if let Some(d) = doc {
-                            out.push_str(&format!("\n\n{}", d));
-                        }
-                        return Some((out, name.span));
+                | pace_ast::Decl::Const { name, ty, span, .. }
+                    if span_contains(name.span, file_id, offset) =>
+                {
+                    let kw = match decl {
+                        pace_ast::Decl::Let { .. } => "let",
+                        pace_ast::Decl::Var { .. } => "var",
+                        _ => "const",
+                    };
+                    let ty_str = ty
+                        .as_ref()
+                        .map(|t| format!(": {}", format_ast_type(t)))
+                        .unwrap_or_default();
+                    let doc = pace_driver::doc::extract_doc_comment(
+                        src,
+                        &module.comments,
+                        file_id,
+                        span.start as usize,
+                    );
+                    let mut out = format!("```pace\n{} {}{}\n```", kw, name.name, ty_str);
+                    if let Some(d) = doc {
+                        out.push_str(&format!("\n\n{}", d));
                     }
+                    return Some((out, name.span));
                 }
                 _ => {}
             }

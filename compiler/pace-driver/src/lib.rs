@@ -979,6 +979,19 @@ fn is_external_or_stdlib_warning(
     if path_str.starts_with("__pace_std__/") {
         return true;
     }
+    if let Some(std_root) = find_std_package_root(None)
+        && let Ok(canon_std_src) = std_root.join("src").canonicalize()
+        && let Ok(canon_file) = Path::new(path_str).canonicalize()
+        && canon_file.starts_with(&canon_std_src)
+    {
+        let checking_std_pkg = workspace_root
+            .and_then(|r| r.canonicalize().ok())
+            .zip(std_root.canonicalize().ok())
+            .is_some_and(|(wr, sr)| wr == sr);
+        if !checking_std_pkg {
+            return true;
+        }
+    }
     if let Some(root) = workspace_root
         && let Ok(canon_root) = root.canonicalize()
         && let Ok(canon_file) = Path::new(path_str).canonicalize()

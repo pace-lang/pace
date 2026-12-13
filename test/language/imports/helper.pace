@@ -14,7 +14,3 @@ fn doubleVal(x: int) -> int {
 struct Config {
     var port: int
 }
-
-private fn secretHelper() -> int {
-    return 99
-}

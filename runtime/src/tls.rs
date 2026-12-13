@@ -524,10 +524,10 @@ pub extern "C" fn pace_tls_close(handle: i64) {
     if !tls.closed {
         let slice = &mut tls.incoming[tls.incoming_used..];
         let UnbufferedStatus { discard, state } = tls.conn.process_tls_records(slice);
-        if let Ok(ConnectionState::WriteTraffic(mut wt)) = state {
-            if let Ok(n) = wt.queue_close_notify(&mut tls.outgoing) {
-                let _ = write_all_nonblocking(tls.fd, &tls.outgoing[..n], None);
-            }
+        if let Ok(ConnectionState::WriteTraffic(mut wt)) = state
+            && let Ok(n) = wt.queue_close_notify(&mut tls.outgoing)
+        {
+            let _ = write_all_nonblocking(tls.fd, &tls.outgoing[..n], None);
         }
         compact_incoming(&mut tls.incoming, &mut tls.incoming_used, discard);
     }

@@ -17,13 +17,15 @@ mod hover;
 mod rename;
 mod symbols;
 
+type IdeAnalysisCache = Arc<Mutex<HashMap<String, (String, Arc<diagnostics::IdeAnalysis>)>>>;
+
 #[derive(Debug, Clone)]
 struct Backend {
     client: Client,
     document_map: Arc<Mutex<HashMap<String, String>>>,
     diag_versions: Arc<Mutex<HashMap<String, u64>>>,
     last_good_text: Arc<Mutex<HashMap<String, String>>>,
-    ide_cache: Arc<Mutex<HashMap<String, (String, Arc<diagnostics::IdeAnalysis>)>>>,
+    ide_cache: IdeAnalysisCache,
 }
 
 #[tower_lsp::async_trait]

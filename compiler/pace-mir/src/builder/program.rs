@@ -483,6 +483,7 @@ impl<'a> MirBuilder<'a> {
 }
 
 
+#[allow(clippy::too_many_arguments)]
 fn lower_hir_function(
     decl: &pace_hir::Decl,
     mod_name: &str,

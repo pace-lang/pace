@@ -94,12 +94,9 @@ impl Backend {
                     .insert(uri.to_string(), a.text.clone());
             }
         } else if require_no_diags {
-            if let Some(good_text) = self.last_good_text.lock().await.get(uri).cloned() {
-                docs.insert(uri.to_string(), good_text);
-                analysis = analyze_uri_context(&docs, uri);
-            } else {
-                return None;
-            }
+            let good_text = self.last_good_text.lock().await.get(uri).cloned()?;
+            docs.insert(uri.to_string(), good_text);
+            analysis = analyze_uri_context(&docs, uri);
         }
         let analysis = analysis?;
         if require_no_diags

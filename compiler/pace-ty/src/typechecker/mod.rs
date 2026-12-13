@@ -223,11 +223,10 @@ impl TypeChecker {
     pub(super) fn mark_import_symbol_used(&self, module_name: &str, symbol: &str) {
         if let Some(scope) = self.module_scopes.get(module_name)
             && let Some(spans) = scope.symbol_import_spans.get(symbol)
+            && let Ok(mut used) = self.used_import_spans.write()
         {
-            if let Ok(mut used) = self.used_import_spans.write() {
-                for sp in spans {
-                    used.insert((module_name.to_string(), *sp));
-                }
+            for sp in spans {
+                used.insert((module_name.to_string(), *sp));
             }
         }
     }
@@ -235,10 +234,9 @@ impl TypeChecker {
     pub(super) fn mark_import_alias_used(&self, module_name: &str, alias: &str) {
         if let Some(scope) = self.module_scopes.get(module_name)
             && let Some(sp) = scope.alias_spans.get(alias)
+            && let Ok(mut used) = self.used_import_spans.write()
         {
-            if let Ok(mut used) = self.used_import_spans.write() {
-                used.insert((module_name.to_string(), *sp));
-            }
+            used.insert((module_name.to_string(), *sp));
         }
     }
 
