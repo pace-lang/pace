@@ -64,16 +64,24 @@ fn main() {
     };
 
     let src_lib = target_dir.join(static_lib_name);
-    let dest_lib = Path::new(&out_dir).join("libpace_rt.a"); // We always copy it as libpace_rt.a internally
+    let dest_lib = Path::new(&out_dir).join("libpace_rt.a.gz"); // Compressed internally and decompressed on demand
 
-    fs::copy(&src_lib, &dest_lib).unwrap_or_else(|e| {
-        panic!(
-            "Failed to copy {} to {}: {}",
-            src_lib.display(),
-            dest_lib.display(),
-            e
-        );
-    });
+    {
+        use std::io::Write;
+        let raw_bytes = fs::read(&src_lib).unwrap_or_else(|e| {
+            panic!("Failed to read {}: {}", src_lib.display(), e);
+        });
+        let out_file = fs::File::create(&dest_lib).unwrap_or_else(|e| {
+            panic!("Failed to create {}: {}", dest_lib.display(), e);
+        });
+        let mut encoder = flate2::write::GzEncoder::new(out_file, flate2::Compression::best());
+        encoder.write_all(&raw_bytes).unwrap_or_else(|e| {
+            panic!("Failed to compress {}: {}", src_lib.display(), e);
+        });
+        encoder.finish().unwrap_or_else(|e| {
+            panic!("Failed to finish compressing {}: {}", dest_lib.display(), e);
+        });
+    }
 
     let src_header = runtime_dir.join("pace_runtime.h");
     let dest_header = Path::new(&out_dir).join("pace_runtime.h");

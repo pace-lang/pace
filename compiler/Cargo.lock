@@ -1313,6 +1313,7 @@ dependencies = [
 name = "pace-driver"
 version = "0.1.0"
 dependencies = [
+ "flate2",
  "pace-ast",
  "pace-codegen",
  "pace-errors",

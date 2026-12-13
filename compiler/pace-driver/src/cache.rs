@@ -62,19 +62,30 @@ pub(crate) fn shared_runtime_dir() -> Result<&'static PathBuf, String> {
         fs::create_dir_all(&dir)
             .map_err(|e| format!("Failed to create shared runtime dir: {}", e))?;
         let pid = std::process::id();
-        let mut runtime_files = vec![
-            ("libpace_rt.a", RUNTIME_LIB),
-            ("pace_runtime.h", RUNTIME_HEADER),
+        let mut runtime_files: Vec<(&str, &[u8], bool)> = vec![
+            ("libpace_rt.a", RUNTIME_LIB, true),
+            ("pace_runtime.h", RUNTIME_HEADER, false),
         ];
         if cfg!(windows) {
-            runtime_files.push(("pace_rt.lib", RUNTIME_LIB));
+            runtime_files.push(("pace_rt.lib", RUNTIME_LIB, true));
         }
-        for (name, bytes) in runtime_files {
+        for (name, bytes, is_gzipped) in runtime_files {
             let target = dir.join(name);
             if !target.is_file() {
                 let tmp = dir.join(format!("{}.tmp.{}", name, pid));
-                fs::write(&tmp, bytes)
-                    .map_err(|e| format!("Failed to write {}: {}", name, e))?;
+                if is_gzipped {
+                    use std::io::Read;
+                    let mut decoder = flate2::read::GzDecoder::new(bytes);
+                    let mut out = Vec::new();
+                    decoder
+                        .read_to_end(&mut out)
+                        .map_err(|e| format!("Failed to decompress {}: {}", name, e))?;
+                    fs::write(&tmp, &out)
+                        .map_err(|e| format!("Failed to write {}: {}", name, e))?;
+                } else {
+                    fs::write(&tmp, bytes)
+                        .map_err(|e| format!("Failed to write {}: {}", name, e))?;
+                }
                 let _ = fs::rename(&tmp, &target);
             }
         }
