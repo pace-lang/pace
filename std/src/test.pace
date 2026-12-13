@@ -16,7 +16,9 @@ fn recordPaceTestFailure(message: string) -> Unit {
 }
 
 var __paceTestFilterLoaded: bool = false
+
 var __paceTestFilterHasValue: bool = false
+
 var __paceTestFilterValue: string = ""
 
 fn _paceTestNameFilter() -> string? {

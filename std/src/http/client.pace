@@ -32,12 +32,14 @@ fn _parseHttpUrl(rawUrl: string) -> Result<_ParsedUrl, string> {
         scheme = "https"
         defaultPort = 443
         rest = cleanUrl.sliceBytes(8, cleanUrl.byteLen)
-    } else if cleanUrl.startsWith("http://") {
-        scheme = "http"
-        defaultPort = 80
-        rest = cleanUrl.sliceBytes(7, cleanUrl.byteLen)
     } else {
-        return error("URL must start with http:// or https://")
+        if cleanUrl.startsWith("http://") {
+            scheme = "http"
+            defaultPort = 80
+            rest = cleanUrl.sliceBytes(7, cleanUrl.byteLen)
+        } else {
+            return error("URL must start with http:// or https://")
+        }
     }
     let slashIdx = rest.indexOf("/")
     let queryIdx = rest.indexOf("?")
@@ -184,16 +186,7 @@ class HttpClientConfig {
     var userAgent: string
 
     /// Creates an `HttpClientConfig` with sensible HTTP/1.1 defaults.
-    fn init(
-        baseUrl: string = "",
-        defaultHeaders: Map<string, string> = {},
-        timeoutMs: int = 10000,
-        followRedirects: bool = true,
-        maxRedirects: int = 10,
-        maxHeaderBytes: int = 65536,
-        maxBodyBytes: int = 67108864,
-        userAgent: string = "pace-http/0.1"
-    ) {
+    fn init(baseUrl: string = "", defaultHeaders: Map<string, string> = {}, timeoutMs: int = 10000, followRedirects: bool = true, maxRedirects: int = 10, maxHeaderBytes: int = 65536, maxBodyBytes: int = 67108864, userAgent: string = "pace-http/0.1") {
         self.baseUrl = baseUrl
         var copied: Map<string, string> = {}
         for k in defaultHeaders.keys() {
@@ -260,15 +253,7 @@ class HttpClientConfig {
     }
 }
 
-fn _sendOnce(
-    method: string,
-    parsed: _ParsedUrl,
-    body: string,
-    headers: HttpHeaders,
-    timeoutMs: int,
-    maxHeaderBytes: int,
-    maxBodyBytes: int
-) -> Result<HttpResponse, string> {
+fn _sendOnce(method: string, parsed: _ParsedUrl, body: string, headers: HttpHeaders, timeoutMs: int, maxHeaderBytes: int, maxBodyBytes: int) -> Result<HttpResponse, string> {
     var stream = _HttpClientConn(null, null)
     if parsed.scheme == "https" {
         let tls = TlsStream.connect(parsed.host, parsed.port, timeoutMs)?
@@ -334,18 +319,7 @@ fn _sendOnce(
     return ok(HttpResponse(status, statusText, respHeaders, msg[1]))
 }
 
-fn _executeRequest(
-    method: string,
-    targetUrl: string,
-    body: Any,
-    headersMap: Map<string, string>,
-    timeoutMs: int,
-    followRedirects: bool,
-    maxRedirects: int,
-    maxHeaderBytes: int,
-    maxBodyBytes: int,
-    userAgent: string
-) -> Result<HttpResponse, string> {
+fn _executeRequest(method: string, targetUrl: string, body: Any, headersMap: Map<string, string>, timeoutMs: int, followRedirects: bool, maxRedirects: int, maxHeaderBytes: int, maxBodyBytes: int, userAgent: string) -> Result<HttpResponse, string> {
     var curMethod = method.toUpper()
     var curUrl = targetUrl
     var curHeaders = HttpHeaders(headersMap)
@@ -410,16 +384,7 @@ class HttpClient {
     }
 
     /// Sends an HTTP request using this client's base URL, default headers, timeouts, and limits.
-    fn fetch(
-        urlOrPath: string,
-        method: string = "GET",
-        body: Any = "",
-        headers: Map<string, string> = {},
-        query: Map<string, string> = {},
-        timeoutMs: int = -1,
-        followRedirects: bool? = null,
-        maxRedirects: int = -1
-    ) -> Result<HttpResponse, string> {
+    fn fetch(urlOrPath: string, method: string = "GET", body: Any = "", headers: Map<string, string> = {}, query: Map<string, string> = {}, timeoutMs: int = -1, followRedirects: bool? = null, maxRedirects: int = -1) -> Result<HttpResponse, string> {
         let resolved = _resolveClientUrl(self.config.baseUrl, urlOrPath)
         let fullUrl = _appendQuery(resolved, query)
         var mergedHeaders: Map<string, string> = {}
@@ -440,18 +405,7 @@ class HttpClient {
         } else {
             self.config.maxRedirects
         }
-        return _executeRequest(
-            method,
-            fullUrl,
-            body,
-            mergedHeaders,
-            effectiveTimeout,
-            effectiveFollow,
-            effectiveMaxRedirects,
-            self.config.maxHeaderBytes,
-            self.config.maxBodyBytes,
-            self.config.userAgent
-        )
+        return _executeRequest(method, fullUrl, body, mergedHeaders, effectiveTimeout, effectiveFollow, effectiveMaxRedirects, self.config.maxHeaderBytes, self.config.maxBodyBytes, self.config.userAgent)
     }
 
     /// Sends a `GET` request.
@@ -497,29 +451,7 @@ class HttpClient {
 /// ```pace
 /// let res = fetch("https://api.example.com/users", method: "POST", body: {"name": "Ada"})?
 /// ```
-fn fetch(
-    url: string,
-    method: string = "GET",
-    body: Any = "",
-    headers: Map<string, string> = {},
-    query: Map<string, string> = {},
-    timeoutMs: int = 10000,
-    followRedirects: bool = true,
-    maxRedirects: int = 10,
-    maxHeaderBytes: int = 65536,
-    maxBodyBytes: int = 67108864
-) -> Result<HttpResponse, string> {
+fn fetch(url: string, method: string = "GET", body: Any = "", headers: Map<string, string> = {}, query: Map<string, string> = {}, timeoutMs: int = 10000, followRedirects: bool = true, maxRedirects: int = 10, maxHeaderBytes: int = 65536, maxBodyBytes: int = 67108864) -> Result<HttpResponse, string> {
     let fullUrl = _appendQuery(url, query)
-    return _executeRequest(
-        method,
-        fullUrl,
-        body,
-        headers,
-        timeoutMs,
-        followRedirects,
-        maxRedirects,
-        maxHeaderBytes,
-        maxBodyBytes,
-        "pace-http/0.1"
-    )
+    return _executeRequest(method, fullUrl, body, headers, timeoutMs, followRedirects, maxRedirects, maxHeaderBytes, maxBodyBytes, "pace-http/0.1")
 }

@@ -856,15 +856,7 @@ class _HttpClientConn {
     }
 }
 
-fn _readHttpMessage(
-    stream: _HttpClientConn,
-    timeoutMs: int,
-    skipBody: bool = false,
-    drainEof: bool = false,
-    sendContinue: bool = false,
-    maxHeaderBytes: int = 65536,
-    maxBodyBytes: int = 67108864
-) -> Result<List<string>, string> {
+fn _readHttpMessage(stream: _HttpClientConn, timeoutMs: int, skipBody: bool = false, drainEof: bool = false, sendContinue: bool = false, maxHeaderBytes: int = 65536, maxBodyBytes: int = 67108864) -> Result<List<string>, string> {
     var buf = StringBuilder()
     var headerEnd = -1
     var bodyStart = 0

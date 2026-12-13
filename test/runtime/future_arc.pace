@@ -34,7 +34,6 @@ async fn runFutureArcChecks() -> Future<Unit> {
     }
     await sleep(10)
     assert(resource_deinit_count == 1, "unawaited Future<Resource> deinit runs")
-
     // 2. Same Future<Resource> awaited twice without UAF or double-free
     if true {
         let f = makeResource("shared")
@@ -44,7 +43,6 @@ async fn runFutureArcChecks() -> Future<Unit> {
         assert(r2.name == "shared", "second await name")
     }
     assert(resource_deinit_count == 2, "awaited Future<Resource> deinit runs once")
-
     // 3. List<Future<string>> awaited in order
     let futures: List<Future<string>> = []
     futures.push(makeString("a"))
@@ -54,7 +52,6 @@ async fn runFutureArcChecks() -> Future<Unit> {
     let s1 = await futures[1]
     let s2 = await futures[2]
     assert(s0 == "item-a" && s1 == "item-b" && s2 == "item-c", "List<Future<string>>")
-
     // 4. Boxed primitive float future
     let flt = await makeFloat(3.5)
     assert(flt == 7.0, "Future<float>")

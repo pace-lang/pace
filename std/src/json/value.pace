@@ -1,7 +1,6 @@
 import _internal as _internal
 
 trait JsonSerializable {
-
     fn toJson() -> Any {
         return null
     }
@@ -28,16 +27,7 @@ class JsonValue {
     var _arrVal: List<JsonValue>?
     var _objVal: Map<string, JsonValue>?
 
-    fn init(
-        kind: int,
-        boolVal: bool,
-        floatVal: float,
-        intVal: int,
-        hasInt: bool,
-        strVal: string,
-        arrVal: List<JsonValue>?,
-        objVal: Map<string, JsonValue>?
-    ) {
+    fn init(kind: int, boolVal: bool, floatVal: float, intVal: int, hasInt: bool, strVal: string, arrVal: List<JsonValue>?, objVal: Map<string, JsonValue>?) {
         self._kind = kind
         self._boolVal = boolVal
         self._floatVal = floatVal
@@ -49,7 +39,6 @@ class JsonValue {
     }
 
     // --- Preferred constructors ---
-
     static fn ofNull() -> JsonValue {
         return JsonValue(0, false, 0.0, 0, false, "", null, null)
     }
@@ -89,7 +78,6 @@ class JsonValue {
     }
 
     // --- Legacy constructor aliases ---
-
     static fn nullVal() -> JsonValue {
         return JsonValue.ofNull()
     }
@@ -131,7 +119,6 @@ class JsonValue {
     }
 
     // --- Type inspection ---
-
     fn isNull() -> bool {
         return self._kind == 0
     }
@@ -199,7 +186,6 @@ class JsonValue {
     }
 
     // --- Typed accessors ---
-
     fn asBool() -> bool? {
         if self._kind == 1 {
             return self._boolVal
@@ -263,7 +249,6 @@ class JsonValue {
     }
 
     // --- Object & array operations ---
-
     fn get(key: string) -> JsonValue? {
         if self._kind == 5 {
             let m = self._objVal
@@ -427,10 +412,12 @@ class JsonValue {
             if arr != null {
                 arr.clear()
             }
-        } else if self._kind == 5 {
-            let m = self._objVal
-            if m != null {
-                m.clear()
+        } else {
+            if self._kind == 5 {
+                let m = self._objVal
+                if m != null {
+                    m.clear()
+                }
             }
         }
     }
@@ -490,8 +477,10 @@ class JsonValue {
                 if v1 != null || v2 != null {
                     return false
                 }
-            } else if !v1.equals(v2) {
-                return false
+            } else {
+                if !v1.equals(v2) {
+                    return false
+                }
             }
         }
         return true
@@ -544,7 +533,11 @@ class JsonValue {
 
     fn stringifyPretty(indent: int = 2) -> string {
         let sb = StringBuilder()
-        let spaces = if indent < 0 { 0 } else { indent }
+        let spaces = if indent < 0 {
+            0
+        } else {
+            indent
+        }
         _appendJsonTo(self, sb, true, 0, spaces, _DEFAULT_MAX_DEPTH)
         return sb.toString()
     }
@@ -598,7 +591,6 @@ class JsonValue {
 }
 
 // --- Module-level constructors (preferred + legacy aliases) ---
-
 fn nullValue() -> JsonValue {
     return JsonValue.ofNull()
 }
@@ -721,7 +713,11 @@ fn _fromAnyDepth(val: Any, depth: int) -> JsonValue {
         var out: Map<string, JsonValue> = {}
         for k in val.keys() {
             let v = val.get(k)
-            out[k] = if v != null { _fromAnyDepth(v, depth + 1) } else { JsonValue.ofNull() }
+            out[k] = if v != null {
+                _fromAnyDepth(v, depth + 1)
+            } else {
+                JsonValue.ofNull()
+            }
         }
         return JsonValue.ofObject(out)
     }
@@ -833,7 +829,6 @@ fn fromAny(val: Any) -> JsonValue {
 }
 
 // --- Internal serialization helpers ---
-
 fn _appendJsonString(sb: StringBuilder, s: string) -> Unit {
     sb.append("\"")
     let n = s.byteLen
@@ -847,21 +842,33 @@ fn _appendJsonString(sb: StringBuilder, s: string) -> Unit {
             }
             if b == 34 {
                 sb.append("\\\"")
-            } else if b == 92 {
-                sb.append("\\\\")
-            } else if b == 8 {
-                sb.append("\\b")
-            } else if b == 12 {
-                sb.append("\\f")
-            } else if b == 10 {
-                sb.append("\\n")
-            } else if b == 13 {
-                sb.append("\\r")
-            } else if b == 9 {
-                sb.append("\\t")
             } else {
-                sb.append("\\u00")
-                _internal.appendHexLower(sb, b)
+                if b == 92 {
+                    sb.append("\\\\")
+                } else {
+                    if b == 8 {
+                        sb.append("\\b")
+                    } else {
+                        if b == 12 {
+                            sb.append("\\f")
+                        } else {
+                            if b == 10 {
+                                sb.append("\\n")
+                            } else {
+                                if b == 13 {
+                                    sb.append("\\r")
+                                } else {
+                                    if b == 9 {
+                                        sb.append("\\t")
+                                    } else {
+                                        sb.append("\\u00")
+                                        _internal.appendHexLower(sb, b)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
             chunkStart = i + 1
         }

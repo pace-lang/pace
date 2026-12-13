@@ -1,11 +1,15 @@
 /// Ratio of a circle's circumference to its diameter (`π`).
 let PI: float = 3.14159265358979323846
+
 /// Euler's number (`e`).
 let E: float = 2.71828182845904523536
+
 /// Full circle constant (`2π`).
 let TAU: float = 6.28318530717958647692
+
 /// Positive floating-point infinity.
 let INF: float = 1.0 / 0.0
+
 /// IEEE-754 Not-a-Number (`NaN`).
 let NAN: float = 0.0 / 0.0
 
@@ -177,12 +181,12 @@ fn lerp(a: float, b: float, t: float) -> float {
 
 /// Converts degrees to radians.
 fn toRadians(deg: float) -> float {
-    return deg * (PI / 180.0)
+    return deg * PI / 180.0
 }
 
 /// Converts radians to degrees.
 fn toDegrees(rad: float) -> float {
-    return rad * (180.0 / PI)
+    return rad * 180.0 / PI
 }
 
 /// Returns the greatest common divisor of `a` and `b`.

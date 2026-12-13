@@ -15,7 +15,11 @@ fn encode(val: Any) -> string {
 }
 
 fn encodePretty(val: Any, indent: int = 2) -> string {
-    let spaces = if indent < 0 { 0 } else { indent }
+    let spaces = if indent < 0 {
+        0
+    } else {
+        indent
+    }
     if val is JsonSerializable {
         return encodePretty(val.toJson(), spaces)
     }
@@ -31,7 +35,11 @@ fn tryEncode(val: Any, pretty: bool = false, indent: int = 2, maxDepth: int = 51
     if maxDepth <= 0 {
         return error("Invalid maxDepth: must be > 0")
     }
-    let spaces = if indent < 0 { 0 } else { indent }
+    let spaces = if indent < 0 {
+        0
+    } else {
+        indent
+    }
     let sb = StringBuilder()
     _appendAnyJsonTo(val, sb, pretty, 0, spaces, maxDepth)?
     return ok(sb.toString())

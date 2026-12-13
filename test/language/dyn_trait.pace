@@ -44,7 +44,6 @@ fn main() {
     assert(shapes.len() == 2, "list of dyn Shape")
     assert(describe(shapes[0]) == "Circle:12", "struct dyn dispatch")
     assert(describe(shapes[1]) == "Rectangle:20", "class dyn dispatch")
-
     let a: Any = c
     assert(a is Shape, "Any is Trait")
     let ds = a as? dyn Shape

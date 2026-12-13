@@ -4,8 +4,9 @@ fn testLifoAndReturn() -> int {
     var x = 10
     defer {
         log_steps.push("first")
-        x = x + 100 // should NOT affect the already-evaluated `return x`
+        x = x + 100
     }
+    // should NOT affect the already-evaluated `return x`
     defer {
         log_steps.push("second")
     }
@@ -41,7 +42,6 @@ fn main() {
     let ret = testLifoAndReturn()
     assert(ret == 10, "return value evaluated before defer runs")
     assert(log_steps.join(",") == "body,inner,before_return,second,first", "LIFO + inner block + return order")
-
     log_steps.clear()
     testLoopBreakContinue()
     assert(log_steps.join(",") == "work_1,iter_1,iter_2,iter_3,after_loop", "loop continue/break defer order")

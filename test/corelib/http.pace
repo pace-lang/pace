@@ -86,40 +86,31 @@ async fn checkClientAndConfig() -> Future<Result<Unit, string>> {
     let port = server.localPort()?
     let serverFut = runClientRefinementsServer(server)
     let base = "http://127.0.0.1:${port}"
-
     let client = HttpClient(HttpClientConfig(baseUrl: base, timeoutMs: 2000).withHeader("X-Api", "secret"))
     let pj = client.post("/echo", {"k": "v"})?
     assertEq<int>(pj.status, 200)
     assertTrue(pj.body.contains("v"))
     assertTrue(pj.body.contains("secret"))
-
     let putR = client.put("/item", {"id": 9})?
     assertEq<int>(putR.status, 200)
     assertTrue(putR.body.contains("9"))
-
     let delR = client.delete("/item")?
     assertEq<string>(delR.body, "deleted")
-
     // HEAD fallback to GET route
     let headR = client.head("/hello", query: {"lang": "head"})?
     assertEq<int>(headR.status, 200)
     assertEq<string>(headR.body, "")
-
     let redirR = client.get("/redir")?
     assertEq<int>(redirR.status, 200)
     assertEq<string>(redirR.body, "hello redir")
-
     let noRedirR = client.fetch("/redir", followRedirects: false)?
     assertEq<int>(noRedirR.status, 302)
-
     let r307 = client.fetch("/redir307", method: "POST", body: {"msg": "keep"}, headers: {"X-Req": "99"}, timeoutMs: 2000)?
     assertEq<int>(r307.status, 200)
     assertTrue(r307.body.contains("keep"))
     assertTrue(r307.body.contains("99"))
-
     let qResp = client.get("/hello", query: {"lang": "query"})?
     assertEq<string>(qResp.body, "hello query")
-
     let srvRes = await serverFut
     server.close()
     return srvRes
@@ -319,11 +310,9 @@ async fn checkServerConfigLimits() -> Future<Result<Unit, string>> {
     })
     let port = server.localPort()?
     let srvFut = runServerLimits(server)
-
     // Exceeds maxBodyBytes (16) -> 413 Payload Too Large
     let r413 = fetch("http://127.0.0.1:${port}/echo", method: "POST", body: "01234567890123456789")?
     assertEq<int>(r413.status, 413)
-
     // Exceeds maxHeaderBytes (256) -> 431 Request Header Fields Too Large
     var bigVal = StringBuilder()
     var i = 0
@@ -333,7 +322,6 @@ async fn checkServerConfigLimits() -> Future<Result<Unit, string>> {
     }
     let r431 = fetch("http://127.0.0.1:${port}/echo", headers: {"X-Big": bigVal.toString()})?
     assertEq<int>(r431.status, 431)
-
     let srvRes = await srvFut
     server.close()
     return srvRes

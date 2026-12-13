@@ -22,16 +22,7 @@ class HttpServerConfig {
     var shutdownTimeoutMs: int
 
     /// Creates an `HttpServerConfig` with sensible HTTP/1.1 defaults.
-    fn init(
-        host: string = "127.0.0.1",
-        port: int = 8080,
-        readTimeoutMs: int = 5000,
-        maxHeaderBytes: int = 65536,
-        maxBodyBytes: int = 67108864,
-        keepAlive: bool = true,
-        acceptPollMs: int = 100,
-        shutdownTimeoutMs: int = 1000
-    ) {
+    fn init(host: string = "127.0.0.1", port: int = 8080, readTimeoutMs: int = 5000, maxHeaderBytes: int = 65536, maxBodyBytes: int = 67108864, keepAlive: bool = true, acceptPollMs: int = 100, shutdownTimeoutMs: int = 1000) {
         self.host = host
         self.port = port
         self.readTimeoutMs = readTimeoutMs
@@ -415,24 +406,20 @@ fn _sendSimpleError(client: TcpStream, status: int, message: string) -> Unit {
 }
 
 fn _handleSingleRequest(client: TcpStream, conn: _HttpClientConn, router: HttpRouter, config: HttpServerConfig, remote: string) -> bool {
-    let msg = _readHttpMessage(
-        conn,
-        config.readTimeoutMs,
-        false,
-        false,
-        true,
-        config.maxHeaderBytes,
-        config.maxBodyBytes
-    ) catch err {
+    let msg = _readHttpMessage(conn, config.readTimeoutMs, false, false, true, config.maxHeaderBytes, config.maxBodyBytes) catch err {
         if err != "EOF" {
             if err.startsWith("HEADER_TOO_LARGE:") {
                 _sendSimpleError(client, 431, "Request Header Fields Too Large")
-            } else if err.startsWith("BODY_TOO_LARGE:") {
-                _sendSimpleError(client, 413, "Payload Too Large")
-            } else if err.toLower().contains("timed out") || err.toLower().contains("timeout") {
-                _sendSimpleError(client, 408, "Request Timeout")
             } else {
-                _sendSimpleError(client, 400, "Bad Request")
+                if err.startsWith("BODY_TOO_LARGE:") {
+                    _sendSimpleError(client, 413, "Payload Too Large")
+                } else {
+                    if err.toLower().contains("timed out") || err.toLower().contains("timeout") {
+                        _sendSimpleError(client, 408, "Request Timeout")
+                    } else {
+                        _sendSimpleError(client, 400, "Bad Request")
+                    }
+                }
             }
         }
         return false

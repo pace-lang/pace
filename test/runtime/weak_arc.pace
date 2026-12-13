@@ -1,4 +1,5 @@
 var parent_deinit_count: int = 0
+
 var child_deinit_count: int = 0
 
 class Child {
@@ -40,17 +41,14 @@ class Parent {
 fn testCycleBreakingAndUpgrade() {
     var dangling_weak: Weak<Parent> = null
     assert(dangling_weak.upgrade() == null, "null Weak<T> upgrades to null")
-
     if true {
         let p = Parent(name: "root")
         let c = Child(label: "leaf", parent: Weak(p))
         p.child = c
         dangling_weak = Weak(p)
-
         assert((c.parentName() ?? "") == "root", "live weak upgrade reads parent name")
         assert((dangling_weak.upgrade()?.name ?? "") == "root", "live dangling_weak upgrades")
     }
-
     assert(parent_deinit_count == 1, "Parent deinit ran (cycle broken)")
     assert(child_deinit_count == 1, "Child deinit ran (cycle broken)")
     assert(dangling_weak.upgrade() == null, "dead Weak<T> upgrades to null after deinit")
