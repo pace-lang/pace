@@ -11,7 +11,6 @@ fn main() {
     println!("cargo:rerun-if-changed=src/stdlib_process.c");
     println!("cargo:rerun-if-changed=src/stdlib_time_math.c");
     println!("cargo:rerun-if-changed=src/net.c");
-    println!("cargo:rerun-if-changed=src/tls.c");
     println!("cargo:rerun-if-changed=src/any.c");
     println!("cargo:rerun-if-changed=pace_runtime.h");
     
@@ -31,7 +30,6 @@ fn main() {
         .file("src/stdlib_process.c")
         .file("src/stdlib_time_math.c")
         .file("src/net.c")
-        .file("src/tls.c")
         .file("src/any.c");
 
     if std::env::var_os("CARGO_CFG_TARGET_OS").as_deref()
@@ -48,10 +46,6 @@ fn main() {
         build.flag_if_supported(min_ver);
     }
 
-    if let Some(inc) = find_openssl_include_dir() {
-        build.include(inc);
-    }
-
     if std::env::var_os("CARGO_FEATURE_SYSTEM_ALLOC").is_some() {
         build.define("PACE_SYSTEM_ALLOC", None);
     }
@@ -64,65 +58,4 @@ fn main() {
     println!("cargo:rerun-if-env-changed=PACE_RT_CFLAGS");
 
     build.compile("c_utils");
-}
-
-fn find_openssl_include_dir() -> Option<std::path::PathBuf> {
-    if let Ok(dir) = std::env::var("OPENSSL_INCLUDE_DIR") {
-        let p = std::path::PathBuf::from(dir);
-        if p.join("openssl/err.h").exists() {
-            return Some(p);
-        }
-    }
-    if let Ok(dir) = std::env::var("OPENSSL_DIR") {
-        let p = std::path::PathBuf::from(dir).join("include");
-        if p.join("openssl/err.h").exists() {
-            return Some(p);
-        }
-    }
-    #[cfg(target_os = "windows")]
-    {
-        for candidate in [
-            r"C:\Program Files\OpenSSL\include",
-            r"C:\Program Files\OpenSSL-Win64\include",
-            r"C:\OpenSSL-Win64\include",
-            r"C:\vcpkg\installed\x64-windows\include",
-        ] {
-            let p = std::path::PathBuf::from(candidate);
-            if p.join("openssl/err.h").exists() {
-                return Some(p);
-            }
-        }
-    }
-    #[cfg(target_os = "macos")]
-    {
-        for candidate in [
-            "/opt/homebrew/opt/openssl@3/include",
-            "/opt/homebrew/opt/openssl/include",
-            "/usr/local/opt/openssl@3/include",
-            "/usr/local/opt/openssl/include",
-            "/opt/homebrew/include",
-            "/usr/local/include",
-        ] {
-            let p = std::path::PathBuf::from(candidate);
-            if p.join("openssl/err.h").exists() {
-                return Some(p);
-            }
-        }
-    }
-    if let Ok(out) = std::process::Command::new("pkg-config")
-        .args(["--cflags-only-I", "openssl"])
-        .output()
-        && out.status.success()
-    {
-        let stdout = String::from_utf8_lossy(&out.stdout);
-        for tok in stdout.split_whitespace() {
-            if let Some(dir) = tok.strip_prefix("-I") {
-                let p = std::path::PathBuf::from(dir);
-                if p.join("openssl/err.h").exists() {
-                    return Some(p);
-                }
-            }
-        }
-    }
-    None
 }

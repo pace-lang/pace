@@ -14,6 +14,10 @@ system-alloc = []
 
 [dependencies]
 mimalloc = "0.1.43"
+rustls = { version = "0.23", default-features = false, features = ["ring", "tls12"] }
+rustls-pki-types = { version = "1.10", default-features = false, features = ["alloc"] }
+webpki-roots = "0.26"
+sha1 = { version = "0.10", default-features = false }
 
 [build-dependencies]
 cc = "1.0"

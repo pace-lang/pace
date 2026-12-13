@@ -393,14 +393,6 @@ fn append_msvc_link_args(cmd: &mut Command, runtime_dir: &Path, release: bool, l
             }
         }
     }
-    if link_items
-        .iter()
-        .any(|item| matches!(item, LinkItem::LibName(l) if l == "libssl" || l == "libcrypto"))
-    {
-        for dir in find_windows_openssl_lib_dirs() {
-            cmd.arg(format!("/LIBPATH:{}", dir.display()));
-        }
-    }
 }
 
 fn append_gnu_link_args(
@@ -413,15 +405,6 @@ fn append_gnu_link_args(
     cmd.arg("-L").arg(runtime_dir).arg("-lpace_rt");
     if !is_windows {
         cmd.arg("-lpthread").arg("-lm");
-    }
-    if cfg!(target_os = "macos")
-        && link_items
-            .iter()
-            .any(|item| matches!(item, LinkItem::LibName(l) if l == "ssl" || l == "crypto"))
-    {
-        for dir in find_macos_openssl_lib_dirs() {
-            cmd.arg(format!("-L{}", dir.display()));
-        }
     }
     for item in link_items {
         match item {
@@ -575,66 +558,6 @@ pub(crate) fn build_c_compile_command(spec: &CCompileSpec<'_>) -> Command {
         }
     }
     cmd
-}
-
-fn find_macos_openssl_lib_dirs() -> Vec<PathBuf> {
-    let mut dirs = Vec::new();
-    if let Ok(dir) = std::env::var("OPENSSL_LIB_DIR") {
-        let p = PathBuf::from(dir);
-        if p.is_dir() {
-            dirs.push(p);
-        }
-    }
-    if let Ok(dir) = std::env::var("OPENSSL_DIR") {
-        let p = PathBuf::from(dir).join("lib");
-        if p.is_dir() {
-            dirs.push(p);
-        }
-    }
-    for candidate in [
-        "/opt/homebrew/opt/openssl@3/lib",
-        "/opt/homebrew/opt/openssl/lib",
-        "/usr/local/opt/openssl@3/lib",
-        "/usr/local/opt/openssl/lib",
-    ] {
-        let p = PathBuf::from(candidate);
-        if p.is_dir() {
-            dirs.push(p);
-        }
-    }
-    dirs
-}
-
-fn find_windows_openssl_lib_dirs() -> Vec<PathBuf> {
-    let mut dirs = Vec::new();
-    if let Ok(dir) = std::env::var("OPENSSL_LIB_DIR") {
-        let p = PathBuf::from(dir);
-        if p.is_dir() {
-            dirs.push(p);
-        }
-    }
-    if let Ok(dir) = std::env::var("OPENSSL_DIR") {
-        let base = PathBuf::from(dir);
-        for sub in ["lib/VC/x64/MD", "lib"] {
-            let p = base.join(sub);
-            if p.is_dir() {
-                dirs.push(p);
-            }
-        }
-    }
-    for candidate in [
-        r"C:\Program Files\OpenSSL\lib\VC\x64\MD",
-        r"C:\Program Files\OpenSSL\lib",
-        r"C:\Program Files\OpenSSL-Win64\lib\VC\x64\MD",
-        r"C:\Program Files\OpenSSL-Win64\lib",
-        r"C:\vcpkg\installed\x64-windows\lib",
-    ] {
-        let p = PathBuf::from(candidate);
-        if p.is_dir() {
-            dirs.push(p);
-        }
-    }
-    dirs
 }
 
 #[cfg(test)]

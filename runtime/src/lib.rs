@@ -4,6 +4,8 @@
 
 extern crate alloc;
 
+mod tls;
+
 use alloc::alloc::{Layout, alloc_zeroed, dealloc, handle_alloc_error};
 use core::ffi::{c_char, c_double, c_int, c_longlong, c_void};
 use core::sync::atomic::{AtomicUsize, Ordering};

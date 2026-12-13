@@ -70,6 +70,18 @@ static void init_reactor(void) {
         epoll_ctl(reactor_epoll_fd, EPOLL_CTL_ADD, reactor_wake_fd, &ev);
     }
 }
+#elif defined(__APPLE__)
+static int reactor_kq_fd = -1;
+static pthread_once_t reactor_once = PTHREAD_ONCE_INIT;
+
+static void init_reactor(void) {
+    reactor_kq_fd = kqueue();
+    if (reactor_kq_fd >= 0) {
+        struct kevent kev;
+        EV_SET(&kev, 1, EVFILT_USER, EV_ADD | EV_CLEAR, 0, 0, NULL);
+        kevent(reactor_kq_fd, &kev, 1, NULL, 0, NULL);
+    }
+}
 #endif
 #ifndef __APPLE__
 static pthread_once_t sched_cond_once = PTHREAD_ONCE_INIT;
@@ -189,6 +201,12 @@ static inline void platform_notify_done(volatile int* done_flag) {
         ssize_t unused = write(reactor_wake_fd, &one, sizeof(one));
         (void)unused;
     }
+#elif defined(__APPLE__)
+    if (reactor_kq_fd >= 0) {
+        struct kevent kev;
+        EV_SET(&kev, 1, EVFILT_USER, 0, NOTE_TRIGGER, 0, NULL);
+        kevent(reactor_kq_fd, &kev, 1, NULL, 0, NULL);
+    }
 #endif
     pthread_mutex_unlock(&sched_mutex);
 }
@@ -210,6 +228,27 @@ static CRITICAL_SECTION sched_cs;
 static CONDITION_VARIABLE sched_cond;
 static int all_fibers_cs_init = 0;
 static uint64_t sched_notify_epoch = 0;
+static HANDLE reactor_iocp = NULL;
+static INIT_ONCE win_iocp_once = INIT_ONCE_STATIC_INIT;
+
+static BOOL CALLBACK init_win_iocp_cb(PINIT_ONCE once, PVOID param, PVOID* ctx) {
+    (void)once;
+    (void)param;
+    (void)ctx;
+    reactor_iocp = CreateIoCompletionPort(INVALID_HANDLE_VALUE, NULL, 0, 1);
+    return TRUE;
+}
+
+static inline void ensure_win_iocp(void) {
+    InitOnceExecuteOnce(&win_iocp_once, init_win_iocp_cb, NULL, NULL);
+}
+
+static VOID CALLBACK win_iocp_wait_cb(PVOID lpParameter, BOOLEAN TimerOrWaitFired) {
+    (void)TimerOrWaitFired;
+    if (reactor_iocp) {
+        PostQueuedCompletionStatus(reactor_iocp, 0, (ULONG_PTR)lpParameter, NULL);
+    }
+}
 
 static void ensure_fibers_cs(void) {
     if (!all_fibers_cs_init) {
@@ -282,6 +321,9 @@ static inline void platform_notify_done(volatile int* done_flag) {
     sched_notify_epoch++;
     WakeAllConditionVariable(&sched_cond);
     LeaveCriticalSection(&sched_cs);
+    if (reactor_iocp) {
+        PostQueuedCompletionStatus(reactor_iocp, 0, 0, NULL);
+    }
 }
 
 #endif // _WIN32
@@ -319,6 +361,10 @@ typedef struct IoWaitEntry {
     int for_write;
     long long deadline_ms;
     int result;
+#ifdef _WIN32
+    WSAEVENT wsa_event;
+    HANDLE wait_handle;
+#endif
     struct IoWaitEntry* next;
 } IoWaitEntry;
 
@@ -605,6 +651,33 @@ static void arm_epoll_fd(int fd) {
         epoll_ctl(reactor_epoll_fd, EPOLL_CTL_ADD, fd, &ev);
     }
 }
+#elif defined(__APPLE__)
+static void arm_kqueue_fd(int fd) {
+    if (reactor_kq_fd < 0) return;
+    int want_read = 0;
+    int want_write = 0;
+    IoWaitEntry* cur = io_wait_head;
+    while (cur) {
+        if ((int)cur->fd == fd) {
+            if (cur->for_write) want_write = 1;
+            else want_read = 1;
+        }
+        cur = cur->next;
+    }
+    struct kevent ch[2];
+    int n = 0;
+    if (want_read) {
+        EV_SET(&ch[n], (uintptr_t)fd, EVFILT_READ, EV_ADD | EV_ONESHOT, 0, 0, NULL);
+        n++;
+    }
+    if (want_write) {
+        EV_SET(&ch[n], (uintptr_t)fd, EVFILT_WRITE, EV_ADD | EV_ONESHOT, 0, 0, NULL);
+        n++;
+    }
+    if (n > 0) {
+        kevent(reactor_kq_fd, ch, n, NULL, 0, NULL);
+    }
+}
 #endif
 
 static void poll_io_reactor(long long max_wait_ms) {
@@ -639,6 +712,44 @@ static void poll_io_reactor(long long max_wait_ms) {
                 }
             }
             arm_epoll_fd(rfd);
+        }
+        expire_io_deadlines();
+        return;
+    }
+#elif defined(__APPLE__)
+    pthread_once(&reactor_once, init_reactor);
+    if (reactor_kq_fd >= 0) {
+        struct timespec ts;
+        struct timespec* tsp = NULL;
+        if (wait_ms >= 0) {
+            ts.tv_sec = wait_ms / 1000;
+            ts.tv_nsec = (wait_ms % 1000) * 1000000L;
+            tsp = &ts;
+        }
+        struct kevent events[64];
+        int n = kevent(reactor_kq_fd, NULL, 0, events, 64, tsp);
+        for (int i = 0; i < n; i++) {
+            if (events[i].filter == EVFILT_USER) {
+                continue;
+            }
+            int rfd = (int)events[i].ident;
+            int has_err = (events[i].flags & EV_ERROR) != 0;
+            int is_eof = (events[i].flags & EV_EOF) != 0;
+            IoWaitEntry** pp = &io_wait_head;
+            while (*pp) {
+                IoWaitEntry* e = *pp;
+                if ((int)e->fd == rfd &&
+                    (has_err || is_eof ||
+                     (e->for_write && events[i].filter == EVFILT_WRITE) ||
+                     (!e->for_write && events[i].filter == EVFILT_READ))) {
+                    *pp = e->next;
+                    e->result = has_err ? -1 : 1;
+                    enqueue_fiber(e->fiber);
+                } else {
+                    pp = &e->next;
+                }
+            }
+            arm_kqueue_fd(rfd);
         }
         expire_io_deadlines();
         return;
@@ -690,35 +801,33 @@ static void poll_io_reactor(long long max_wait_ms) {
         }
     }
 #else
-    if (io_wait_head) {
-        size_t count = 0;
-        for (IoWaitEntry* e = io_wait_head; e; e = e->next) {
-            count++;
-        }
-        WSAPOLLFD stack_pfds[64];
-        WSAPOLLFD* pfds = count <= 64
-            ? stack_pfds
-            : (WSAPOLLFD*)malloc(count * sizeof(WSAPOLLFD));
-        if (pfds) {
-            size_t idx = 0;
+    ensure_win_iocp();
+    if (reactor_iocp && io_wait_head) {
+        DWORD iocp_wait = (wait_ms < 0) ? INFINITE : (DWORD)wait_ms;
+        DWORD bytes = 0;
+        ULONG_PTR key = 0;
+        LPOVERLAPPED ov = NULL;
+        if (GetQueuedCompletionStatus(reactor_iocp, &bytes, &key, &ov, iocp_wait) && key != 0) {
+            SOCKET ready_sock = (SOCKET)key;
+            WSAPOLLFD pfd;
+            pfd.fd = ready_sock;
+            pfd.events = 0;
+            pfd.revents = 0;
             for (IoWaitEntry* e = io_wait_head; e; e = e->next) {
-                pfds[idx].fd = (SOCKET)e->fd;
-                pfds[idx].events = e->for_write ? POLLOUT : POLLIN;
-                pfds[idx].revents = 0;
-                idx++;
+                if ((SOCKET)e->fd == ready_sock) {
+                    pfd.events |= e->for_write ? POLLOUT : POLLIN;
+                }
             }
-            int poll_wait = (wait_ms < 0 || wait_ms > 10) ? 10 : (int)wait_ms;
-            int n = WSAPoll(pfds, (ULONG)count, poll_wait);
-            if (n > 0) {
+            if (pfd.events != 0 && WSAPoll(&pfd, 1, 0) > 0) {
                 IoWaitEntry** pp = &io_wait_head;
-                size_t check_idx = 0;
                 while (*pp) {
                     IoWaitEntry* e = *pp;
-                    SHORT rev = pfds[check_idx++].revents;
-                    int ready = (rev & (POLLERR | POLLNVAL))
-                        || (rev & POLLHUP)
-                        || (e->for_write && (rev & POLLOUT))
-                        || (!e->for_write && (rev & POLLIN));
+                    SHORT rev = pfd.revents;
+                    int ready = (SOCKET)e->fd == ready_sock &&
+                        ((rev & (POLLERR | POLLNVAL))
+                         || (rev & POLLHUP)
+                         || (e->for_write && (rev & POLLOUT))
+                         || (!e->for_write && (rev & POLLIN)));
                     if (ready) {
                         *pp = e->next;
                         e->result = (rev & (POLLERR | POLLNVAL)) ? -1 : 1;
@@ -728,12 +837,9 @@ static void poll_io_reactor(long long max_wait_ms) {
                     }
                 }
             }
-            if (pfds != stack_pfds) {
-                free(pfds);
-            }
-            expire_io_deadlines();
-            return;
         }
+        expire_io_deadlines();
+        return;
     }
 #endif
     if (wait_ms > 0) {
@@ -1350,10 +1456,39 @@ int pace_fiber_wait_io(intptr_t fd, int for_write, int64_t timeout_ms) {
         if (reactor_epoll_fd >= 0) {
             arm_epoll_fd((int)fd);
         }
+#elif defined(__APPLE__)
+        if (reactor_kq_fd >= 0) {
+            arm_kqueue_fd((int)fd);
+        }
+#elif defined(_WIN32)
+        ensure_win_iocp();
+        entry.wsa_event = WSACreateEvent();
+        entry.wait_handle = NULL;
+        if (entry.wsa_event != WSA_INVALID_EVENT) {
+            long ev_mask = for_write ? (FD_WRITE | FD_CONNECT | FD_CLOSE) : (FD_READ | FD_ACCEPT | FD_CLOSE);
+            WSAEventSelect((SOCKET)fd, entry.wsa_event, ev_mask);
+            RegisterWaitForSingleObject(
+                &entry.wait_handle,
+                entry.wsa_event,
+                win_iocp_wait_cb,
+                (PVOID)fd,
+                INFINITE,
+                WT_EXECUTEONLYONCE
+            );
+        }
 #endif
         current_fiber->waiting_on = (void*)2;
         platform_yield_to_main();
         current_fiber->waiting_on = NULL;
+#ifdef _WIN32
+        if (entry.wait_handle) {
+            UnregisterWaitEx(entry.wait_handle, INVALID_HANDLE_VALUE);
+        }
+        if (entry.wsa_event != WSA_INVALID_EVENT) {
+            WSAEventSelect((SOCKET)fd, entry.wsa_event, 0);
+            WSACloseEvent(entry.wsa_event);
+        }
+#endif
         return entry.result;
     }
     return 0;

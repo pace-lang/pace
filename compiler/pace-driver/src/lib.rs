@@ -1157,7 +1157,6 @@ pub fn compile_and_capture(opts: CompileOptions) -> Result<String, String> {
     }
 
     let generated = codegen.generate_modules(&mir, Some(&source_map));
-    let uses_tls = generated.uses_tls;
 
     struct TempBuildDirGuard(std::path::PathBuf);
     impl Drop for TempBuildDirGuard {
@@ -1198,19 +1197,7 @@ pub fn compile_and_capture(opts: CompileOptions) -> Result<String, String> {
 
     let runtime_dir = shared_runtime_dir()?;
     let (compiler, compiler_kind) = resolve_c_compiler()?;
-    let mut link_libs = mir.link_libs.clone();
-    if uses_tls {
-        let tls_libs: [&str; 2] = if cfg!(windows) && matches!(compiler_kind, CompilerKind::Msvc) {
-            ["libssl", "libcrypto"]
-        } else {
-            ["ssl", "crypto"]
-        };
-        for lib in tls_libs {
-            if !link_libs.iter().any(|l| l == lib) {
-                link_libs.push(lib.to_string());
-            }
-        }
-    }
+    let link_libs = mir.link_libs.clone();
 
     let link_items = resolve_link_items(&link_libs)?;
     let pch_artifact = ensure_runtime_pch(&compiler, compiler_kind, runtime_dir, opts.release);
