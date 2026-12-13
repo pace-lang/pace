@@ -22,6 +22,7 @@ struct Backend {
     client: Client,
     document_map: Arc<Mutex<HashMap<String, String>>>,
     diag_versions: Arc<Mutex<HashMap<String, u64>>>,
+    last_good_text: Arc<Mutex<HashMap<String, String>>>,
 }
 
 #[tower_lsp::async_trait]
@@ -269,6 +270,7 @@ pub async fn start_server() {
         client,
         document_map: Arc::new(Mutex::new(HashMap::new())),
         diag_versions: Arc::new(Mutex::new(HashMap::new())),
+        last_good_text: Arc::new(Mutex::new(HashMap::new())),
     });
 
     Server::new(stdin, stdout, socket).serve(service).await;

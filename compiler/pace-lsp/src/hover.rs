@@ -38,6 +38,73 @@ fn ident_word_at(text: &str, offset: usize) -> Option<&str> {
     }
 }
 
+fn keyword_hover_at(text: &str, offset: usize) -> Option<&'static str> {
+    let word = ident_word_at(text, offset)?;
+    match word {
+        "defer" => Some("```pace\ndefer { ... }\n```\n\nRuns cleanup statements in LIFO order when execution leaves the enclosing lexical block (on fall-through, `return`, `break`, or `continue`)."),
+        "Weak" => Some("```pace\nWeak<T>\n```\n\nNon-owning weak reference to a reference-counted type `T` for breaking retain cycles. Construct with `Weak(obj)` and call `.upgrade()` to get `T?` (`null` if deallocated)."),
+        "actor" => Some("```pace\nactor Name { ... }\n```\n\nIsolated concurrent reference type whose methods execute sequentially via a serialized mailbox. Parameters and return values must be `Sendable`."),
+        "class" => Some("```pace\nclass Name { ... }\n```\n\nSingle-thread shared reference type managed by deterministic ARC with optional `fn deinit()`."),
+        "struct" => Some("```pace\nstruct Name { ... }\n```\n\nValue type stored inline/on the stack with copy semantics and zero ARC cycle risk."),
+        "trait" => Some("```pace\ntrait Name { ... }\n```\n\nBehavioral contract implemented by `struct`, `class`, `actor`, or `enum` via `with Name` (or `dyn Name` for dynamic dispatch)."),
+        "dyn" => Some("```pace\ndyn Trait\n```\n\nFat-pointer dynamic dispatch handle for any type implementing `Trait`."),
+        "async" => Some("```pace\nasync fn name(...) -> Future<T>\n```\n\nDeclares a suspending function backed by a lazy 64 KB stackful cooperative fiber."),
+        "await" => Some("```pace\nawait future\n```\n\nSuspends the current fiber until a `Future<T>` completes and returns `T`."),
+        "unsafe" => Some("```pace\nunsafe { ... }\n```\n\nMarks a block or function permitted to perform raw `Ptr` dereferences or unchecked FFI operations."),
+        "extern" => Some("```pace\nextern fn name(...) -> Ret\n```\n\nDeclares a foreign C ABI function (often paired with `@link(...)`)."),
+        "Result" => Some("```pace\nResult<T, E>\n```\n\nExplicit success (`ok(v)`) or error (`error(e)`) value. Propagate with `?` or handle with `catch` / `match`."),
+        "Future" => Some("```pace\nFuture<T>\n```\n\nARC-managed handle to an asynchronous fiber or actor call. Unwrap with `await`."),
+        _ => None,
+    }
+}
+
+fn extract_doc_above_offset(src: &str, byte_offset: usize) -> Option<String> {
+    let prefix = src.get(..byte_offset.min(src.len()))?;
+    let line_start = prefix.rfind('\n').map(|i| i + 1).unwrap_or(0);
+    let before = &src[..line_start];
+    let mut doc_lines = Vec::new();
+    for line in before.lines().rev() {
+        let trimmed = line.trim();
+        if let Some(rest) = trimmed.strip_prefix("///") {
+            doc_lines.push(rest.strip_prefix(' ').unwrap_or(rest).to_string());
+        } else if trimmed.starts_with('@') || trimmed.is_empty() {
+            if !doc_lines.is_empty() && trimmed.is_empty() {
+                break;
+            }
+        } else {
+            break;
+        }
+    }
+    if doc_lines.is_empty() {
+        None
+    } else {
+        doc_lines.reverse();
+        Some(doc_lines.join("\n"))
+    }
+}
+
+fn find_def_doc_at(
+    tc: &pace_ty::TypeChecker,
+    source_map: &pace_span::SourceMap,
+    file_id: pace_span::FileId,
+    offset: usize,
+) -> Option<String> {
+    let mut best_def: Option<pace_span::Span> = None;
+    let mut best_len = usize::MAX;
+    for (usage_span, def_span) in &tc.definition_info {
+        if span_contains(*usage_span, file_id, offset) {
+            let len = usage_span.end.saturating_sub(usage_span.start) as usize;
+            if len < best_len {
+                best_len = len;
+                best_def = Some(*def_span);
+            }
+        }
+    }
+    let def_span = best_def?;
+    let target_src = source_map.get_source(def_span.file_id)?;
+    extract_doc_above_offset(target_src, def_span.start as usize)
+}
+
 fn find_ast_doc_for_name(
     ast: &pace_ast::Program,
     source_map: &pace_span::SourceMap,
@@ -244,10 +311,17 @@ impl Backend {
         let ast_info = self.analyze_uri(&uri).await;
 
         if let Some(ide) = self.analyze_for_ide(&uri, true).await {
-            let offset = find_node::position_to_offset(&ide.text, position);
-            if let Some(ann_hover) = annotation_hover_at(&ide.text, offset) {
+            let live_text = self.document_map.lock().await.get(&uri).cloned();
+            let cursor_text = live_text.as_deref().unwrap_or(&ide.text);
+            let live_offset = find_node::position_to_offset(cursor_text, position);
+            if let Some(ann_hover) = annotation_hover_at(cursor_text, live_offset) {
                 return Ok(Some(markdown_hover(ann_hover.to_string())));
             }
+            if let Some(kw_hover) = keyword_hover_at(cursor_text, live_offset) {
+                return Ok(Some(markdown_hover(kw_hover.to_string())));
+            }
+
+            let offset = find_node::position_to_offset(&ide.text, position);
 
             let mut best_hover: Option<&String> = None;
             let mut best_len = usize::MAX;
@@ -264,9 +338,13 @@ impl Backend {
                 }
             }
 
-            let doc_comment = ast_info.as_ref().and_then(|(ast, sm, _, _)| {
-                ident_word_at(&ide.text, offset).and_then(|w| find_ast_doc_for_name(ast, sm, w))
-            });
+            let doc_comment = find_def_doc_at(&ide.tc, &ide.source_map, ide.file_id, offset)
+                .or_else(|| {
+                    ast_info.as_ref().and_then(|(ast, sm, _, _)| {
+                        ident_word_at(&ide.text, offset)
+                            .and_then(|w| find_ast_doc_for_name(ast, sm, w))
+                    })
+                });
 
             if let Some(hover_text) = best_hover {
                 let mut md = format!("```pace\n{}\n```", hover_text);
@@ -298,6 +376,14 @@ impl Backend {
             let offset = find_node::position_to_offset(&text, position);
             if let Some(decl_hover) = find_decl_hover_at(&ast, &sm, fid, offset) {
                 return Ok(Some(markdown_hover(decl_hover)));
+            }
+        } else if let Some(text) = self.document_map.lock().await.get(&uri).cloned() {
+            let offset = find_node::position_to_offset(&text, position);
+            if let Some(ann_hover) = annotation_hover_at(&text, offset) {
+                return Ok(Some(markdown_hover(ann_hover.to_string())));
+            }
+            if let Some(kw_hover) = keyword_hover_at(&text, offset) {
+                return Ok(Some(markdown_hover(kw_hover.to_string())));
             }
         }
 

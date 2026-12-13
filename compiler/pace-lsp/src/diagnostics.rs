@@ -65,9 +65,35 @@ impl Backend {
         uri: &str,
         require_no_diags: bool,
     ) -> Option<IdeAnalysis> {
-        let docs = self.document_map.lock().await.clone();
-        let analysis = analyze_uri_context(&docs, uri)?;
-        if require_no_diags && !analysis.diagnostics.is_empty() {
+        let mut docs = self.document_map.lock().await.clone();
+        let mut analysis = analyze_uri_context(&docs, uri);
+        let has_errors = analysis.as_ref().is_none_or(|a| {
+            a.diagnostics
+                .iter()
+                .any(|d| d.severity == pace_errors::Severity::Error)
+        });
+        if !has_errors {
+            if let Some(ref a) = analysis {
+                self.last_good_text
+                    .lock()
+                    .await
+                    .insert(uri.to_string(), a.text.clone());
+            }
+        } else if require_no_diags {
+            if let Some(good_text) = self.last_good_text.lock().await.get(uri).cloned() {
+                docs.insert(uri.to_string(), good_text);
+                analysis = analyze_uri_context(&docs, uri);
+            } else {
+                return None;
+            }
+        }
+        let analysis = analysis?;
+        if require_no_diags
+            && analysis
+                .diagnostics
+                .iter()
+                .any(|d| d.severity == pace_errors::Severity::Error)
+        {
             return None;
         }
         let file_path = uri_to_path(uri)?;
