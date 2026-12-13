@@ -61,7 +61,15 @@ fn format_dir_recursively(
             };
             let path = entry.path();
             if path.is_dir() {
-                format_dir_recursively(&path, write, check, needs_fmt, errors);
+                let skip = path
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|n| {
+                        matches!(n, "target" | ".git" | "node_modules" | "build" | ".cargo")
+                    });
+                if !skip {
+                    format_dir_recursively(&path, write, check, needs_fmt, errors);
+                }
             } else if path.extension().is_some_and(|ext| ext == "pace") {
                 format_single_file(&path, write, check, needs_fmt, errors);
             }
@@ -77,17 +85,23 @@ pub(crate) fn execute_fmt(paths: Vec<String>, stdout: bool, check: bool) -> Resu
     let mut errors = Vec::new();
 
     if paths.is_empty() {
-        let (root, _) = get_project_info()?;
-        let src_dir = root.join("src");
-        let test_dir = root.join("test");
-        if !src_dir.exists() && !test_dir.exists() {
-            return Err("No src/ or test/ directory found to format".to_string());
-        }
-        if src_dir.exists() {
-            format_dir_recursively(&src_dir, !stdout, check, &mut needs_fmt, &mut errors);
-        }
-        if test_dir.exists() {
-            format_dir_recursively(&test_dir, !stdout, check, &mut needs_fmt, &mut errors);
+        if let Ok((root, _)) = get_project_info() {
+            let src_dir = root.join("src");
+            let test_dir = root.join("test");
+            if src_dir.exists() || test_dir.exists() {
+                if src_dir.exists() {
+                    format_dir_recursively(&src_dir, !stdout, check, &mut needs_fmt, &mut errors);
+                }
+                if test_dir.exists() {
+                    format_dir_recursively(&test_dir, !stdout, check, &mut needs_fmt, &mut errors);
+                }
+            } else {
+                format_dir_recursively(&root, !stdout, check, &mut needs_fmt, &mut errors);
+            }
+        } else {
+            let cwd = std::env::current_dir()
+                .map_err(|e| format!("Failed to read current directory: {}", e))?;
+            format_dir_recursively(&cwd, !stdout, check, &mut needs_fmt, &mut errors);
         }
     } else {
         for p in &paths {

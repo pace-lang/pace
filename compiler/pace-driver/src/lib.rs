@@ -1228,7 +1228,16 @@ pub fn format_source(source: &str, file_path: &Path) -> Result<String, String> {
     let (ast, diags, comments) = parser.parse_program();
     if !diags.is_empty() {
         let mut reporter = pace_errors::Reporter::new();
-        for diag in diags {
+        for mut diag in diags {
+            match diag.span {
+                None => {
+                    diag.span = Some(pace_span::Span::new(file_id, 0, 0));
+                }
+                Some(s) if s.file_id == pace_span::FileId::DUMMY => {
+                    diag.span = Some(pace_span::Span::new(file_id, s.start, s.end));
+                }
+                _ => {}
+            }
             reporter.report(diag);
         }
         reporter.emit_all(&source_map);
