@@ -163,6 +163,8 @@ pub enum TokenKind<'a> {
     Break,
     #[token("continue")]
     Continue,
+    #[token("defer")]
+    Defer,
     #[token("return")]
     Return,
 

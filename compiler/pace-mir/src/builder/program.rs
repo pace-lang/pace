@@ -535,6 +535,9 @@ fn collect_captures_and_mutations_in_block(
             pace_hir::Stmt::Return(None, _)
             | pace_hir::Stmt::Break(_)
             | pace_hir::Stmt::Continue(_) => {}
+            pace_hir::Stmt::Defer(block, _) => {
+                collect_captures_and_mutations_in_block(block, captured, mutated);
+            }
         }
     }
 }

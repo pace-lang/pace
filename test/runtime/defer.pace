@@ -1,0 +1,49 @@
+var log_steps: List<string> = List<string>()
+
+fn testLifoAndReturn() -> int {
+    var x = 10
+    defer {
+        log_steps.push("first")
+        x = x + 100 // should NOT affect the already-evaluated `return x`
+    }
+    defer {
+        log_steps.push("second")
+    }
+    if true {
+        defer {
+            log_steps.push("inner")
+        }
+        log_steps.push("body")
+    }
+    log_steps.push("before_return")
+    return x
+}
+
+fn testLoopBreakContinue() {
+    var i = 0
+    while i < 4 {
+        i = i + 1
+        defer {
+            log_steps.push("iter_${i}")
+        }
+        if i == 2 {
+            continue
+        }
+        if i == 3 {
+            break
+        }
+        log_steps.push("work_${i}")
+    }
+    log_steps.push("after_loop")
+}
+
+fn main() {
+    let ret = testLifoAndReturn()
+    assert(ret == 10, "return value evaluated before defer runs")
+    assert(log_steps.join(",") == "body,inner,before_return,second,first", "LIFO + inner block + return order")
+
+    log_steps.clear()
+    testLoopBreakContinue()
+    assert(log_steps.join(",") == "work_1,iter_1,iter_2,iter_3,after_loop", "loop continue/break defer order")
+    println("defer ok")
+}

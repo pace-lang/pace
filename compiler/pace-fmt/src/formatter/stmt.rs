@@ -68,6 +68,11 @@ impl Formatter {
                 self.write("continue");
                 self.newline();
             }
+            Stmt::Defer(body, _) => {
+                self.write("defer ");
+                self.format_block(body);
+                self.newline();
+            }
             Stmt::For { var, iter, body, .. } => {
                 self.write("for ");
                 self.write(&var.name);

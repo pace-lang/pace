@@ -289,7 +289,7 @@ impl<'a> MirBuilder<'a> {
                         Some(Terminator::Goto(merge_bb));
 
                     self.current_block = rhs_bb;
-                    self.scope_stack.push(Vec::new());
+                    self.push_scope();
                     let rhs = self.build_expr(right);
                     if self.blocks[self.current_block.0 as usize]
                         .terminator
@@ -353,7 +353,7 @@ impl<'a> MirBuilder<'a> {
                         let then_end_bb = self.current_block;
 
                         self.current_block = else_bb;
-                        self.scope_stack.push(Vec::new());
+                        self.push_scope();
                         let rhs = self.build_expr(right);
                         let rhs_ty = self.locals[rhs.0 as usize].clone();
                         if matches!(rhs_ty, Ty::Optional(_)) && !matches!(inner_ty, Ty::Optional(_)) {
@@ -412,7 +412,7 @@ impl<'a> MirBuilder<'a> {
                             Some(Terminator::Goto(merge_bb));
 
                         self.current_block = else_bb;
-                        self.scope_stack.push(Vec::new());
+                        self.push_scope();
                         let rhs = self.build_expr(right);
                         let rhs_ty = self.locals[rhs.0 as usize].clone();
                         if matches!(rhs_ty, Ty::Optional(_)) && !matches!(inner_ty, Ty::Optional(_)) {
@@ -733,7 +733,7 @@ impl<'a> MirBuilder<'a> {
                 self.blocks[current_bb.0 as usize].terminator = Some(Terminator::Goto(cond_bb));
 
                 self.current_block = cond_bb;
-                self.scope_stack.push(Vec::new());
+                self.push_scope();
                 let cond_local = self.build_expr(cond);
                 self.pop_and_release_scope(true);
                 self.blocks[self.current_block.0 as usize].terminator = Some(Terminator::Branch {
@@ -824,7 +824,7 @@ impl<'a> MirBuilder<'a> {
                     }
 
                     self.current_block = check_guard_bb;
-                    self.scope_stack.push(Vec::new());
+                    self.push_scope();
                     self.bind_match_pattern_vars(subject_local, &subject_ty, &arm.pattern);
 
                     if let Some(guard) = &arm.guard {
@@ -863,7 +863,7 @@ impl<'a> MirBuilder<'a> {
                             }
                         }
                         pace_hir::MatchBody::Block(block) => {
-                            self.scope_stack.push(Vec::new());
+                            self.push_scope();
                             if !block.statements.is_empty() {
                                 let last_idx = block.statements.len() - 1;
                                 for stmt in &block.statements[..last_idx] {
@@ -1403,7 +1403,7 @@ impl<'a> MirBuilder<'a> {
 
                 let outer_scope_idx = self.scope_stack.len().saturating_sub(1);
                 self.current_block = catch_bb;
-                self.scope_stack.push(Vec::new());
+                self.push_scope();
                 if let (Some((err_id, _, _)), Some(err_ty)) = (err_binding, err_ty_opt) {
                     let err_local = self.new_local(err_ty.clone());
                     self.hir_to_local.insert(*err_id, err_local);

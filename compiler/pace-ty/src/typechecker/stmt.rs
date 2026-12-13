@@ -175,6 +175,11 @@ impl TypeChecker {
                     }
                 }
                 pace_hir::Stmt::Return(expr, span) => {
+                    if self.in_defer_depth > 0 {
+                        let msg = "Cannot 'return' inside a 'defer' block".to_string();
+                        self.reporter.report(Diagnostic::error(msg.clone()).with_span(*span));
+                        return Err(msg);
+                    }
                     let expected = expected_ret_ty.cloned().or_else(|| self.current_return_ty.clone());
                     let ret_ty = if let Some(e) = expr {
                         let prev_expected = self.current_expected_ty.take();
@@ -221,6 +226,11 @@ impl TypeChecker {
                     }
                 }
                 pace_hir::Stmt::Break(span) => {
+                    if self.in_defer_depth > 0 {
+                        let msg = "Cannot 'break' inside a 'defer' block".to_string();
+                        self.reporter.report(Diagnostic::error(msg.clone()).with_span(*span));
+                        return Err(msg);
+                    }
                     if self.loop_depth == 0 {
                         self.reporter.report(
                             Diagnostic::error("Cannot 'break' outside of a loop")
@@ -230,6 +240,11 @@ impl TypeChecker {
                     }
                 }
                 pace_hir::Stmt::Continue(span) => {
+                    if self.in_defer_depth > 0 {
+                        let msg = "Cannot 'continue' inside a 'defer' block".to_string();
+                        self.reporter.report(Diagnostic::error(msg.clone()).with_span(*span));
+                        return Err(msg);
+                    }
                     if self.loop_depth == 0 {
                         self.reporter.report(
                             Diagnostic::error("Cannot 'continue' outside of a loop")
@@ -237,6 +252,12 @@ impl TypeChecker {
                         );
                         return Err("Cannot 'continue' outside of a loop".to_string());
                     }
+                }
+                pace_hir::Stmt::Defer(block, _) => {
+                    self.in_defer_depth += 1;
+                    let res = self.check_block(block, expected_ret_ty);
+                    self.in_defer_depth -= 1;
+                    res?;
                 }
         }
         Ok(())

@@ -619,6 +619,11 @@ fn substitute_types_in_stmt(
         pace_hir::Stmt::Return(None, _)
         | pace_hir::Stmt::Break(_)
         | pace_hir::Stmt::Continue(_) => {}
+        pace_hir::Stmt::Defer(block, _) => {
+            for s in &mut block.statements {
+                substitute_types_in_stmt(s, mapping);
+            }
+        }
     }
 }
 

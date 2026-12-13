@@ -143,6 +143,11 @@ fn find_ident_in_stmt(stmt: &Stmt, offset: usize) -> Option<HirId> {
             }
         }
         Stmt::Break(_) | Stmt::Continue(_) => {}
+        Stmt::Defer(block, _) => {
+            if let Some(id) = find_ident_in_block(block, offset) {
+                return Some(id);
+            }
+        }
     }
     None
 }

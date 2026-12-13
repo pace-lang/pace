@@ -65,6 +65,7 @@ pub struct TypeChecker {
     pub env: HashMap<HirId, Ty>,
     pub mutability_env: HashMap<HirId, bool>, // true = mutable, false = immutable
     pub loop_depth: usize,
+    pub in_defer_depth: usize,
     pub next_id: u32,
     pub methods_env: HashMap<String, Ty>,
     pub methods_privacy: HashMap<String, bool>,
@@ -204,6 +205,7 @@ impl TypeChecker {
             global_spans: HashMap::new(),
             name_spans: HashMap::new(),
             loop_depth: 0,
+            in_defer_depth: 0,
             next_id: 1000000,
             reporter: Reporter::new(),
             is_lib: false,

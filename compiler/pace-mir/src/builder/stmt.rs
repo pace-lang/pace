@@ -9,12 +9,17 @@ impl<'a> MirBuilder<'a> {
         self.pop_and_release_scope(is_inner_scope);
     }
 
+    pub(super) fn push_scope(&mut self) {
+        self.scope_stack.push(Vec::new());
+        self.defer_stack.push(Vec::new());
+    }
+
     pub(super) fn build_block_with_tail(
         &mut self,
         block: &pace_hir::Block,
         capture_tail: bool,
     ) -> (Option<Local>, bool) {
-        self.scope_stack.push(Vec::new());
+        self.push_scope();
         let is_inner_scope = self.scope_stack.len() > 1;
         if block.statements.is_empty() {
             return (None, is_inner_scope);
@@ -42,6 +47,15 @@ impl<'a> MirBuilder<'a> {
     }
 
     pub(super) fn pop_and_release_scope(&mut self, is_inner_scope: bool) {
+        let defers = self.defer_stack.pop().unwrap_or_default();
+        if self.blocks[self.current_block.0 as usize]
+            .terminator
+            .is_none()
+        {
+            for defer_block in defers.into_iter().rev() {
+                self.build_block(&defer_block);
+            }
+        }
         let scope_locals = self.scope_stack.pop().unwrap();
         if is_inner_scope
             && self.blocks[self.current_block.0 as usize]
@@ -179,14 +193,29 @@ impl<'a> MirBuilder<'a> {
                         self.push_stmt(Statement::Retain(Lvalue::Local(local)));
                     }
 
-                    self.release_scopes_from(1, Some(local));
+                    let has_active_defers = self.defer_stack.iter().any(|f| !f.is_empty());
+                    let ret_local = if has_active_defers && expr.is_some() {
+                        let snap = self.new_local(ret_local_ty.clone());
+                        self.push_stmt(Statement::Assign(
+                            Lvalue::Local(snap),
+                            Rvalue::Use(local),
+                        ));
+                        self.retain_if_rc(snap);
+                        snap
+                    } else {
+                        local
+                    };
+
+                    self.emit_defers_from(0);
+                    self.release_scopes_from(1, Some(ret_local));
 
                     let current_bb = self.current_block.0 as usize;
-                    self.blocks[current_bb].terminator = Some(Terminator::Return(local));
+                    self.blocks[current_bb].terminator = Some(Terminator::Return(ret_local));
                     return true;
                 }
                 pace_hir::Stmt::Break(_) => {
                     if let Some(&(_, merge_bb, loop_scope_depth)) = self.loop_stack.last() {
+                        self.emit_defers_from(loop_scope_depth);
                         self.release_scopes_from(loop_scope_depth, None);
                         let current_bb = self.current_block.0 as usize;
                         self.blocks[current_bb].terminator = Some(Terminator::Goto(merge_bb));
@@ -196,6 +225,7 @@ impl<'a> MirBuilder<'a> {
                 }
                 pace_hir::Stmt::Continue(_) => {
                     if let Some(&(cond_bb, _, loop_scope_depth)) = self.loop_stack.last() {
+                        self.emit_defers_from(loop_scope_depth);
                         self.release_scopes_from(loop_scope_depth, None);
                         let current_bb = self.current_block.0 as usize;
                         self.blocks[current_bb].terminator = Some(Terminator::Goto(cond_bb));
@@ -203,8 +233,31 @@ impl<'a> MirBuilder<'a> {
                         return true;
                     }
                 }
+                pace_hir::Stmt::Defer(block, _) => {
+                    if let Some(top) = self.defer_stack.last_mut() {
+                        top.push(block.clone());
+                    }
+                }
         }
         false
+    }
+
+    pub(super) fn emit_defers_from(&mut self, start_depth: usize) {
+        let blocks: Vec<pace_hir::Block> = self
+            .defer_stack
+            .iter()
+            .skip(start_depth)
+            .rev()
+            .flat_map(|frame| frame.iter().rev().cloned())
+            .collect();
+        for block in blocks {
+            if self.blocks[self.current_block.0 as usize]
+                .terminator
+                .is_none()
+            {
+                self.build_block(&block);
+            }
+        }
     }
 
     pub(super) fn release_scopes_from(&mut self, start_depth: usize, skip_local: Option<Local>) {

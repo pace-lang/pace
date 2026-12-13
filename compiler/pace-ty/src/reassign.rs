@@ -143,6 +143,9 @@ pub fn reassign_block_ids(
                 }
             }
             Stmt::Break(_) | Stmt::Continue(_) => {}
+            Stmt::Defer(block, _) => {
+                reassign_block_ids(tc, block, id_map);
+            }
         }
     }
 }

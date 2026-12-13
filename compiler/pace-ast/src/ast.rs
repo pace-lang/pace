@@ -242,6 +242,7 @@ pub enum Stmt {
     Return(Option<Expr>, Span),
     Break(Span),
     Continue(Span),
+    Defer(Block, Span),
     For {
         var: Ident,
         iter: Expr,
@@ -523,7 +524,7 @@ impl Stmt {
             Stmt::Var { span, .. } => *span,
             Stmt::ExprStmt(_, span) => *span,
             Stmt::Return(_, span) => *span,
-            Stmt::Break(span) | Stmt::Continue(span) => *span,
+            Stmt::Break(span) | Stmt::Continue(span) | Stmt::Defer(_, span) => *span,
             Stmt::For { span, .. } => *span,
         }
     }

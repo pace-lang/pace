@@ -67,6 +67,10 @@ impl LoweringContext {
                 ast::Stmt::Continue(span) => {
                     statements.push(Stmt::Continue(span));
                 }
+                ast::Stmt::Defer(block, span) => {
+                    let lowered_block = self.lower_block(block)?;
+                    statements.push(Stmt::Defer(lowered_block, span));
+                }
                 ast::Stmt::For {
                     var,
                     iter: ast::Expr::Range {

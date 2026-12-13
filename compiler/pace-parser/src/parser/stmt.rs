@@ -144,6 +144,11 @@ impl<'a> Parser<'a> {
         } else if self.check(&TokenKind::Continue) {
             let tok = self.expect(TokenKind::Continue)?;
             Ok(Stmt::Continue(tok.span))
+        } else if self.check(&TokenKind::Defer) {
+            let tok = self.expect(TokenKind::Defer)?;
+            let block = self.parse_block()?;
+            let span = tok.span.merge(block.span);
+            Ok(Stmt::Defer(block, span))
         } else if self.check(&TokenKind::For) {
             let start_tok = self.expect(TokenKind::For)?;
             let var_tok = self.current.take().ok_or_else(|| {

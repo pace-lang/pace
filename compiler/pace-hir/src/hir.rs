@@ -70,6 +70,7 @@ pub enum Stmt {
     Return(Option<Expr>, Span),
     Break(Span),
     Continue(Span),
+    Defer(Block, Span),
 }
 
 use pace_span::FileId;
@@ -281,6 +282,9 @@ impl Program {
                 Self::remap_expr_ids(expr, id_map, next_id);
             }
             Stmt::Return(None, _) | Stmt::Break(_) | Stmt::Continue(_) => {}
+            Stmt::Defer(block, _) => {
+                Self::remap_block_ids(block, id_map, next_id);
+            }
         }
     }
 
