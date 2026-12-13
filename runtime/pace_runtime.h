@@ -24,6 +24,10 @@ void* pace_alloc(size_t size, void (*deinit)(void*));
 void pace_retain(void* obj);
 void pace_release(void* obj);
 void pace_release_slow(void* obj);
+void pace_weak_retain(void* obj);
+void* pace_weak_downgrade(void* obj);
+void pace_weak_release(void* obj);
+void* pace_weak_upgrade(void* obj);
 #ifdef PACE_SYSTEM_ALLOC
 #include <stdlib.h>
 #define mi_malloc(sz) malloc(sz)
@@ -39,6 +43,7 @@ void mi_free(void* p);
 
 typedef struct PaceArcHeader {
     size_t ref_count;
+    size_t weak_count;
     size_t size;
     void (*deinit)(void*);
 } PaceArcHeader;
@@ -99,6 +104,7 @@ void* pace_spawn_fiber(void (*func)(void*), void* arg);
 void* pace_await_fiber(void* fiber_ptr);
 void pace_fiber_set_result(void* fiber_ptr, void* result);
 void pace_fiber_set_current_result(void* result);
+void pace_fiber_set_current_result_arc(void* result, int is_arc);
 void* pace_sleep(long long ms);
 
 // Thread Pool (for Actors)

@@ -542,8 +542,8 @@ fn test_async_fn_float_and_struct_return_boxing() {
 
     assert!(code.contains("void* async_float(void);"));
     assert!(code.contains("void* async_struct(void);"));
-    assert!(code.contains("pace_fiber_set_current_result(memcpy(pace_alloc(sizeof(double), NULL), &_0, sizeof(double)));"));
-    assert!(code.contains("pace_fiber_set_current_result(pace_struct_0_box_alloc(_0));"));
+    assert!(code.contains("pace_fiber_set_current_result_arc(memcpy(pace_alloc(sizeof(double), NULL), &_0, sizeof(double)), 1);"));
+    assert!(code.contains("pace_fiber_set_current_result_arc(pace_struct_0_box_alloc(_0), 1);"));
     assert!(code.contains("_1 = *(double*)__aw;\n    pace_release(__aw); }"));
     assert!(code.contains("_2 = *(struct pace_0*)__aw;\n    pace_release(__aw); }"));
 }

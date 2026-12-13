@@ -55,6 +55,7 @@ pub(super) fn resolve_ast_type(
             if let pace_ast::Type::Named(id) = base.as_ref() {
                 match (id.name.as_str(), args.as_slice()) {
                     ("Future", [a]) => Some(Ty::Future(Box::new(resolve_ast_type(named_types, a)?))),
+                    ("Weak", [a]) => Some(Ty::Weak(Box::new(resolve_ast_type(named_types, a)?))),
                     ("Option", [a]) => Some(Ty::Optional(Box::new(resolve_ast_type(named_types, a)?))),
                     ("Result", [ok, err]) => Some(Ty::Result(
                         Box::new(resolve_ast_type(named_types, ok)?),
@@ -248,7 +249,9 @@ impl<'a> MirBuilder<'a> {
             | Ty::StringBuilder
             | Ty::Bytes
             | Ty::Any
-            | Ty::Closure(_, _) => true,
+            | Ty::Closure(_, _)
+            | Ty::Future(_)
+            | Ty::Weak(_) => true,
             Ty::Optional(inner) => Self::is_rc_ty(inner),
             _ => false,
         }

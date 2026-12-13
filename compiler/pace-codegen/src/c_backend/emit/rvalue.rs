@@ -272,6 +272,14 @@ impl CGenerator {
                 } else if name == "pace_await_fiber" {
                     let _ = write!(&mut self.output, "pace_await_fiber((void*)_{})", args[0].0);
                     return;
+                } else if name == "pace_weak_downgrade" || name == "pace_weak_upgrade" {
+                    if let Some(d_ty) = dest_ty {
+                        let c_ty = self.emit_c_type(d_ty);
+                        let _ = write!(&mut self.output, "({}){}((void*)_{})", c_ty, name, args[0].0);
+                    } else {
+                        let _ = write!(&mut self.output, "{}((void*)_{})", name, args[0].0);
+                    }
+                    return;
                 } else if name == "sleep" {
                     let _ = write!(&mut self.output, "pace_sleep(_{})", args[0].0);
                     return;
@@ -610,7 +618,7 @@ impl CGenerator {
                 }
             }
             Rvalue::ListNew(elem_ty, cap_local) => {
-                let is_ref = matches!(elem_ty, Ty::Class(_) | Ty::String | Ty::List(_) | Ty::Map(_, _) | Ty::Set(_) | Ty::StringBuilder | Ty::Bytes | Ty::Any | Ty::Closure(_, _))
+                let is_ref = matches!(elem_ty, Ty::Class(_) | Ty::Actor(_) | Ty::Future(_) | Ty::String | Ty::List(_) | Ty::Map(_, _) | Ty::Set(_) | Ty::StringBuilder | Ty::Bytes | Ty::Any | Ty::Closure(_, _))
                     || Self::is_freshly_boxed_in_collection(elem_ty)
                     || matches!(elem_ty, Ty::Optional(inner) if Self::is_boxed_collection_ty(inner));
                 let dtor = if is_ref { "(void (*)(void*))pace_release" } else { "NULL" };
@@ -635,7 +643,7 @@ impl CGenerator {
                     Ty::Float => "2",
                     _ => "0",
                 };
-                let is_ref = matches!(v_ty, Ty::Class(_) | Ty::String | Ty::List(_) | Ty::Map(_, _) | Ty::Set(_) | Ty::StringBuilder | Ty::Bytes | Ty::Any | Ty::Closure(_, _))
+                let is_ref = matches!(v_ty, Ty::Class(_) | Ty::Actor(_) | Ty::Future(_) | Ty::String | Ty::List(_) | Ty::Map(_, _) | Ty::Set(_) | Ty::StringBuilder | Ty::Bytes | Ty::Any | Ty::Closure(_, _))
                     || Self::is_freshly_boxed_in_collection(v_ty)
                     || matches!(v_ty, Ty::Optional(inner) if Self::is_boxed_collection_ty(inner));
                 let dtor = if is_ref { "(void (*)(void*))pace_release" } else { "NULL" };
@@ -647,7 +655,7 @@ impl CGenerator {
                     Ty::Float => "2",
                     _ => "0",
                 };
-                let is_ref = matches!(v_ty, Ty::Class(_) | Ty::String | Ty::List(_) | Ty::Map(_, _) | Ty::Set(_) | Ty::StringBuilder | Ty::Bytes | Ty::Any | Ty::Closure(_, _))
+                let is_ref = matches!(v_ty, Ty::Class(_) | Ty::Actor(_) | Ty::Future(_) | Ty::String | Ty::List(_) | Ty::Map(_, _) | Ty::Set(_) | Ty::StringBuilder | Ty::Bytes | Ty::Any | Ty::Closure(_, _))
                     || Self::is_freshly_boxed_in_collection(v_ty)
                     || matches!(v_ty, Ty::Optional(inner) if Self::is_boxed_collection_ty(inner));
                 let dtor = if is_ref { "(void (*)(void*))pace_release" } else { "NULL" };
@@ -1006,7 +1014,7 @@ impl CGenerator {
             Ty::DynTrait(id) => ("PACE_ANY_CLASS", id.0),
             Ty::Ptr(_) | Ty::CStr => ("PACE_ANY_PTR", 0),
             Ty::UInt8 => ("PACE_ANY_INT", 0),
-            Ty::Any | Ty::Optional(_) | Ty::Future(_) | Ty::Result(_, _) => ("PACE_ANY_UNIT", 0),
+            Ty::Any | Ty::Optional(_) | Ty::Future(_) | Ty::Weak(_) | Ty::Result(_, _) => ("PACE_ANY_UNIT", 0),
         }
     }
 
@@ -1058,6 +1066,10 @@ impl CGenerator {
                 }
                 Ty::Future(inner) => {
                     mix(h, 15);
+                    hash_ty(h, inner);
+                }
+                Ty::Weak(inner) => {
+                    mix(h, 25);
                     hash_ty(h, inner);
                 }
                 Ty::Class(id) => {
@@ -1527,6 +1539,13 @@ impl CGenerator {
                 let _ = writeln!(
                     &mut self.output,
                     "        pace_sb_append_cstr_len({}, \"<future>\", 8);",
+                    sb
+                );
+            }
+            Ty::Weak(_) => {
+                let _ = writeln!(
+                    &mut self.output,
+                    "        pace_sb_append_cstr_len({}, \"<weak>\", 6);",
                     sb
                 );
             }

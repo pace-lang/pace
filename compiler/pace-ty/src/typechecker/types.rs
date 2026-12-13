@@ -29,6 +29,14 @@ impl TypeChecker {
         if matches!((target, source), (Ty::UInt8, Ty::Int) | (Ty::Int, Ty::UInt8)) {
             return true;
         }
+        if let (Ty::Weak(t_inner), Ty::Weak(s_inner)) = (target, source) {
+            return self.is_assignable(t_inner, s_inner);
+        }
+        if let Ty::Weak(_) = target
+            && matches!(source, Ty::Optional(s_inner) if **s_inner == Ty::Void)
+        {
+            return true;
+        }
         if let (Ty::Result(ok_t, err_t), Ty::Result(ok_s, err_s)) = (target, source) {
             return self.is_assignable(ok_t, ok_s) && self.is_assignable(err_t, err_s);
         }
@@ -230,6 +238,16 @@ impl TypeChecker {
                     if id.name.as_str() == "Future" && args.len() == 1 {
                         let inner = self.get_type_with_context(&args[0], curr_mod, subst, visited)?;
                         return Ok(Ty::Future(Box::new(inner)));
+                    }
+                    if id.name.as_str() == "Weak" && args.len() == 1 {
+                        let inner = self.get_type_with_context(&args[0], curr_mod, subst, visited)?;
+                        if !Self::is_strong_rc_ty(&inner) {
+                            return Err(format!(
+                                "Weak<T> requires a reference-counted type, found '{}'",
+                                self.display_ty(&inner)
+                            ));
+                        }
+                        return Ok(Ty::Weak(Box::new(inner)));
                     }
                     if id.name.as_str() == "Option" && args.len() == 1 {
                         let inner = self.get_type_with_context(&args[0], curr_mod, subst, visited)?;
@@ -575,6 +593,16 @@ impl TypeChecker {
                         let inner = self.resolve_type(&args[0])?;
                         return Ok(Ty::Future(Box::new(inner)));
                     }
+                    if id.name.as_str() == "Weak" && args.len() == 1 {
+                        let inner = self.resolve_type(&args[0])?;
+                        if !Self::is_strong_rc_ty(&inner) {
+                            return Err(format!(
+                                "Weak<T> requires a reference-counted type, found '{}'",
+                                self.display_ty(&inner)
+                            ));
+                        }
+                        return Ok(Ty::Weak(Box::new(inner)));
+                    }
                     if id.name.as_str() == "Option" && args.len() == 1 {
                         let inner = self.resolve_type(&args[0])?;
                         return Ok(Ty::Optional(Box::new(inner)));
@@ -707,6 +735,24 @@ impl TypeChecker {
         result
     }
 
+    pub(super) fn is_strong_rc_ty(ty: &Ty) -> bool {
+        matches!(
+            ty,
+            Ty::Class(_)
+                | Ty::Actor(_)
+                | Ty::DynTrait(_)
+                | Ty::String
+                | Ty::List(_)
+                | Ty::Map(_, _)
+                | Ty::Set(_)
+                | Ty::StringBuilder
+                | Ty::Bytes
+                | Ty::Any
+                | Ty::Closure(_, _)
+                | Ty::Future(_)
+        )
+    }
+
     pub fn display_ty(&self, ty: &Ty) -> String {
         match ty {
             Ty::Int => "int".to_string(),
@@ -716,6 +762,7 @@ impl TypeChecker {
             Ty::Void => "Unit".to_string(),
             Ty::Never => "Never".to_string(),
             Ty::Optional(inner) => format!("{}?", self.display_ty(inner)),
+            Ty::Weak(inner) => format!("Weak<{}>", self.display_ty(inner)),
             Ty::Future(inner) => format!("Future<{}>", self.display_ty(inner)),
             Ty::Result(ok, err) => format!("Result<{}, {}>", self.display_ty(ok), self.display_ty(err)),
             Ty::List(inner) => format!("List<{}>", self.display_ty(inner)),

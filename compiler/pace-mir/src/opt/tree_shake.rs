@@ -232,7 +232,7 @@ impl TreeShaker {
                     queue.push_back(*id);
                 }
             }
-            Ty::Optional(inner) | Ty::List(inner) | Ty::Set(inner) | Ty::Future(inner) => {
+            Ty::Optional(inner) | Ty::List(inner) | Ty::Set(inner) | Ty::Future(inner) | Ty::Weak(inner) => {
                 Self::collect_ty_ids(inner, out, queue);
             }
             Ty::Map(k, v) | Ty::Result(k, v) => {

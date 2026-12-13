@@ -620,6 +620,14 @@ impl TypeChecker {
                 "toString" => Ok(Ty::Function(vec![], Box::new(Ty::String))),
                 _ => Err(format!("bool has no member '{}'", member)),
             },
+            Ty::Weak(inner) => match member.as_str() {
+                "upgrade" => Ok(Ty::Function(vec![], Box::new(Ty::Optional(inner.clone())))),
+                _ => Err(format!(
+                    "Weak<{}> has no member '{}'",
+                    self.display_ty(inner.as_ref()),
+                    member
+                )),
+            },
             Ty::StringBuilder => match member.as_str() {
                 "len" => Ok(Ty::Int),
                 "isEmpty" | "isNotEmpty" => Ok(Ty::Bool),

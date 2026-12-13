@@ -1160,6 +1160,9 @@ impl<'a> MirBuilder<'a> {
                         Lvalue::Local(boxed),
                         Rvalue::Use(rval),
                     ));
+                    if self.has_rc_ownership(&lval_ty) {
+                        self.push_stmt(Statement::Retain(Lvalue::Local(boxed)));
+                    }
                     boxed
                 } else {
                     rval

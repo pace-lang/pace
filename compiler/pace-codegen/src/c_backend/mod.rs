@@ -434,7 +434,7 @@ impl CGenerator {
             );
             for (idx, lit) in ordered.iter().enumerate() {
                 self.output.push_str(&format!(
-                    "static PaceStaticString __pace_str_lit_{} = {{ {{ SIZE_MAX, sizeof(struct PaceString), NULL }}, {{ (char*)\"{}\", sizeof(\"{}\") - 1 }} }};\n",
+                    "static PaceStaticString __pace_str_lit_{} = {{ {{ SIZE_MAX, 1, sizeof(struct PaceString), NULL }}, {{ (char*)\"{}\", sizeof(\"{}\") - 1 }} }};\n",
                     idx, lit, lit
                 ));
             }
@@ -499,6 +499,10 @@ impl CGenerator {
     }
 
     fn emit_val_rc_op(&self, expr: &str, ty: &Ty, is_retain: bool, indent: &str) -> String {
+        if matches!(ty, Ty::Weak(_)) {
+            let op = if is_retain { "pace_weak_retain" } else { "pace_weak_release" };
+            return format!("{}{}({});\n", indent, op, expr);
+        }
         if Self::is_class_deinit_release_ty(ty) {
             let op = if is_retain { "pace_retain" } else { "pace_release" };
             return format!("{}{}({});\n", indent, op, expr);
@@ -1040,8 +1044,9 @@ impl CGenerator {
             } in fields
             {
                 if Self::is_class_deinit_release_ty(fty) {
+                    let rel_fn = Self::release_fn_for_ty(fty);
                     self.output
-                        .push_str(&format!("    pace_release(self->{});\n", fname));
+                        .push_str(&format!("    {}(self->{});\n", rel_fn, fname));
                 }
             }
             if program.actor_defs.contains(id) {
@@ -1201,9 +1206,12 @@ impl CGenerator {
         self.output.push_str("    pace_init();\n");
         let main_func = program.functions.iter().find(|f| f.name == "main");
         if let Some(m) = main_func {
-            self.output.push_str("    pace_main();\n");
             if m.is_async {
+                self.output.push_str("    void* __main_fut = pace_main();\n");
                 self.output.push_str("    pace_event_loop_run();\n");
+                self.output.push_str("    pace_release(__main_fut);\n");
+            } else {
+                self.output.push_str("    pace_main();\n");
             }
         }
         self.output.push_str("    pace_thread_pool_shutdown();\n");

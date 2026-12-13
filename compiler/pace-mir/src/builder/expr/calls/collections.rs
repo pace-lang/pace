@@ -91,6 +91,8 @@ impl<'a> MirBuilder<'a> {
                             "opt_float"
                         }
                         Ty::Class(_)
+                        | Ty::Actor(_)
+                        | Ty::Future(_)
                         | Ty::List(_)
                         | Ty::Map(_, _)
                         | Ty::Set(_)

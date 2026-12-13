@@ -267,10 +267,10 @@ typedef struct PaceFiber {
     long long sleep_ms;
     volatile int is_done;
     void* result;
+    int result_is_arc;
     struct PaceFiber* waiting_on;
     struct PaceFiber* next;
     int awaited;
-    struct PaceFiber* all_next;
 } PaceFiber;
 
 typedef struct SleepEntry {
@@ -279,7 +279,6 @@ typedef struct SleepEntry {
     struct SleepEntry* next;
 } SleepEntry;
 
-static PaceFiber* all_fibers_head = NULL;
 static PACE_THREAD_LOCAL PaceFiber* current_fiber = NULL;
 static PACE_THREAD_LOCAL int in_actor_worker = 0;
 static PaceFiber* ready_queue_head = NULL;
@@ -310,24 +309,25 @@ static void* pace_xmalloc(size_t size) {
     return ptr;
 }
 
+static void platform_free_fiber_ctx(PaceFiber* fiber);
+
+static void pace_fiber_deinit(void* ptr) {
+    PaceFiber* fiber = (PaceFiber*)ptr;
+    if (!fiber) return;
+    platform_free_fiber_ctx(fiber);
+    if (fiber->result_is_arc && fiber->result) {
+        pace_release_fast(fiber->result);
+        fiber->result = NULL;
+    }
+}
+
 static PaceFiber* alloc_fiber_base(void) {
-    PaceFiber* fiber = (PaceFiber*)pace_xmalloc(sizeof(PaceFiber));
-    fiber->is_done = 0;
-    fiber->result = NULL;
-    fiber->waiting_on = NULL;
-    fiber->next = NULL;
-    fiber->awaited = 0;
-    fiber->all_next = NULL;
+    PaceFiber* fiber = (PaceFiber*)pace_alloc(sizeof(PaceFiber), pace_fiber_deinit);
     return fiber;
 }
 
 static void register_fiber(PaceFiber* fiber) {
     fiber->awaited = 0;
-    fiber->all_next = NULL;
-    lock_all_fibers();
-    fiber->all_next = all_fibers_head;
-    all_fibers_head = fiber;
-    unlock_all_fibers();
 }
 
 #ifndef _WIN32
@@ -446,20 +446,7 @@ static void platform_free_fiber_ctx(PaceFiber* fiber) {
 }
 
 static void cleanup_all_fibers(void) {
-#ifdef _WIN32
-    if (!all_fibers_cs_init) return;
-#endif
-    lock_all_fibers();
-    PaceFiber* curr = all_fibers_head;
-    while (curr) {
-        PaceFiber* next = curr->all_next;
-        platform_free_fiber_ctx(curr);
-        mi_free(curr);
-        curr = next;
-    }
-    all_fibers_head = NULL;
     drain_fiber_ctx_pool();
-    unlock_all_fibers();
 }
 
 static void enqueue_fiber(PaceFiber* fiber) {
@@ -572,6 +559,9 @@ void* pace_await_fiber(void* fiber_ptr) {
     PaceFiber* target = (PaceFiber*)fiber_ptr;
 
     if (target->awaited) {
+        if (target->result_is_arc && target->result) {
+            pace_retain_fast(target->result);
+        }
         return target->result;
     }
 
@@ -581,6 +571,9 @@ void* pace_await_fiber(void* fiber_ptr) {
                 platform_wait_cond(&target->is_done, -1);
             }
             target->awaited = 1;
+            if (target->result_is_arc && target->result) {
+                pace_retain_fast(target->result);
+            }
             return target->result;
         }
         if (platform_can_yield_current()) {
@@ -617,6 +610,7 @@ void* pace_await_fiber(void* fiber_ptr) {
                     current_fiber = NULL;
                     if (fiber_is_done(&next_f->is_done)) {
                         reclaim_fiber_ctx(next_f);
+                        pace_release_fast(next_f);
                     } else if (next_f->waiting_on != (void*)1) {
                         enqueue_fiber(next_f);
                     }
@@ -636,6 +630,9 @@ void* pace_await_fiber(void* fiber_ptr) {
     void* result = target->result;
     target->awaited = 1;
     reclaim_fiber_ctx(target);
+    if (target->result_is_arc && result) {
+        pace_retain_fast(result);
+    }
     return result;
 }
 
@@ -676,6 +673,7 @@ void pace_event_loop_run(void) {
 
             if (fiber_is_done(&f->is_done)) {
                 reclaim_fiber_ctx(f);
+                pace_release_fast(f);
             } else if (f->waiting_on != (void*)1) {
                 enqueue_fiber(f);
             }
@@ -693,13 +691,19 @@ void pace_fiber_set_result(void* fiber_ptr, void* result) {
     PaceFiber* target = (PaceFiber*)fiber_ptr;
     if (target) {
         target->result = result;
+        target->result_is_arc = 0;
+    }
+}
+
+void pace_fiber_set_current_result_arc(void* result, int is_arc) {
+    if (current_fiber) {
+        current_fiber->result = result;
+        current_fiber->result_is_arc = is_arc;
     }
 }
 
 void pace_fiber_set_current_result(void* result) {
-    if (current_fiber) {
-        current_fiber->result = result;
-    }
+    pace_fiber_set_current_result_arc(result, 0);
 }
 
 #ifndef _WIN32
@@ -740,6 +744,7 @@ void* pace_spawn_fiber(void (*func)(void*), void* arg) {
 
     makecontext(fiber->ctx, (void (*)())fiber_trampoline, 0);
 
+    pace_retain_fast(fiber);
     enqueue_fiber(fiber);
     return fiber;
 }
@@ -757,6 +762,7 @@ void* pace_sleep(long long ms) {
 
     makecontext(fiber->ctx, (void (*)())fiber_sleep_trampoline, 0);
 
+    pace_retain_fast(fiber);
     enqueue_fiber(fiber);
     return fiber;
 }
@@ -817,6 +823,7 @@ static void* worker_thread_main(void* arg) {
                     msg->func(msg->arg);
                     if (msg->future) {
                         platform_notify_done(&((PaceFiber*)msg->future)->is_done);
+                        pace_release_fast(msg->future);
                     }
                     current_fiber = NULL;
                     mi_free(msg);
@@ -900,6 +907,7 @@ void* pace_send_actor_message(void* actor_ptr, void (*func)(void*), void* arg) {
     future->stack_alloc_size = 0;
     register_fiber(future);
 
+    pace_retain_fast(future);
     pace_enqueue_actor_msg(actor, func, arg, future);
     return future;
 }
@@ -914,6 +922,9 @@ void pace_actor_deinit_mailbox(void* actor_ptr) {
     pthread_mutex_unlock(&actor->mailbox_mutex);
     while (msg) {
         struct PaceActorMessage* next = msg->next;
+        if (msg->future) {
+            pace_release_fast(msg->future);
+        }
         mi_free(msg);
         msg = next;
     }
@@ -972,6 +983,7 @@ void* pace_spawn_fiber(void (*func)(void*), void* arg) {
         abort();
     }
     register_fiber(fiber);
+    pace_retain_fast(fiber);
     enqueue_fiber(fiber);
     return fiber;
 }
@@ -989,6 +1001,7 @@ void* pace_sleep(long long ms) {
         abort();
     }
     register_fiber(fiber);
+    pace_retain_fast(fiber);
     enqueue_fiber(fiber);
     return fiber;
 }

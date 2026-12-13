@@ -12,6 +12,7 @@ pub enum Ty {
     Function(Vec<Ty>, Box<Ty>),
     Closure(Vec<Ty>, Box<Ty>),
     Optional(Box<Ty>),
+    Weak(Box<Ty>),
     Future(Box<Ty>),
     Result(Box<Ty>, Box<Ty>),
     List(Box<Ty>),

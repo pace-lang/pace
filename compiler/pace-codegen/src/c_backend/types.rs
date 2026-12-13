@@ -71,6 +71,7 @@ impl CGenerator {
                 | Ty::Any
                 | Ty::Closure(_, _)
                 | Ty::Function(_, _)
+                | Ty::Future(_)
         )
     }
 
@@ -86,7 +87,9 @@ impl CGenerator {
             | Ty::StringBuilder
             | Ty::Bytes
             | Ty::Any
-            | Ty::Closure(_, _) => true,
+            | Ty::Closure(_, _)
+            | Ty::Future(_)
+            | Ty::Weak(_) => true,
             Ty::Optional(inner) => matches!(
                 inner.as_ref(),
                 Ty::Class(_)
@@ -103,8 +106,18 @@ impl CGenerator {
                     | Ty::Bytes
                     | Ty::Any
                     | Ty::Closure(_, _)
+                    | Ty::Future(_)
+                    | Ty::Weak(_)
             ),
             _ => false,
+        }
+    }
+
+    pub(super) fn release_fn_for_ty(ty: &Ty) -> &'static str {
+        if matches!(ty, Ty::Weak(_)) {
+            "pace_weak_release"
+        } else {
+            "pace_release"
         }
     }
 
@@ -182,6 +195,7 @@ impl CGenerator {
                 }
             }
             Ty::Future(_) => "void*".to_string(),
+            Ty::Weak(inner) => self.emit_c_type(inner),
             Ty::Ptr(inner) => {
                 if **inner == Ty::Void {
                     "void*".to_string()
@@ -212,7 +226,7 @@ impl CGenerator {
             }
         match ty {
             Ty::Int | Ty::Bool | Ty::Float | Ty::UInt8 => "0".to_string(),
-            Ty::String | Ty::CStr | Ty::Class(_) | Ty::Actor(_) | Ty::DynTrait(_) | Ty::Function(_, _) | Ty::Closure(_, _) | Ty::List(_) | Ty::Map(_, _) | Ty::Set(_) | Ty::StringBuilder | Ty::Bytes | Ty::Any => "NULL".to_string(),
+            Ty::String | Ty::CStr | Ty::Class(_) | Ty::Actor(_) | Ty::DynTrait(_) | Ty::Function(_, _) | Ty::Closure(_, _) | Ty::List(_) | Ty::Map(_, _) | Ty::Set(_) | Ty::StringBuilder | Ty::Bytes | Ty::Any | Ty::Weak(_) => "NULL".to_string(),
             Ty::Struct(_) | Ty::Enum(_) => "{0}".to_string(),
             Ty::Optional(inner) => {
                 let default_val = self.emit_c_default_val(inner);

@@ -70,6 +70,7 @@ pub extern "C" fn rust_eh_personality() {}
 #[repr(C)]
 pub struct ArcHeader {
     pub ref_count: AtomicUsize,
+    pub weak_count: AtomicUsize,
     pub size: usize,
     pub deinit: Option<unsafe extern "C" fn(*mut c_void)>,
 }
@@ -151,6 +152,7 @@ pub extern "C" fn pace_alloc(
             header,
             ArcHeader {
                 ref_count: AtomicUsize::new(1),
+                weak_count: AtomicUsize::new(1),
                 size,
                 deinit,
             },
@@ -206,10 +208,79 @@ pub extern "C" fn pace_release_slow(obj: *mut c_void) {
             deinit(obj);
         }
 
-        let total_size = core::mem::size_of::<ArcHeader>() + (*header_ptr).size;
-        let layout =
-            Layout::from_size_align(total_size, core::mem::align_of::<ArcHeader>()).unwrap();
-        dealloc(header_ptr as *mut u8, layout);
+        if (*header_ptr).weak_count.fetch_sub(1, Ordering::AcqRel) == 1 {
+            let total_size = core::mem::size_of::<ArcHeader>() + (*header_ptr).size;
+            let layout =
+                Layout::from_size_align(total_size, core::mem::align_of::<ArcHeader>()).unwrap();
+            dealloc(header_ptr as *mut u8, layout);
+        }
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn pace_weak_retain(obj: *mut c_void) {
+    if obj.is_null() {
+        return;
+    }
+    unsafe {
+        let header_ptr = (obj as *mut u8).sub(core::mem::size_of::<ArcHeader>()) as *mut ArcHeader;
+        if (*header_ptr).ref_count.load(Ordering::Relaxed) == usize::MAX {
+            return;
+        }
+        (*header_ptr).weak_count.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn pace_weak_downgrade(obj: *mut c_void) -> *mut c_void {
+    pace_weak_retain(obj);
+    obj
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn pace_weak_release(obj: *mut c_void) {
+    if obj.is_null() {
+        return;
+    }
+    unsafe {
+        let header_ptr = (obj as *mut u8).sub(core::mem::size_of::<ArcHeader>()) as *mut ArcHeader;
+        if (*header_ptr).ref_count.load(Ordering::Relaxed) == usize::MAX {
+            return;
+        }
+        if (*header_ptr).weak_count.fetch_sub(1, Ordering::AcqRel) == 1 {
+            let total_size = core::mem::size_of::<ArcHeader>() + (*header_ptr).size;
+            let layout =
+                Layout::from_size_align(total_size, core::mem::align_of::<ArcHeader>()).unwrap();
+            dealloc(header_ptr as *mut u8, layout);
+        }
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn pace_weak_upgrade(obj: *mut c_void) -> *mut c_void {
+    if obj.is_null() {
+        return core::ptr::null_mut();
+    }
+    unsafe {
+        let header_ptr = (obj as *mut u8).sub(core::mem::size_of::<ArcHeader>()) as *mut ArcHeader;
+        let mut c = (*header_ptr).ref_count.load(Ordering::Relaxed);
+        loop {
+            if c == 0 {
+                return core::ptr::null_mut();
+            }
+            if c == usize::MAX {
+                return obj;
+            }
+            match (*header_ptr).ref_count.compare_exchange_weak(
+                c,
+                c + 1,
+                Ordering::Acquire,
+                Ordering::Relaxed,
+            ) {
+                Ok(_) => return obj,
+                Err(actual) => c = actual,
+            }
+        }
     }
 }
 
@@ -292,6 +363,7 @@ static EMPTY_STR_BYTES: [u8; 1] = [0];
 static EMPTY_PACE_STRING: StaticPaceString = StaticPaceString {
     header: ArcHeader {
         ref_count: AtomicUsize::new(usize::MAX),
+        weak_count: AtomicUsize::new(1),
         size: 0,
         deinit: None,
     },
@@ -319,6 +391,7 @@ const fn make_ascii_strings() -> [StaticPaceString; 128] {
     const INIT: StaticPaceString = StaticPaceString {
         header: ArcHeader {
             ref_count: AtomicUsize::new(usize::MAX),
+            weak_count: AtomicUsize::new(1),
             size: 0,
             deinit: None,
         },
@@ -473,5 +546,25 @@ mod tests {
         pace_release(s2 as *mut c_void);
         pace_release(b1 as *mut c_void);
         pace_release(b2 as *mut c_void);
+    }
+
+    #[test]
+    fn test_weak_retain_upgrade_and_release() {
+        let before = DEINIT_COUNT.load(Ordering::SeqCst);
+        let obj = pace_alloc(16, Some(test_deinit));
+        let w = pace_weak_downgrade(obj);
+        assert_eq!(w, obj);
+
+        let up1 = pace_weak_upgrade(w);
+        assert_eq!(up1, obj);
+        pace_release(up1);
+        assert_eq!(DEINIT_COUNT.load(Ordering::SeqCst), before);
+
+        // Drop last strong ref -> deinit runs, weak upgrade now returns null
+        pace_release(obj);
+        assert_eq!(DEINIT_COUNT.load(Ordering::SeqCst), before + 1);
+        assert!(pace_weak_upgrade(w).is_null());
+
+        pace_weak_release(w);
     }
 }

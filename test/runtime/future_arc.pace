@@ -1,0 +1,66 @@
+var resource_deinit_count: int = 0
+
+class Resource {
+    let name: string
+
+    fn init(name: string) {
+        self.name = name
+    }
+
+    fn deinit() {
+        resource_deinit_count = resource_deinit_count + 1
+    }
+}
+
+async fn makeString(tag: string) -> Future<string> {
+    await sleep(1)
+    return "item-${tag}"
+}
+
+async fn makeResource(name: string) -> Future<Resource> {
+    await sleep(1)
+    return Resource(name: name)
+}
+
+async fn makeFloat(v: float) -> Future<float> {
+    await sleep(1)
+    return v * 2.0
+}
+
+async fn runFutureArcChecks() -> Future<Unit> {
+    // 1. Unawaited Future<Resource> should still release its result when dropped
+    if true {
+        let _unused = makeResource("unawaited")
+    }
+    await sleep(10)
+    assert(resource_deinit_count == 1, "unawaited Future<Resource> deinit runs")
+
+    // 2. Same Future<Resource> awaited twice without UAF or double-free
+    if true {
+        let f = makeResource("shared")
+        let r1 = await f
+        let r2 = await f
+        assert(r1.name == "shared", "first await name")
+        assert(r2.name == "shared", "second await name")
+    }
+    assert(resource_deinit_count == 2, "awaited Future<Resource> deinit runs once")
+
+    // 3. List<Future<string>> awaited in order
+    let futures: List<Future<string>> = []
+    futures.push(makeString("a"))
+    futures.push(makeString("b"))
+    futures.push(makeString("c"))
+    let s0 = await futures[0]
+    let s1 = await futures[1]
+    let s2 = await futures[2]
+    assert(s0 == "item-a" && s1 == "item-b" && s2 == "item-c", "List<Future<string>>")
+
+    // 4. Boxed primitive float future
+    let flt = await makeFloat(3.5)
+    assert(flt == 7.0, "Future<float>")
+}
+
+async fn main() -> Future<Unit> {
+    await runFutureArcChecks()
+    println("future_arc ok")
+}

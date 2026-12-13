@@ -115,27 +115,48 @@ impl CGenerator {
                         let c_ret_ty = self.emit_c_type(inner_ret_ty);
                         if c_ret_ty != "void" {
                             let loc_ty = &func.body.locals[local.0 as usize];
+                            let result_is_arc = if matches!(loc_ty, Ty::Optional(inner) if **inner == Ty::Void)
+                                && Self::is_primitive_opt(inner_ret_ty).is_none()
+                            {
+                                0
+                            } else if Self::is_primitive_opt(inner_ret_ty).is_some()
+                                || Self::is_boxed_collection_ty(inner_ret_ty)
+                                || matches!(inner_ret_ty, Ty::Float | Ty::Result(_, _))
+                                || (Self::is_refcounted_ptr(inner_ret_ty)
+                                    && !matches!(inner_ret_ty, Ty::Function(_, _)))
+                                || matches!(
+                                    inner_ret_ty,
+                                    Ty::Optional(inner)
+                                        if Self::is_boxed_collection_ty(inner)
+                                            || (Self::is_refcounted_ptr(inner)
+                                                && !matches!(inner.as_ref(), Ty::Function(_, _)))
+                                )
+                            {
+                                1
+                            } else {
+                                0
+                            };
                             if let Some(opt_name) = Self::is_primitive_opt(inner_ret_ty) {
                                 if matches!(loc_ty, Ty::Optional(inner) if **inner == Ty::Void) {
                                     self.output.push_str(&format!(
-                                        "    {{ {} __ret = {{0, 0}}; pace_fiber_set_current_result(memcpy(pace_alloc(sizeof({}), NULL), &__ret, sizeof({}))); }}\n",
-                                        opt_name, opt_name, opt_name
+                                        "    {{ {} __ret = {{0, 0}}; pace_fiber_set_current_result_arc(memcpy(pace_alloc(sizeof({}), NULL), &__ret, sizeof({})), {}); }}\n",
+                                        opt_name, opt_name, opt_name, result_is_arc
                                     ));
                                 } else if Self::is_primitive_opt(loc_ty).is_none() {
                                     self.output.push_str(&format!(
-                                        "    {{ {} __ret = {{1, _{}}}; pace_fiber_set_current_result(memcpy(pace_alloc(sizeof({}), NULL), &__ret, sizeof({}))); }}\n",
-                                        opt_name, local.0, opt_name, opt_name
+                                        "    {{ {} __ret = {{1, _{}}}; pace_fiber_set_current_result_arc(memcpy(pace_alloc(sizeof({}), NULL), &__ret, sizeof({})), {}); }}\n",
+                                        opt_name, local.0, opt_name, opt_name, result_is_arc
                                     ));
                                 } else {
                                     let boxed = self.emit_box_for_ptr(*local, inner_ret_ty);
-                                    self.output.push_str(&format!("    pace_fiber_set_current_result({});\n", boxed));
+                                    self.output.push_str(&format!("    pace_fiber_set_current_result_arc({}, {});\n", boxed, result_is_arc));
                                 }
                             } else if matches!(inner_ret_ty, Ty::Optional(inner) if Self::is_boxed_collection_ty(inner)) {
                                 if matches!(loc_ty, Ty::Optional(inner) if **inner == Ty::Void) {
-                                    self.output.push_str("    pace_fiber_set_current_result(NULL);\n");
+                                    self.output.push_str("    pace_fiber_set_current_result_arc(NULL, 0);\n");
                                 } else if !matches!(loc_ty, Ty::Optional(_)) && Self::is_boxed_collection_ty(loc_ty) {
                                     let boxed = self.emit_box_for_collection(*local, loc_ty);
-                                    self.output.push_str(&format!("    pace_fiber_set_current_result({});\n", boxed));
+                                    self.output.push_str(&format!("    pace_fiber_set_current_result_arc({}, {});\n", boxed, result_is_arc));
                                     if matches!(loc_ty, Ty::Struct(_) | Ty::Enum(_))
                                         && self.ty_has_rc_ownership(loc_ty)
                                     {
@@ -144,11 +165,11 @@ impl CGenerator {
                                     }
                                 } else {
                                     let boxed = self.emit_box_for_ptr(*local, inner_ret_ty);
-                                    self.output.push_str(&format!("    pace_fiber_set_current_result({});\n", boxed));
+                                    self.output.push_str(&format!("    pace_fiber_set_current_result_arc({}, {});\n", boxed, result_is_arc));
                                 }
                             } else {
                                 let boxed = self.emit_box_for_ptr(*local, inner_ret_ty);
-                                self.output.push_str(&format!("    pace_fiber_set_current_result({});\n", boxed));
+                                self.output.push_str(&format!("    pace_fiber_set_current_result_arc({}, {});\n", boxed, result_is_arc));
                                 if matches!(inner_ret_ty, Ty::Struct(_) | Ty::Enum(_))
                                     && self.ty_has_rc_ownership(inner_ret_ty)
                                 {
@@ -165,7 +186,8 @@ impl CGenerator {
                                 for param in func.params.iter() {
                                     let ty = &func.body.locals[param.0 as usize];
                                     if Self::is_class_deinit_release_ty(ty) {
-                                        self.output.push_str(&format!("    pace_release((void*)_{});\n", param.0));
+                                        let rel_fn = Self::release_fn_for_ty(ty);
+                                        self.output.push_str(&format!("    {}((void*)_{});\n", rel_fn, param.0));
                                     }
                                 }
                                 if func.env_layout.is_some() {
@@ -184,7 +206,8 @@ impl CGenerator {
                                 for param in func.params.iter() {
                                     let ty = &func.body.locals[param.0 as usize];
                                     if Self::is_class_deinit_release_ty(ty) {
-                                        self.output.push_str(&format!("    pace_release((void*)_{});\n", param.0));
+                                        let rel_fn = Self::release_fn_for_ty(ty);
+                                        self.output.push_str(&format!("    {}((void*)_{});\n", rel_fn, param.0));
                                     }
                                 }
                                 if func.env_layout.is_some() {
@@ -240,7 +263,8 @@ impl CGenerator {
                                 for param in func.params.iter() {
                                     let ty = &func.body.locals[param.0 as usize];
                                     if Self::is_class_deinit_release_ty(ty) {
-                                        self.output.push_str(&format!("    pace_release((void*)_{});\n", param.0));
+                                        let rel_fn = Self::release_fn_for_ty(ty);
+                                        self.output.push_str(&format!("    {}((void*)_{});\n", rel_fn, param.0));
                                     }
                                 }
                                 if func.env_layout.is_some() {
@@ -727,6 +751,11 @@ impl CGenerator {
                         {
                             self.emit_result_rc_op(lval, locals, &ok, &err, true);
                         }
+                        Some(Ty::Weak(_)) => {
+                            self.output.push_str("    pace_weak_retain(");
+                            self.generate_lvalue(lval, locals);
+                            self.output.push_str(");\n");
+                        }
                         _ => {
                             self.output.push_str("    pace_retain(");
                             self.generate_lvalue(lval, locals);
@@ -752,6 +781,11 @@ impl CGenerator {
                         {
                             self.emit_result_rc_op(lval, locals, &ok, &err, false);
                         }
+                        Some(Ty::Weak(_)) => {
+                            self.output.push_str("    pace_weak_release(");
+                            self.generate_lvalue(lval, locals);
+                            self.output.push_str(");\n");
+                        }
                         _ => {
                             self.output.push_str("    pace_release(");
                             self.generate_lvalue(lval, locals);
@@ -762,7 +796,8 @@ impl CGenerator {
                 Statement::GlobalWrite(name, local) => {
                     let val_ty = &locals[local.0 as usize];
                     if Self::is_class_deinit_release_ty(val_ty) {
-                        let _ = writeln!(&mut self.output, "    pace_release({});", name);
+                        let rel_fn = Self::release_fn_for_ty(val_ty);
+                        let _ = writeln!(&mut self.output, "    {}({});", rel_fn, name);
                     }
                     let _ = writeln!(&mut self.output, "    {} = _{};", name, local.0);
                 }
@@ -770,7 +805,8 @@ impl CGenerator {
                     let val_ty = &locals[val.0 as usize];
                     let c_ty = self.emit_c_type(val_ty);
                     if Self::is_class_deinit_release_ty(val_ty) {
-                        let _ = writeln!(&mut self.output, "    pace_release(*(void**)_{});", cell.0);
+                        let rel_fn = Self::release_fn_for_ty(val_ty);
+                        let _ = writeln!(&mut self.output, "    {}(*(void**)_{});", rel_fn, cell.0);
                     }
                     let _ = writeln!(&mut self.output, "    *({}*)_{} = _{};", c_ty, cell.0, val.0);
                 }

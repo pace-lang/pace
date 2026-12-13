@@ -13,6 +13,37 @@ impl TypeChecker {
         span: pace_span::Span,
     ) -> Result<Ty, String> {
             let mut generic_instantiation = None;
+            if let Expr::Ident(callee_id, name, _, _) = callee
+                && name.as_str() == "Weak"
+            {
+                if args.len() != 1 {
+                    return Err(format!("Weak() expects 1 argument, got {}", args.len()));
+                }
+                let arg_ty = self.check_expr(&args[0].expr)?;
+                let inner_ty = match arg_ty {
+                    Ty::Optional(inner) => {
+                        if *inner == Ty::Void {
+                            if let Some(Ty::Weak(exp_inner)) = &self.current_expected_ty {
+                                *exp_inner.clone()
+                            } else {
+                                return Err("Cannot infer Weak<T> type from null; add a type annotation".to_string());
+                            }
+                        } else {
+                            *inner
+                        }
+                    }
+                    other => other,
+                };
+                if !Self::is_strong_rc_ty(&inner_ty) {
+                    return Err(format!(
+                        "Weak<T> requires a reference-counted type, found '{}'",
+                        self.display_ty(&inner_ty)
+                    ));
+                }
+                let weak_ty = Ty::Weak(Box::new(inner_ty));
+                self.local_types.insert(*callee_id, weak_ty.clone());
+                return Ok(weak_ty);
+            }
             if let Expr::Ident(callee_id, name, generic_args, callee_span) = callee {
                 let mangled_name = if let Some(curr) = &self.current_module {
                     if let Some(scope) = self.module_scopes.get(curr) {
@@ -1661,6 +1692,11 @@ fn ty_to_ast_type(
         )),
         Ty::Future(inner) => Some(pace_ast::Type::Generic(
             Box::new(named("Future")),
+            vec![ty_to_ast_type(inner, named_types, span)?],
+            span,
+        )),
+        Ty::Weak(inner) => Some(pace_ast::Type::Generic(
+            Box::new(named("Weak")),
             vec![ty_to_ast_type(inner, named_types, span)?],
             span,
         )),

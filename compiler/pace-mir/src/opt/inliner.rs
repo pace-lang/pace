@@ -196,6 +196,7 @@ impl MirInliner {
             | Ty::Bytes
             | Ty::Any
             | Ty::Future(_)
+            | Ty::Weak(_)
             | Ty::Ptr(_) => true,
             Ty::Optional(inner) => {
                 matches!(**inner, Ty::Void) || Self::is_nullable_rc_ty(inner)

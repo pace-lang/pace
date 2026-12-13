@@ -15,7 +15,28 @@ impl<'a> MirBuilder<'a> {
             let mut global_name = String::new();
 
             if let Expr::Ident(id, name, _, callee_span) = callee {
-                if name == "List" {
+                if name == "Weak" {
+                    let arg_local = self.build_expr(&args[0].expr);
+                    let arg_ty = self.locals[arg_local.0 as usize].clone();
+                    let inner_ty = match arg_ty {
+                        Ty::Optional(inner) if *inner == Ty::Void => {
+                            if let Some(Ty::Weak(exp_inner)) = &self.current_expected_ty {
+                                *exp_inner.clone()
+                            } else {
+                                Ty::Any
+                            }
+                        }
+                        Ty::Optional(inner) => *inner,
+                        other => other,
+                    };
+                    let weak_ty = Ty::Weak(Box::new(inner_ty));
+                    let temp = self.new_local(weak_ty);
+                    self.push_stmt(Statement::Assign(
+                        Lvalue::Local(temp),
+                        Rvalue::BuiltinCall("pace_weak_downgrade".to_string(), vec![arg_local]),
+                    ));
+                    return temp;
+                } else if name == "List" {
                     let elem_ty = if let Some(ty) = self.local_types.get(id) {
                         if let Ty::List(inner) = ty {
                             *inner.clone()
@@ -959,6 +980,15 @@ impl<'a> MirBuilder<'a> {
                                 return res;
                             }
                             _ => {}
+                        }
+                    } else if let Ty::Weak(inner) = obj_ty {
+                        if member.as_str() == "upgrade" {
+                            let res = self.new_local(Ty::Optional(inner.clone()));
+                            self.push_stmt(Statement::Assign(
+                                Lvalue::Local(res),
+                                Rvalue::BuiltinCall("pace_weak_upgrade".to_string(), vec![obj_local]),
+                            ));
+                            return res;
                         }
                     } else if let Ty::Struct(id) | Ty::Class(id) | Ty::Actor(id) = obj_ty {
                         let target_id = id;
