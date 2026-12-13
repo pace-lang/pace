@@ -1166,10 +1166,13 @@ pub fn compile_and_capture(opts: CompileOptions) -> Result<String, String> {
         }
     }
 
+    static NEXT_BUILD_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    let build_seq = NEXT_BUILD_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let build_tmp_dir = std::env::temp_dir().join(format!(
-        "pace-build-{}-{}",
+        "pace-build-{}-{}-{}",
         opts.output_name,
-        std::process::id()
+        std::process::id(),
+        build_seq
     ));
     let _ = fs::remove_dir_all(&build_tmp_dir);
     fs::create_dir_all(&build_tmp_dir)
@@ -1278,8 +1281,8 @@ pub fn compile_and_capture(opts: CompileOptions) -> Result<String, String> {
                     }
                     let (unit_idx, ref c_path, ref obj_path) = dirty_units[i];
                     let tmp_obj = obj_cache_dir.join(format!(
-                        ".tmp.{}.{}.{}",
-                        pid, unit_idx, obj_ext
+                        ".tmp.{}.{}.{}.{}",
+                        pid, build_seq, unit_idx, obj_ext
                     ));
                     let mut cmd = build_c_object_command(&CObjectCompileSpec {
                         compiler: &compiler,

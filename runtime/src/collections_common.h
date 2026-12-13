@@ -14,9 +14,15 @@
 extern uint64_t pace_hash_seed_cached;
 uint64_t pace_hash_seed(void);
 
+#if defined(__GNUC__) || defined(__clang__)
+#define PACE_LIKELY(x) __builtin_expect(!!(x), 1)
+#else
+#define PACE_LIKELY(x) (x)
+#endif
+
 static inline uint64_t pace_fast_hash_seed(void) {
     uint64_t s = pace_hash_seed_cached;
-    if (__builtin_expect(s != 0, 1)) return s;
+    if (PACE_LIKELY(s != 0)) return s;
     return pace_hash_seed();
 }
 

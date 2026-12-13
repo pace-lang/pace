@@ -40,6 +40,7 @@ static inline void fiber_set_done(volatile int* flag) {
 #include <sys/eventfd.h>
 #elif defined(__APPLE__)
 #include <sys/event.h>
+#include <poll.h>
 #else
 #include <poll.h>
 #endif
@@ -640,6 +641,52 @@ static void poll_io_reactor(long long max_wait_ms) {
         }
         expire_io_deadlines();
         return;
+    }
+#elif !defined(_WIN32)
+    if (io_wait_head) {
+        size_t count = 0;
+        for (IoWaitEntry* e = io_wait_head; e; e = e->next) {
+            count++;
+        }
+        struct pollfd stack_pfds[64];
+        struct pollfd* pfds = count <= 64
+            ? stack_pfds
+            : (struct pollfd*)malloc(count * sizeof(struct pollfd));
+        if (pfds) {
+            size_t idx = 0;
+            for (IoWaitEntry* e = io_wait_head; e; e = e->next) {
+                pfds[idx].fd = (int)e->fd;
+                pfds[idx].events = e->for_write ? POLLOUT : POLLIN;
+                pfds[idx].revents = 0;
+                idx++;
+            }
+            int poll_wait = (wait_ms < 0 || wait_ms > 10) ? 10 : (int)wait_ms;
+            int n = poll(pfds, (nfds_t)count, poll_wait);
+            if (n > 0) {
+                IoWaitEntry** pp = &io_wait_head;
+                size_t check_idx = 0;
+                while (*pp) {
+                    IoWaitEntry* e = *pp;
+                    short rev = pfds[check_idx++].revents;
+                    int ready = (rev & (POLLERR | POLLNVAL))
+                        || (rev & POLLHUP)
+                        || (e->for_write && (rev & POLLOUT))
+                        || (!e->for_write && (rev & POLLIN));
+                    if (ready) {
+                        *pp = e->next;
+                        e->result = (rev & (POLLERR | POLLNVAL)) ? -1 : 1;
+                        enqueue_fiber(e->fiber);
+                    } else {
+                        pp = &e->next;
+                    }
+                }
+            }
+            if (pfds != stack_pfds) {
+                free(pfds);
+            }
+            expire_io_deadlines();
+            return;
+        }
     }
 #endif
     if (wait_ms > 0) {
