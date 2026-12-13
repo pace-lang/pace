@@ -1,3 +1,19 @@
+actor BoxActor<T> {
+    var value: T
+
+    fn init(initial: T) {
+        self.value = initial
+    }
+
+    fn set(v: T) {
+        self.value = v
+    }
+
+    fn get() -> T {
+        return self.value
+    }
+}
+
 actor Accumulator {
     var total: int = 0
 
@@ -112,4 +128,10 @@ async fn main() -> Future<Unit> {
     assert(await mw1 == 210, "multi-waiter 1")
     assert(await mw2 == 465, "multi-waiter 2")
     assert(await mw3 == 820, "multi-waiter 3")
+    let int_box = BoxActor<int>(initial: 10)
+    int_box.set(42)
+    assert(await int_box.get() == 42, "generic actor<int>")
+    let str_box = BoxActor<string>(initial: "hello")
+    str_box.set("pace")
+    assert(await str_box.get() == "pace", "generic actor<string>")
 }

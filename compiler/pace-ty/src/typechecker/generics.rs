@@ -27,7 +27,8 @@ impl TypeChecker {
             pace_hir::Decl::Struct { generic_params, .. } => {
                 generic_params.clone().unwrap_or_default()
             }
-            pace_hir::Decl::Class { generic_params, .. } => {
+            pace_hir::Decl::Class { generic_params, .. }
+            | pace_hir::Decl::Actor { generic_params, .. } => {
                 generic_params.clone().unwrap_or_default()
             }
             pace_hir::Decl::Enum { generic_params, .. } => {
@@ -199,6 +200,8 @@ impl TypeChecker {
         if let Some(&(hir_id, kind)) = self.named_types.get(&mono_name) {
             if kind == 1 {
                 return Ok((Ty::Class(hir_id), mono_name));
+            } else if kind == 3 {
+                return Ok((Ty::Actor(hir_id), mono_name));
             } else if kind == 0 {
                 return Ok((Ty::Struct(hir_id), mono_name));
             } else {
@@ -270,6 +273,44 @@ impl TypeChecker {
                     } = method
                     {
                         let short_template_name = template_name.split('_').next_back().unwrap_or(template_name);
+                        let base_method_name = m_name
+                            .trim_prefix(&format!("{}_", short_template_name))
+                            .to_string();
+                        *m_name = pace_span::intern(&format!("{}_{}", mono_name, base_method_name));
+                        for (_, _, param_ty) in params.iter_mut() {
+                            *param_ty = substitute_type(param_ty, &mapping);
+                        }
+                        if let Some(ret_ty) = return_type {
+                            *ret_ty = substitute_type(ret_ty, &mapping);
+                        }
+                        substitute_types_in_block(body, &mapping);
+                    }
+                }
+            }
+            pace_hir::Decl::Actor {
+                id: _,
+                name,
+                fields,
+                generic_params,
+                methods,
+                ..
+            } => {
+                *name = pace_span::intern(&mono_name);
+                *generic_params = None;
+                for pace_hir::HirFieldDef { ty, .. } in fields.iter_mut() {
+                    *ty = substitute_type(ty, &mapping);
+                }
+                for method in methods.iter_mut() {
+                    if let pace_hir::Decl::Function {
+                        name: m_name,
+                        params,
+                        return_type,
+                        body,
+                        ..
+                    } = method
+                    {
+                        let short_template_name =
+                            template_name.split('_').next_back().unwrap_or(template_name);
                         let base_method_name = m_name
                             .trim_prefix(&format!("{}_", short_template_name))
                             .to_string();
@@ -425,8 +466,21 @@ impl TypeChecker {
                 fields,
                 methods,
                 ..
+            }
+            | pace_hir::Decl::Actor {
+                id,
+                name,
+                with,
+                fields,
+                methods,
+                ..
             } => {
-                self.named_types.insert(name.to_string(), (*id, 1));
+                let kind = if matches!(new_decl, pace_hir::Decl::Actor { .. }) {
+                    3
+                } else {
+                    1
+                };
+                self.named_types.insert(name.to_string(), (*id, kind));
                 self.resolved_global_names.insert(*id, name.to_string());
                 self.implemented_traits
                     .insert(*id, with.iter().map(|w| w.to_string()).collect());

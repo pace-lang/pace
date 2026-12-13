@@ -1023,193 +1023,6 @@ void* pace_sleep(long long ms) {
     return fiber;
 }
 
-// Thread Pool Implementation
-typedef struct ThreadTask {
-    struct PaceActorBase* actor;
-    struct ThreadTask* next;
-} ThreadTask;
-
-static pthread_t* worker_threads = NULL;
-static size_t worker_count = 0;
-static ThreadTask* task_queue_head = NULL;
-static ThreadTask* task_queue_tail = NULL;
-static pthread_mutex_t queue_mutex = PTHREAD_MUTEX_INITIALIZER;
-static pthread_cond_t queue_cond = PTHREAD_COND_INITIALIZER;
-static int pool_shutdown = 0;
-
-static void* worker_thread_main(void* arg) {
-    (void)arg;
-    in_actor_worker = 1;
-    while (1) {
-        pthread_mutex_lock(&queue_mutex);
-        while (!task_queue_head && !pool_shutdown) {
-            pthread_cond_wait(&queue_cond, &queue_mutex);
-        }
-
-        if (pool_shutdown && !task_queue_head) {
-            pthread_mutex_unlock(&queue_mutex);
-            break;
-        }
-
-        ThreadTask* task = task_queue_head;
-        task_queue_head = task->next;
-        if (!task_queue_head) task_queue_tail = NULL;
-        pthread_mutex_unlock(&queue_mutex);
-
-        if (task) {
-            struct PaceActorBase* actor = task->actor;
-            mi_free(task);
-
-            while (1) {
-                pthread_mutex_lock(&actor->mailbox_mutex);
-                struct PaceActorMessage* batch = actor->mailbox_head;
-                if (!batch) {
-                    actor->is_running = 0;
-                    pthread_mutex_unlock(&actor->mailbox_mutex);
-                    break;
-                }
-                actor->mailbox_head = NULL;
-                actor->mailbox_tail = NULL;
-                pthread_mutex_unlock(&actor->mailbox_mutex);
-
-                while (batch) {
-                    struct PaceActorMessage* msg = batch;
-                    batch = msg->next;
-                    current_fiber = (PaceFiber*)msg->future;
-                    msg->func(msg->arg);
-                    if (msg->future) {
-                        platform_notify_done(&((PaceFiber*)msg->future)->is_done);
-                        pace_release_fast(msg->future);
-                    }
-                    current_fiber = NULL;
-                    mi_free(msg);
-                }
-            }
-            pace_release_fast(actor);
-        }
-    }
-    return NULL;
-}
-
-static size_t configured_thread_count = 4;
-
-void pace_thread_pool_init(size_t num_threads) {
-    configured_thread_count = (num_threads == 0) ? 4 : num_threads;
-}
-
-static void ensure_thread_pool_started(void) {
-    if (worker_threads) return;
-    size_t count = (configured_thread_count == 0) ? 4 : configured_thread_count;
-    worker_count = count;
-    worker_threads = (pthread_t*)pace_xmalloc(sizeof(pthread_t) * count);
-    for (size_t i = 0; i < count; i++) {
-        pthread_create(&worker_threads[i], NULL, worker_thread_main, NULL);
-    }
-}
-
-static void pace_enqueue_actor_msg(
-    struct PaceActorBase* actor,
-    void (*func)(void*),
-    void* arg,
-    void* future
-) {
-    struct PaceActorMessage* msg = (struct PaceActorMessage*)pace_xmalloc(sizeof(struct PaceActorMessage));
-    msg->func = func;
-    msg->arg = arg;
-    msg->future = future;
-    msg->next = NULL;
-
-    pthread_mutex_lock(&actor->mailbox_mutex);
-    if (actor->mailbox_tail) {
-        actor->mailbox_tail->next = msg;
-        actor->mailbox_tail = msg;
-    } else {
-        actor->mailbox_head = actor->mailbox_tail = msg;
-    }
-
-    int should_spawn = 0;
-    if (!actor->is_running) {
-        actor->is_running = 1;
-        should_spawn = 1;
-    }
-    pthread_mutex_unlock(&actor->mailbox_mutex);
-
-    if (should_spawn) {
-        pace_retain_fast(actor);
-        ThreadTask* task = (ThreadTask*)pace_xmalloc(sizeof(ThreadTask));
-        task->actor = actor;
-        task->next = NULL;
-
-        pthread_mutex_lock(&queue_mutex);
-        ensure_thread_pool_started();
-        if (task_queue_tail) {
-            task_queue_tail->next = task;
-            task_queue_tail = task;
-        } else {
-            task_queue_head = task_queue_tail = task;
-        }
-        pthread_cond_signal(&queue_cond);
-        pthread_mutex_unlock(&queue_mutex);
-    }
-}
-
-void* pace_send_actor_message(void* actor_ptr, void (*func)(void*), void* arg) {
-    struct PaceActorBase* actor = (struct PaceActorBase*)actor_ptr;
-
-    PaceFiber* future = alloc_fiber_base();
-    future->ctx = NULL;
-    future->stack = NULL;
-    future->stack_base = NULL;
-    future->stack_alloc_size = 0;
-    register_fiber(future);
-
-    pace_retain_fast(future);
-    pace_enqueue_actor_msg(actor, func, arg, future);
-    return future;
-}
-
-void pace_actor_deinit_mailbox(void* actor_ptr) {
-    struct PaceActorBase* actor = (struct PaceActorBase*)actor_ptr;
-    if (!actor) return;
-    pthread_mutex_lock(&actor->mailbox_mutex);
-    struct PaceActorMessage* msg = actor->mailbox_head;
-    actor->mailbox_head = NULL;
-    actor->mailbox_tail = NULL;
-    pthread_mutex_unlock(&actor->mailbox_mutex);
-    while (msg) {
-        struct PaceActorMessage* next = msg->next;
-        if (msg->future) {
-            pace_release_fast(msg->future);
-        }
-        mi_free(msg);
-        msg = next;
-    }
-    pthread_mutex_destroy(&actor->mailbox_mutex);
-}
-
-void pace_send_actor_message_detached(void* actor_ptr, void (*func)(void*), void* arg) {
-    pace_enqueue_actor_msg((struct PaceActorBase*)actor_ptr, func, arg, NULL);
-}
-
-void pace_thread_pool_shutdown(void) {
-    if (worker_threads) {
-        pthread_mutex_lock(&queue_mutex);
-        pool_shutdown = 1;
-        pthread_cond_broadcast(&queue_cond);
-        pthread_mutex_unlock(&queue_mutex);
-
-        for (size_t i = 0; i < worker_count; i++) {
-            pthread_join(worker_threads[i], NULL);
-        }
-
-        mi_free(worker_threads);
-        worker_threads = NULL;
-        worker_count = 0;
-    }
-
-    cleanup_all_fibers();
-}
-
 #else // _WIN32
 
 static VOID CALLBACK win_fiber_trampoline(PVOID lpParameter) {
@@ -1262,35 +1075,245 @@ void* pace_sleep(long long ms) {
     return fiber;
 }
 
+#endif // _WIN32
+
+// Cross-Platform Actor Thread Pool Implementation
+typedef struct ThreadTask {
+    struct PaceActorBase* actor;
+    struct ThreadTask* next;
+} ThreadTask;
+
+static size_t worker_count = 0;
+static ThreadTask* task_queue_head = NULL;
+static ThreadTask* task_queue_tail = NULL;
+static int pool_shutdown = 0;
+static size_t configured_thread_count = 4;
+
+#ifndef _WIN32
+static pthread_t* worker_threads = NULL;
+static pthread_mutex_t queue_mutex = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t queue_cond = PTHREAD_COND_INITIALIZER;
+
+static inline void actor_lock(pthread_mutex_t* m) { pthread_mutex_lock(m); }
+static inline void actor_unlock(pthread_mutex_t* m) { pthread_mutex_unlock(m); }
+static inline void actor_lock_destroy(pthread_mutex_t* m) { pthread_mutex_destroy(m); }
+static inline void pool_lock(void) { pthread_mutex_lock(&queue_mutex); }
+static inline void pool_unlock(void) { pthread_mutex_unlock(&queue_mutex); }
+static inline void pool_wait(void) { pthread_cond_wait(&queue_cond, &queue_mutex); }
+static inline void pool_signal(void) { pthread_cond_signal(&queue_cond); }
+static inline void pool_broadcast(void) { pthread_cond_broadcast(&queue_cond); }
+#else
+static HANDLE* worker_threads = NULL;
+static SRWLOCK queue_srw = SRWLOCK_INIT;
+static CONDITION_VARIABLE queue_cv = CONDITION_VARIABLE_INIT;
+
+static inline void actor_lock(pthread_mutex_t* m) { AcquireSRWLockExclusive((PSRWLOCK)m); }
+static inline void actor_unlock(pthread_mutex_t* m) { ReleaseSRWLockExclusive((PSRWLOCK)m); }
+static inline void actor_lock_destroy(pthread_mutex_t* m) { (void)m; }
+static inline void pool_lock(void) { AcquireSRWLockExclusive(&queue_srw); }
+static inline void pool_unlock(void) { ReleaseSRWLockExclusive(&queue_srw); }
+static inline void pool_wait(void) { SleepConditionVariableSRW(&queue_cv, &queue_srw, INFINITE, 0); }
+static inline void pool_signal(void) { WakeConditionVariable(&queue_cv); }
+static inline void pool_broadcast(void) { WakeAllConditionVariable(&queue_cv); }
+#endif
+
+#ifndef _WIN32
+static void* worker_thread_main(void* arg) {
+#else
+static DWORD WINAPI worker_thread_main(LPVOID arg) {
+#endif
+    (void)arg;
+    in_actor_worker = 1;
+    while (1) {
+        pool_lock();
+        while (!task_queue_head && !pool_shutdown) {
+            pool_wait();
+        }
+
+        if (pool_shutdown && !task_queue_head) {
+            pool_unlock();
+            break;
+        }
+
+        ThreadTask* task = task_queue_head;
+        task_queue_head = task->next;
+        if (!task_queue_head) task_queue_tail = NULL;
+        pool_unlock();
+
+        if (task) {
+            struct PaceActorBase* actor = task->actor;
+            mi_free(task);
+
+            while (1) {
+                actor_lock(&actor->mailbox_mutex);
+                struct PaceActorMessage* batch = actor->mailbox_head;
+                if (!batch) {
+                    actor->is_running = 0;
+                    actor_unlock(&actor->mailbox_mutex);
+                    break;
+                }
+                actor->mailbox_head = NULL;
+                actor->mailbox_tail = NULL;
+                actor_unlock(&actor->mailbox_mutex);
+
+                while (batch) {
+                    struct PaceActorMessage* msg = batch;
+                    batch = msg->next;
+                    current_fiber = (PaceFiber*)msg->future;
+                    msg->func(msg->arg);
+                    if (msg->future) {
+                        platform_notify_done(&((PaceFiber*)msg->future)->is_done);
+                        pace_release_fast(msg->future);
+                    }
+                    current_fiber = NULL;
+                    mi_free(msg);
+                }
+            }
+            pace_release_fast(actor);
+        }
+    }
+#ifndef _WIN32
+    return NULL;
+#else
+    return 0;
+#endif
+}
+
 void pace_thread_pool_init(size_t num_threads) {
-    (void)num_threads;
+    configured_thread_count = (num_threads == 0) ? 4 : num_threads;
+}
+
+static void ensure_thread_pool_started(void) {
+    if (worker_threads) return;
+    pool_shutdown = 0;
+    size_t count = (configured_thread_count == 0) ? 4 : configured_thread_count;
+    worker_count = count;
+#ifndef _WIN32
+    worker_threads = (pthread_t*)pace_xmalloc(sizeof(pthread_t) * count);
+    for (size_t i = 0; i < count; i++) {
+        pthread_create(&worker_threads[i], NULL, worker_thread_main, NULL);
+    }
+#else
+    worker_threads = (HANDLE*)pace_xmalloc(sizeof(HANDLE) * count);
+    for (size_t i = 0; i < count; i++) {
+        worker_threads[i] = CreateThread(NULL, 0, worker_thread_main, NULL, 0, NULL);
+    }
+#endif
+}
+
+static void pace_enqueue_actor_msg(
+    struct PaceActorBase* actor,
+    void (*func)(void*),
+    void* arg,
+    void* future
+) {
+    struct PaceActorMessage* msg = (struct PaceActorMessage*)pace_xmalloc(sizeof(struct PaceActorMessage));
+    msg->func = func;
+    msg->arg = arg;
+    msg->future = future;
+    msg->next = NULL;
+
+    actor_lock(&actor->mailbox_mutex);
+    if (actor->mailbox_tail) {
+        actor->mailbox_tail->next = msg;
+        actor->mailbox_tail = msg;
+    } else {
+        actor->mailbox_head = actor->mailbox_tail = msg;
+    }
+
+    int should_spawn = 0;
+    if (!actor->is_running) {
+        actor->is_running = 1;
+        should_spawn = 1;
+    }
+    actor_unlock(&actor->mailbox_mutex);
+
+    if (should_spawn) {
+        pace_retain_fast(actor);
+        ThreadTask* task = (ThreadTask*)pace_xmalloc(sizeof(ThreadTask));
+        task->actor = actor;
+        task->next = NULL;
+
+        pool_lock();
+        ensure_thread_pool_started();
+        if (task_queue_tail) {
+            task_queue_tail->next = task;
+            task_queue_tail = task;
+        } else {
+            task_queue_head = task_queue_tail = task;
+        }
+        pool_signal();
+        pool_unlock();
+    }
 }
 
 void* pace_send_actor_message(void* actor_ptr, void (*func)(void*), void* arg) {
-    (void)actor_ptr;
-    (void)func;
-    (void)arg;
-    fprintf(stderr, "Actors (Multi-Threading) are not currently supported on Windows.\n");
-    exit(1);
-}
+    struct PaceActorBase* actor = (struct PaceActorBase*)actor_ptr;
 
-void pace_send_actor_message_detached(void* actor_ptr, void (*func)(void*), void* arg) {
-    (void)actor_ptr;
-    (void)func;
-    (void)arg;
-    fprintf(stderr, "Actors (Multi-Threading) are not currently supported on Windows.\n");
-    exit(1);
-}
+    PaceFiber* future = alloc_fiber_base();
+#ifndef _WIN32
+    future->ctx = NULL;
+    future->stack = NULL;
+    future->stack_base = NULL;
+    future->stack_alloc_size = 0;
+#else
+    future->win_fiber = NULL;
+#endif
+    register_fiber(future);
 
-void pace_thread_pool_shutdown(void) {
-    cleanup_all_fibers();
+    pace_retain_fast(future);
+    pace_enqueue_actor_msg(actor, func, arg, future);
+    return future;
 }
 
 void pace_actor_deinit_mailbox(void* actor_ptr) {
-    (void)actor_ptr;
+    struct PaceActorBase* actor = (struct PaceActorBase*)actor_ptr;
+    if (!actor) return;
+    actor_lock(&actor->mailbox_mutex);
+    struct PaceActorMessage* msg = actor->mailbox_head;
+    actor->mailbox_head = NULL;
+    actor->mailbox_tail = NULL;
+    actor_unlock(&actor->mailbox_mutex);
+    while (msg) {
+        struct PaceActorMessage* next = msg->next;
+        if (msg->future) {
+            pace_release_fast(msg->future);
+        }
+        mi_free(msg);
+        msg = next;
+    }
+    actor_lock_destroy(&actor->mailbox_mutex);
 }
 
-#endif // _WIN32
+void pace_send_actor_message_detached(void* actor_ptr, void (*func)(void*), void* arg) {
+    pace_enqueue_actor_msg((struct PaceActorBase*)actor_ptr, func, arg, NULL);
+}
+
+void pace_thread_pool_shutdown(void) {
+    if (worker_threads) {
+        pool_lock();
+        pool_shutdown = 1;
+        pool_broadcast();
+        pool_unlock();
+
+        for (size_t i = 0; i < worker_count; i++) {
+#ifndef _WIN32
+            pthread_join(worker_threads[i], NULL);
+#else
+            if (worker_threads[i]) {
+                WaitForSingleObject(worker_threads[i], INFINITE);
+                CloseHandle(worker_threads[i]);
+            }
+#endif
+        }
+
+        mi_free(worker_threads);
+        worker_threads = NULL;
+        worker_count = 0;
+    }
+
+    cleanup_all_fibers();
+}
 
 void pace_fiber_yield_ms(int64_t ms) {
     if (ms < 0) ms = 0;
