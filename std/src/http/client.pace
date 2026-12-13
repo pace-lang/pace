@@ -215,6 +215,9 @@ class Http {
             let tcp = TcpStream.connectTimeout(parsed.host, parsed.port, timeoutMs)?
             stream = _HttpClientConn(tcp, null)
         }
+        defer {
+            stream.close()
+        }
         var reqSb = StringBuilder()
         reqSb.append("${method} ${parsed.path} HTTP/1.1\r\n")
         var hasHost = false
@@ -252,15 +255,9 @@ class Http {
         if body.byteLen > 0 {
             reqSb.append(body)
         }
-        let sendRes = stream.sendAll(reqSb.toString())
-        if sendRes.isError() {
-            stream.close()
-            let _ = sendRes?
-        }
+        let _ = stream.sendAll(reqSb.toString())?
         let isHead = method.toUpper() == "HEAD"
-        let msgRes = _readHttpMessage(stream, timeoutMs, isHead, !isHead)
-        stream.close()
-        let msg = msgRes?
+        let msg = _readHttpMessage(stream, timeoutMs, isHead, !isHead)?
         let headLines = msg[0].split("\r\n")
         if headLines.len == 0 {
             return error("Empty HTTP response")

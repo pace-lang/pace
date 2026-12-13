@@ -236,6 +236,9 @@ class HttpRouter {
 }
 
 fn _handleClientConnection(client: TcpStream, router: HttpRouter) -> Unit {
+    defer {
+        client.close()
+    }
     let conn = _HttpClientConn(client, null)
     while true {
         let msgRes = _readHttpMessage(conn, 5000, false, false, true)
@@ -320,7 +323,6 @@ fn _handleClientConnection(client: TcpStream, router: HttpRouter) -> Unit {
             break
         }
     }
-    client.close()
 }
 
 class _ActiveFiberTracker {
@@ -332,10 +334,12 @@ class _ActiveFiberTracker {
 }
 
 async fn _serveClientFiber(client: TcpStream, router: HttpRouter, tracker: _ActiveFiberTracker) -> Future<Unit> {
-    _handleClientConnection(client, router)
-    if tracker.count > 0 {
-        tracker.count = tracker.count - 1
+    defer {
+        if tracker.count > 0 {
+            tracker.count = tracker.count - 1
+        }
     }
+    _handleClientConnection(client, router)
 }
 
 class HttpServer {
