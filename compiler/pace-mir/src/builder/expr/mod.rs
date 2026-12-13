@@ -634,12 +634,11 @@ impl<'a> MirBuilder<'a> {
                         if *temp_ty == Ty::Void {
                             *temp_ty = branch_ty;
                             this.locals[temp.0 as usize] = temp_ty.clone();
-                            if Self::is_rc_ty(temp_ty)
-                                && this.scope_stack.len() > 1
-                                && !this.scope_managed_locals.contains(&temp)
-                            {
-                                this.scope_stack.last_mut().unwrap().push(temp);
-                                this.scope_managed_locals.insert(temp);
+                            if Self::is_rc_ty(temp_ty) {
+                                this.register_scope_managed_local_at(
+                                    temp,
+                                    this.scope_stack.len().saturating_sub(2),
+                                );
                             }
                         } else if matches!(branch_ty, Ty::Optional(ref inner) if **inner == Ty::Void)
                             && !matches!(temp_ty, Ty::Optional(_))
