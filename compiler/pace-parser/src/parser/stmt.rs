@@ -7,7 +7,12 @@ use super::Parser;
 impl<'a> Parser<'a> {
     pub(crate) fn parse_block(&mut self) -> Result<Block, Diagnostic> {
         let start_tok = self.expect(TokenKind::LBrace).map_err(|_| {
-            Diagnostic::error(format!("Expected LBrace (found {:?})", self.current))
+            let found = self
+                .current
+                .as_ref()
+                .map(|t| t.kind.display_name())
+                .unwrap_or("end of file");
+            Diagnostic::error(format!("Expected '{{' (found {})", found))
                 .with_span(self.current_span())
         })?;
         let mut statements = Vec::new();

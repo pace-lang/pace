@@ -63,7 +63,7 @@ impl<'a> Parser<'a> {
             self.advance();
             Ok(tok)
         } else {
-            Err(Diagnostic::error(format!("Expected {:?}", kind)).with_span(self.current_span()))
+            Err(Diagnostic::error(format!("Expected {}", kind.display_name())).with_span(self.current_span()))
         }
     }
 

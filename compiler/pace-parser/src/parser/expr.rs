@@ -625,8 +625,8 @@ impl<'a> Parser<'a> {
             )
             .with_span(tok.span)),
             _ => Err(
-                Diagnostic::error(format!("Unexpected token in expression: {:?}", tok.kind))
-                    .with_span(self.current_span()),
+                Diagnostic::error(format!("Unexpected {} in expression", tok.kind.display_name()))
+                    .with_span(tok.span),
             ),
         }
     }
