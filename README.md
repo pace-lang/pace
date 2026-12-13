@@ -1,7 +1,7 @@
 <div align="center">
   <img src="banner.png" alt="Pace Language Banner" width="100%" />
 
-_A fast, memory-safe, statically typed language that compiles to native code with deterministic ARC._
+_Built for developers. Designed for the AI era. A statically typed, natively compiled language with Dart-clean syntax, deterministic ARC, effortless C FFI, and an all-in-one toolchain (`v0.1.0` pre-public)._
 
 </div>
 
@@ -9,14 +9,17 @@ _A fast, memory-safe, statically typed language that compiles to native code wit
 
 ## Overview
 
-**Pace** is a compiled, statically typed programming language designed for systems and application development. It pairs modern, readable syntax with native C-backend performance, deterministic **Automatic Reference Counting (ARC)** with **Escape Analysis** (no garbage collector pauses), fiber-based `async`/`await`, isolated `actor` concurrency, zero-overhead C FFI, and an all-in-one developer toolchain.
+**Pace** (`v0.1.0` pre-public) is a compiled, statically typed programming language for native CLIs, network daemons, and C-wrapped services. It pairs Dart-clean, readable syntax with deterministic **Automatic Reference Counting (ARC)** (no tracing GC pauses), value `struct`s, `async`/`await` fibers, `actor` concurrency, zero-overhead C FFI, and a Bun-style single-binary toolchain with machine-readable diagnostics (`--json`).
 
 ### Core Design
 
-- **Native Speed, Zero GC Pauses**: Compiles via SSA MIR to native C with `mimalloc`, lexical RAII scopes, escape analysis, and whole-program optimizations.
-- **Data vs. Identity**: Clear separation between value/C-ABI `struct`s and reference-counted `class`es (`actor`s for isolated concurrency).
+- **Data vs. Identity (Composition-First)**: Value/C-ABI `struct`s, single-thread ARC `class`es, isolated `actor`s, and `trait`/`dyn Trait` composition (no class inheritance).
+- **Deterministic ARC, Zero GC Pauses**: Compiles via SSA MIR to native C with `mimalloc`, lexical RAII scopes, and escape analysis.
 - **Null Safety & Explicit Errors**: No implicit nulls (`T?` with flow narrowing, `?.`, `??`, `!`) and `Result<T, E>` with `?` propagation, inline `catch`, and exhaustive `match`.
-- **Batteries-Included**: Built-in `std` (collections, I/O, path, URL, CLI, logging, math, datetime, TCP/UDP, TLS, HTTP/WebSockets, JSON, testing), package manager, formatter, doc generator, and LSP.
+- **Effortless C FFI**: Bind native C libraries directly with `extern fn`, portable `@link(...)`, and `Ptr`.
+- **All-in-One, AI-Friendly Toolchain**: Built-in `std`, package manager, formatter, LSP, test runner, and structured `--json` outputs (`pace check --json`, `pace doc --json`, `pace build --json`).
+
+> **Pre-Public Status (`v0.1.0`)**: Pace is in active pre-public development. `weak T?` cycle breaking, `Future` ARC hardening, compile-time `Sendable` actor isolation, and the cross-platform evented I/O reactor (`epoll`/`kqueue`/IOCP) are in progress ahead of the `v0.1.0` public launch gates (`ASan` + `LSan` + `UBSan` + `TSan`).
 
 ---
 
@@ -76,7 +79,6 @@ class User with Serializable {
         self.email = email
     }
 
-    @override
     fn toJson() -> string {
         let contact = self.email ?? "none"
         return "{\"name\":\"${self.name}\",\"email\":\"${contact}\"}"
