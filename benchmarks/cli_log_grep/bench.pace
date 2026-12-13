@@ -25,7 +25,11 @@ fn main() {
     var svcCounts: Map<string, int> = {}
     while pos < n {
         let nl = raw.indexOfFrom("\n", pos)
-        let lineEnd = if nl < 0 { n } else { nl }
+        let lineEnd = if nl < 0 {
+            n
+        } else {
+            nl
+        }
         let line = raw.sliceBytes(pos, lineEnd)
         pos = lineEnd + 1
         if !line.contains("LEVEL=ERROR") {

@@ -1441,7 +1441,7 @@ int pace_fiber_wait_io(intptr_t fd, int for_write, int64_t timeout_ms) {
     ensure_main_fiber();
 #endif
     if (current_fiber && platform_can_yield_current()) {
-#ifdef __linux__
+#if defined(__linux__) || defined(__APPLE__)
         pthread_once(&reactor_once, init_reactor);
 #endif
         IoWaitEntry entry;

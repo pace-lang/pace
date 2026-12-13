@@ -20,18 +20,16 @@ fn main() {
         ring.push("")
         r = r + 1
     }
-
     var ringIdx = 0
     var count = 0
     var hits = 0
     var misses = 0
     var checksum = 0
-
     var i = 0
     while i < ops {
-        var idx = (i * 2654435761) % 1024
+        var idx = i * 2654435761 % 1024
         if i % 3 == 0 {
-            idx = (i * 2654435761) % 4096
+            idx = i * 2654435761 % 4096
         }
         let k = "k_${idx}"
         let existing = map.get(k)
@@ -53,6 +51,5 @@ fn main() {
         }
         i = i + 1
     }
-
     println("hits=${hits} misses=${misses} checksum=${checksum}")
 }

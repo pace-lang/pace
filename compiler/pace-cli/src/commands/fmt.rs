@@ -14,7 +14,8 @@ fn format_single_file(
         match fs::read_to_string(path)
             .map_err(|e| format!("Failed to read {}: {}", path.display(), e))
             .and_then(|source| {
-                pace_driver::format_source(&source, path).map(|formatted| source != formatted)
+                pace_driver::format_source(&source, path)
+                    .map(|formatted| source.replace("\r\n", "\n") != formatted)
             }) {
             Err(e) => errors.push(format!("Error formatting {}: {}", path.display(), e)),
             Ok(changed) => {
