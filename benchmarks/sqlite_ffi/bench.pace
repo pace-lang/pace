@@ -13,7 +13,7 @@ extern fn sqlite3_bind_int64(stmt: Ptr, idx: int, value: int) -> int
 extern fn sqlite3_bind_text(stmt: Ptr, idx: int, value: string, nBytes: int, destructor: Ptr) -> int
 extern fn sqlite3_column_int64(stmt: Ptr, iCol: int) -> int
 
-fn main() {
+unsafe fn main() {
     let dbBox = calloc(1, 8)
     let rc = sqlite3_open(":memory:", dbBox)
     let db = dbBox.readPtr()
@@ -31,8 +31,9 @@ fn main() {
 
     var i = 0
     while i < 10000 {
+        let name = "item_${i}"
         let _ = sqlite3_bind_int64(stmt, 1, i)
-        let _ = sqlite3_bind_text(stmt, 2, "item_${i}", -1, Ptr.zero())
+        let _ = sqlite3_bind_text(stmt, 2, name, -1, Ptr.zero())
         let _ = sqlite3_bind_int64(stmt, 3, (i * 37) % 1000)
         let _ = sqlite3_step(stmt)
         let _ = sqlite3_reset(stmt)

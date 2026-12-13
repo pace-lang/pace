@@ -1,5 +1,6 @@
 {
   "name": "Maps (N=10K)",
+  "expected_output": "99990000",
   "targets": {
     "pace": {
       "build": "../../compiler/target/release/pace build bench.pace",

@@ -1,3 +1,5 @@
+use std::hint::black_box;
+
 struct Person {
     age: i64,
     weight: i64,
@@ -14,8 +16,9 @@ impl Person {
 
 fn main() {
     let mut sum: i64 = 0;
-    for i in 0..1000000 {
-        let p = Person::new(i, i + 1);
+    let n = black_box(1_000_000i64);
+    for i in 0..n {
+        let p = black_box(Person::new(i, i + 1));
         sum += p.get_value();
     }
     println!("{}", sum);

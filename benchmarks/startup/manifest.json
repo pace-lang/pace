@@ -18,8 +18,8 @@
       "run": "./build/bench_go"
     },
     "java": {
-      "build": "javac --release 27 Bench.java",
-      "run": "java Bench"
+      "build": "javac --release 27 -d build Bench.java",
+      "run": "java -cp build Bench"
     },
     "dart": {
       "build": "dart compile exe bench.dart -o build/bench_dart > /dev/null 2>&1",

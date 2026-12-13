@@ -13,5 +13,7 @@ pub fn main() !void {
     var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
     defer arena.deinit();
     const result = try concat_test(arena.allocator());
-    std.debug.print("{d}\n", .{result.len});
+    var buf: [64]u8 = undefined;
+    const s = try std.fmt.bufPrint(&buf, "{d}\n", .{result.len});
+    _ = try std.posix.write(std.posix.STDOUT_FILENO, s);
 }

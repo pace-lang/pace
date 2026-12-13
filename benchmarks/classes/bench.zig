@@ -10,12 +10,16 @@ const Person = struct {
 };
 
 pub fn main() !void {
-    const stdout = std.io.getStdOut().writer();
     var sum: i64 = 0;
     var i: i64 = 0;
-    while (i < 1000000) : (i += 1) {
-        const p = Person{ .age = i, .weight = i + 1 };
+    var n: i64 = 1000000;
+    std.mem.doNotOptimizeAway(&n);
+    while (i < n) : (i += 1) {
+        var p = Person{ .age = i, .weight = i + 1 };
+        std.mem.doNotOptimizeAway(&p);
         sum += p.getValue();
     }
-    try stdout.print("{d}\n", .{sum});
+    var buf: [64]u8 = undefined;
+    const s = try std.fmt.bufPrint(&buf, "{d}\n", .{sum});
+    _ = try std.posix.write(std.posix.STDOUT_FILENO, s);
 }

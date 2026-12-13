@@ -1,5 +1,6 @@
 {
   "name": "Fibonacci (N=35)",
+  "expected_output": "9227465",
   "targets": {
     "pace": {
       "build": "../../compiler/target/release/pace build bench.pace",

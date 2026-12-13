@@ -1,5 +1,6 @@
 {
   "name": "Classes (N=1M)",
+  "expected_output": "1000000000000",
   "targets": {
     "pace": {
       "build": "../../compiler/target/release/pace build bench.pace",
