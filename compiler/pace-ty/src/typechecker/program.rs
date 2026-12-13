@@ -1103,7 +1103,7 @@ impl TypeChecker {
             }
         }
 
-        let used_imports = self.used_import_spans.borrow();
+        let used_imports = self.used_import_spans.read().unwrap();
         let mut import_warnings = Vec::new();
         for (module_name, scope) in &self.module_scopes {
             if module_name == "std" || module_name.starts_with("std_") {

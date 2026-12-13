@@ -179,7 +179,7 @@ impl Backend {
 
         if let Some(ide) = self.analyze_for_ide(&uri, true).await {
             let mut hints = Vec::new();
-            for (span, hint_str) in ide.tc.inlay_hints {
+            for (span, hint_str) in &ide.tc.inlay_hints {
                 // Inlay hints apply to the current file
                 if span.file_id == ide.file_id {
                     let span_text = ide.source_map.get_source(span.file_id).unwrap_or_default();

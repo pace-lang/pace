@@ -50,9 +50,10 @@ impl TypeChecker {
         match &res {
             Ok(ty) => {
                 let span = expr.span();
-                let display = self.display_ty(ty);
-                self.hover_info
-                    .insert(span, format!("```pace\n{}\n```", display));
+                if !self.hover_info.contains_key(&span) {
+                    let display = self.display_ty(ty);
+                    self.hover_info.insert(span, display);
+                }
             }
             Err(msg) => {
                 if !self.reporter.has_errors() {
@@ -166,6 +167,8 @@ impl TypeChecker {
                     {
                         self.narrowed_ident_types.insert(*span, ty.clone());
                     }
+                    self.hover_info
+                        .insert(*span, format!("{}: {}", name, self.display_ty(&ty)));
                     Ok(ty)
                 } else if let Some(ty) = self.global_functions.get(&mangled_name).cloned() {
                     self.used_bindings_by_name.insert(name.to_string());
@@ -174,6 +177,8 @@ impl TypeChecker {
                     if let Some(def_span) = self.global_spans.get(&mangled_name) {
                         self.definition_info.insert(*span, *def_span);
                     }
+                    let sig = self.format_fn_signature(name, &mangled_name, &ty);
+                    self.hover_info.insert(*span, sig);
                     Ok(ty)
                 } else if let Some(ty) = self.global_vars.get(&mangled_name).cloned() {
                     self.used_bindings_by_name.insert(name.to_string());
@@ -183,6 +188,8 @@ impl TypeChecker {
                     if let Some(def_span) = self.global_spans.get(&mangled_name) {
                         self.definition_info.insert(*span, *def_span);
                     }
+                    self.hover_info
+                        .insert(*span, format!("{}: {}", name, self.display_ty(&ty)));
                     Ok(ty)
                 } else if let Some(&(hir_id, kind)) = self.named_types.get(&mangled_name) {
                     let ty = if kind == 0 {

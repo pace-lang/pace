@@ -5,6 +5,32 @@ use crate::diagnostics::offset_to_position;
 use crate::find_node;
 use crate::Backend;
 
+fn find_ident_or_decl_at_offset(
+    hir: &pace_hir::Program,
+    tc: &pace_ty::TypeChecker,
+    file_id: pace_span::FileId,
+    offset: usize,
+) -> Option<pace_hir::HirId> {
+    if let Some(id) = find_node::find_ident_at_offset(hir, file_id, offset) {
+        return Some(id);
+    }
+    let mut best_id = None;
+    let mut best_len = usize::MAX;
+    for (decl_id, _, span) in &tc.declared_bindings {
+        if span.file_id == file_id
+            && offset >= span.start as usize
+            && offset <= span.end as usize
+        {
+            let len = span.end.saturating_sub(span.start) as usize;
+            if len < best_len {
+                best_len = len;
+                best_id = Some(*decl_id);
+            }
+        }
+    }
+    best_id
+}
+
 impl Backend {
     pub(crate) async fn goto_definition_impl(
         &self,
@@ -38,7 +64,7 @@ impl Backend {
 
                     if target_span.is_none() {
                         // Fallback to older lookup methods if not found in definition_info
-                        if let Some(id) = find_node::find_ident_at_offset(hir, file_id, offset) {
+                        if let Some(id) = find_ident_or_decl_at_offset(hir, tc, file_id, offset) {
                             // 1. Check local bindings
                             for (decl_id, _, span) in &tc.declared_bindings {
                                 if *decl_id == id {
@@ -108,7 +134,7 @@ impl Backend {
             let hir = &ide.hir;
             let source_map = &ide.source_map;
             let file_id = ide.file_id;
-            if let Some(id) = find_node::find_ident_at_offset(hir, file_id, offset) {
+            if let Some(id) = find_ident_or_decl_at_offset(hir, tc, file_id, offset) {
                 let mut highlights = Vec::new();
 
                 if let Some((_, _, span)) =
@@ -160,7 +186,7 @@ impl Backend {
             let offset = find_node::position_to_offset(&ide.text, position);
             let tc = &ide.tc;
             let source_map = &ide.source_map;
-            if let Some(id) = find_node::find_ident_at_offset(&ide.hir, ide.file_id, offset) {
+            if let Some(id) = find_ident_or_decl_at_offset(&ide.hir, tc, ide.file_id, offset) {
                 let mut locations = Vec::new();
                 let mut seen = std::collections::HashSet::new();
 

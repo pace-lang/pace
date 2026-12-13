@@ -23,6 +23,7 @@ struct Backend {
     document_map: Arc<Mutex<HashMap<String, String>>>,
     diag_versions: Arc<Mutex<HashMap<String, u64>>>,
     last_good_text: Arc<Mutex<HashMap<String, String>>>,
+    ide_cache: Arc<Mutex<HashMap<String, (String, Arc<diagnostics::IdeAnalysis>)>>>,
 }
 
 #[tower_lsp::async_trait]
@@ -125,6 +126,7 @@ impl LanguageServer for Backend {
                 .lock()
                 .await
                 .insert(uri.clone(), text.clone());
+            self.ide_cache.lock().await.remove(&uri);
 
             let version = {
                 let mut versions = self.diag_versions.lock().await;
@@ -150,6 +152,7 @@ impl LanguageServer for Backend {
     async fn did_close(&self, params: DidCloseTextDocumentParams) {
         let uri = params.text_document.uri.to_string();
         self.document_map.lock().await.remove(&uri);
+        self.ide_cache.lock().await.remove(&uri);
     }
 
     async fn formatting(&self, params: DocumentFormattingParams) -> Result<Option<Vec<TextEdit>>> {
@@ -271,6 +274,7 @@ pub async fn start_server() {
         document_map: Arc::new(Mutex::new(HashMap::new())),
         diag_versions: Arc::new(Mutex::new(HashMap::new())),
         last_good_text: Arc::new(Mutex::new(HashMap::new())),
+        ide_cache: Arc::new(Mutex::new(HashMap::new())),
     });
 
     Server::new(stdin, stdout, socket).serve(service).await;
@@ -361,5 +365,167 @@ mod tests {
 
         let idx_offset = src.find("xs[idx]").unwrap() + 3;
         assert!(find_node::find_ident_at_offset(&hir, fid, idx_offset).is_some());
+    }
+
+    #[tokio::test]
+    async fn test_hover_and_goto_for_builtins_and_type_annotations() {
+        let dir = std::env::temp_dir().join("pace_lsp_hover_goto_test");
+        let _ = std::fs::create_dir_all(&dir);
+        let file_path = dir.join("main.pace");
+        let src = r#"class HttpRequest {
+    var path: string
+    fn init(path: string) {
+        self.path = path
+    }
+}
+
+class _WsRoute {
+    var pattern: string
+    var handler: (HttpRequest) -> Unit
+
+    fn init(pattern: string, handler: (HttpRequest) -> Unit) {
+        self.pattern = pattern
+        self.handler = handler
+    }
+}
+
+fn matchPath(pattern: string, path: string) -> List<string> {
+    let segs = pattern.split("/")
+    return segs
+}
+
+fn main() {
+    let r = matchPath("/a/b", "/a/b")
+    let _ = r.len
+}
+"#;
+        std::fs::write(&file_path, src).unwrap();
+        let uri = Url::from_file_path(&file_path).unwrap();
+
+        let (service, _socket) = LspService::new(|client| Backend {
+            client,
+            document_map: Arc::new(Mutex::new(HashMap::new())),
+            diag_versions: Arc::new(Mutex::new(HashMap::new())),
+            last_good_text: Arc::new(Mutex::new(HashMap::new())),
+            ide_cache: Arc::new(Mutex::new(HashMap::new())),
+        });
+        let backend = service.inner();
+        backend
+            .document_map
+            .lock()
+            .await
+            .insert(uri.to_string(), src.to_string());
+
+        // 1. Hover on `split` in `pattern.split("/")`: single fence, named param, doc comment
+        let split_pos = diagnostics::offset_to_position(src, src.find("split(\"/\")").unwrap() + 2);
+        let split_hover = backend
+            .hover(HoverParams {
+                text_document_position_params: TextDocumentPositionParams {
+                    text_document: TextDocumentIdentifier { uri: uri.clone() },
+                    position: split_pos,
+                },
+                work_done_progress_params: Default::default(),
+            })
+            .await
+            .unwrap()
+            .expect("expected hover for split");
+        if let HoverContents::Markup(m) = split_hover.contents {
+            assert_eq!(m.value.matches("```pace").count(), 1, "must not double-wrap fence: {}", m.value);
+            assert!(m.value.contains("fn string.split(separator: string) -> List<string>"), "got: {}", m.value);
+            assert!(m.value.contains("Splits the string"), "got: {}", m.value);
+        } else {
+            panic!("expected markdown hover");
+        }
+
+        // 2. Hover & Go to Definition on `HttpRequest` inside `var handler: (HttpRequest) -> Unit`
+        let handler_line_offset = src.find("var handler: (HttpRequest)").unwrap();
+        let http_req_pos = diagnostics::offset_to_position(src, handler_line_offset + "var handler: (".len() + 2);
+        let type_hover = backend
+            .hover(HoverParams {
+                text_document_position_params: TextDocumentPositionParams {
+                    text_document: TextDocumentIdentifier { uri: uri.clone() },
+                    position: http_req_pos,
+                },
+                work_done_progress_params: Default::default(),
+            })
+            .await
+            .unwrap()
+            .expect("expected hover for HttpRequest type annotation");
+        if let HoverContents::Markup(m) = type_hover.contents {
+            assert!(m.value.contains("class HttpRequest"), "got: {}", m.value);
+        } else {
+            panic!("expected markdown hover");
+        }
+
+        let goto_res = backend
+            .goto_definition(GotoDefinitionParams {
+                text_document_position_params: TextDocumentPositionParams {
+                    text_document: TextDocumentIdentifier { uri: uri.clone() },
+                    position: http_req_pos,
+                },
+                work_done_progress_params: Default::default(),
+                partial_result_params: Default::default(),
+            })
+            .await
+            .unwrap()
+            .expect("expected goto definition for HttpRequest");
+        if let GotoDefinitionResponse::Scalar(loc) = goto_res {
+            assert_eq!(loc.range.start.line, 0, "expected jump to class HttpRequest on line 0");
+        } else {
+            panic!("expected scalar location");
+        }
+
+        // 3. Hover on `pattern` field declaration and `var` keyword
+        let field_pos = diagnostics::offset_to_position(src, src.find("var pattern: string").unwrap() + 5);
+        let field_hover = backend
+            .hover(HoverParams {
+                text_document_position_params: TextDocumentPositionParams {
+                    text_document: TextDocumentIdentifier { uri: uri.clone() },
+                    position: field_pos,
+                },
+                work_done_progress_params: Default::default(),
+            })
+            .await
+            .unwrap()
+            .expect("expected hover for field declaration");
+        if let HoverContents::Markup(m) = field_hover.contents {
+            assert!(m.value.contains("(field) _WsRoute.pattern: string"), "got: {}", m.value);
+        }
+
+        let var_pos = diagnostics::offset_to_position(src, src.find("var pattern: string").unwrap() + 1);
+        let var_hover = backend
+            .hover(HoverParams {
+                text_document_position_params: TextDocumentPositionParams {
+                    text_document: TextDocumentIdentifier { uri: uri.clone() },
+                    position: var_pos,
+                },
+                work_done_progress_params: Default::default(),
+            })
+            .await
+            .unwrap()
+            .expect("expected hover for var keyword");
+        if let HoverContents::Markup(m) = var_hover.contents {
+            assert!(m.value.contains("var name: T = value"), "got: {}", m.value);
+        }
+
+        // 4. Signature help on `matchPath("/a/b", "/a/b")`
+        let sig_pos = diagnostics::offset_to_position(src, src.find("matchPath(\"/a/b\", \"/a/b\")").unwrap() + "matchPath(\"/a/b\", ".len());
+        let sig_help = backend
+            .signature_help(SignatureHelpParams {
+                text_document_position_params: TextDocumentPositionParams {
+                    text_document: TextDocumentIdentifier { uri: uri.clone() },
+                    position: sig_pos,
+                },
+                work_done_progress_params: Default::default(),
+                context: None,
+            })
+            .await
+            .unwrap()
+            .expect("expected signature help");
+        assert_eq!(sig_help.active_parameter, Some(1));
+        assert!(sig_help.signatures[0].label.contains("pattern: string"));
+        assert!(sig_help.signatures[0].label.contains("path: string"));
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

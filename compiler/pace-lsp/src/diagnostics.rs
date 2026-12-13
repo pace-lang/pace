@@ -19,6 +19,14 @@ pub(crate) struct IdeAnalysis {
     pub file_id: pace_span::FileId,
 }
 
+impl std::fmt::Debug for IdeAnalysis {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("IdeAnalysis")
+            .field("file_id", &self.file_id)
+            .finish_non_exhaustive()
+    }
+}
+
 pub(crate) fn uri_to_path(uri: &str) -> Option<std::path::PathBuf> {
     Url::parse(uri)
         .ok()
@@ -64,8 +72,14 @@ impl Backend {
         &self,
         uri: &str,
         require_no_diags: bool,
-    ) -> Option<IdeAnalysis> {
+    ) -> Option<std::sync::Arc<IdeAnalysis>> {
         let mut docs = self.document_map.lock().await.clone();
+        if let Some(current_text) = docs.get(uri)
+            && let Some((cached_text, cached_ide)) = self.ide_cache.lock().await.get(uri).cloned()
+            && &cached_text == current_text
+        {
+            return Some(cached_ide);
+        }
         let mut analysis = analyze_uri_context(&docs, uri);
         let has_errors = analysis.as_ref().is_none_or(|a| {
             a.diagnostics
@@ -108,13 +122,20 @@ impl Backend {
         hir.resolve_traits(&mut tc.reporter);
         let _ = tc.check_program(&hir);
 
-        Some(IdeAnalysis {
+        let ide = std::sync::Arc::new(IdeAnalysis {
             hir,
             tc,
             source_map: analysis.source_map,
-            text: analysis.text,
+            text: analysis.text.clone(),
             file_id,
-        })
+        });
+        if !has_errors {
+            self.ide_cache
+                .lock()
+                .await
+                .insert(uri.to_string(), (analysis.text, std::sync::Arc::clone(&ide)));
+        }
+        Some(ide)
     }
 }
 

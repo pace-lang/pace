@@ -86,6 +86,27 @@ impl TypeChecker {
         member: &pace_span::Symbol,
         span: pace_span::Span,
     ) -> Result<Ty, String> {
+        let recv_display = self.display_ty(&obj_ty);
+        let res = self.check_member_on_ty_inner(obj_ty, member, span);
+        if let Ok(ref ty) = res {
+            let hover = if let Some(method_name) = self.resolved_member_methods.get(&span).cloned() {
+                self.format_fn_signature(&format!("{}.{}", recv_display, member), &method_name, ty)
+            } else if matches!(ty, Ty::Function(_, _) | Ty::Closure(_, _)) {
+                self.format_fn_signature(&format!("{}.{}", recv_display, member), "", ty)
+            } else {
+                format!("(field) {}.{}: {}", recv_display, member, self.display_ty(ty))
+            };
+            self.hover_info.insert(span, hover);
+        }
+        res
+    }
+
+    fn check_member_on_ty_inner(
+        &mut self,
+        obj_ty: Ty,
+        member: &pace_span::Symbol,
+        span: pace_span::Span,
+    ) -> Result<Ty, String> {
         match obj_ty {
             Ty::Struct(hir_id) => {
                 let mut struct_name = "";

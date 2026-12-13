@@ -541,22 +541,69 @@ impl TypeChecker {
                     return Ok(param_ty);
                 }
                 match id.name.as_str() {
-                    "Int" | "int" => Ok(Ty::Int),
-                    "Float" | "float" => Ok(Ty::Float),
-                    "String" | "string" => Ok(Ty::String),
-                "StringBuilder" => Ok(Ty::StringBuilder),
-                "Bytes" => Ok(Ty::Bytes),
-                "CStr" => Ok(Ty::CStr),
-                "uint8" | "u8" => Ok(Ty::UInt8),
-                    "Ptr" => Ok(Ty::Ptr(Box::new(Ty::Void))),
-                    "Any" => Ok(Ty::Any),
-                    "Bool" | "bool" => Ok(Ty::Bool),
-                    "Unit" | "Void" | "void" => Ok(Ty::Void),
-                    "Never" => Ok(Ty::Never),
+                    "Int" | "int" => {
+                        self.hover_info.insert(id.span, "int".to_string());
+                        Ok(Ty::Int)
+                    }
+                    "Float" | "float" => {
+                        self.hover_info.insert(id.span, "float".to_string());
+                        Ok(Ty::Float)
+                    }
+                    "String" | "string" => {
+                        self.hover_info.insert(id.span, "string".to_string());
+                        Ok(Ty::String)
+                    }
+                    "StringBuilder" => {
+                        self.hover_info.insert(id.span, "StringBuilder".to_string());
+                        Ok(Ty::StringBuilder)
+                    }
+                    "Bytes" => {
+                        self.hover_info.insert(id.span, "Bytes".to_string());
+                        Ok(Ty::Bytes)
+                    }
+                    "CStr" => {
+                        self.hover_info.insert(id.span, "CStr".to_string());
+                        Ok(Ty::CStr)
+                    }
+                    "uint8" | "u8" => {
+                        self.hover_info.insert(id.span, "uint8".to_string());
+                        Ok(Ty::UInt8)
+                    }
+                    "Ptr" => {
+                        self.hover_info.insert(id.span, "Ptr<void>".to_string());
+                        Ok(Ty::Ptr(Box::new(Ty::Void)))
+                    }
+                    "Any" => {
+                        self.hover_info.insert(id.span, "Any".to_string());
+                        Ok(Ty::Any)
+                    }
+                    "Bool" | "bool" => {
+                        self.hover_info.insert(id.span, "bool".to_string());
+                        Ok(Ty::Bool)
+                    }
+                    "Unit" | "Void" | "void" => {
+                        self.hover_info.insert(id.span, "Unit".to_string());
+                        Ok(Ty::Void)
+                    }
+                    "Never" => {
+                        self.hover_info.insert(id.span, "Never".to_string());
+                        Ok(Ty::Never)
+                    }
                     other => {
                         let mangled_name = self.resolve_named_mangled(other)?;
 
                         if let Some(&(hir_id, kind)) = self.named_types.get(&mangled_name) {
+                            if let Some(&def_span) = self.global_spans.get(&mangled_name) {
+                                self.definition_info.insert(id.span, def_span);
+                            }
+                            let kind_kw = match kind {
+                                0 => "struct",
+                                1 => "class",
+                                3 => "actor",
+                                _ => "enum",
+                            };
+                            self.hover_info
+                                .insert(id.span, format!("{} {}", kind_kw, other));
                             if kind == 1 {
                                 return Ok(Ty::Class(hir_id));
                             } else if kind == 0 {
@@ -570,14 +617,22 @@ impl TypeChecker {
                         if let Some((generic_params, target_ty, def_mod)) =
                             self.type_aliases.get(&mangled_name).cloned()
                         {
-                            return self.expand_type_alias(
+                            if let Some(&def_span) = self.global_spans.get(&mangled_name) {
+                                self.definition_info.insert(id.span, def_span);
+                            }
+                            let expanded = self.expand_type_alias(
                                 other,
                                 &mangled_name,
                                 generic_params.as_deref(),
                                 &target_ty,
                                 &def_mod,
                                 &[],
+                            )?;
+                            self.hover_info.insert(
+                                id.span,
+                                format!("type {} = {}", other, self.display_ty(&expanded)),
                             );
+                            return Ok(expanded);
                         }
                         // Check if it's a generic template being used without arguments
                         if self.generic_templates.contains_key(&mangled_name) {
@@ -632,24 +687,34 @@ impl TypeChecker {
                         return Ok(Ty::Ptr(Box::new(inner)));
                     }
                     let mangled_name = self.resolve_named_mangled(id.name.as_str())?;
+                    if let Some(&def_span) = self.global_spans.get(&mangled_name) {
+                        self.definition_info.insert(id.span, def_span);
+                    }
                     if let Some((generic_params, target_ty, def_mod)) =
                         self.type_aliases.get(&mangled_name).cloned()
                     {
-                        return self.expand_type_alias(
+                        let expanded = self.expand_type_alias(
                             id.name.as_str(),
                             &mangled_name,
                             generic_params.as_deref(),
                             &target_ty,
                             &def_mod,
                             args,
+                        )?;
+                        self.hover_info.insert(
+                            id.span,
+                            format!("type {} = {}", id.name, self.display_ty(&expanded)),
                         );
+                        return Ok(expanded);
                     }
                     let gname = if self.generic_templates.contains_key(&mangled_name) {
                         mangled_name
                     } else {
                         id.name.to_string()
                     };
-                    self.instantiate_generic(&gname, args)
+                    let inst = self.instantiate_generic(&gname, args)?;
+                    self.hover_info.insert(id.span, self.display_ty(&inst));
+                    Ok(inst)
                 } else {
                     Err("Complex generic base types not supported".to_string())
                 }

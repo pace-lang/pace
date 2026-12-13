@@ -103,7 +103,7 @@ pub struct TypeChecker {
     pub declared_bindings: Vec<(HirId, String, pace_span::Span)>,
     pub used_bindings: std::collections::HashSet<HirId>,
     pub used_bindings_by_name: std::collections::HashSet<String>,
-    pub used_import_spans: std::cell::RefCell<HashSet<(String, pace_span::Span)>>,
+    pub used_import_spans: std::sync::RwLock<HashSet<(String, pace_span::Span)>>,
     pub exported_bindings: std::collections::HashSet<HirId>,
     pub initialized_bindings: std::collections::HashSet<HirId>,
     pub narrowed_ident_spans: std::collections::HashSet<pace_span::Span>,
@@ -181,7 +181,7 @@ impl TypeChecker {
             declared_bindings: Vec::new(),
             used_bindings: std::collections::HashSet::new(),
             used_bindings_by_name: std::collections::HashSet::new(),
-            used_import_spans: std::cell::RefCell::new(HashSet::new()),
+            used_import_spans: std::sync::RwLock::new(HashSet::new()),
             exported_bindings: std::collections::HashSet::new(),
             initialized_bindings: std::collections::HashSet::new(),
             narrowed_ident_spans: std::collections::HashSet::new(),
@@ -224,9 +224,10 @@ impl TypeChecker {
         if let Some(scope) = self.module_scopes.get(module_name)
             && let Some(spans) = scope.symbol_import_spans.get(symbol)
         {
-            let mut used = self.used_import_spans.borrow_mut();
-            for sp in spans {
-                used.insert((module_name.to_string(), *sp));
+            if let Ok(mut used) = self.used_import_spans.write() {
+                for sp in spans {
+                    used.insert((module_name.to_string(), *sp));
+                }
             }
         }
     }
@@ -235,9 +236,9 @@ impl TypeChecker {
         if let Some(scope) = self.module_scopes.get(module_name)
             && let Some(sp) = scope.alias_spans.get(alias)
         {
-            self.used_import_spans
-                .borrow_mut()
-                .insert((module_name.to_string(), *sp));
+            if let Ok(mut used) = self.used_import_spans.write() {
+                used.insert((module_name.to_string(), *sp));
+            }
         }
     }
 
@@ -356,6 +357,30 @@ impl TypeChecker {
             }
         }
         best.map(|(s, _)| s.to_string())
+    }
+
+    pub fn format_fn_signature(&self, name: &str, mangled_key: &str, ty: &Ty) -> String {
+        match ty {
+            Ty::Function(params, ret) | Ty::Closure(params, ret) => {
+                let param_names = self.fn_param_names.get(mangled_key);
+                let mut parts = Vec::with_capacity(params.len());
+                for (i, pty) in params.iter().enumerate() {
+                    let ty_str = self.display_ty(pty);
+                    if let Some(pname) = param_names.and_then(|ns| ns.get(i)) {
+                        parts.push(format!("{}: {}", pname, ty_str));
+                    } else {
+                        parts.push(ty_str);
+                    }
+                }
+                format!(
+                    "fn {}({}) -> {}",
+                    name,
+                    parts.join(", "),
+                    self.display_ty(ret)
+                )
+            }
+            _ => format!("{}: {}", name, self.display_ty(ty)),
+        }
     }
 }
 
