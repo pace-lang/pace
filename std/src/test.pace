@@ -15,12 +15,25 @@ fn recordPaceTestFailure(message: string) -> Unit {
     pace_eprintln(message)
 }
 
+var __paceTestFilterLoaded: bool = false
+var __paceTestFilterHasValue: bool = false
+var __paceTestFilterValue: string = ""
+
 fn _paceTestNameFilter() -> string? {
+    if __paceTestFilterLoaded {
+        if __paceTestFilterHasValue {
+            return __paceTestFilterValue
+        }
+        return null
+    }
+    __paceTestFilterLoaded = true
     let args = pace_process_args()
     var i = 0
     while i + 1 < args.len {
         if args[i] == "--pace-test-name" {
-            return args[i + 1]
+            __paceTestFilterHasValue = true
+            __paceTestFilterValue = args[i + 1]
+            return __paceTestFilterValue
         }
         i = i + 1
     }
@@ -274,7 +287,7 @@ fn assertContains(haystack: string, needle: string, message: string = "") -> Uni
 fn assertApproxEq(actual: float, expected: float, tolerance: float, message: string = "") -> Unit {
     pace_test_mark_used()
     let diff = pace_math_abs(actual - expected)
-    if diff > tolerance {
+    if !(diff <= tolerance) {
         let s = _msgSuffix(message)
         recordPaceTestFailure("      Expected: ${expected} (±${tolerance}), Actual: ${actual}${s}")
     }

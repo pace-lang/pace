@@ -167,6 +167,8 @@ class _JsonParser {
                                                         } else {
                                                             return error("Unpaired high surrogate in \\uXXXX escape")
                                                         }
+                                                    } else if u1 >= 56320 && u1 <= 57343 {
+                                                        return error("Unpaired low surrogate in \\uXXXX escape")
                                                     } else {
                                                         _appendUtf8Codepoint(sb, u1)
                                                     }

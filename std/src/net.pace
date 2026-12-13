@@ -38,7 +38,11 @@ class TcpStream {
         var offset = 0
         let total = data.byteLen
         while offset < total {
-            let chunk = data.slice(offset, total)
+            let chunk = if offset == 0 {
+                data
+            } else {
+                data.sliceBytes(offset, total)
+            }
             let sent = pace_net_send(self.fd, chunk)?
             if sent <= 0 {
                 return error("Socket closed while sending")
@@ -101,6 +105,9 @@ class TcpStream {
             "write" => 1
             "both" => 2
             _ => -1
+        }
+        if code < 0 {
+            return error("Invalid shutdown mode '${mode}'; expected 'read', 'write', or 'both'")
         }
         return pace_net_tcp_shutdown(self.fd, code)
     }
@@ -211,8 +218,11 @@ class UdpSocket {
             return error("UdpSocket is closed")
         }
         let parts = pace_net_udp_recv_from(self.fd, maxBytes, timeoutMs)?
+        if parts.len < 3 {
+            return error("Malformed UDP packet metadata")
+        }
         let port = parts[2].toInt() catch _ {
-            0
+            return error("Invalid UDP source port: '${parts[2]}'")
         }
         return ok(UdpPacket(parts[0], parts[1], port))
     }

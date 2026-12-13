@@ -1,3 +1,5 @@
+import _internal as _internal
+
 trait JsonSerializable {
 
     fn toJson() -> Any {
@@ -470,11 +472,7 @@ fn fromAny(val: Any) -> JsonValue {
 }
 
 fn appendHexByte(sb: StringBuilder, b: int) -> Unit {
-    let hex = "0123456789abcdef"
-    let hi = b >> 4 & 15
-    let lo = b & 15
-    sb.append(hex.slice(hi, hi + 1))
-    sb.append(hex.slice(lo, lo + 1))
+    _internal.appendHexLower(sb, b)
 }
 
 fn appendJsonString(sb: StringBuilder, s: string) -> Unit {

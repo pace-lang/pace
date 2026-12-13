@@ -24,7 +24,23 @@ class TlsStream {
     }
 
     fn sendAll(data: string) -> Result<Unit, string> {
-        let _ = self.send(data)?
+        if self.closed {
+            return error("TlsStream is closed")
+        }
+        var offset = 0
+        let total = data.byteLen
+        while offset < total {
+            let chunk = if offset == 0 {
+                data
+            } else {
+                data.sliceBytes(offset, total)
+            }
+            let sent = pace_tls_send(self.handle, chunk)?
+            if sent <= 0 {
+                return error("TlsStream closed while sending")
+            }
+            offset = offset + sent
+        }
         return ok()
     }
 

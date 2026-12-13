@@ -25,6 +25,18 @@ class ParsedArgs {
     }
 }
 
+fn _isNegativeNumber(s: string) -> bool {
+    if s.byteLen < 2 || s.byteAt(0) != 45 {
+        return false
+    }
+    let d = s.byteAt(1)
+    return d >= 48 && d <= 57
+}
+
+fn _isOptionValue(s: string) -> bool {
+    return !s.startsWith("-") || _isNegativeNumber(s)
+}
+
 fn parseArgs(argv: List<string>) -> ParsedArgs {
     var positionals: List<string> = []
     var flags: Map<string, bool> = {}
@@ -52,7 +64,7 @@ fn parseArgs(argv: List<string>) -> ParsedArgs {
                 options[k] = v
                 flags[k] = true
             } else {
-                if i + 1 < argv.len && !argv[i + 1].startsWith("-") {
+                if i + 1 < argv.len && _isOptionValue(argv[i + 1]) {
                     options[body] = argv[i + 1]
                     flags[body] = true
                     i = i + 1
@@ -61,7 +73,7 @@ fn parseArgs(argv: List<string>) -> ParsedArgs {
                 }
             }
         } else {
-            if arg.startsWith("-") && arg.len > 1 {
+            if arg.startsWith("-") && arg.len > 1 && !_isNegativeNumber(arg) {
                 let shortBody = arg.slice(1, arg.len)
                 let eq = shortBody.indexOf("=")
                 if eq >= 0 {
@@ -70,7 +82,7 @@ fn parseArgs(argv: List<string>) -> ParsedArgs {
                     options[k] = v
                     flags[k] = true
                 } else {
-                    if shortBody.len == 1 && i + 1 < argv.len && !argv[i + 1].startsWith("-") {
+                    if shortBody.len == 1 && i + 1 < argv.len && _isOptionValue(argv[i + 1]) {
                         options[shortBody] = argv[i + 1]
                         flags[shortBody] = true
                         i = i + 1

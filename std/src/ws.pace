@@ -1,3 +1,4 @@
+import _internal as _internal
 import std.net
 import std.tls
 
@@ -146,30 +147,21 @@ class WebSocket {
         if n <= 0 {
             return ok("")
         }
-        while self.readBuf.byteLen < n {
-            let chunk = self._recvRaw(4096, timeoutMs)?
-            if chunk.byteLen == 0 {
-                return error("WebSocket connection closed unexpectedly")
-            }
+        if self.readBuf.byteLen < n {
             var sb = StringBuilder()
             sb.append(self.readBuf)
-            sb.append(chunk)
+            while sb.len < n {
+                let chunk = self._recvRaw(4096, timeoutMs)?
+                if chunk.byteLen == 0 {
+                    return error("WebSocket connection closed unexpectedly")
+                }
+                sb.append(chunk)
+            }
             self.readBuf = sb.toString()
         }
-        var outSb = StringBuilder()
-        var i = 0
-        while i < n {
-            outSb.appendByte(self.readBuf.byteAt(i))
-            i = i + 1
-        }
-        var remSb = StringBuilder()
-        let total = self.readBuf.byteLen
-        while i < total {
-            remSb.appendByte(self.readBuf.byteAt(i))
-            i = i + 1
-        }
-        self.readBuf = remSb.toString()
-        return ok(outSb.toString())
+        let out = self.readBuf.sliceBytes(0, n)
+        self.readBuf = self.readBuf.sliceBytes(n, self.readBuf.byteLen)
+        return ok(out)
     }
 
     static fn connect(url: string, headers: Map<string, string> = {}, timeoutMs: int = 10000) -> Result<WebSocket, string> {
@@ -211,13 +203,10 @@ class WebSocket {
                 tail
             }
         }
-        var host = authority
-        var port = defaultPort
-        let colonIdx = authority.lastIndexOf(":")
-        if colonIdx >= 0 {
-            host = authority.slice(0, colonIdx)
-            port = authority.slice(colonIdx + 1, authority.byteLen).toInt()?
-        }
+        let hp = _internal.splitAuthorityHostPort(authority)?
+        let host = hp.host
+        let port = hp.port ?? defaultPort
+        _internal.validateHeaderPart("WebSocket path", path)?
         var tcp: TcpStream? = null
         var tls: TlsStream? = null
         if useTls {
@@ -240,7 +229,9 @@ class WebSocket {
         reqSb.append("Sec-WebSocket-Key: ${key}\r\n")
         reqSb.append("Sec-WebSocket-Version: 13\r\n")
         for k in headers.keys() {
+            _internal.validateHeaderPart("WebSocket header name", k)?
             let v = headers.get(k) ?? ""
+            _internal.validateHeaderPart("WebSocket header value", v)?
             reqSb.append("${k}: ${v}\r\n")
         }
         reqSb.append("\r\n")
@@ -249,9 +240,11 @@ class WebSocket {
             ws.close()
             let _ = sendRes?
         }
+        let maxHeaderBytes = 65536
         var hdrBuf = StringBuilder()
         var hdrEnd = -1
         while hdrEnd < 0 {
+            let prevLen = hdrBuf.len
             let chunk = ws._recvRaw(4096, timeoutMs) catch err {
                 ws.close()
                 return error(err)
@@ -261,16 +254,27 @@ class WebSocket {
                 return error("WebSocket handshake closed before response")
             }
             hdrBuf.append(chunk)
-            let cur = hdrBuf.toString()
-            let idx = cur.indexOf("\r\n\r\n")
-            if idx >= 0 {
-                hdrEnd = idx
-                ws.readBuf = cur.slice(idx + 4, cur.byteLen)
+            if hdrBuf.len > maxHeaderBytes {
+                ws.close()
+                return error("WebSocket handshake headers exceed maximum size")
+            }
+            if chunk.contains("\n") || prevLen > 0 {
+                let cur = hdrBuf.toString()
+                let searchFrom = if prevLen >= 3 {
+                    prevLen - 3
+                } else {
+                    0
+                }
+                let idx = cur.indexOfFrom("\r\n\r\n", searchFrom)
+                if idx >= 0 {
+                    hdrEnd = idx
+                    ws.readBuf = cur.sliceBytes(idx + 4, cur.byteLen)
+                }
             }
         }
-        let headStr = hdrBuf.toString().slice(0, hdrEnd)
+        let headStr = hdrBuf.toString().sliceBytes(0, hdrEnd)
         let lines = headStr.split("\r\n")
-        if lines.len == 0 || !lines[0].contains("101") {
+        if lines.len == 0 || !lines[0].contains(" 101 ") && !lines[0].endsWith(" 101") {
             ws.close()
             return error("WebSocket upgrade failed: ${headStr}")
         }
@@ -333,6 +337,10 @@ class WebSocket {
                     idx = idx + 1
                 }
             }
+        }
+        let maxFrameBytes = 16777216
+        if payloadLen > maxFrameBytes {
+            return error("WebSocket frame payload exceeds maximum size (${maxFrameBytes} bytes)")
         }
         var maskKey = ""
         if masked {

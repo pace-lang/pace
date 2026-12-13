@@ -1,3 +1,4 @@
+import _internal as _internal
 import std.http.types
 import std.json as json
 import std.net
@@ -18,24 +19,27 @@ class _ParsedUrl {
 }
 
 fn _parseHttpUrl(url: string) -> Result<_ParsedUrl, string> {
+    var cleanUrl = url
+    let hashIdx = cleanUrl.indexOf("#")
+    if hashIdx >= 0 {
+        cleanUrl = cleanUrl.sliceBytes(0, hashIdx)
+    }
     var scheme = ""
     var defaultPort = 80
     var rest = ""
-    if url.startsWith("https://") {
+    if cleanUrl.startsWith("https://") {
         scheme = "https"
         defaultPort = 443
-        rest = url.slice(8, url.byteLen)
+        rest = cleanUrl.sliceBytes(8, cleanUrl.byteLen)
+    } else if cleanUrl.startsWith("http://") {
+        scheme = "http"
+        defaultPort = 80
+        rest = cleanUrl.sliceBytes(7, cleanUrl.byteLen)
     } else {
-        if url.startsWith("http://") {
-            scheme = "http"
-            defaultPort = 80
-            rest = url.slice(7, url.byteLen)
-        } else {
-            return error("URL must start with http:// or https://")
-        }
+        return error("URL must start with http:// or https://")
     }
-    var slashIdx = rest.indexOf("/")
-    var queryIdx = rest.indexOf("?")
+    let slashIdx = rest.indexOf("/")
+    let queryIdx = rest.indexOf("?")
     var authEnd = rest.byteLen
     if slashIdx >= 0 && slashIdx < authEnd {
         authEnd = slashIdx
@@ -43,35 +47,35 @@ fn _parseHttpUrl(url: string) -> Result<_ParsedUrl, string> {
     if queryIdx >= 0 && queryIdx < authEnd {
         authEnd = queryIdx
     }
-    let authority = rest.slice(0, authEnd)
+    let authority = rest.sliceBytes(0, authEnd)
     if authority.isEmpty {
         return error("Missing host in URL: '${url}'")
     }
     var path = "/"
     if authEnd < rest.byteLen {
-        let tail = rest.slice(authEnd, rest.byteLen)
+        let tail = rest.sliceBytes(authEnd, rest.byteLen)
         if tail.startsWith("?") {
             path = "/${tail}"
         } else {
             path = tail
         }
     }
-    let colonIdx = authority.lastIndexOf(":")
-    if colonIdx >= 0 {
-        let host = authority.slice(0, colonIdx)
-        let portStr = authority.slice(colonIdx + 1, authority.byteLen)
-        let port = portStr.toInt()?
-        if host.isEmpty || port <= 0 || port > 65535 {
-            return error("Invalid host or port in URL: '${url}'")
-        }
-        return ok(_ParsedUrl(scheme, host, port, path))
-    }
-    return ok(_ParsedUrl(scheme, authority, defaultPort, path))
+    let hp = _internal.splitAuthorityHostPort(authority)?
+    let port = hp.port ?? defaultPort
+    return ok(_ParsedUrl(scheme, hp.host, port, path))
 }
 
 fn _resolveRedirectUrl(_baseUrl: string, parsed: _ParsedUrl, location: string) -> string {
-    if location.startsWith("http://") || location.startsWith("https://") {
-        return location
+    var cleanLoc = location
+    let hashIdx = cleanLoc.indexOf("#")
+    if hashIdx >= 0 {
+        cleanLoc = cleanLoc.sliceBytes(0, hashIdx)
+    }
+    if cleanLoc.startsWith("http://") || cleanLoc.startsWith("https://") {
+        return cleanLoc
+    }
+    if cleanLoc.startsWith("//") {
+        return "${parsed.scheme}:${cleanLoc}"
     }
     let isDefaultPort = parsed.scheme == "http" && parsed.port == 80 || parsed.scheme == "https" && parsed.port == 443
     let origin = if isDefaultPort {
@@ -79,17 +83,26 @@ fn _resolveRedirectUrl(_baseUrl: string, parsed: _ParsedUrl, location: string) -
     } else {
         "${parsed.scheme}://${parsed.host}:${parsed.port}"
     }
-    if location.startsWith("/") {
-        return "${origin}${location}"
+    if cleanLoc.startsWith("/") {
+        return "${origin}${cleanLoc}"
+    }
+    if cleanLoc.startsWith("?") {
+        let qIdx = parsed.path.indexOf("?")
+        let baseNoQuery = if qIdx >= 0 {
+            parsed.path.sliceBytes(0, qIdx)
+        } else {
+            parsed.path
+        }
+        return "${origin}${baseNoQuery}${cleanLoc}"
     }
     let basePath = parsed.path
     let lastSlash = basePath.lastIndexOf("/")
     let dir = if lastSlash >= 0 {
-        basePath.slice(0, lastSlash + 1)
+        basePath.sliceBytes(0, lastSlash + 1)
     } else {
         "/"
     }
-    return "${origin}${dir}${location}"
+    return "${origin}${dir}${cleanLoc}"
 }
 
 class HttpClientBuilder {
@@ -218,6 +231,8 @@ class Http {
         defer {
             stream.close()
         }
+        _internal.validateHeaderPart("HTTP method", method)?
+        _internal.validateHeaderPart("HTTP request path", parsed.path)?
         var reqSb = StringBuilder()
         reqSb.append("${method} ${parsed.path} HTTP/1.1\r\n")
         var hasHost = false
@@ -225,6 +240,9 @@ class Http {
         var hasLen = false
         let keys = headers.keys()
         for k in keys {
+            _internal.validateHeaderPart("HTTP header name", k)?
+            let v = headers.get(k) ?? ""
+            _internal.validateHeaderPart("HTTP header value", v)?
             let lk = k.toLower()
             if lk == "host" {
                 hasHost = true
@@ -235,7 +253,6 @@ class Http {
             if lk == "content-length" {
                 hasLen = true
             }
-            let v = headers.get(k) ?? ""
             reqSb.append("${k}: ${v}\r\n")
         }
         if !hasHost {
@@ -284,10 +301,14 @@ class Http {
         var curMethod = method
         var curUrl = url
         var curBody = body
+        var curHeaders: Map<string, string> = {}
+        for k in headers.keys() {
+            curHeaders[k] = headers.get(k) ?? ""
+        }
         var hops = 0
         while true {
             let parsed = _parseHttpUrl(curUrl)?
-            let resp = Http._sendOnce(curMethod, parsed, curBody, headers, timeoutMs)?
+            let resp = Http._sendOnce(curMethod, parsed, curBody, curHeaders, timeoutMs)?
             if !followRedirects {
                 return ok(resp)
             }
@@ -307,10 +328,31 @@ class Http {
             if hops > maxRedirects {
                 return error("Too many HTTP redirects (max ${maxRedirects})")
             }
-            curUrl = _resolveRedirectUrl(curUrl, parsed, loc)
+            let nextUrl = _resolveRedirectUrl(curUrl, parsed, loc)
+            let nextParsed = _parseHttpUrl(nextUrl)?
+            let sameOrigin = nextParsed.scheme == parsed.scheme && nextParsed.host == parsed.host && nextParsed.port == parsed.port
+            if !sameOrigin {
+                var filtered: Map<string, string> = {}
+                for k in curHeaders.keys() {
+                    let lk = k.toLower()
+                    if lk != "authorization" && lk != "cookie" && lk != "proxy-authorization" {
+                        filtered[k] = curHeaders.get(k) ?? ""
+                    }
+                }
+                curHeaders = filtered
+            }
+            curUrl = nextUrl
             if s == 303 || (s == 301 || s == 302) && curMethod.toUpper() == "POST" {
                 curMethod = "GET"
                 curBody = ""
+                var cleaned: Map<string, string> = {}
+                for k in curHeaders.keys() {
+                    let lk = k.toLower()
+                    if lk != "content-length" && lk != "content-type" {
+                        cleaned[k] = curHeaders.get(k) ?? ""
+                    }
+                }
+                curHeaders = cleaned
             }
         }
         return error("Unreachable redirect loop")
