@@ -182,11 +182,7 @@ fn main() {
             assertTrue(dirRead.isError())
         })
         test("File append/copy/move/size/remove, Directory list/remove, and Path", () => {
-            let expectedJoined = if os.isWindows() {
-                "/tmp/a\\b.txt"
-            } else {
-                "/tmp/a/b.txt"
-            }
+            let expectedJoined = "/tmp/a/b.txt"
             assertEq<string>(path.join(["/tmp/a", "b.txt"]), expectedJoined)
             assertEq<string>(path.join(["/tmp/a/", "b.txt"]), expectedJoined)
             assertEq<string>(path.dirname("/tmp/a/b.txt"), "/tmp/a")
