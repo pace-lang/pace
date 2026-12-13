@@ -608,6 +608,24 @@ impl Decl {
     pub fn get_annotation(&self, name: &str) -> Option<&HirAnnotation> {
         self.annotations().iter().find(|a| a.name.as_str() == name)
     }
+
+    pub fn span(&self) -> Span {
+        match self {
+            Decl::Import { span, .. }
+            | Decl::Let { span, .. }
+            | Decl::Var { span, .. }
+            | Decl::Const { span, .. }
+            | Decl::Struct { span, .. }
+            | Decl::Class { span, .. }
+            | Decl::Actor { span, .. }
+            | Decl::Trait { span, .. }
+            | Decl::Enum { span, .. }
+            | Decl::TypeAlias { span, .. }
+            | Decl::Function { span, .. }
+            | Decl::ExternConst { span, .. }
+            | Decl::Expr(_, span) => *span,
+        }
+    }
 }
 
 pub type GenericParams = Vec<(Symbol, Vec<Type>, Option<Type>)>;

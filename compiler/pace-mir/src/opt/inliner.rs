@@ -226,6 +226,7 @@ impl MirInliner {
                     shift_l(c);
                     shift_l(v);
                 }
+                Statement::Line(_) => {}
             }
         }
         if let Some(term) = &mut block.terminator {
@@ -381,6 +382,8 @@ mod tests {
             trait_impls: Vec::new(),
             enum_defs: HashMap::new(),
             global_vars: vec![],
+            function_modules: std::collections::HashMap::new(),
+            function_spans: std::collections::HashMap::new(),
         };
 
         MirInliner::new().optimize_program(&mut prog);
@@ -476,6 +479,8 @@ mod tests {
             trait_impls: Vec::new(),
             enum_defs: HashMap::new(),
             global_vars: vec![],
+            function_modules: std::collections::HashMap::new(),
+            function_spans: std::collections::HashMap::new(),
         };
 
         assert!(MirInliner::new().optimize_program(&mut prog));
@@ -568,6 +573,8 @@ mod tests {
             trait_impls: Vec::new(),
             enum_defs: HashMap::new(),
             global_vars: vec![],
+            function_modules: std::collections::HashMap::new(),
+            function_spans: std::collections::HashMap::new(),
         };
 
         assert!(MirInliner::new().optimize_program(&mut prog));
@@ -645,6 +652,8 @@ mod tests {
             trait_impls: Vec::new(),
             enum_defs: HashMap::new(),
             global_vars: vec![],
+            function_modules: std::collections::HashMap::new(),
+            function_spans: std::collections::HashMap::new(),
         };
 
         assert!(MirInliner::new().optimize_program(&mut prog));

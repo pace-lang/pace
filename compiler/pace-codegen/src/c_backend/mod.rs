@@ -3,6 +3,21 @@ mod types;
 
 use pace_mir::MirProgram;
 use pace_ty::Ty;
+use std::collections::BTreeMap;
+use std::fmt::Write as _;
+
+#[derive(Debug, Clone)]
+pub struct GeneratedUnit {
+    pub name: String,
+    pub c_source: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct GeneratedProgram {
+    pub header: String,
+    pub units: Vec<GeneratedUnit>,
+    pub uses_tls: bool,
+}
 
 pub struct CGenerator {
     output: String,
@@ -18,8 +33,10 @@ pub struct CGenerator {
     extern_fns: std::collections::HashMap<String, pace_mir::MirExternFunction>,
     extern_consts: std::collections::HashMap<String, pace_mir::MirExternConst>,
     ffi_callback_trampolines: std::collections::HashMap<(String, String), String>,
+    ffi_callback_protos: Vec<String>,
     ffi_callback_defs: Vec<String>,
     current_fn_global_reads: std::collections::HashMap<pace_mir::Local, String>,
+    last_emitted_line: Option<(String, usize)>,
 }
 
 impl Default for CGenerator {
@@ -40,8 +57,49 @@ impl CGenerator {
             extern_fns: std::collections::HashMap::new(),
             extern_consts: std::collections::HashMap::new(),
             ffi_callback_trampolines: std::collections::HashMap::new(),
+            ffi_callback_protos: Vec::new(),
             ffi_callback_defs: Vec::new(),
             current_fn_global_reads: std::collections::HashMap::new(),
+            last_emitted_line: None,
+        }
+    }
+
+    pub(super) fn emit_line_directive(
+        &mut self,
+        span: pace_span::Span,
+        source_map: Option<&pace_span::SourceMap>,
+    ) {
+        let Some(sm) = source_map else { return };
+        if span == pace_span::Span::DUMMY {
+            return;
+        }
+        let Some((path, line)) = sm.lookup_line(span) else {
+            return;
+        };
+        if let Some((prev_path, prev_line)) = &self.last_emitted_line
+            && prev_path == path
+            && *prev_line == line
+        {
+            return;
+        }
+        let escaped = path.replace('\\', "\\\\").replace('"', "\\\"");
+        let _ = writeln!(&mut self.output, "#line {} \"{}\"", line, escaped);
+        self.last_emitted_line = Some((path.to_string(), line));
+    }
+
+    fn sanitize_unit_name(name: &str) -> String {
+        let mut out = String::with_capacity(name.len());
+        for ch in name.chars() {
+            if ch.is_ascii_alphanumeric() || ch == '_' || ch == '-' {
+                out.push(ch);
+            } else {
+                out.push('_');
+            }
+        }
+        if out.is_empty() {
+            "__default".to_string()
+        } else {
+            out
         }
     }
 
@@ -256,6 +314,7 @@ impl CGenerator {
 
     fn collect_ffi_callbacks(&mut self, program: &MirProgram) {
         self.ffi_callback_trampolines.clear();
+        self.ffi_callback_protos.clear();
         self.ffi_callback_defs.clear();
 
         let fn_has_env: std::collections::HashMap<String, bool> = program
@@ -319,10 +378,8 @@ impl CGenerator {
                                                     .join(", ")
                                             };
 
-                                            let mut def = format!(
-                                                "static {} {}({}) {{\n",
-                                                ret_c, cb_name, params_decl
-                                            );
+                                            let proto = format!("{} {}({})", ret_c, cb_name, params_decl);
+                                            let mut def = format!("{} {{\n", proto);
                                             let mut call_args = Vec::new();
                                             if has_env {
                                                 call_args.push("NULL".to_string());
@@ -385,6 +442,7 @@ impl CGenerator {
                                             def.push_str("}\n");
                                             self.ffi_callback_trampolines
                                                 .insert(key, cb_name);
+                                            self.ffi_callback_protos.push(format!("{};", proto));
                                             self.ffi_callback_defs.push(def);
                                         }
                                     }
@@ -398,9 +456,14 @@ impl CGenerator {
         }
     }
 
-    fn collect_string_literals(&mut self, program: &MirProgram) {
+    fn emit_string_pool_for_bodies<'b>(
+        &mut self,
+        bodies: impl Iterator<Item = &'b pace_mir::MirBody>,
+        emit_typedef: bool,
+    ) {
+        self.string_pool.clear();
         let mut ordered = Vec::new();
-        let mut scan_body = |body: &pace_mir::MirBody| {
+        for body in bodies {
             for block in &body.blocks {
                 for stmt in &block.statements {
                     if let pace_mir::Statement::Assign(
@@ -421,17 +484,14 @@ impl CGenerator {
                     }
                 }
             }
-        };
-
-        for func in &program.functions {
-            scan_body(&func.body);
         }
-        scan_body(&program.main_body);
 
         if !ordered.is_empty() {
-            self.output.push_str(
-                "typedef struct PaceStaticString { PaceArcHeader hdr; struct PaceString str; } PaceStaticString;\n",
-            );
+            if emit_typedef {
+                self.output.push_str(
+                    "typedef struct PaceStaticString { PaceArcHeader hdr; struct PaceString str; } PaceStaticString;\n",
+                );
+            }
             for (idx, lit) in ordered.iter().enumerate() {
                 self.output.push_str(&format!(
                     "static PaceStaticString __pace_str_lit_{} = {{ {{ SIZE_MAX, 1, sizeof(struct PaceString), NULL }}, {{ (char*)\"{}\", sizeof(\"{}\") - 1 }} }};\n",
@@ -440,6 +500,17 @@ impl CGenerator {
             }
             self.output.push('\n');
         }
+    }
+
+    fn collect_string_literals(&mut self, program: &MirProgram) {
+        self.emit_string_pool_for_bodies(
+            program
+                .functions
+                .iter()
+                .map(|f| &f.body)
+                .chain(std::iter::once(&program.main_body)),
+            true,
+        );
 
         // Forward declare extern FFI constants
         if !program.extern_consts.is_empty() {
@@ -540,7 +611,9 @@ impl CGenerator {
         }
     }
 
-    pub fn generate(&mut self, program: &MirProgram) -> String {
+    fn init_program_state(&mut self, program: &MirProgram) {
+        self.output.clear();
+        self.last_emitted_line = None;
         self.closure_env_deinits.clear();
         self.string_pool.clear();
         self.extern_fns.clear();
@@ -553,7 +626,13 @@ impl CGenerator {
             self.extern_consts.insert(ec.mangled_name.clone(), ec.clone());
             self.extern_consts.insert(ec.c_name.clone(), ec.clone());
         }
+        self.enum_defs = program.enum_defs.clone();
+        self.class_defs = program.class_defs.clone();
+        self.struct_defs = program.struct_defs.clone();
         self.collect_ffi_callbacks(program);
+    }
+
+    fn emit_preamble_headers(&mut self) {
         self.output.push_str("#include <limits.h>\n");
         self.output.push_str("#include <stdbool.h>\n");
         self.output.push_str("#include <stdint.h>\n");
@@ -564,12 +643,13 @@ impl CGenerator {
         self.output.push_str("#include <pthread.h>\n");
         self.output.push_str("#endif\n");
         self.output.push_str("#include <math.h>\n#include <stdio.h>\n#include \"pace_runtime.h\"\n#ifdef _WIN32\n#undef stdin\n#undef stdout\n#undef stderr\n#endif\n\n#if defined(__GNUC__) || defined(__clang__)\n#define pace_retain(obj) pace_retain_fast(obj)\n#define pace_release(obj) pace_release_fast(obj)\n#endif\n\nstatic inline void* pace_retain_ptr(void* p) { if (p) pace_retain(p); return p; }\nstatic inline void* pace_float_to_ptr(double d) { uintptr_t u = 0; memcpy(&u, &d, sizeof(double)); return (void*)u; }\nstatic inline double pace_ptr_to_float(void* p) { double d = 0.0; uintptr_t u = (uintptr_t)p; memcpy(&d, &u, sizeof(double)); return d; }\nstatic inline void* pace_ptr_null(void) { return NULL; }\nstatic inline int64_t pace_ptr_is_null(void* p) { return p == NULL ? 1 : 0; }\nstatic inline void* pace_ptr_read_ptr(void* p) { return *(void**)p; }\nstatic inline void pace_ptr_write_ptr(void* p, void* val) { *(void**)p = val; }\n\n");
-
         self.output.push_str("typedef struct PaceClosure {\n");
         self.output.push_str("    void* func;\n");
         self.output.push_str("    void* env;\n");
         self.output.push_str("} PaceClosure;\n");
-        self.collect_string_literals(program);
+    }
+
+    fn emit_runtime_helpers_and_types(&mut self, program: &MirProgram) {
         self.output.push_str("static inline void pace_closure_deinit(void* ptr) { PaceClosure* c = (PaceClosure*)ptr; pace_release(c->env); }\n");
         self.output.push_str("static inline void pace_box_rc_deinit(void* ptr) { pace_release(*(void**)ptr); }\n\n");
 
@@ -605,7 +685,7 @@ impl CGenerator {
         self.output.push_str("static inline PaceOptFloat pace_any_as_opt_float(struct PaceAny* a) { double v = 0.0; return pace_any_try_float(a, &v) ? (PaceOptFloat){1, v} : (PaceOptFloat){0, 0}; }\n");
         self.output.push_str("static inline PaceOptBool pace_any_as_opt_bool(struct PaceAny* a) { long long v = 0; return pace_any_try_bool(a, &v) ? (PaceOptBool){1, v} : (PaceOptBool){0, 0}; }\n\n");
 
-        self.output.push_str("static int pace_class_is_subclass(uint32_t child_id, uint32_t target_id) {\n");
+        self.output.push_str("static inline int pace_class_is_subclass(uint32_t child_id, uint32_t target_id) {\n");
         self.output.push_str("    uint32_t curr = child_id;\n");
         self.output.push_str("    while (1) {\n");
         self.output.push_str("        if (curr == target_id) return 1;\n");
@@ -841,7 +921,7 @@ impl CGenerator {
         // Emit dyn Trait vtable and fat-pointer structs
         self.output.push_str(
             "struct pace_dyn_obj { void* data; const void* vtable; };\n\
-             static void pace_dyn_obj_deinit(void* ptr) {\n\
+             static inline void pace_dyn_obj_deinit(void* ptr) {\n\
                  struct pace_dyn_obj* o = (struct pace_dyn_obj*)ptr;\n\
                  if (o && o->data) { pace_release(o->data); o->data = NULL; }\n\
              }\n\n",
@@ -915,12 +995,23 @@ impl CGenerator {
             }
             self.output.push_str("};\n\n");
         }
+    }
 
+    fn emit_global_var_decls(&mut self, program: &MirProgram, is_extern: bool) {
         for (name, ty) in &program.global_vars {
             let c_ty = self.emit_c_type(ty);
-            self.output.push_str(&format!("{} {};\n", c_ty, name));
+            if is_extern {
+                self.output.push_str(&format!("extern {} {};\n", c_ty, name));
+            } else {
+                self.output.push_str(&format!("{} {};\n", c_ty, name));
+            }
         }
-        self.output.push('\n');
+        if !program.global_vars.is_empty() {
+            self.output.push('\n');
+        }
+    }
+
+    fn emit_extern_and_fn_decls(&mut self, program: &MirProgram) {
 
         // Forward declare extern FFI functions
         if !program.extern_functions.is_empty() {
@@ -996,27 +1087,13 @@ impl CGenerator {
             self.output.push_str(");\n");
         }
         self.output.push('\n');
+    }
 
-        if !self.ffi_callback_defs.is_empty() {
-            for def in &self.ffi_callback_defs {
-                self.output.push_str(def);
-            }
-            self.output.push('\n');
-        }
-
-        // Forward declare extern FFI constants
-        if !program.extern_consts.is_empty() {
-            let mut emitted_consts = std::collections::HashSet::new();
-            for ec in &program.extern_consts {
-                if !emitted_consts.insert(ec.c_name.clone()) {
-                    continue;
-                }
-                let c_ty = self.emit_ffi_c_type(&ec.ty);
-                self.output
-                    .push_str(&format!("extern const {} {};\n", c_ty, ec.c_name));
-            }
-            self.output.push('\n');
-        }
+    fn emit_class_deinits_and_vtables(&mut self, program: &MirProgram) {
+        let mut class_ids: Vec<_> = program.class_defs.keys().copied().collect();
+        class_ids.sort_by_key(|id| id.0);
+        let mut vtable_ids: Vec<_> = program.class_vtables.keys().copied().collect();
+        vtable_ids.sort_by_key(|id| id.0);
 
         // Emit class ARC deinit functions after user method forward declarations so
         // optional `fn deinit()` hooks can be called before releasing refcounted fields.
@@ -1073,15 +1150,20 @@ impl CGenerator {
             self.output.push_str("};\n\n");
         }
 
-        // dyn Trait helpers, trampolines, and vtables
-        self.output.push_str(
-            "static void* pace_make_dyn_trait(void* data, const void* vtable) {\n\
+        // dyn Trait helpers, trampolines, and vtables are emitted by caller
+    }
+
+    fn emit_dyn_trait_runtime(&mut self, program: &MirProgram, is_static: bool) {
+        let linkage = if is_static { "static " } else { "" };
+        self.output.push_str(&format!(
+            "{}void* pace_make_dyn_trait(void* data, const void* vtable) {{\n\
                  struct pace_dyn_obj* o = (struct pace_dyn_obj*)pace_alloc(sizeof(struct pace_dyn_obj), pace_dyn_obj_deinit);\n\
                  o->data = data;\n\
                  o->vtable = vtable;\n\
                  return (void*)o;\n\
-             }\n\n",
-        );
+             }}\n\n",
+            linkage
+        ));
 
         for (cty, trait_id, impl_names) in &program.trait_impls {
             let (tag, type_id) = match cty {
@@ -1124,8 +1206,8 @@ impl CGenerator {
                 }
             }
             self.output.push_str(&format!(
-                "static const struct pace_dyn_{}_vtable pace_dyn_vtable_{}_{}_{} = {{\n",
-                trait_id.0, tag, type_id, trait_id.0
+                "{}const struct pace_dyn_{}_vtable pace_dyn_vtable_{}_{}_{} = {{\n",
+                linkage, trait_id.0, tag, type_id, trait_id.0
             ));
             for slot in 0..trait_sigs.len() {
                 self.output.push_str(&format!(
@@ -1136,9 +1218,10 @@ impl CGenerator {
             self.output.push_str("};\n\n");
         }
 
-        self.output.push_str(
-            "static const void* pace_trait_vtable_lookup(int tag, uint32_t type_id, uint32_t trait_id) {\n",
-        );
+        self.output.push_str(&format!(
+            "{}const void* pace_trait_vtable_lookup(int tag, uint32_t type_id, uint32_t trait_id) {{\n",
+            linkage
+        ));
         for (cty, trait_id, _) in &program.trait_impls {
             let (tag, type_id) = match cty {
                 Ty::Struct(id) => ("PACE_ANY_STRUCT", id.0),
@@ -1153,37 +1236,25 @@ impl CGenerator {
             ));
         }
         self.output.push_str("    return NULL;\n}\n\n");
-        self.output.push_str(
-            "static void* pace_any_to_dyn(PaceAny* a, uint32_t trait_id) {\n\
+        self.output.push_str(&format!(
+            "{}void* pace_any_to_dyn(PaceAny* a, uint32_t trait_id) {{\n\
                  if (!a) return NULL;\n\
                  const void* vt = pace_trait_vtable_lookup(a->tag, a->type_id, trait_id);\n\
                  if (!vt) return NULL;\n\
                  return pace_make_dyn_trait(pace_retain_ptr(a->data.ptr), vt);\n\
-             }\n\n",
-        );
+             }}\n\n",
+            linkage
+        ));
+    }
 
-        for func in &program.functions {
-            self.generate_function(func);
-            self.output.push('\n');
-        }
-
-        // Forward declare extern FFI constants
-        if !program.extern_consts.is_empty() {
-            let mut emitted_consts = std::collections::HashSet::new();
-            for ec in &program.extern_consts {
-                if !emitted_consts.insert(ec.c_name.clone()) {
-                    continue;
-                }
-                let c_ty = self.emit_ffi_c_type(&ec.ty);
-                self.output
-                    .push_str(&format!("extern const {} {};\n", c_ty, ec.c_name));
-            }
-            self.output.push('\n');
-        }
-
+    fn emit_pace_init_and_main(
+        &mut self,
+        program: &MirProgram,
+        source_map: Option<&pace_span::SourceMap>,
+    ) {
         // Generate pace_init for top-level code (like static initializers)
         self.current_fn_global_reads.clear();
-        self.output.push_str("void pace_init() {\n");
+        self.output.push_str("void pace_init(void) {\n");
         for (i, ty) in program.main_body.locals.iter().enumerate() {
             let c_ty = self.emit_c_type(ty);
             if c_ty != "void" {
@@ -1195,7 +1266,7 @@ impl CGenerator {
         self.output.push('\n');
         for (i, block) in program.main_body.blocks.iter().enumerate() {
             self.output.push_str(&format!("init_bb_{}:\n", i));
-            self.generate_block(block, &program.main_body.locals);
+            self.generate_block(block, &program.main_body.locals, source_map);
         }
         self.output.push_str("}\n\n");
 
@@ -1217,7 +1288,153 @@ impl CGenerator {
         self.output.push_str("    pace_thread_pool_shutdown();\n");
         self.output.push_str("    return 0;\n");
         self.output.push_str("}\n");
+    }
+
+    pub fn generate(&mut self, program: &MirProgram) -> String {
+        self.init_program_state(program);
+        self.emit_preamble_headers();
+        self.collect_string_literals(program);
+        self.emit_runtime_helpers_and_types(program);
+        self.emit_global_var_decls(program, false);
+        self.emit_extern_and_fn_decls(program);
+        if !self.ffi_callback_defs.is_empty() {
+            for def in &self.ffi_callback_defs {
+                self.output.push_str("static ");
+                self.output.push_str(def);
+            }
+            self.output.push('\n');
+        }
+        self.emit_class_deinits_and_vtables(program);
+        self.emit_dyn_trait_runtime(program, true);
+        for func in &program.functions {
+            self.generate_function(func, None);
+            self.output.push('\n');
+        }
+        self.emit_pace_init_and_main(program, None);
         self.output.clone()
+    }
+
+    pub fn generate_modules(
+        &mut self,
+        program: &MirProgram,
+        source_map: Option<&pace_span::SourceMap>,
+    ) -> GeneratedProgram {
+        self.init_program_state(program);
+
+        // 1. Emit shared header `pace_program.h`
+        self.output.push_str("#ifndef PACE_PROGRAM_H\n#define PACE_PROGRAM_H\n\n");
+        self.emit_preamble_headers();
+        self.output.push_str(
+            "typedef struct PaceStaticString { PaceArcHeader hdr; struct PaceString str; } PaceStaticString;\n\n",
+        );
+        self.emit_runtime_helpers_and_types(program);
+        self.emit_global_var_decls(program, true);
+        self.emit_extern_and_fn_decls(program);
+
+        for proto in &self.ffi_callback_protos {
+            self.output.push_str(proto);
+            self.output.push('\n');
+        }
+        if !self.ffi_callback_protos.is_empty() {
+            self.output.push('\n');
+        }
+
+        let mut class_ids: Vec<_> = program.class_defs.keys().copied().collect();
+        class_ids.sort_by_key(|id| id.0);
+        for id in &class_ids {
+            self.output
+                .push_str(&format!("void pace_{}_deinit(void* ptr);\n", id.0));
+        }
+        let mut vtable_ids: Vec<_> = program.class_vtables.keys().copied().collect();
+        vtable_ids.sort_by_key(|id| id.0);
+        for id in &vtable_ids {
+            self.output.push_str(&format!(
+                "extern struct pace_{}_vtable pace_{}_vtable_inst;\n",
+                id.0, id.0
+            ));
+        }
+        self.output.push_str("void* pace_make_dyn_trait(void* data, const void* vtable);\n");
+        self.output.push_str("const void* pace_trait_vtable_lookup(int tag, uint32_t type_id, uint32_t trait_id);\n");
+        self.output.push_str("void* pace_any_to_dyn(PaceAny* a, uint32_t trait_id);\n");
+        for (cty, trait_id, _) in &program.trait_impls {
+            let (tag, type_id) = match cty {
+                Ty::Struct(id) => ("PACE_ANY_STRUCT", id.0),
+                Ty::Class(id) => ("PACE_ANY_CLASS", id.0),
+                Ty::Enum(id) => ("PACE_ANY_ENUM", id.0),
+                Ty::Actor(id) => ("PACE_ANY_ACTOR", id.0),
+                _ => continue,
+            };
+            self.output.push_str(&format!(
+                "extern const struct pace_dyn_{}_vtable pace_dyn_vtable_{}_{}_{};\n",
+                trait_id.0, tag, type_id, trait_id.0
+            ));
+        }
+        self.output.push_str("\n#endif /* PACE_PROGRAM_H */\n");
+        let header = std::mem::take(&mut self.output);
+
+        // 2. Group functions by module name (sorted for determinism)
+        let mut by_module: BTreeMap<String, Vec<&pace_mir::MirFunction>> = BTreeMap::new();
+        for func in &program.functions {
+            let mod_name = program
+                .function_modules
+                .get(&func.name)
+                .map(|s| Self::sanitize_unit_name(s))
+                .unwrap_or_else(|| "__default".to_string());
+            by_module.entry(mod_name).or_default().push(func);
+        }
+
+        let mut units = Vec::with_capacity(by_module.len() + 1);
+        let mut uses_tls = header.contains("pace_tls_");
+
+        for (mod_name, funcs) in by_module {
+            self.output.clear();
+            self.last_emitted_line = None;
+            self.output.push_str("#include \"pace_program.h\"\n\n");
+            self.emit_string_pool_for_bodies(funcs.iter().map(|f| &f.body), false);
+            for func in funcs {
+                if let Some(&span) = program.function_spans.get(&func.name) {
+                    self.emit_line_directive(span, source_map);
+                }
+                self.generate_function(func, source_map);
+                self.output.push('\n');
+            }
+            if self.output.contains("pace_tls_") {
+                uses_tls = true;
+            }
+            units.push(GeneratedUnit {
+                name: mod_name,
+                c_source: std::mem::take(&mut self.output),
+            });
+        }
+
+        // 3. Emit entry/runtime-glue unit (`__entry.c`)
+        self.output.clear();
+        self.last_emitted_line = None;
+        self.output.push_str("#include \"pace_program.h\"\n\n");
+        self.emit_string_pool_for_bodies(std::iter::once(&program.main_body), false);
+        self.emit_global_var_decls(program, false);
+        if !self.ffi_callback_defs.is_empty() {
+            for def in &self.ffi_callback_defs {
+                self.output.push_str(def);
+            }
+            self.output.push('\n');
+        }
+        self.emit_class_deinits_and_vtables(program);
+        self.emit_dyn_trait_runtime(program, false);
+        self.emit_pace_init_and_main(program, source_map);
+        if self.output.contains("pace_tls_") {
+            uses_tls = true;
+        }
+        units.push(GeneratedUnit {
+            name: "__entry".to_string(),
+            c_source: std::mem::take(&mut self.output),
+        });
+
+        GeneratedProgram {
+            header,
+            units,
+            uses_tls,
+        }
     }
 
     pub(super) fn emit_value_eq_expr(&self, ty: &Ty, lhs: &str, rhs: &str) -> String {

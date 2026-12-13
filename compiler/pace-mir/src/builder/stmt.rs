@@ -69,6 +69,18 @@ impl<'a> MirBuilder<'a> {
     }
 
     pub(super) fn build_stmt(&mut self, stmt: &pace_hir::Stmt) -> bool {
+        let stmt_span = match stmt {
+            pace_hir::Stmt::Let { span, .. }
+            | pace_hir::Stmt::Var { span, .. }
+            | pace_hir::Stmt::ExprStmt(_, span)
+            | pace_hir::Stmt::Return(_, span)
+            | pace_hir::Stmt::Break(span)
+            | pace_hir::Stmt::Continue(span)
+            | pace_hir::Stmt::Defer(_, span) => *span,
+        };
+        if stmt_span != pace_span::Span::DUMMY {
+            self.push_stmt(Statement::Line(stmt_span));
+        }
         match stmt {
                 pace_hir::Stmt::Let { id, value, .. } => {
                     let var_ty = self

@@ -8,3 +8,4 @@ pace-mir.workspace = true
 pace-ast.workspace = true
 pace-ty.workspace = true
 pace-hir.workspace = true
+pace-span.workspace = true

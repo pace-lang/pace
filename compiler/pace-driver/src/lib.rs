@@ -1145,35 +1145,38 @@ pub fn compile_and_capture(opts: CompileOptions) -> Result<String, String> {
 
     // 5. Generate C Code
     let mut codegen = CGenerator::new();
-    let c_code = codegen.generate(&mir);
-    let uses_tls = c_code.contains("pace_tls_");
 
     fs::create_dir_all(opts.output_dir)
         .map_err(|e| format!("Failed to create output dir: {}", e))?;
     if opts.emit_c {
+        let c_code = codegen.generate(&mir);
         let c_file = opts.output_dir.join(format!("{}.c", opts.output_name));
         fs::write(&c_file, c_code).map_err(|e| format!("Failed to write C file: {}", e))?;
         println!("Emitted C to {}", c_file.display());
         return Ok(String::new());
     }
 
-    struct TempCGuard(std::path::PathBuf);
-    impl Drop for TempCGuard {
+    let generated = codegen.generate_modules(&mir, Some(&source_map));
+    let uses_tls = generated.uses_tls;
+
+    struct TempBuildDirGuard(std::path::PathBuf);
+    impl Drop for TempBuildDirGuard {
         fn drop(&mut self) {
-            let _ = fs::remove_file(&self.0);
-            if cfg!(windows) {
-                let _ = fs::remove_file(self.0.with_extension("obj"));
-            }
+            let _ = fs::remove_dir_all(&self.0);
         }
     }
 
-    let c_file = std::env::temp_dir().join(format!(
-        "pace-{}-{}.c",
+    let build_tmp_dir = std::env::temp_dir().join(format!(
+        "pace-build-{}-{}",
         opts.output_name,
         std::process::id()
     ));
-    fs::write(&c_file, c_code).map_err(|e| format!("Failed to write C file: {}", e))?;
-    let _c_guard = TempCGuard(c_file.clone());
+    let _ = fs::remove_dir_all(&build_tmp_dir);
+    fs::create_dir_all(&build_tmp_dir)
+        .map_err(|e| format!("Failed to create temp build dir: {}", e))?;
+    let _build_tmp_guard = TempBuildDirGuard(build_tmp_dir.clone());
+    fs::write(build_tmp_dir.join("pace_program.h"), &generated.header)
+        .map_err(|e| format!("Failed to write pace_program.h: {}", e))?;
 
     let cache_key_for_deps = cache_key.clone();
     let (bin_file, cache_target) = if let (Some(cache_dir), Some(key)) = (opts.cache_dir, cache_key) {
@@ -1207,31 +1210,186 @@ pub fn compile_and_capture(opts: CompileOptions) -> Result<String, String> {
     }
 
     let link_items = resolve_link_items(&link_libs)?;
+    let pch_artifact = ensure_runtime_pch(&compiler, compiler_kind, runtime_dir, opts.release);
 
-    let mut c_cmd = build_c_compile_command(&CCompileSpec {
+    let obj_cache_dir = opts
+        .cache_dir
+        .map(|d| d.join("tu_objs"))
+        .unwrap_or_else(|| opts.output_dir.join(".pace-cache"));
+    fs::create_dir_all(&obj_cache_dir)
+        .map_err(|e| format!("Failed to create object cache dir: {}", e))?;
+
+    let header_hash = {
+        use sha2::{Digest, Sha256};
+        let mut h = Sha256::new();
+        h.update(toolchain_cache_prefix().as_bytes());
+        h.update(compiler.to_string_lossy().as_bytes());
+        h.update([if opts.release { 1u8 } else { 0u8 }]);
+        if let Ok(cflags) = std::env::var("CFLAGS") {
+            h.update(cflags.as_bytes());
+        }
+        h.update(generated.header.as_bytes());
+        hex_digest(h)
+    };
+
+    let obj_ext = if matches!(compiler_kind, CompilerKind::Msvc) {
+        "obj"
+    } else {
+        "o"
+    };
+
+    let mut obj_files = Vec::with_capacity(generated.units.len());
+    let mut dirty_units: Vec<(usize, PathBuf, PathBuf)> = Vec::new();
+    for (idx, unit) in generated.units.iter().enumerate() {
+        use sha2::{Digest, Sha256};
+        let mut h = Sha256::new();
+        h.update(header_hash.as_bytes());
+        h.update(unit.c_source.as_bytes());
+        let tu_hash = hex_digest(h);
+        let obj_path = obj_cache_dir.join(format!("{}-{}.{}", unit.name, &tu_hash[..16], obj_ext));
+        if !obj_path.is_file() {
+            let c_path = build_tmp_dir.join(format!("{}_{}.c", idx, unit.name));
+            fs::write(&c_path, &unit.c_source)
+                .map_err(|e| format!("Failed to write {}: {}", c_path.display(), e))?;
+            dirty_units.push((idx, c_path, obj_path.clone()));
+        }
+        obj_files.push(obj_path);
+    }
+
+    if !dirty_units.is_empty() {
+        let max_workers = std::thread::available_parallelism()
+            .map(|n| n.get())
+            .unwrap_or(4)
+            .clamp(1, 8)
+            .min(dirty_units.len());
+        let next_idx = std::sync::atomic::AtomicUsize::new(0);
+        let first_err: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+        let pid = std::process::id();
+
+        std::thread::scope(|s| {
+            for _ in 0..max_workers {
+                s.spawn(|| loop {
+                    if first_err.lock().unwrap_or_else(|e| e.into_inner()).is_some() {
+                        break;
+                    }
+                    let i = next_idx.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    if i >= dirty_units.len() {
+                        break;
+                    }
+                    let (unit_idx, ref c_path, ref obj_path) = dirty_units[i];
+                    let tmp_obj = obj_cache_dir.join(format!(
+                        ".tmp.{}.{}.{}",
+                        pid, unit_idx, obj_ext
+                    ));
+                    let mut cmd = build_c_object_command(&CObjectCompileSpec {
+                        compiler: &compiler,
+                        kind: compiler_kind,
+                        c_file: c_path,
+                        obj_file: &tmp_obj,
+                        include_dir: &build_tmp_dir,
+                        runtime_dir,
+                        release: opts.release,
+                    });
+                    if let Some(ref pch) = pch_artifact {
+                        match pch {
+                            PchArtifact::GccIncludeDir(dir) => {
+                                cmd.arg("-include").arg(dir.join("pace_runtime.h"));
+                            }
+                            PchArtifact::ClangPchFile(file) => {
+                                cmd.arg("-include-pch").arg(file);
+                            }
+                        }
+                    }
+                    let res = if opts.capture_output {
+                        match cmd.output() {
+                            Ok(out) if out.status.success() => Ok(()),
+                            Ok(out) => {
+                                let _ = fs::remove_file(&tmp_obj);
+                                let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+                                let stdout = String::from_utf8_lossy(&out.stdout).trim().to_string();
+                                let combined = match (stdout.is_empty(), stderr.is_empty()) {
+                                    (true, true) => String::new(),
+                                    (false, true) => stdout,
+                                    (true, false) => stderr,
+                                    (false, false) => format!("{}\n{}", stdout, stderr),
+                                };
+                                Err(if combined.is_empty() {
+                                    format!("C compilation failed ({})", compiler.display())
+                                } else {
+                                    format!(
+                                        "C compilation failed ({}):\n{}",
+                                        compiler.display(),
+                                        combined
+                                    )
+                                })
+                            }
+                            Err(e) => Err(format!(
+                                "Failed to invoke C compiler '{}': {}",
+                                compiler.display(),
+                                e
+                            )),
+                        }
+                    } else {
+                        match cmd.status() {
+                            Ok(st) if st.success() => Ok(()),
+                            Ok(_) => {
+                                let _ = fs::remove_file(&tmp_obj);
+                                Err(format!("C compilation failed ({})", compiler.display()))
+                            }
+                            Err(e) => Err(format!(
+                                "Failed to invoke C compiler '{}': {}",
+                                compiler.display(),
+                                e
+                            )),
+                        }
+                    };
+                    match res {
+                        Ok(()) => {
+                            if let Err(e) = fs::rename(&tmp_obj, obj_path) {
+                                let _ = fs::remove_file(&tmp_obj);
+                                if !obj_path.is_file() {
+                                    let mut guard =
+                                        first_err.lock().unwrap_or_else(|e| e.into_inner());
+                                    if guard.is_none() {
+                                        *guard = Some(format!(
+                                            "Failed to store cached object {}: {}",
+                                            obj_path.display(),
+                                            e
+                                        ));
+                                    }
+                                }
+                            }
+                        }
+                        Err(err) => {
+                            let mut guard = first_err.lock().unwrap_or_else(|e| e.into_inner());
+                            if guard.is_none() {
+                                *guard = Some(err);
+                            }
+                        }
+                    }
+                });
+            }
+        });
+
+        if let Some(err) = first_err.into_inner().unwrap_or_else(|e| e.into_inner()) {
+            return Err(err);
+        }
+    }
+
+    let mut link_cmd = build_c_link_command(&CLinkSpec {
         compiler: &compiler,
         kind: compiler_kind,
-        c_file: &c_file,
+        obj_files: &obj_files,
         bin_file: &bin_file,
         runtime_dir,
         release: opts.release,
         is_windows: cfg!(windows),
         link_items: &link_items,
     });
-    if let Some(pch) = ensure_runtime_pch(&compiler, compiler_kind, runtime_dir, opts.release) {
-        match pch {
-            PchArtifact::GccIncludeDir(dir) => {
-                c_cmd.arg("-include").arg(dir.join("pace_runtime.h"));
-            }
-            PchArtifact::ClangPchFile(file) => {
-                c_cmd.arg("-include-pch").arg(file);
-            }
-        }
-    }
     if opts.capture_output {
-        let out = c_cmd
+        let out = link_cmd
             .output()
-            .map_err(|e| format!("Failed to invoke C compiler '{}': {}", compiler.display(), e))?;
+            .map_err(|e| format!("Failed to invoke C linker '{}': {}", compiler.display(), e))?;
         if !out.status.success() {
             let _ = fs::remove_file(&bin_file);
             let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
@@ -1243,22 +1401,19 @@ pub fn compile_and_capture(opts: CompileOptions) -> Result<String, String> {
                 (false, false) => format!("{}\n{}", stdout, stderr),
             };
             return Err(if combined.is_empty() {
-                format!("C compilation failed ({})", compiler.display())
+                format!("C linking failed ({})", compiler.display())
             } else {
-                format!("C compilation failed ({}):\n{}", compiler.display(), combined)
+                format!("C linking failed ({}):\n{}", compiler.display(), combined)
             });
         }
     } else {
-        let status = c_cmd
+        let status = link_cmd
             .status()
-            .map_err(|e| format!("Failed to invoke C compiler '{}': {}", compiler.display(), e))?;
+            .map_err(|e| format!("Failed to invoke C linker '{}': {}", compiler.display(), e))?;
 
         if !status.success() {
             let _ = fs::remove_file(&bin_file);
-            return Err(format!(
-                "C compilation failed ({})",
-                compiler.display()
-            ));
+            return Err(format!("C linking failed ({})", compiler.display()));
         }
     }
 

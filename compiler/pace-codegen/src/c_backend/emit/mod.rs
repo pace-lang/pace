@@ -7,7 +7,11 @@ use std::fmt::Write;
 use super::CGenerator;
 
 impl CGenerator {
-    pub(super) fn generate_function(&mut self, func: &MirFunction) {
+    pub(super) fn generate_function(
+        &mut self,
+        func: &MirFunction,
+        source_map: Option<&pace_span::SourceMap>,
+    ) {
         self.current_fn_global_reads.clear();
         let ret_ty_str = self.emit_c_type(&func.return_type);
         let c_name = if func.name == "main" {
@@ -103,7 +107,7 @@ impl CGenerator {
 
         for (i, block) in func.body.blocks.iter().enumerate() {
             self.output.push_str(&format!("{}_bb_{}:\n", func.name, i));
-            self.generate_block(block, &func.body.locals);
+            self.generate_block(block, &func.body.locals, source_map);
             match &block.terminator {
                 Some(Terminator::Return(local)) => {
                     if func.is_async {
@@ -340,7 +344,12 @@ impl CGenerator {
             self.output.push_str("}\n");
         }
     }
-    pub(super) fn generate_block(&mut self, block: &BasicBlock, locals: &[Ty]) {
+    pub(super) fn generate_block(
+        &mut self,
+        block: &BasicBlock,
+        locals: &[Ty],
+        source_map: Option<&pace_span::SourceMap>,
+    ) {
         for stmt in &block.statements {
             match stmt {
                 Statement::Assign(lval, rval) => {
@@ -809,6 +818,9 @@ impl CGenerator {
                         let _ = writeln!(&mut self.output, "    {}(*(void**)_{});", rel_fn, cell.0);
                     }
                     let _ = writeln!(&mut self.output, "    *({}*)_{} = _{};", c_ty, cell.0, val.0);
+                }
+                Statement::Line(span) => {
+                    self.emit_line_directive(*span, source_map);
                 }
             }
         }

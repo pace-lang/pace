@@ -299,6 +299,8 @@ mod tests {
             trait_impls: Vec::new(),
             enum_defs: HashMap::new(),
             global_vars: vec![],
+            function_modules: std::collections::HashMap::new(),
+            function_spans: std::collections::HashMap::new(),
         };
 
         TreeShaker::new().optimize_program(&mut prog);
@@ -369,6 +371,8 @@ mod tests {
                 ("used_global".to_string(), Ty::Int),
                 ("unused_global".to_string(), Ty::Struct(unused_struct)),
             ],
+            function_modules: HashMap::new(),
+            function_spans: HashMap::new(),
         };
 
         assert!(TreeShaker::new().optimize_program(&mut prog));
@@ -421,6 +425,8 @@ mod tests {
             trait_impls: Vec::new(),
             enum_defs: HashMap::new(),
             global_vars: vec![],
+            function_modules: std::collections::HashMap::new(),
+            function_spans: std::collections::HashMap::new(),
         };
 
         assert!(TreeShaker::new().optimize_program(&mut prog));

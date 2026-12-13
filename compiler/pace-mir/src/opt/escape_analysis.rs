@@ -243,7 +243,7 @@ impl EscapeAnalyzer {
                             return true;
                         }
                     }
-                    Statement::Retain(_) | Statement::Release(_) => {}
+                    Statement::Retain(_) | Statement::Release(_) | Statement::Line(_) => {}
                 }
             }
             if !allow_self_return
@@ -403,7 +403,7 @@ impl EscapeAnalyzer {
                             Statement::BoxSet(cell, val) => {
                                 aliases.contains(cell) || aliases.contains(val)
                             }
-                            Statement::Retain(_) | Statement::Release(_) => false,
+                            Statement::Retain(_) | Statement::Release(_) | Statement::Line(_) => false,
                         };
                         if hits {
                             used_outside = true;
@@ -800,6 +800,7 @@ impl EscapeAnalyzer {
                         | Lvalue::FieldAccess(l, _)
                         | Lvalue::EnumFieldAccess(l, _, _) => *l == elem,
                     },
+                    Statement::Line(_) => false,
                 }) || match &block.terminator {
                     Some(Terminator::Return(l)) => *l == elem,
                     Some(Terminator::Branch { cond, .. }) => *cond == elem,
@@ -860,6 +861,8 @@ mod tests {
             functions,
             main_body,
             global_vars: vec![],
+            function_modules: std::collections::HashMap::new(),
+            function_spans: std::collections::HashMap::new(),
             struct_defs: HashMap::new(),
             class_defs,
             class_vtables: HashMap::new(),
@@ -1142,6 +1145,8 @@ mod tests {
             trait_impls: Vec::new(),
             enum_defs: HashMap::new(),
             global_vars: vec![],
+            function_modules: std::collections::HashMap::new(),
+            function_spans: std::collections::HashMap::new(),
         };
 
         assert!(EscapeAnalyzer::new().optimize_program(&mut prog));
@@ -1196,6 +1201,8 @@ mod tests {
             trait_impls: Vec::new(),
             enum_defs: HashMap::new(),
             global_vars: vec![],
+            function_modules: std::collections::HashMap::new(),
+            function_spans: std::collections::HashMap::new(),
         };
 
         assert!(!EscapeAnalyzer::new().optimize_program(&mut prog));

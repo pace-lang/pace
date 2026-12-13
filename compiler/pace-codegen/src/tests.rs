@@ -40,6 +40,8 @@ fn test_c_generation() {
         actor_defs: Default::default(),
         class_parents: Default::default(),
         global_vars: vec![],
+        function_modules: std::collections::HashMap::new(),
+        function_spans: std::collections::HashMap::new(),
     };
 
     let mut generator = CGenerator::new();
@@ -144,6 +146,8 @@ fn test_class_deinit_releases_rc_fields_and_runs_user_deinit() {
         actor_defs: Default::default(),
         class_parents: Default::default(),
         global_vars: vec![],
+        function_modules: std::collections::HashMap::new(),
+        function_spans: std::collections::HashMap::new(),
     };
 
     let mut generator = CGenerator::new();
@@ -244,6 +248,8 @@ fn test_closure_deinit_and_boxed_opt_int_sizing() {
         actor_defs: Default::default(),
         class_parents: Default::default(),
         global_vars: vec![],
+        function_modules: std::collections::HashMap::new(),
+        function_spans: std::collections::HashMap::new(),
     };
 
     let mut generator = CGenerator::new();
@@ -301,6 +307,8 @@ fn test_global_write_releases_previous_rc_value() {
             ("g_cfg".to_string(), Ty::Class(HirId(10))),
             ("g_count".to_string(), Ty::Int),
         ],
+        function_modules: std::collections::HashMap::new(),
+        function_spans: std::collections::HashMap::new(),
     };
 
     let mut generator = CGenerator::new();
@@ -371,6 +379,8 @@ fn test_collection_take_boxing_and_opt_zero_helpers() {
         actor_defs: Default::default(),
         class_parents: Default::default(),
         global_vars: vec![],
+        function_modules: std::collections::HashMap::new(),
+        function_spans: std::collections::HashMap::new(),
     };
 
     let mut generator = CGenerator::new();
@@ -430,6 +440,8 @@ fn test_float_map_key_codegen() {
         actor_defs: Default::default(),
         class_parents: Default::default(),
         global_vars: vec![],
+        function_modules: std::collections::HashMap::new(),
+        function_spans: std::collections::HashMap::new(),
     };
 
     let mut generator = CGenerator::new();
@@ -535,6 +547,8 @@ fn test_async_fn_float_and_struct_return_boxing() {
         actor_defs: Default::default(),
         class_parents: Default::default(),
         global_vars: vec![],
+        function_modules: std::collections::HashMap::new(),
+        function_spans: std::collections::HashMap::new(),
     };
 
     let mut generator = CGenerator::new();
@@ -612,6 +626,8 @@ fn test_direct_heap_object_initialization_without_memcpy() {
         actor_defs: Default::default(),
         class_parents: Default::default(),
         global_vars: vec![],
+        function_modules: std::collections::HashMap::new(),
+        function_spans: std::collections::HashMap::new(),
     };
 
     let mut generator = CGenerator::new();
@@ -666,6 +682,8 @@ fn test_list_pop_and_remove_at_release_boxed_elements() {
         actor_defs: Default::default(),
         class_parents: Default::default(),
         global_vars: vec![],
+        function_modules: std::collections::HashMap::new(),
+        function_spans: std::collections::HashMap::new(),
     };
 
     let mut generator = CGenerator::new();
@@ -720,6 +738,8 @@ fn test_print_vs_println_codegen() {
         actor_defs: Default::default(),
         class_parents: Default::default(),
         global_vars: vec![],
+        function_modules: std::collections::HashMap::new(),
+        function_spans: std::collections::HashMap::new(),
     };
 
     let mut generator = CGenerator::new();
@@ -788,6 +808,8 @@ fn test_extern_fn_prototype_and_string_marshaling() {
         actor_defs: Default::default(),
         class_parents: Default::default(),
         global_vars: vec![],
+        function_modules: std::collections::HashMap::new(),
+        function_spans: std::collections::HashMap::new(),
     };
 
     let mut generator = CGenerator::new();
@@ -887,6 +909,8 @@ fn test_nested_struct_and_enum_c_declaration_order() {
         actor_defs: Default::default(),
         class_parents: Default::default(),
         global_vars: vec![],
+        function_modules: std::collections::HashMap::new(),
+        function_spans: std::collections::HashMap::new(),
     };
 
     let mut generator = CGenerator::new();
@@ -937,6 +961,8 @@ fn test_int_div_and_mod_use_guarded_helpers() {
         actor_defs: Default::default(),
         class_parents: Default::default(),
         global_vars: vec![],
+        function_modules: std::collections::HashMap::new(),
+        function_spans: std::collections::HashMap::new(),
     };
 
     let mut generator = CGenerator::new();
@@ -1009,6 +1035,8 @@ fn test_ffi_c_abi_types_and_stdlib_symbols() {
         actor_defs: Default::default(),
         class_parents: Default::default(),
         global_vars: vec![],
+        function_modules: std::collections::HashMap::new(),
+        function_spans: std::collections::HashMap::new(),
     };
 
     let mut generator = CGenerator::new();
@@ -1114,6 +1142,8 @@ fn test_ffi_callback_prototype_and_trampoline() {
         actor_defs: Default::default(),
         class_parents: Default::default(),
         global_vars: vec![],
+        function_modules: std::collections::HashMap::new(),
+        function_spans: std::collections::HashMap::new(),
     };
 
     let mut generator = CGenerator::new();
@@ -1193,6 +1223,8 @@ fn test_deterministic_c_codegen_across_runs() {
         actor_defs: Default::default(),
         class_parents: Default::default(),
         global_vars: vec![],
+        function_modules: std::collections::HashMap::new(),
+        function_spans: std::collections::HashMap::new(),
     };
 
     let first = CGenerator::new().generate(&make_program());
@@ -1200,4 +1232,109 @@ fn test_deterministic_c_codegen_across_runs() {
         let next = CGenerator::new().generate(&make_program());
         assert_eq!(first, next, "C codegen output must be deterministic");
     }
+}
+
+#[test]
+fn test_multi_tu_codegen_and_line_directives() {
+    let mut sm = pace_span::SourceMap::new();
+    let f_main = sm.add_file(
+        "src/main.pace".to_string(),
+        "fn helper() -> int\nfn main() -> int {\n    return 42\n}\n".to_string(),
+    );
+    let f_util = sm.add_file(
+        "src/util.pace".to_string(),
+        "// comment\nfn util_add(a: int) -> int {\n    return a\n}\n".to_string(),
+    );
+
+    let main_stmt_span = pace_span::Span::new(f_main, 38, 47); // line 3
+    let util_stmt_span = pace_span::Span::new(f_util, 42, 50); // line 3
+
+    let main_fn = pace_mir::MirFunction {
+        name: "main".to_string(),
+        params: vec![],
+        return_type: Ty::Int,
+        is_async: false,
+        is_inline: false,
+        env_layout: None,
+        body: MirBody {
+            blocks: vec![BasicBlock {
+                statements: vec![
+                    Statement::Line(main_stmt_span),
+                    Statement::Assign(
+                        Lvalue::Local(Local(0)),
+                        Rvalue::Constant(Constant::Int("42".to_string())),
+                    ),
+                ],
+                terminator: Some(Terminator::Return(Local(0))),
+            }],
+            locals: vec![Ty::Int],
+        },
+    };
+
+    let util_fn = pace_mir::MirFunction {
+        name: "util_add".to_string(),
+        params: vec![Local(0)],
+        return_type: Ty::Int,
+        is_async: false,
+        is_inline: false,
+        env_layout: None,
+        body: MirBody {
+            blocks: vec![BasicBlock {
+                statements: vec![Statement::Line(util_stmt_span)],
+                terminator: Some(Terminator::Return(Local(0))),
+            }],
+            locals: vec![Ty::Int],
+        },
+    };
+
+    let mut function_modules = std::collections::HashMap::new();
+    function_modules.insert("main".to_string(), "main".to_string());
+    function_modules.insert("util_add".to_string(), "util".to_string());
+
+    let program = MirProgram {
+        functions: vec![main_fn, util_fn],
+        extern_functions: vec![],
+        extern_consts: vec![],
+        link_libs: vec![],
+        main_body: MirBody {
+            blocks: vec![BasicBlock {
+                statements: vec![],
+                terminator: Some(Terminator::Return(Local(0))),
+            }],
+            locals: vec![Ty::Int],
+        },
+        struct_defs: Default::default(),
+        class_defs: Default::default(),
+        class_vtables: Default::default(),
+        trait_vtables: Default::default(),
+        trait_impls: Default::default(),
+        enum_defs: Default::default(),
+        actor_defs: Default::default(),
+        class_parents: Default::default(),
+        global_vars: vec![],
+        function_modules,
+        function_spans: std::collections::HashMap::new(),
+    };
+
+    let generated = CGenerator::new().generate_modules(&program, Some(&sm));
+    assert!(generated.header.contains("#ifndef PACE_PROGRAM_H"));
+    assert!(generated.header.contains("long long pace_main(void);"));
+    assert!(generated.header.contains("long long util_add(long long _0);"));
+
+    assert_eq!(generated.units.len(), 3);
+    let main_unit = generated.units.iter().find(|u| u.name == "main").unwrap();
+    let util_unit = generated.units.iter().find(|u| u.name == "util").unwrap();
+    let entry_unit = generated.units.iter().find(|u| u.name == "__entry").unwrap();
+
+    assert!(main_unit.c_source.contains("#include \"pace_program.h\""));
+    assert!(main_unit.c_source.contains("#line 3 \"src/main.pace\""));
+    assert!(main_unit.c_source.contains("pace_main("));
+    assert!(!main_unit.c_source.contains("util_add("));
+
+    assert!(util_unit.c_source.contains("#include \"pace_program.h\""));
+    assert!(util_unit.c_source.contains("#line 3 \"src/util.pace\""));
+    assert!(util_unit.c_source.contains("util_add("));
+    assert!(!util_unit.c_source.contains("pace_main("));
+
+    assert!(entry_unit.c_source.contains("int main(int argc, char** argv)"));
 }

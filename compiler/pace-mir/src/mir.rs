@@ -28,6 +28,7 @@ pub enum Statement {
     Release(Lvalue),
     GlobalWrite(String, Local),
     BoxSet(Local, Local),
+    Line(pace_span::Span),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -151,4 +152,6 @@ pub struct MirProgram {
         Vec<(String, Option<Vec<(String, pace_ty::Ty)>>)>,
     >,
     pub global_vars: Vec<(String, pace_ty::Ty)>,
+    pub function_modules: std::collections::HashMap<String, String>,
+    pub function_spans: std::collections::HashMap<String, pace_span::Span>,
 }

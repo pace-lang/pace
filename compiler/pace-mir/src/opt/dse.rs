@@ -111,6 +111,7 @@ impl DseOptimizer {
                         escaped.insert(*cell);
                         escaped.insert(*val);
                     }
+                    Statement::Line(_) => {}
                 }
             }
             if let Some(term) = &block.terminator {
@@ -254,6 +255,7 @@ impl DseOptimizer {
                 live_locals.insert(*val);
                 false
             }
+            Statement::Line(_) => false,
         }
     }
 

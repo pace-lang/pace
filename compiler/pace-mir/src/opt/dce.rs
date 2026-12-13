@@ -305,7 +305,7 @@ impl Devirtualizer {
                             mark_bad(*c, &local_to_fn, eligible);
                             mark_bad(*v, &local_to_fn, eligible);
                         }
-                        Statement::Retain(_) | Statement::Release(_) => {}
+                        Statement::Retain(_) | Statement::Release(_) | Statement::Line(_) => {}
                     }
                 }
                 if let Some(term) = &block.terminator {
@@ -483,6 +483,7 @@ impl DceOptimizer {
                         used.insert(*cell);
                         used.insert(*val);
                     }
+                    Statement::Line(_) => {}
                 }
             }
             if let Some(term) = &block.terminator {
@@ -673,6 +674,8 @@ mod tests {
             trait_impls: Vec::new(),
             enum_defs: HashMap::new(),
             global_vars: vec![],
+            function_modules: std::collections::HashMap::new(),
+            function_spans: std::collections::HashMap::new(),
         };
 
         assert!(Devirtualizer::new().optimize_program(&mut prog));

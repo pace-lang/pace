@@ -51,6 +51,17 @@ impl SourceMap {
             .enumerate()
             .map(|(i, (p, _))| (FileId(i as u32), p.as_str()))
     }
+
+    pub fn lookup_line(&self, span: Span) -> Option<(&str, usize)> {
+        let (path, src) = self.files.get(span.file_id.0 as usize)?;
+        let offset = (span.start as usize).min(src.len());
+        let line = src.as_bytes()[..offset]
+            .iter()
+            .filter(|&&b| b == b'\n')
+            .count()
+            + 1;
+        Some((path.as_str(), line))
+    }
 }
 
 /// A range of bytes in the source code, tagged with the file it belongs to.

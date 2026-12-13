@@ -318,6 +318,7 @@ pub(crate) fn resolve_link_items(link_libs: &[String]) -> Result<Vec<LinkItem>, 
     resolve_link_items_with(link_libs, &pkg_config_bin)
 }
 
+#[allow(dead_code)]
 pub(crate) struct CCompileSpec<'a> {
     pub compiler: &'a Path,
     pub kind: CompilerKind,
@@ -329,6 +330,203 @@ pub(crate) struct CCompileSpec<'a> {
     pub link_items: &'a [LinkItem],
 }
 
+pub(crate) struct CObjectCompileSpec<'a> {
+    pub compiler: &'a Path,
+    pub kind: CompilerKind,
+    pub c_file: &'a Path,
+    pub obj_file: &'a Path,
+    pub include_dir: &'a Path,
+    pub runtime_dir: &'a Path,
+    pub release: bool,
+}
+
+pub(crate) struct CLinkSpec<'a> {
+    pub compiler: &'a Path,
+    pub kind: CompilerKind,
+    pub obj_files: &'a [PathBuf],
+    pub bin_file: &'a Path,
+    pub runtime_dir: &'a Path,
+    pub release: bool,
+    pub is_windows: bool,
+    pub link_items: &'a [LinkItem],
+}
+
+fn append_msvc_link_args(cmd: &mut Command, runtime_dir: &Path, release: bool, link_items: &[LinkItem]) {
+    cmd.arg("/link").arg("/STACK:8388608");
+    if !release {
+        cmd.arg("/DEBUG");
+    }
+    cmd.arg(runtime_dir.join("pace_rt.lib"))
+        .arg("ws2_32.lib")
+        .arg("psapi.lib")
+        .arg("shell32.lib")
+        .arg("user32.lib")
+        .arg("userenv.lib")
+        .arg("kernel32.lib")
+        .arg("advapi32.lib")
+        .arg("bcrypt.lib");
+    for item in link_items {
+        match item {
+            LinkItem::SearchPath(dir) => {
+                cmd.arg(format!("/LIBPATH:{}", dir));
+            }
+            LinkItem::LibName(lib) => {
+                // Windows UCRT includes math functions without a separate m.lib.
+                if lib == "m" {
+                    continue;
+                }
+                let lib_arg = if lib.ends_with(".lib") {
+                    lib.clone()
+                } else {
+                    format!("{}.lib", lib)
+                };
+                cmd.arg(lib_arg);
+            }
+            LinkItem::LibFile(path) => {
+                cmd.arg(path);
+            }
+            LinkItem::Framework(_) => {}
+            LinkItem::RawFlag(flag) => {
+                if flag.starts_with('/') {
+                    cmd.arg(flag);
+                }
+            }
+        }
+    }
+    if link_items
+        .iter()
+        .any(|item| matches!(item, LinkItem::LibName(l) if l == "libssl" || l == "libcrypto"))
+    {
+        for dir in find_windows_openssl_lib_dirs() {
+            cmd.arg(format!("/LIBPATH:{}", dir.display()));
+        }
+    }
+}
+
+fn append_gnu_link_args(
+    cmd: &mut Command,
+    runtime_dir: &Path,
+    release: bool,
+    is_windows: bool,
+    link_items: &[LinkItem],
+) {
+    cmd.arg("-L").arg(runtime_dir).arg("-lpace_rt");
+    if !is_windows {
+        cmd.arg("-lpthread").arg("-lm");
+    }
+    if cfg!(target_os = "macos")
+        && link_items
+            .iter()
+            .any(|item| matches!(item, LinkItem::LibName(l) if l == "ssl" || l == "crypto"))
+    {
+        for dir in find_macos_openssl_lib_dirs() {
+            cmd.arg(format!("-L{}", dir.display()));
+        }
+    }
+    for item in link_items {
+        match item {
+            LinkItem::SearchPath(dir) => {
+                cmd.arg(format!("-L{}", dir));
+            }
+            LinkItem::LibName(lib) => {
+                cmd.arg(format!("-l{}", lib));
+            }
+            LinkItem::LibFile(path) => {
+                cmd.arg(path);
+            }
+            LinkItem::Framework(name) => {
+                cmd.arg("-framework").arg(name);
+            }
+            LinkItem::RawFlag(flag) => {
+                cmd.arg(flag);
+            }
+        }
+    }
+    if release {
+        if cfg!(target_os = "macos") {
+            cmd.arg("-Wl,-dead_strip");
+        } else {
+            cmd.arg("-Wl,--gc-sections").arg("-s");
+        }
+    }
+    if let Ok(ldflags) = std::env::var("LDFLAGS") {
+        for flag in ldflags.split_whitespace() {
+            cmd.arg(flag);
+        }
+    }
+}
+
+pub(crate) fn build_c_object_command(spec: &CObjectCompileSpec<'_>) -> Command {
+    let mut cmd = Command::new(spec.compiler);
+    match spec.kind {
+        CompilerKind::Msvc => {
+            cmd.arg("/nologo").arg("/std:c11").arg("/MD").arg("/c");
+            if spec.release {
+                cmd.arg("/O2");
+            } else {
+                cmd.arg("/Od").arg("/Z7");
+            }
+            cmd.arg(format!("/I{}", spec.include_dir.display()))
+                .arg(format!("/I{}", spec.runtime_dir.display()))
+                .arg(spec.c_file)
+                .arg(format!("/Fo:{}", spec.obj_file.display()));
+        }
+        CompilerKind::GnuLike => {
+            cmd.arg("-c").arg("-fwrapv");
+            if spec.release {
+                cmd.arg("-O3")
+                    .arg("-ffunction-sections")
+                    .arg("-fdata-sections");
+            } else {
+                cmd.arg("-O0").arg("-g").arg("-pipe");
+            }
+            if let Ok(cflags) = std::env::var("CFLAGS") {
+                for flag in cflags.split_whitespace() {
+                    cmd.arg(flag);
+                }
+            }
+            cmd.arg(format!("-I{}", spec.include_dir.display()))
+                .arg(format!("-I{}", spec.runtime_dir.display()))
+                .arg(spec.c_file)
+                .arg("-o")
+                .arg(spec.obj_file);
+        }
+    }
+    cmd
+}
+
+pub(crate) fn build_c_link_command(spec: &CLinkSpec<'_>) -> Command {
+    let mut cmd = Command::new(spec.compiler);
+    match spec.kind {
+        CompilerKind::Msvc => {
+            cmd.arg("/nologo").arg("/MD");
+            for obj in spec.obj_files {
+                cmd.arg(obj);
+            }
+            cmd.arg(format!("/Fe:{}", spec.bin_file.display()));
+            append_msvc_link_args(&mut cmd, spec.runtime_dir, spec.release, spec.link_items);
+        }
+        CompilerKind::GnuLike => {
+            if !spec.release {
+                cmd.arg("-g");
+            }
+            for obj in spec.obj_files {
+                cmd.arg(obj);
+            }
+            append_gnu_link_args(
+                &mut cmd,
+                spec.runtime_dir,
+                spec.release,
+                spec.is_windows,
+                spec.link_items,
+            );
+            cmd.arg("-o").arg(spec.bin_file);
+        }
+    }
+    cmd
+}
+
+#[allow(dead_code)]
 pub(crate) fn build_c_compile_command(spec: &CCompileSpec<'_>) -> Command {
     let CCompileSpec {
         compiler,
@@ -347,60 +545,14 @@ pub(crate) fn build_c_compile_command(spec: &CCompileSpec<'_>) -> Command {
             if release {
                 cmd.arg("/O2");
             } else {
-                cmd.arg("/Od");
+                cmd.arg("/Od").arg("/Z7");
             }
             let obj_file = c_file.with_extension("obj");
             cmd.arg(format!("/I{}", runtime_dir.display()))
                 .arg(c_file)
                 .arg(format!("/Fo:{}", obj_file.display()))
-                .arg(format!("/Fe:{}", bin_file.display()))
-                .arg("/link")
-                .arg("/STACK:8388608")
-                .arg(runtime_dir.join("pace_rt.lib"))
-                .arg("ws2_32.lib")
-                .arg("psapi.lib")
-                .arg("shell32.lib")
-                .arg("user32.lib")
-                .arg("userenv.lib")
-                .arg("kernel32.lib")
-                .arg("advapi32.lib")
-                .arg("bcrypt.lib");
-            for item in link_items {
-                match item {
-                    LinkItem::SearchPath(dir) => {
-                        cmd.arg(format!("/LIBPATH:{}", dir));
-                    }
-                    LinkItem::LibName(lib) => {
-                        // Windows UCRT includes math functions without a separate m.lib.
-                        if lib == "m" {
-                            continue;
-                        }
-                        let lib_arg = if lib.ends_with(".lib") {
-                            lib.clone()
-                        } else {
-                            format!("{}.lib", lib)
-                        };
-                        cmd.arg(lib_arg);
-                    }
-                    LinkItem::LibFile(path) => {
-                        cmd.arg(path);
-                    }
-                    LinkItem::Framework(_) => {}
-                    LinkItem::RawFlag(flag) => {
-                        if flag.starts_with('/') {
-                            cmd.arg(flag);
-                        }
-                    }
-                }
-            }
-            if link_items
-                .iter()
-                .any(|item| matches!(item, LinkItem::LibName(l) if l == "libssl" || l == "libcrypto"))
-            {
-                for dir in find_windows_openssl_lib_dirs() {
-                    cmd.arg(format!("/LIBPATH:{}", dir.display()));
-                }
-            }
+                .arg(format!("/Fe:{}", bin_file.display()));
+            append_msvc_link_args(&mut cmd, runtime_dir, release, link_items);
         }
         CompilerKind::GnuLike => {
             cmd.arg("-fwrapv");
@@ -408,13 +560,8 @@ pub(crate) fn build_c_compile_command(spec: &CCompileSpec<'_>) -> Command {
                 cmd.arg("-O3")
                     .arg("-ffunction-sections")
                     .arg("-fdata-sections");
-                if cfg!(target_os = "macos") {
-                    cmd.arg("-Wl,-dead_strip");
-                } else {
-                    cmd.arg("-Wl,--gc-sections").arg("-s");
-                }
             } else {
-                cmd.arg("-O0").arg("-pipe");
+                cmd.arg("-O0").arg("-g").arg("-pipe");
             }
             if let Ok(cflags) = std::env::var("CFLAGS") {
                 for flag in cflags.split_whitespace() {
@@ -422,46 +569,8 @@ pub(crate) fn build_c_compile_command(spec: &CCompileSpec<'_>) -> Command {
                 }
             }
             cmd.arg(format!("-I{}", runtime_dir.display()))
-                .arg(c_file)
-                .arg("-L")
-                .arg(runtime_dir)
-                .arg("-lpace_rt");
-            if !is_windows {
-                cmd.arg("-lpthread").arg("-lm");
-            }
-            if cfg!(target_os = "macos")
-                && link_items.iter().any(|item| {
-                    matches!(item, LinkItem::LibName(l) if l == "ssl" || l == "crypto")
-                })
-            {
-                for dir in find_macos_openssl_lib_dirs() {
-                    cmd.arg(format!("-L{}", dir.display()));
-                }
-            }
-            for item in link_items {
-                match item {
-                    LinkItem::SearchPath(dir) => {
-                        cmd.arg(format!("-L{}", dir));
-                    }
-                    LinkItem::LibName(lib) => {
-                        cmd.arg(format!("-l{}", lib));
-                    }
-                    LinkItem::LibFile(path) => {
-                        cmd.arg(path);
-                    }
-                    LinkItem::Framework(name) => {
-                        cmd.arg("-framework").arg(name);
-                    }
-                    LinkItem::RawFlag(flag) => {
-                        cmd.arg(flag);
-                    }
-                }
-            }
-            if let Ok(ldflags) = std::env::var("LDFLAGS") {
-                for flag in ldflags.split_whitespace() {
-                    cmd.arg(flag);
-                }
-            }
+                .arg(c_file);
+            append_gnu_link_args(&mut cmd, runtime_dir, release, is_windows, link_items);
             cmd.arg("-o").arg(bin_file);
         }
     }
@@ -668,6 +777,58 @@ mod tests {
             assert!(gnu_rel_args.contains(&"-Wl,--gc-sections".to_string()));
             assert!(gnu_rel_args.contains(&"-s".to_string()));
         }
+
+        let inc_dir = base.join("inc");
+        let obj_file = base.join("out/app.o");
+        let gnu_obj_cmd = build_c_object_command(&CObjectCompileSpec {
+            compiler: &cc_path,
+            kind: CompilerKind::GnuLike,
+            c_file: &c_file,
+            obj_file: &obj_file,
+            include_dir: &inc_dir,
+            runtime_dir: &rt_dir,
+            release: false,
+        });
+        let gnu_obj_args: Vec<String> = gnu_obj_cmd
+            .get_args()
+            .map(|a| a.to_string_lossy().to_string())
+            .collect();
+        assert!(gnu_obj_args.contains(&"-c".to_string()));
+        assert!(gnu_obj_args.contains(&"-g".to_string()));
+        assert!(gnu_obj_args.contains(&format!("-I{}", inc_dir.display())));
+
+        let gnu_link_cmd = build_c_link_command(&CLinkSpec {
+            compiler: &cc_path,
+            kind: CompilerKind::GnuLike,
+            obj_files: std::slice::from_ref(&obj_file),
+            bin_file: &unix_bin,
+            runtime_dir: &rt_dir,
+            release: false,
+            is_windows: false,
+            link_items: &[],
+        });
+        let gnu_link_args: Vec<String> = gnu_link_cmd
+            .get_args()
+            .map(|a| a.to_string_lossy().to_string())
+            .collect();
+        assert!(gnu_link_args.contains(&"-g".to_string()));
+        assert!(gnu_link_args.contains(&obj_file.to_string_lossy().to_string()));
+
+        let msvc_obj_cmd = build_c_object_command(&CObjectCompileSpec {
+            compiler: &msvc_path,
+            kind: CompilerKind::Msvc,
+            c_file: &c_file,
+            obj_file: &obj_file,
+            include_dir: &inc_dir,
+            runtime_dir: &rt_dir,
+            release: false,
+        });
+        let msvc_obj_args: Vec<String> = msvc_obj_cmd
+            .get_args()
+            .map(|a| a.to_string_lossy().to_string())
+            .collect();
+        assert!(msvc_obj_args.contains(&"/c".to_string()));
+        assert!(msvc_obj_args.contains(&"/Z7".to_string()));
 
         let _ = fs::remove_dir_all(&base);
     }

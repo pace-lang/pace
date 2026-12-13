@@ -128,6 +128,7 @@ impl ArcPeephole {
             },
             Statement::GlobalWrite(_, l) => *l == target,
             Statement::BoxSet(c, v) => *c == target || *v == target,
+            Statement::Line(_) => false,
         }
     }
 

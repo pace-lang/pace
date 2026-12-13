@@ -7,15 +7,41 @@ use super::{tc_get_type, MirBuilder, MirTypeEnv};
 
 impl<'a> MirBuilder<'a> {
     pub fn build_program(program: &pace_hir::Program, tc: &mut pace_ty::TypeChecker) -> MirProgram {
-        let mut declarations: Vec<pace_hir::Decl> = Vec::new();
-        for module in program.modules.values() {
-            for decl in &module.declarations {
-                declarations.push(decl.clone());
+        let mut file_id_to_module: HashMap<pace_span::FileId, String> = HashMap::new();
+        let mut decl_with_modules: Vec<(String, pace_hir::Decl)> = Vec::new();
+        let mut seen_modules = std::collections::HashSet::new();
+        for mod_sym in &program.module_order {
+            if let Some(module) = program.modules.get(mod_sym) {
+                seen_modules.insert(*mod_sym);
+                let mod_name = module.name.to_string();
+                file_id_to_module.entry(module.file_id).or_insert_with(|| mod_name.clone());
+                for decl in &module.declarations {
+                    decl_with_modules.push((mod_name.clone(), decl.clone()));
+                }
             }
+        }
+        for (mod_sym, module) in &program.modules {
+            if !seen_modules.contains(mod_sym) {
+                let mod_name = module.name.to_string();
+                file_id_to_module.entry(module.file_id).or_insert_with(|| mod_name.clone());
+                for decl in &module.declarations {
+                    decl_with_modules.push((mod_name.clone(), decl.clone()));
+                }
+            }
+        }
+        let mut declarations: Vec<pace_hir::Decl> =
+            decl_with_modules.iter().map(|(_, d)| d.clone()).collect();
+        for decl in &tc.instantiated_generics {
+            let mod_name = file_id_to_module
+                .get(&decl.span().file_id)
+                .cloned()
+                .unwrap_or_else(|| "__generics".to_string());
+            decl_with_modules.push((mod_name, decl.clone()));
+            declarations.push(decl.clone());
         }
 
         let mut global_fns = HashMap::new();
-        for decl in declarations.iter().chain(tc.instantiated_generics.iter()) {
+        for (_mod_name, decl) in &decl_with_modules {
             if let pace_hir::Decl::Function { name, .. } = decl {
                 global_fns.insert(name.to_string(), name.to_string());
             } else if let pace_hir::Decl::Struct { methods, .. } = decl {
@@ -44,7 +70,7 @@ impl<'a> MirBuilder<'a> {
         let mut extern_consts = Vec::new();
         let mut link_libs = Vec::new();
         let mut seen_links = std::collections::HashSet::new();
-        for decl in declarations.iter().chain(tc.instantiated_generics.iter()) {
+        for (_mod_name, decl) in &decl_with_modules {
             for annot in decl.annotations() {
                 if annot.name.as_str() == "link"
                     && let Some(args) = &annot.args
@@ -108,6 +134,8 @@ impl<'a> MirBuilder<'a> {
             extern_fn_names.insert(ext.c_name.clone());
         }
         let mut global_vars = Vec::new();
+        let mut function_modules: HashMap<String, String> = HashMap::new();
+        let mut function_spans: HashMap<String, pace_span::Span> = HashMap::new();
         let mut main_builder = MirBuilder::new(global_fns.clone(), MirTypeEnv::from_tc(tc));
         main_builder.fn_param_names = tc.fn_param_names.clone();
         main_builder.fn_param_defaults = tc.fn_param_defaults.clone();
@@ -118,7 +146,7 @@ impl<'a> MirBuilder<'a> {
         main_builder.extern_fn_names = extern_fn_names.clone();
         let mut _main_last_local = Local(0);
 
-        for decl in declarations.iter().chain(tc.instantiated_generics.iter()) {
+        for (mod_name, decl) in &decl_with_modules {
             match decl {
                 pace_hir::Decl::Let { id, name, value, .. }
                 | pace_hir::Decl::Var { id, name, value, .. } => {
@@ -268,8 +296,24 @@ impl<'a> MirBuilder<'a> {
                             let extracted_closures = std::mem::take(&mut fn_builder.closure_functions);
                             let fn_body = fn_builder.finish(&mir_params, &ret_ty);
 
+                            let fn_span = method.span();
+                            let fn_name = tc
+                                .resolved_global_names
+                                .get(func_id)
+                                .unwrap_or(&name.to_string())
+                                .clone();
+                            function_modules.insert(fn_name.clone(), mod_name.clone());
+                            if fn_span != pace_span::Span::DUMMY {
+                                function_spans.insert(fn_name.clone(), fn_span);
+                            }
+                            for c in &extracted_closures {
+                                function_modules.insert(c.name.clone(), mod_name.clone());
+                                if fn_span != pace_span::Span::DUMMY {
+                                    function_spans.insert(c.name.clone(), fn_span);
+                                }
+                            }
                             functions.push(MirFunction {
-                                name: tc.resolved_global_names.get(func_id).unwrap_or(&name.to_string()).clone(),
+                                name: fn_name,
                                 params: mir_params,
                                 return_type: ret_ty,
                                 is_async: *is_async,
@@ -281,7 +325,10 @@ impl<'a> MirBuilder<'a> {
                         }
                     }
                 }
-                pace_hir::Decl::Expr(expr, _) => {
+                pace_hir::Decl::Expr(expr, span) => {
+                    if *span != pace_span::Span::DUMMY {
+                        main_builder.push_stmt(Statement::Line(*span));
+                    }
                     let rval_local = main_builder.build_expr(expr);
                     _main_last_local = rval_local;
                 }
@@ -295,10 +342,13 @@ impl<'a> MirBuilder<'a> {
                     }
                     lower_hir_function(
                         decl,
+                        mod_name,
                         tc,
                         &global_fns,
                         &extern_fn_names,
                         &mut functions,
+                        &mut function_modules,
+                        &mut function_spans,
                     );
                 }
                 pace_hir::Decl::Enum { .. } | pace_hir::Decl::TypeAlias { .. } => {}
@@ -316,10 +366,13 @@ impl<'a> MirBuilder<'a> {
                     for method in methods {
                         lower_hir_function(
                             method,
+                            mod_name,
                             tc,
                             &global_fns,
                             &extern_fn_names,
                             &mut functions,
+                            &mut function_modules,
+                            &mut function_spans,
                         );
                     }
                 }
@@ -422,6 +475,8 @@ impl<'a> MirBuilder<'a> {
             trait_impls,
             enum_defs: resolved_enum_defs,
             global_vars,
+            function_modules,
+            function_spans,
         }
     }
 }
@@ -429,10 +484,13 @@ impl<'a> MirBuilder<'a> {
 
 fn lower_hir_function(
     decl: &pace_hir::Decl,
+    mod_name: &str,
     tc: &pace_ty::TypeChecker,
     global_fns: &HashMap<String, String>,
     extern_fn_names: &std::collections::HashSet<String>,
     functions: &mut Vec<MirFunction>,
+    function_modules: &mut HashMap<String, String>,
+    function_spans: &mut HashMap<String, pace_span::Span>,
 ) {
     let pace_hir::Decl::Function {
         name,
@@ -486,12 +544,24 @@ fn lower_hir_function(
     fn_builder.build_block(body);
     let extracted_closures = std::mem::take(&mut fn_builder.closure_functions);
     let fn_body = fn_builder.finish(&mir_params, &ret_ty);
+    let fn_span = decl.span();
+    let fn_name = tc
+        .resolved_global_names
+        .get(func_id)
+        .cloned()
+        .unwrap_or_else(|| name.to_string());
+    function_modules.insert(fn_name.clone(), mod_name.to_string());
+    if fn_span != pace_span::Span::DUMMY {
+        function_spans.insert(fn_name.clone(), fn_span);
+    }
+    for c in &extracted_closures {
+        function_modules.insert(c.name.clone(), mod_name.to_string());
+        if fn_span != pace_span::Span::DUMMY {
+            function_spans.insert(c.name.clone(), fn_span);
+        }
+    }
     functions.push(MirFunction {
-        name: tc
-            .resolved_global_names
-            .get(func_id)
-            .cloned()
-            .unwrap_or_else(|| name.to_string()),
+        name: fn_name,
         params: mir_params,
         return_type: ret_ty,
         is_async: *is_async,

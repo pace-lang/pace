@@ -136,6 +136,7 @@ impl CopyPropagator {
                         | Lvalue::FieldAccess(l, _)
                         | Lvalue::EnumFieldAccess(l, _, _) => resolve(l, &mut changed),
                     },
+                    Statement::Line(_) => {}
                 }
             }
             if let Some(term) = &mut block.terminator {

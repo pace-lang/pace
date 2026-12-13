@@ -157,6 +157,8 @@ mod tests {
             trait_impls: Vec::new(),
             enum_defs: HashMap::new(),
             global_vars: vec![],
+            function_modules: std::collections::HashMap::new(),
+            function_spans: std::collections::HashMap::new(),
         };
 
         optimize_program(&mut prog);

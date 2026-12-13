@@ -240,6 +240,7 @@ impl LicmOptimizer {
                         mutated_colls.insert(*cell);
                         has_call_or_field_write = true;
                     }
+                    Statement::Line(_) => {}
                 }
             }
         }
