@@ -8,7 +8,6 @@ use link::*;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;
-use std::sync::OnceLock;
 
 const RUNTIME_LIB: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/libpace_rt.a"));
 const RUNTIME_HEADER: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/pace_runtime.h"));
@@ -108,92 +107,148 @@ pub fn sanitize_module_name(name: &str) -> String {
     }
 }
 
-const STD_MODULE_NAMES: [&str; 23] = [
-    "io",
-    "math",
-    "os",
-    "env",
-    "process",
-    "time",
-    "test",
-    "json",
-    "json/value",
-    "json/encode",
-    "json/parser",
-    "datetime",
-    "net",
-    "http",
-    "http/types",
-    "http/client",
-    "http/server",
-    "tls",
-    "ws",
-    "path",
-    "url",
-    "cli",
-    "log",
-];
-
-type CachedStdModule = (
-    pace_span::FileId,
-    Vec<pace_ast::Decl>,
-    Vec<(pace_span::Span, String)>,
-);
-
-struct StdSnapshot {
-    base_source_map: pace_span::SourceMap,
-    modules: std::collections::HashMap<&'static str, CachedStdModule>,
-}
-
-fn std_snapshot() -> &'static StdSnapshot {
-    static SNAPSHOT: OnceLock<StdSnapshot> = OnceLock::new();
-    SNAPSHOT.get_or_init(|| {
-        let mut base_source_map = pace_span::SourceMap::new();
-        let mut modules = std::collections::HashMap::with_capacity(STD_MODULE_NAMES.len());
-        for name in STD_MODULE_NAMES {
-            if let Some(src) = get_virtual_stdlib_module(name) {
-                let path = format!("__pace_std__/{}.pace", name);
-                let file_id = base_source_map.add_file(path, src.to_string());
-                let lexer = Lexer::new(src, file_id);
-                let mut parser = Parser::new(lexer);
-                let (ast, _diags, comments) = parser.parse_program();
-                modules.insert(name, (file_id, ast, comments));
+fn read_package_name(manifest_path: &Path) -> Option<String> {
+    let content = fs::read_to_string(manifest_path).ok()?;
+    let mut in_pkg_section = false;
+    for line in content.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        if trimmed.starts_with('[') {
+            in_pkg_section = trimmed == "[package]";
+            continue;
+        }
+        if (in_pkg_section || !content.contains("[package]"))
+            && let Some(rest) = trimmed.strip_prefix("name")
+        {
+            let rest = rest.trim_start();
+            if let Some(val) = rest.strip_prefix('=') {
+                let val = val.trim().trim_matches('"').trim_matches('\'');
+                if !val.is_empty() {
+                    return Some(val.to_string());
+                }
             }
         }
-        StdSnapshot {
-            base_source_map,
-            modules,
-        }
-    })
+    }
+    None
 }
 
-fn get_virtual_stdlib_module(name: &str) -> Option<&'static str> {
-    match name {
-        "io" => Some(include_str!("../../../std/src/io.pace")),
-        "math" => Some(include_str!("../../../std/src/math.pace")),
-        "os" => Some(include_str!("../../../std/src/os.pace")),
-        "env" => Some(include_str!("../../../std/src/env.pace")),
-        "process" => Some(include_str!("../../../std/src/process.pace")),
-        "time" => Some(include_str!("../../../std/src/time.pace")),
-        "test" => Some(include_str!("../../../std/src/test.pace")),
-        "json" => Some(include_str!("../../../std/src/json.pace")),
-        "json/value" => Some(include_str!("../../../std/src/json/value.pace")),
-        "json/encode" => Some(include_str!("../../../std/src/json/encode.pace")),
-        "json/parser" => Some(include_str!("../../../std/src/json/parser.pace")),
-        "datetime" => Some(include_str!("../../../std/src/datetime.pace")),
-        "net" => Some(include_str!("../../../std/src/net.pace")),
-        "tls" => Some(include_str!("../../../std/src/tls.pace")),
-        "ws" => Some(include_str!("../../../std/src/ws.pace")),
-        "http" => Some(include_str!("../../../std/src/http.pace")),
-        "http/types" => Some(include_str!("../../../std/src/http/types.pace")),
-        "http/client" => Some(include_str!("../../../std/src/http/client.pace")),
-        "http/server" => Some(include_str!("../../../std/src/http/server.pace")),
-        "path" => Some(include_str!("../../../std/src/path.pace")),
-        "url" => Some(include_str!("../../../std/src/url.pace")),
-        "cli" => Some(include_str!("../../../std/src/cli.pace")),
-        "log" => Some(include_str!("../../../std/src/log.pace")),
-        _ => None,
+fn find_enclosing_package(file_path: &Path) -> Option<(String, PathBuf)> {
+    let mut cur = if file_path.is_dir() {
+        Some(file_path)
+    } else {
+        file_path.parent()
+    };
+    while let Some(dir) = cur {
+        let manifest = dir.join("pace.toml");
+        if manifest.is_file()
+            && let Some(name) = read_package_name(&manifest)
+        {
+            return Some((name, dir.to_path_buf()));
+        }
+        cur = dir.parent();
     }
+    None
+}
+
+fn is_pace_std_root(dir: &Path) -> bool {
+    let manifest = dir.join("pace.toml");
+    manifest.is_file()
+        && dir.join("src/lib.pace").is_file()
+        && read_package_name(&manifest).as_deref() == Some("pace_std")
+}
+
+fn walk_up_for_std(start: &Path) -> Option<PathBuf> {
+    let mut cur = if start.is_dir() {
+        Some(start)
+    } else {
+        start.parent()
+    };
+    while let Some(dir) = cur {
+        if is_pace_std_root(dir) {
+            return Some(dir.to_path_buf());
+        }
+        let std_sub = dir.join("std");
+        if is_pace_std_root(&std_sub) {
+            return Some(std_sub);
+        }
+        let pace_std_sub = dir.join("pace/std");
+        if is_pace_std_root(&pace_std_sub) {
+            return Some(pace_std_sub);
+        }
+        cur = dir.parent();
+    }
+    None
+}
+
+pub(crate) fn find_std_package_root(hint: Option<&Path>) -> Option<PathBuf> {
+    if let Some(env_dir) = std::env::var_os("PACE_STD_DIR") {
+        let p = PathBuf::from(env_dir);
+        if is_pace_std_root(&p) {
+            return Some(p);
+        }
+    }
+    if let Some(h) = hint
+        && let Some(found) = walk_up_for_std(h)
+    {
+        return Some(found);
+    }
+    if let Ok(cwd) = std::env::current_dir()
+        && let Some(found) = walk_up_for_std(&cwd)
+    {
+        return Some(found);
+    }
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(found) = walk_up_for_std(&exe)
+    {
+        return Some(found);
+    }
+    if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
+        let home_std = home.join(".pace/std");
+        if is_pace_std_root(&home_std) {
+            return Some(home_std);
+        }
+    }
+    let compile_time_std = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../std");
+    if is_pace_std_root(&compile_time_std) {
+        return Some(compile_time_std);
+    }
+    None
+}
+
+fn resolve_module_in_src(
+    src_dir: &Path,
+    segments: &[&str],
+    self_canonical: &Path,
+) -> Option<PathBuf> {
+    if segments.is_empty() {
+        let lib = src_dir.join("lib.pace");
+        if lib.is_file() && lib.canonicalize().ok().as_deref() != Some(self_canonical) {
+            return Some(lib);
+        }
+        return None;
+    }
+    let mut direct = src_dir.to_path_buf();
+    for (i, seg) in segments.iter().enumerate() {
+        if i == segments.len() - 1 {
+            direct.push(format!("{}.pace", seg));
+        } else {
+            direct.push(seg);
+        }
+    }
+    if direct.is_file() && direct.canonicalize().ok().as_deref() != Some(self_canonical) {
+        return Some(direct);
+    }
+    let mut sub_lib = src_dir.to_path_buf();
+    for seg in segments {
+        sub_lib.push(seg);
+    }
+    sub_lib.push("lib.pace");
+    if sub_lib.is_file() && sub_lib.canonicalize().ok().as_deref() != Some(self_canonical) {
+        return Some(sub_lib);
+    }
+    None
 }
 
 /// Returns `true` if `path` resides inside a directory named `test`.
@@ -268,44 +323,26 @@ fn parse_file_and_imports(
         return Ok(existing_mod.clone());
     }
 
-    let virtual_name = file_path
-        .to_str()
-        .and_then(|s| s.strip_prefix("__pace_std__/"))
-        .and_then(|s| s.strip_suffix(".pace"));
-
-    let (file_id, mut ast, comments, source) = if let Some(vname) = virtual_name {
-        let snap = std_snapshot();
-        if let Some((fid, cached_ast, cached_comments)) = snap.modules.get(vname) {
-            (*fid, cached_ast.clone(), cached_comments.clone(), String::new())
-        } else {
-            return Err(format!("Unknown virtual stdlib module: {}", vname));
-        }
+    let source = if let Some(text) = state
+        .overrides
+        .get(file_path)
+        .or_else(|| state.overrides.get(&canonical))
+    {
+        text.clone()
     } else {
-        let source = if let Some(text) = state
-            .overrides
-            .get(file_path)
-            .or_else(|| state.overrides.get(&canonical))
-        {
-            text.clone()
-        } else {
-            fs::read_to_string(file_path)
-                .map_err(|e| format!("Failed to read {}: {}", file_path.display(), e))?
-        };
-        let file_id = state
-            .source_map
-            .add_file(file_path.display().to_string(), source.clone());
-        let lexer = Lexer::new(&source, file_id);
-        let mut parser = Parser::new(lexer);
-        let (ast, diags, comments) = parser.parse_program();
-        state.all_diags.extend(diags);
-        (file_id, ast, comments, source)
+        fs::read_to_string(file_path)
+            .map_err(|e| format!("Failed to read {}: {}", file_path.display(), e))?
     };
+    let file_id = state
+        .source_map
+        .add_file(file_path.display().to_string(), source.clone());
+    let lexer = Lexer::new(&source, file_id);
+    let mut parser = Parser::new(lexer);
+    let (mut ast, diags, comments) = parser.parse_program();
+    state.all_diags.extend(diags);
 
     let mut injected_auto_test = false;
-    if virtual_name.is_none()
-        && is_in_test_dir(file_path)
-        && !is_compile_fail_fixture(file_path, &source)
-    {
+    if is_in_test_dir(file_path) && !is_compile_fail_fixture(file_path, &source) {
         let already_imports_test = ast.iter().any(|d| {
             matches!(
                 d,
@@ -369,20 +406,53 @@ fn parse_file_and_imports(
             let mut import_path;
             let mut target_pkg: Option<String> = None;
 
-            if path.len() >= 2 && first_ident.as_str() == "std" {
-                let sub_name = path[1..]
-                    .iter()
-                    .map(|i| i.name.as_str())
-                    .collect::<Vec<_>>()
-                    .join("/");
-                if get_virtual_stdlib_module(&sub_name).is_some() {
-                    import_path = PathBuf::from(format!("__pace_std__/{}.pace", sub_name));
-                    is_stdlib_import = true;
-                } else {
+            if first_ident.as_str() == "std" {
+                let sub_segments: Vec<&str> = path[1..].iter().map(|i| i.name.as_str()).collect();
+                let sub_name = sub_segments.join("/");
+                let is_internal_submod = sub_segments.first().is_some_and(|s| s.starts_with('_'));
+                let Some(std_root) = find_std_package_root(Some(file_path)) else {
+                    state.all_diags.push(
+                        pace_errors::Diagnostic::error(
+                            "Could not locate Pace standard library package ('pace_std')".to_string(),
+                        )
+                        .with_span(*span)
+                        .with_code(pace_errors::ErrorCode::UnresolvedImport)
+                        .with_hint("set PACE_STD_DIR to the pace/std directory"),
+                    );
+                    continue;
+                };
+                let importer_in_std = std_root
+                    .canonicalize()
+                    .ok()
+                    .is_some_and(|cr| canonical.starts_with(&cr));
+
+                if is_internal_submod && !importer_in_std {
                     state.all_diags.push(
                         pace_errors::Diagnostic::error(format!(
-                            "Unknown standard library module 'std.{}'",
+                            "Standard library module 'std.{}' is internal to pace_std",
                             sub_name.replace('/', ".")
+                        ))
+                        .with_span(*span)
+                        .with_code(pace_errors::ErrorCode::UnresolvedImport),
+                    );
+                    continue;
+                }
+
+                if let Some(resolved_std) =
+                    resolve_module_in_src(&std_root.join("src"), &sub_segments, &canonical)
+                {
+                    import_path = resolved_std;
+                    is_stdlib_import = true;
+                } else {
+                    let display = if sub_name.is_empty() {
+                        "std".to_string()
+                    } else {
+                        format!("std.{}", sub_name.replace('/', "."))
+                    };
+                    state.all_diags.push(
+                        pace_errors::Diagnostic::error(format!(
+                            "Unknown standard library module '{}'",
+                            display
                         ))
                         .with_span(*span)
                         .with_code(pace_errors::ErrorCode::UnresolvedImport)
@@ -393,16 +463,17 @@ fn parse_file_and_imports(
                     continue;
                 }
             } else {
-                // Try to resolve locally relative to current file
+                // 1. Try to resolve locally relative to current file
                 let parent_dir = file_path
                     .parent()
                     .ok_or_else(|| format!("Invalid file path: {:?}", file_path))?;
+                let segs: Vec<&str> = path.iter().map(|i| i.name.as_str()).collect();
                 import_path = parent_dir.to_path_buf();
-                for (i, ident) in path.iter().enumerate() {
-                    if i == path.len() - 1 {
-                        import_path.push(format!("{}.pace", ident.name));
+                for (i, seg) in segs.iter().enumerate() {
+                    if i == segs.len() - 1 {
+                        import_path.push(format!("{}.pace", seg));
                     } else {
-                        import_path.push(ident.name);
+                        import_path.push(seg);
                     }
                 }
                 let resolves_to_self = |candidate: &Path| {
@@ -413,8 +484,8 @@ fn parse_file_and_imports(
                     && !resolves_to_self(&import_path);
                 if !is_synthetic_auto_test && !local_found {
                     let mut lib_fallback = parent_dir.to_path_buf();
-                    for ident in path.iter() {
-                        lib_fallback.push(ident.name);
+                    for seg in &segs {
+                        lib_fallback.push(seg);
                     }
                     lib_fallback.push("lib.pace");
                     if lib_fallback.exists() && !resolves_to_self(&lib_fallback) {
@@ -423,38 +494,50 @@ fn parse_file_and_imports(
                     }
                 }
 
+                // 2. Try enclosing package's own `src/` root (`import <pkg>.<mod>` or `import <mod>`)
                 let mut resolved_path_exists = local_found;
+                if !is_synthetic_auto_test
+                    && !resolved_path_exists
+                    && let Some((pkg_name, pkg_root)) = find_enclosing_package(file_path)
+                {
+                    let pkg_src = pkg_root.join("src");
+                    if first_ident.as_str() == pkg_name {
+                        if let Some(found) = resolve_module_in_src(&pkg_src, &segs[1..], &canonical) {
+                            import_path = found;
+                            resolved_path_exists = true;
+                            target_pkg = Some(pkg_name);
+                        }
+                    } else if let Some(found) = resolve_module_in_src(&pkg_src, &segs, &canonical) {
+                        import_path = found;
+                        resolved_path_exists = true;
+                    }
+                }
+
+                // 3. Try declared dependencies (`state.dependencies`)
                 if !is_synthetic_auto_test
                     && !resolved_path_exists
                     && let Some(pkg_path) = state.dependencies.get(&first_ident.to_string())
                 {
                     target_pkg = Some(first_ident.to_string());
-                    let mut resolved_path = pkg_path.join("src");
-                    for (i, ident) in path.iter().skip(1).enumerate() {
-                        if i == path.len() - 2 {
-                            resolved_path.push(format!("{}.pace", ident.name));
-                        } else {
-                            resolved_path.push(ident.name);
-                        }
+                    if let Some(found) =
+                        resolve_module_in_src(&pkg_path.join("src"), &segs[1..], &canonical)
+                    {
+                        import_path = found;
+                        resolved_path_exists = true;
+                    } else {
+                        import_path = pkg_path.join("src").join(format!("{}.pace", segs[1..].join("/")));
                     }
-                    if path.len() == 1 {
-                        resolved_path.push("lib.pace");
-                    } else if !resolved_path.exists() {
-                        let mut sub_lib = pkg_path.join("src");
-                        for ident in path.iter().skip(1) {
-                            sub_lib.push(ident.name);
-                        }
-                        sub_lib.push("lib.pace");
-                        if sub_lib.exists() {
-                            resolved_path = sub_lib;
-                        }
-                    }
-                    import_path = resolved_path;
-                    resolved_path_exists = import_path.exists();
                 }
 
                 if !resolved_path_exists {
-                    if path.len() == 1 && get_virtual_stdlib_module(first_ident.as_str()).is_some()
+                    if path.len() == 1
+                        && let Some(std_root) = find_std_package_root(Some(file_path))
+                        && resolve_module_in_src(
+                            &std_root.join("src"),
+                            &[first_ident.as_str()],
+                            &canonical,
+                        )
+                        .is_some()
                     {
                         state.all_diags.push(
                             pace_errors::Diagnostic::error(format!(
@@ -569,7 +652,7 @@ pub fn analyze_workspace(
 
     let mut visited = std::collections::HashMap::new();
     let mut modules = std::collections::HashMap::<pace_span::Symbol, pace_ast::Module>::new();
-    let mut source_map = std_snapshot().base_source_map.clone();
+    let mut source_map = pace_span::SourceMap::new();
     let mut deps = DependencyGraph::default();
     let mut all_diags = Vec::new();
 
@@ -1219,7 +1302,7 @@ pub fn compile_and_capture(opts: CompileOptions) -> Result<String, String> {
 }
 
 pub fn format_source(source: &str, file_path: &Path) -> Result<String, String> {
-    let mut source_map = std_snapshot().base_source_map.clone();
+    let mut source_map = pace_span::SourceMap::new();
     let file_id = source_map.add_file(file_path.display().to_string(), source.to_string());
 
     let lexer = Lexer::new(source, file_id);

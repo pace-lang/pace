@@ -5,7 +5,7 @@ use std::process::Command;
 use std::sync::OnceLock;
 
 use crate::link::CompilerKind;
-use crate::{get_virtual_stdlib_module, RUNTIME_HEADER, RUNTIME_LIB, STD_MODULE_NAMES};
+use crate::{collect_pace_files_recursive, find_std_package_root, RUNTIME_HEADER, RUNTIME_LIB};
 
 pub(crate) fn hex_digest(h: Sha256) -> String {
     h.finalize().iter().map(|b| format!("{:02x}", b)).collect()
@@ -40,11 +40,15 @@ pub(crate) fn toolchain_cache_prefix() -> &'static str {
         if let Some(cc) = std::env::var_os("CC") {
             h.update(cc.to_string_lossy().as_bytes());
         }
-        for name in STD_MODULE_NAMES {
-            if let Some(src) = get_virtual_stdlib_module(name) {
-                h.update(name.as_bytes());
-                h.update(src.len().to_le_bytes());
-                h.update(src.as_bytes());
+        if let Some(std_root) = find_std_package_root(None) {
+            let mut std_files = Vec::new();
+            collect_pace_files_recursive(&std_root.join("src"), &mut std_files);
+            for path in std_files {
+                if let Ok(src) = fs::read_to_string(&path) {
+                    h.update(path.to_string_lossy().as_bytes());
+                    h.update(src.len().to_le_bytes());
+                    h.update(src.as_bytes());
+                }
             }
         }
         hex_digest(h)
