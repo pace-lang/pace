@@ -384,6 +384,7 @@ void pace_test_mark_used(void);
 void pace_test_mark_finished(void);
 struct PaceString* pace_test_catch_panic(void* closure_ptr);
 void pace_fiber_yield_ms(int64_t ms);
+int pace_fiber_wait_io(intptr_t fd, int for_write, int64_t timeout_ms);
 int pace_in_fiber(void);
 PaceResult pace_net_tcp_connect(struct PaceString* host, int64_t port, int64_t timeout_ms);
 PaceResult pace_net_tcp_listen(struct PaceString* host, int64_t port, int64_t backlog);

@@ -98,12 +98,12 @@ static int pace_net_wait_ready(pace_sock_t fd, int for_write, int64_t timeout_ms
         int wait = 0;
         if (!in_fiber) {
             if (timeout_ms < 0) {
-                wait = 100;
+                wait = -1;
             } else {
                 int64_t elapsed = pace_time_monotonic_ms() - start;
                 int64_t rem = timeout_ms - elapsed;
                 if (rem <= 0) return 0;
-                wait = (int)(rem > 100 ? 100 : rem);
+                wait = (int)rem;
             }
         }
         int rc = WSAPoll(&pfd, 1, wait);
@@ -115,12 +115,12 @@ static int pace_net_wait_ready(pace_sock_t fd, int for_write, int64_t timeout_ms
         int wait = 0;
         if (!in_fiber) {
             if (timeout_ms < 0) {
-                wait = 100;
+                wait = -1;
             } else {
                 int64_t elapsed = pace_time_monotonic_ms() - start;
                 int64_t rem = timeout_ms - elapsed;
                 if (rem <= 0) return 0;
-                wait = (int)(rem > 100 ? 100 : rem);
+                wait = (int)rem;
             }
         }
         int rc = poll(&pfd, 1, wait);
@@ -143,7 +143,16 @@ static int pace_net_wait_ready(pace_sock_t fd, int for_write, int64_t timeout_ms
             }
         }
         if (in_fiber) {
-            pace_fiber_yield_ms(1);
+            int64_t rem = -1;
+            if (timeout_ms >= 0) {
+                int64_t elapsed = pace_time_monotonic_ms() - start;
+                rem = timeout_ms - elapsed;
+                if (rem <= 0) return 0;
+            }
+            int io_res = pace_fiber_wait_io((intptr_t)fd, for_write, rem);
+            if (io_res != 1) {
+                return io_res;
+            }
         }
     }
 }
