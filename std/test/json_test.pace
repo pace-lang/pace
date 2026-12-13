@@ -1,5 +1,5 @@
 import std.json as json
-import std.json show JsonSerializable, JsonValue
+import std.json show JsonKind, JsonSerializable, JsonValue
 
 class PointDto with JsonSerializable {
     var x: int
@@ -11,8 +11,8 @@ class PointDto with JsonSerializable {
     }
 
     fn toJson() -> Any {
-        let m: Map<string, JsonValue> = {"x": JsonValue.intVal(self.x), "y": JsonValue.intVal(self.y)}
-        return JsonValue.objectVal(m)
+        let m: Map<string, JsonValue> = {"x": JsonValue.ofInt(self.x), "y": JsonValue.ofInt(self.y)}
+        return JsonValue.ofObject(m)
     }
 }
 
@@ -30,15 +30,19 @@ fn main() {
         let raw = json.encode({"a": 1, "b": 2})
         assert(raw.contains("\"a\":1"), "encode map")
         let pretty = json.encodePretty({"a": 1})
-        assert(pretty.contains("\n"), "encodePretty has newline")
+        assert(pretty.contains("\n  \"a\": 1"), "encodePretty default 2-space indent")
+        let pretty4 = json.encodePretty({"a": 1}, indent: 4)
+        assert(pretty4.contains("\n    \"a\": 1"), "encodePretty 4-space indent")
     })
+
     test("std.json JsonSerializable toJson hook", () => {
         let dto = PointDto(x: 10, y: 20)
         let encoded = json.encode(dto)
         assert(encoded.contains("\"x\":10"), "dto x")
         assert(encoded.contains("\"y\":20"), "dto y")
     })
-    test("std.json utf8 strings and trailing fields", () => {
+
+    test("std.json utf8 strings, escaping, and trailing fields", () => {
         let parsed = json.parse("{\"name\":\"café\",\"lang\":\"日本語\",\"escaped\":\"café\\n\\u0041\",\"score\":4.25,\"active\":true}")
         assertOk(parsed)
         let root = parsed!
@@ -47,6 +51,100 @@ fn main() {
         assertEq(root.get("escaped")?.asString() ?? "", "café\nA")
         assertEq(root.get("score")?.asFloat() ?? 0.0, 4.25)
         assert(root.get("active")?.asBool() ?? false, "active bool")
+
+        // Verify UTF-8 string with quotes/control chars round-trips cleanly (byte-slice vs char-slice check)
+        let tricky = "café \"quoted\" 日本語\nline2"
+        let encoded = json.encode({"text": tricky})
+        let reparsed = json.decodeObject(encoded)
+        assertOk(reparsed)
+        assertEq(reparsed!["text"] as? string ?? "", tricky)
     })
+
+    test("std.json modern constructors, JsonKind, and ergonomic accessors", () => {
+        let doc = json.object()
+            .set("name", "pace")
+            .set("port", 8080)
+            .set("ratio", 0.25)
+            .set("tls", true)
+            .set("tags", json.array().push("fast").push(7))
+
+        assertEq(doc.getStringOr("name", ""), "pace")
+        assertEq(doc.getStringOr("missing", "default"), "default")
+        assertEq(doc.getIntOr("port", 0), 8080)
+        assertEq(doc.getIntOr("missing", -1), -1)
+        assertEq(doc.getFloatOr("ratio", 0.0), 0.25)
+        assertEq(doc.getBoolOr("tls", false), true)
+        assertEq(doc.getOr("missing", JsonValue.ofNull()).isNull(), true)
+        assertEq(doc.keys().len, 5)
+        assertEq(doc.values().len, 5)
+        assert(!doc.isEmpty(), "non-empty object")
+
+        assert(doc.kindType() == JsonKind.Object, "JsonKind.Object")
+        assert(doc.get("port")!.kindType() == JsonKind.Number, "JsonKind.Number")
+        assert(doc.get("port")!.isInt(), "isInt")
+        assert(doc.get("tags")!.kindType() == JsonKind.Array, "JsonKind.Array")
+        assert(json.nullValue().kindType() == JsonKind.Null, "JsonKind.Null")
+
+        let cloned = doc.clone()
+        assert(doc.equals(cloned), "clone equals original")
+        let removed = cloned.remove("port")
+        assert(removed != null && removed!.asIntOr(0) == 8080, "remove returns old value")
+        assert(!doc.equals(cloned), "mutation after clone does not affect original")
+
+        cloned.clear()
+        assert(cloned.isEmpty(), "cleared object is empty")
+        assertEq(cloned.toString(), "{}")
+    })
+
+    test("std.json List<JsonValue> and Map<string, JsonValue> encoding", () => {
+        let listOfVals: List<JsonValue> = [JsonValue.ofInt(1), JsonValue.ofString("two"), JsonValue.ofBool(true)]
+        assertEq(json.encode(listOfVals), "[1,\"two\",true]")
+
+        let mapOfVals: Map<string, JsonValue> = {"k": JsonValue.ofInt(99)}
+        assertEq(json.encode(mapOfVals), "{\"k\":99}")
+    })
+
+    test("std.json parseObject, parseArray, isValid, tryEncode, and line/col errors", () => {
+        assertOk(json.parseObject("{\"a\":1}"))
+        assertErr(json.parseObject("[1,2]"))
+        assertOk(json.parseArray("[1,2]"))
+        assertErr(json.parseArray("{\"a\":1}"))
+
+        assert(json.isValid("{\"ok\":[1,2,true,null,-42,3.14e-2]}"), "valid json")
+        assert(!json.isValid("{\"bad\":}"), "invalid json")
+        assert(!json.isValid("[[[]]]", maxDepth: 2), "isValid respects maxDepth")
+
+        let errRes = json.parse("{\n  \"a\": 1,\n  \"b\": ]\n}")
+        assertErr(errRes)
+        var errMsg = ""
+        let _ = errRes catch err {
+            errMsg = err
+            JsonValue.ofNull()
+        }
+        assert(errMsg.contains("line 3"), "error includes line number: ${errMsg}")
+
+        // tryEncode depth limit
+        var deep: Any = 1
+        var i = 0
+        while i < 10 {
+            deep = [deep]
+            i = i + 1
+        }
+        assertErr(json.tryEncode(deep, maxDepth: 5))
+        assertOk(json.tryEncode(deep, maxDepth: 20))
+    })
+
+    test("std.json fast int parsing and large int fallback", () => {
+        let parsed = json.decodeObject("{\"zero\":0,\"neg\":-42,\"big\":9007199254740993,\"huge\":999999999999999999999999}")
+        assertOk(parsed)
+        let m = parsed!
+        assertEq(m["zero"] as? int ?? -1, 0)
+        assertEq(m["neg"] as? int ?? 0, -42)
+        assertEq(m["big"] as? int ?? 0, 9007199254740993)
+        // huge overflows 64-bit int and falls back to float
+        let huge = m["huge"] as? float
+        assert(huge != null, "huge int falls back to float")
+    })
+
     finishTests()
 }
