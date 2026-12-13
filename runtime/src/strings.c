@@ -72,11 +72,21 @@ int64_t pace_string_index_of(struct PaceString* s, struct PaceString* sub) {
     if (!s || !sub || !s->data || !sub->data) return -1;
     if (sub->length == 0) return 0;
     if (sub->length > s->length) return -1;
-    size_t limit = s->length - sub->length;
-    for (size_t i = 0; i <= limit; i++) {
-        if (memcmp(s->data + i, sub->data, sub->length) == 0) {
-            return (int64_t)pace_utf8_count_range(s->data, i);
+    unsigned char first = (unsigned char)sub->data[0];
+    if (sub->length == 1) {
+        const char* hit = (const char*)memchr(s->data, first, s->length);
+        if (!hit) return -1;
+        return (int64_t)pace_utf8_count_range(s->data, (size_t)(hit - s->data));
+    }
+    const char* cur = s->data;
+    const char* last = s->data + (s->length - sub->length);
+    while (cur <= last) {
+        const char* hit = (const char*)memchr(cur, first, (size_t)(last - cur + 1));
+        if (!hit) return -1;
+        if (memcmp(hit + 1, sub->data + 1, sub->length - 1) == 0) {
+            return (int64_t)pace_utf8_count_range(s->data, (size_t)(hit - s->data));
         }
+        cur = hit + 1;
     }
     return -1;
 }
@@ -88,11 +98,20 @@ int64_t pace_string_index_of_from(struct PaceString* s, struct PaceString* sub, 
     if (start > s->length) return -1;
     if (sub->length == 0) return (int64_t)start;
     if (sub->length > s->length - start) return -1;
-    size_t limit = s->length - sub->length;
-    for (size_t i = start; i <= limit; i++) {
-        if (s->data[i] == sub->data[0] && memcmp(s->data + i, sub->data, sub->length) == 0) {
-            return (int64_t)i;
+    unsigned char first = (unsigned char)sub->data[0];
+    if (sub->length == 1) {
+        const char* hit = (const char*)memchr(s->data + start, first, s->length - start);
+        return hit ? (int64_t)(hit - s->data) : -1;
+    }
+    const char* cur = s->data + start;
+    const char* last = s->data + (s->length - sub->length);
+    while (cur <= last) {
+        const char* hit = (const char*)memchr(cur, first, (size_t)(last - cur + 1));
+        if (!hit) return -1;
+        if (memcmp(hit + 1, sub->data + 1, sub->length - 1) == 0) {
+            return (int64_t)(hit - s->data);
         }
+        cur = hit + 1;
     }
     return -1;
 }

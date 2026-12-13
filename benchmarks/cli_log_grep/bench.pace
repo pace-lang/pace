@@ -1,17 +1,16 @@
 import std.io
 
 fn extractField(line: string, key: string) -> string {
-    let idx = line.indexOf(key)
+    let idx = line.indexOfFrom(key, 0)
     if idx < 0 {
         return ""
     }
-    let start = idx + key.len
-    let rest = line.slice(start, line.len)
-    let end = rest.indexOf(" ")
+    let start = idx + key.byteLen
+    let end = line.indexOfFrom(" ", start)
     if end < 0 {
-        return rest
+        return line.sliceBytes(start, line.byteLen)
     }
-    return rest.slice(0, end)
+    return line.sliceBytes(start, end)
 }
 
 fn main() {
@@ -19,11 +18,16 @@ fn main() {
         eprintln(err)
         return
     }
-    let lines = raw.split("\n")
+    let n = raw.byteLen
+    var pos = 0
     var errorCount = 0
     var maxLatency = 0
     var svcCounts: Map<string, int> = {}
-    for line in lines {
+    while pos < n {
+        let nl = raw.indexOfFrom("\n", pos)
+        let lineEnd = if nl < 0 { n } else { nl }
+        let line = raw.sliceBytes(pos, lineEnd)
+        pos = lineEnd + 1
         if !line.contains("LEVEL=ERROR") {
             continue
         }

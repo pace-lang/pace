@@ -19,11 +19,11 @@
 ### 2. CLI Log Grep (`2.3MB / 30K Structured Lines`)
 | Language | Median Time | p99 Time | Peak Memory | CPU Usage | Binary Size | Compile Time |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| Rust | 5.566 ms | 5.758 ms | 18.36 MB | 96% | 4418.5 KB | 279.413 ms |
-| Go | 7.657 ms | 8.371 ms | 18.36 MB | 116% | 2451.5 KB | 195.352 ms |
-| **Pace** | **18.288 ms** | **18.654 ms** | **18.36 MB** | **99%** | **194.9 KB** | **203.377 ms** |
-| Dart AOT | 27.401 ms | 29.393 ms | 18.36 MB | 104% | 6450.5 KB | 1823.998 ms |
-| Python 3.15 | 28.774 ms | 29.288 ms | 18.36 MB | 99% | N/A | N/A |
+| **Pace** | **4.739 ms** | **5.544 ms** | **17.90 MB** | **96%** | **194.9 KB** | **219.544 ms** |
+| Rust | 4.905 ms | 5.598 ms | 17.90 MB | 96% | 4418.5 KB | 227.134 ms |
+| Go | 6.426 ms | 7.981 ms | 17.90 MB | 113% | 2451.5 KB | 140.541 ms |
+| Dart AOT | 21.930 ms | 23.377 ms | 17.90 MB | 104% | 6450.5 KB | 1803.638 ms |
+| Python 3.15 | 26.683 ms | 28.661 ms | 17.90 MB | 99% | N/A | N/A |
 
 ### 3. JSON 1MB Pipeline (`microsoftedge/Demos/json-dummy-data/1MB.json`, 3,168 records)
 | Language | Median Time | p99 Time | Peak Memory | CPU Usage | Binary Size | Compile Time |
