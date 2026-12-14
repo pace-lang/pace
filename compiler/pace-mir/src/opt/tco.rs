@@ -103,20 +103,18 @@ impl TcoOptimizer {
                 let param_ty = func.body.locals[param.0 as usize].clone();
                 let tmp = Local(func.body.locals.len() as u32);
                 func.body.locals.push(param_ty);
-                func.body.blocks[bi].statements.push(Statement::Assign(
-                    Lvalue::Local(tmp),
-                    Rvalue::Use(*arg),
-                ));
+                func.body.blocks[bi]
+                    .statements
+                    .push(Statement::Assign(Lvalue::Local(tmp), Rvalue::Use(*arg)));
                 temps.push(tmp);
             }
 
             func.body.blocks[bi].statements.extend(trailing_releases);
 
             for (param, tmp) in params.iter().zip(temps.iter()) {
-                func.body.blocks[bi].statements.push(Statement::Assign(
-                    Lvalue::Local(*param),
-                    Rvalue::Use(*tmp),
-                ));
+                func.body.blocks[bi]
+                    .statements
+                    .push(Statement::Assign(Lvalue::Local(*param), Rvalue::Use(*tmp)));
             }
             func.body.blocks[bi].terminator = Some(Terminator::Goto(BasicBlockId(0)));
             changed = true;

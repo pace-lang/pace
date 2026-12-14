@@ -9,7 +9,6 @@ impl FileId {
     pub const DUMMY: FileId = FileId(u32::MAX);
 }
 
-
 #[derive(Debug, Clone, Default)]
 pub struct SourceMap {
     files: Vec<(String, String)>,

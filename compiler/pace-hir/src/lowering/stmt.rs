@@ -73,12 +73,13 @@ impl LoweringContext {
                 }
                 ast::Stmt::For {
                     var,
-                    iter: ast::Expr::Range {
-                        start,
-                        end,
-                        inclusive,
-                        span: range_span,
-                    },
+                    iter:
+                        ast::Expr::Range {
+                            start,
+                            end,
+                            inclusive,
+                            span: range_span,
+                        },
                     body,
                     span,
                 } => {

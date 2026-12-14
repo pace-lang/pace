@@ -3,7 +3,7 @@ use std::fs;
 use std::path::PathBuf;
 
 use crate::{
-    get_project_info, resolve_package_deps_for_root, resolve_package_deps_for_toml, LockOptions,
+    LockOptions, get_project_info, resolve_package_deps_for_root, resolve_package_deps_for_toml,
 };
 
 pub(crate) async fn execute_doc(
@@ -57,7 +57,8 @@ pub(crate) async fn execute_doc(
         (entry, project_name, deps, Some(root), out_dir)
     };
 
-    let mut pkg = pace_driver::doc::generate_docs(&entry_file, &pkg_name, &deps, ws_root.as_deref())?;
+    let mut pkg =
+        pace_driver::doc::generate_docs(&entry_file, &pkg_name, &deps, ws_root.as_deref())?;
     if let Some(root) = &ws_root {
         let manifest_path = root.join("pace.toml");
         if manifest_path.exists()

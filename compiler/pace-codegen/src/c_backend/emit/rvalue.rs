@@ -8,19 +8,25 @@ use super::super::CGenerator;
 impl CGenerator {
     pub(super) fn generate_rvalue(&mut self, rvalue: &Rvalue, locals: &[Ty], dest_ty: Option<&Ty>) {
         match rvalue {
-            Rvalue::Use(local) => { let _ = write!(&mut self.output, "_{}", local.0); },
+            Rvalue::Use(local) => {
+                let _ = write!(&mut self.output, "_{}", local.0);
+            }
             Rvalue::UnaryOp(op, local) => match op {
-                pace_ast::UnaryOp::Neg => { let _ = write!(&mut self.output, "-_{}", local.0); },
-                pace_ast::UnaryOp::Not => { let _ = write!(&mut self.output, "!_{}", local.0); },
+                pace_ast::UnaryOp::Neg => {
+                    let _ = write!(&mut self.output, "-_{}", local.0);
+                }
+                pace_ast::UnaryOp::Not => {
+                    let _ = write!(&mut self.output, "!_{}", local.0);
+                }
             },
             Rvalue::Constant(Constant::Int(val)) => {
-                { let _ = write!(&mut self.output, "{}", format_c_int_literal(val)); }
+                let _ = write!(&mut self.output, "{}", format_c_int_literal(val));
             }
             Rvalue::Constant(Constant::Float(val)) => {
-                { let _ = write!(&mut self.output, "{}", val.replace('_', "")); }
+                let _ = write!(&mut self.output, "{}", val.replace('_', ""));
             }
             Rvalue::Constant(Constant::Bool(val)) => {
-                { let _ = write!(&mut self.output, "{}", if *val { "1" } else { "0" }); }
+                let _ = write!(&mut self.output, "{}", if *val { "1" } else { "0" });
             }
             Rvalue::Constant(Constant::String(val)) => {
                 let unquoted = val
@@ -87,53 +93,117 @@ impl CGenerator {
 
                     if is_any_eq {
                         if matches!(op, BinaryOp::NotEq) {
-                            let _ = write!(&mut self.output, "!pace_any_eq(_{}, _{})", lhs.0, rhs.0);
+                            let _ =
+                                write!(&mut self.output, "!pace_any_eq(_{}, _{})", lhs.0, rhs.0);
                         } else {
                             let _ = write!(&mut self.output, "pace_any_eq(_{}, _{})", lhs.0, rhs.0);
                         }
-                    } else if matches!(op, BinaryOp::EqEq | BinaryOp::NotEq) && (lhs_opt || rhs_opt) {
+                    } else if matches!(op, BinaryOp::EqEq | BinaryOp::NotEq) && (lhs_opt || rhs_opt)
+                    {
                         let is_eq = matches!(op, BinaryOp::EqEq);
                         if lhs_opt && rhs_null {
-                            let _ = write!(&mut self.output, "(_{}.has_value {} 0)", lhs.0, if is_eq { "==" } else { "!=" });
+                            let _ = write!(
+                                &mut self.output,
+                                "(_{}.has_value {} 0)",
+                                lhs.0,
+                                if is_eq { "==" } else { "!=" }
+                            );
                         } else if rhs_opt && lhs_null {
-                            let _ = write!(&mut self.output, "(_{}.has_value {} 0)", rhs.0, if is_eq { "==" } else { "!=" });
+                            let _ = write!(
+                                &mut self.output,
+                                "(_{}.has_value {} 0)",
+                                rhs.0,
+                                if is_eq { "==" } else { "!=" }
+                            );
                         } else if lhs_opt && rhs_opt {
                             if is_eq {
-                                let _ = write!(&mut self.output, "(_{}.has_value == _{}.has_value && (!_{}.has_value || _{}.value == _{}.value))", lhs.0, rhs.0, lhs.0, lhs.0, rhs.0);
+                                let _ = write!(
+                                    &mut self.output,
+                                    "(_{}.has_value == _{}.has_value && (!_{}.has_value || _{}.value == _{}.value))",
+                                    lhs.0, rhs.0, lhs.0, lhs.0, rhs.0
+                                );
                             } else {
-                                let _ = write!(&mut self.output, "(_{}.has_value != _{}.has_value || (_{}.has_value && _{}.value != _{}.value))", lhs.0, rhs.0, lhs.0, lhs.0, rhs.0);
+                                let _ = write!(
+                                    &mut self.output,
+                                    "(_{}.has_value != _{}.has_value || (_{}.has_value && _{}.value != _{}.value))",
+                                    lhs.0, rhs.0, lhs.0, lhs.0, rhs.0
+                                );
                             }
                         } else if lhs_opt {
                             if is_eq {
-                                let _ = write!(&mut self.output, "(_{}.has_value && _{}.value == _{})", lhs.0, lhs.0, rhs.0);
+                                let _ = write!(
+                                    &mut self.output,
+                                    "(_{}.has_value && _{}.value == _{})",
+                                    lhs.0, lhs.0, rhs.0
+                                );
                             } else {
-                                let _ = write!(&mut self.output, "(!_{}.has_value || _{}.value != _{})", lhs.0, lhs.0, rhs.0);
+                                let _ = write!(
+                                    &mut self.output,
+                                    "(!_{}.has_value || _{}.value != _{})",
+                                    lhs.0, lhs.0, rhs.0
+                                );
                             }
                         } else if is_eq {
-                            let _ = write!(&mut self.output, "(_{}.has_value && _{} == _{}.value)", rhs.0, lhs.0, rhs.0);
+                            let _ = write!(
+                                &mut self.output,
+                                "(_{}.has_value && _{} == _{}.value)",
+                                rhs.0, lhs.0, rhs.0
+                            );
                         } else {
-                            let _ = write!(&mut self.output, "(!_{}.has_value || _{} != _{}.value)", rhs.0, lhs.0, rhs.0);
+                            let _ = write!(
+                                &mut self.output,
+                                "(!_{}.has_value || _{} != _{}.value)",
+                                rhs.0, lhs.0, rhs.0
+                            );
                         }
                     } else if is_string && matches!(op, BinaryOp::EqEq) {
-                        let _ = write!(&mut self.output, "pace_string_equals(_{}, _{})", lhs.0, rhs.0);
+                        let _ = write!(
+                            &mut self.output,
+                            "pace_string_equals(_{}, _{})",
+                            lhs.0, rhs.0
+                        );
                     } else if is_string && matches!(op, BinaryOp::NotEq) {
-                        let _ = write!(&mut self.output, "!pace_string_equals(_{}, _{})", lhs.0, rhs.0);
+                        let _ = write!(
+                            &mut self.output,
+                            "!pace_string_equals(_{}, _{})",
+                            lhs.0, rhs.0
+                        );
                     } else if matches!(op, BinaryOp::EqEq | BinaryOp::NotEq)
                         && matches!(&locals[lhs.0 as usize], Ty::Bytes)
                         && matches!(&locals[rhs.0 as usize], Ty::Bytes)
                     {
-                        let neg = if matches!(op, BinaryOp::NotEq) { "!" } else { "" };
-                        let _ = write!(&mut self.output, "{}pace_bytes_eq(_{}, _{})", neg, lhs.0, rhs.0);
+                        let neg = if matches!(op, BinaryOp::NotEq) {
+                            "!"
+                        } else {
+                            ""
+                        };
+                        let _ = write!(
+                            &mut self.output,
+                            "{}pace_bytes_eq(_{}, _{})",
+                            neg, lhs.0, rhs.0
+                        );
                     } else if matches!(op, BinaryOp::EqEq | BinaryOp::NotEq)
                         && matches!(&locals[lhs.0 as usize], Ty::Struct(_) | Ty::Enum(_))
                     {
-                        let neg = if matches!(op, BinaryOp::NotEq) { "!" } else { "" };
+                        let neg = if matches!(op, BinaryOp::NotEq) {
+                            "!"
+                        } else {
+                            ""
+                        };
                         match &locals[lhs.0 as usize] {
                             Ty::Struct(id) => {
-                                let _ = write!(&mut self.output, "{}pace_eq_struct_{}(_{}, _{})", neg, id.0, lhs.0, rhs.0);
+                                let _ = write!(
+                                    &mut self.output,
+                                    "{}pace_eq_struct_{}(_{}, _{})",
+                                    neg, id.0, lhs.0, rhs.0
+                                );
                             }
                             Ty::Enum(id) => {
-                                let _ = write!(&mut self.output, "{}pace_eq_enum_{}(_{}, _{})", neg, id.0, lhs.0, rhs.0);
+                                let _ = write!(
+                                    &mut self.output,
+                                    "{}pace_eq_enum_{}(_{}, _{})",
+                                    neg, id.0, lhs.0, rhs.0
+                                );
                             }
                             _ => unreachable!(),
                         }
@@ -164,11 +234,7 @@ impl CGenerator {
                             lhs.0, rhs.0
                         );
                     } else if matches!(op, BinaryOp::Shr) {
-                        let _ = write!(
-                            &mut self.output,
-                            "(_{} >> (_{} & 63))",
-                            lhs.0, rhs.0
-                        );
+                        let _ = write!(&mut self.output, "(_{} >> (_{} & 63))", lhs.0, rhs.0);
                     } else {
                         let op_str = match op {
                             BinaryOp::Add => "+",
@@ -208,15 +274,16 @@ impl CGenerator {
                         return;
                     }
                     if let Ty::Optional(inner) = dty
-                        && Self::is_boxed_collection_ty(inner) {
-                            let c_fty = self.emit_c_type(inner);
-                            let _ = write!(
-                                &mut self.output,
-                                "(_{} != NULL ? ({}*)memcpy(pace_alloc(sizeof({}), NULL), &({}), sizeof({})) : NULL)",
-                                obj.0, c_fty, c_fty, access, c_fty
-                            );
-                            return;
-                        }
+                        && Self::is_boxed_collection_ty(inner)
+                    {
+                        let c_fty = self.emit_c_type(inner);
+                        let _ = write!(
+                            &mut self.output,
+                            "(_{} != NULL ? ({}*)memcpy(pace_alloc(sizeof({}), NULL), &({}), sizeof({})) : NULL)",
+                            obj.0, c_fty, c_fty, access, c_fty
+                        );
+                        return;
+                    }
                 }
                 let _ = write!(&mut self.output, "(_{} != NULL ? {} : NULL)", obj.0, access);
             }
@@ -229,7 +296,11 @@ impl CGenerator {
                         fn_ptr.push_str(&self.emit_c_type(p));
                     }
                     fn_ptr.push_str("))");
-                    let _ = write!(&mut self.output, "{}_{}->func)(_{}->env", fn_ptr, callee.0, callee.0);
+                    let _ = write!(
+                        &mut self.output,
+                        "{}_{}->func)(_{}->env",
+                        fn_ptr, callee.0, callee.0
+                    );
                     if !args.is_empty() {
                         self.output.push_str(", ");
                     }
@@ -238,14 +309,20 @@ impl CGenerator {
                     if params.is_empty() {
                         fn_ptr.push_str("void");
                     } else {
-                        fn_ptr.push_str(&params.iter().map(|p| self.emit_c_type(p)).collect::<Vec<_>>().join(", "));
+                        fn_ptr.push_str(
+                            &params
+                                .iter()
+                                .map(|p| self.emit_c_type(p))
+                                .collect::<Vec<_>>()
+                                .join(", "),
+                        );
                     }
                     fn_ptr.push_str("))");
                     let _ = write!(&mut self.output, "{}_{})(", fn_ptr, callee.0);
                 } else {
                     let _ = write!(&mut self.output, "_{}(", callee.0);
                 }
-                
+
                 for (i, arg) in args.iter().enumerate() {
                     if i > 0 {
                         self.output.push_str(", ");
@@ -275,7 +352,11 @@ impl CGenerator {
                 } else if name == "pace_weak_downgrade" || name == "pace_weak_upgrade" {
                     if let Some(d_ty) = dest_ty {
                         let c_ty = self.emit_c_type(d_ty);
-                        let _ = write!(&mut self.output, "({}){}((void*)_{})", c_ty, name, args[0].0);
+                        let _ = write!(
+                            &mut self.output,
+                            "({}){}((void*)_{})",
+                            c_ty, name, args[0].0
+                        );
                     } else {
                         let _ = write!(&mut self.output, "{}((void*)_{})", name, args[0].0);
                     }
@@ -291,7 +372,11 @@ impl CGenerator {
                     } else {
                         "pace_list_push"
                     };
-                    let _ = write!(&mut self.output, "{}(_{}, {})", fn_name, args[0].0, val_cast);
+                    let _ = write!(
+                        &mut self.output,
+                        "{}(_{}, {})",
+                        fn_name, args[0].0, val_cast
+                    );
                     return;
                 } else if name == "pace_list_insert" {
                     let val_ty = &locals[args[2].0 as usize];
@@ -326,7 +411,11 @@ impl CGenerator {
                     if args.len() == 1 {
                         let _ = write!(&mut self.output, "pace_assert(_{}, NULL)", args[0].0);
                     } else {
-                        let _ = write!(&mut self.output, "pace_assert(_{}, _{})", args[0].0, args[1].0);
+                        let _ = write!(
+                            &mut self.output,
+                            "pace_assert(_{}, _{})",
+                            args[0].0, args[1].0
+                        );
                     }
                     return;
                 } else if name == "panic" {
@@ -334,21 +423,27 @@ impl CGenerator {
                     return;
                 }
 
-                if (name == "print" || name == "println") && args.len() == 1
-                    && Self::is_primitive_opt(&locals[args[0].0 as usize]).is_some() {
-                        let suffix = if name == "print" { "_raw" } else { "" };
-                        let base_fn = match &locals[args[0].0 as usize] {
-                            Ty::Optional(inner) if matches!(inner.as_ref(), Ty::Float) => "pace_print_float",
-                            Ty::Optional(inner) if matches!(inner.as_ref(), Ty::Bool) => "pace_print_bool",
-                            _ => "pace_print_int",
-                        };
-                        let _ = write!(
-                            &mut self.output,
-                            "if (_{}.has_value) {{ {}{}(_{}.value); }} else {{ pace_print_string{}(NULL); }}",
-                            args[0].0, base_fn, suffix, args[0].0, suffix
-                        );
-                        return;
-                    }
+                if (name == "print" || name == "println")
+                    && args.len() == 1
+                    && Self::is_primitive_opt(&locals[args[0].0 as usize]).is_some()
+                {
+                    let suffix = if name == "print" { "_raw" } else { "" };
+                    let base_fn = match &locals[args[0].0 as usize] {
+                        Ty::Optional(inner) if matches!(inner.as_ref(), Ty::Float) => {
+                            "pace_print_float"
+                        }
+                        Ty::Optional(inner) if matches!(inner.as_ref(), Ty::Bool) => {
+                            "pace_print_bool"
+                        }
+                        _ => "pace_print_int",
+                    };
+                    let _ = write!(
+                        &mut self.output,
+                        "if (_{}.has_value) {{ {}{}(_{}.value); }} else {{ pace_print_string{}(NULL); }}",
+                        args[0].0, base_fn, suffix, args[0].0, suffix
+                    );
+                    return;
+                }
 
                 let c_name = if name == "print" || name == "println" {
                     let is_raw = name == "print";
@@ -358,11 +453,23 @@ impl CGenerator {
                             ty = inner;
                         }
                         if matches!(ty, Ty::String) {
-                            if is_raw { "pace_print_string_raw" } else { "pace_print_string" }
+                            if is_raw {
+                                "pace_print_string_raw"
+                            } else {
+                                "pace_print_string"
+                            }
                         } else if matches!(ty, Ty::Float) {
-                            if is_raw { "pace_print_float_raw" } else { "pace_print_float" }
+                            if is_raw {
+                                "pace_print_float_raw"
+                            } else {
+                                "pace_print_float"
+                            }
                         } else if matches!(ty, Ty::Bool) {
-                            if is_raw { "pace_print_bool_raw" } else { "pace_print_bool" }
+                            if is_raw {
+                                "pace_print_bool_raw"
+                            } else {
+                                "pace_print_bool"
+                            }
                         } else if is_raw {
                             "pace_print_int_raw"
                         } else {
@@ -400,14 +507,14 @@ impl CGenerator {
                         }
                         if ext.params.get(i) == Some(&Ty::String) {
                             let _ = write!(&mut self.output, "pace_ffi_pace_to_cstr(_{})", arg.0);
-                        } else if let Some(
-                            p_ty @ (Ty::Closure(_, _) | Ty::Function(_, _)),
-                        ) = ext.params.get(i)
+                        } else if let Some(p_ty @ (Ty::Closure(_, _) | Ty::Function(_, _))) =
+                            ext.params.get(i)
                         {
                             let sig_key = self.emit_ffi_c_type(p_ty);
                             if let Some(fn_name) = self.current_fn_global_reads.get(arg)
-                                && let Some(cb_name) =
-                                    self.ffi_callback_trampolines.get(&(fn_name.clone(), sig_key))
+                                && let Some(cb_name) = self
+                                    .ffi_callback_trampolines
+                                    .get(&(fn_name.clone(), sig_key))
                             {
                                 let _ = write!(&mut self.output, "{}", cb_name);
                             } else {
@@ -521,9 +628,16 @@ impl CGenerator {
                 }
                 Ty::Class(id) | Ty::Actor(id) => {
                     let is_actor = matches!(ty, Ty::Actor(_));
-                    let _ = write!(&mut self.output, "memcpy(pace_alloc(sizeof(struct pace_{}), pace_{}_deinit), &(struct pace_{}){{ &pace_{}_vtable_inst", id.0, id.0, id.0, id.0);
+                    let _ = write!(
+                        &mut self.output,
+                        "memcpy(pace_alloc(sizeof(struct pace_{}), pace_{}_deinit), &(struct pace_{}){{ &pace_{}_vtable_inst",
+                        id.0, id.0, id.0, id.0
+                    );
                     if is_actor {
-                        let _ = write!(&mut self.output, ", PTHREAD_MUTEX_INITIALIZER, NULL, NULL, 0");
+                        let _ = write!(
+                            &mut self.output,
+                            ", PTHREAD_MUTEX_INITIALIZER, NULL, NULL, 0"
+                        );
                     }
                     if !fields.is_empty() {
                         for arg in fields {
@@ -538,7 +652,11 @@ impl CGenerator {
             },
             Rvalue::StackInstantiate(ty, fields) => {
                 if let Ty::Class(id) = ty {
-                    let _ = write!(&mut self.output, "&(struct pace_{}){{ &pace_{}_vtable_inst", id.0, id.0);
+                    let _ = write!(
+                        &mut self.output,
+                        "&(struct pace_{}){{ &pace_{}_vtable_inst",
+                        id.0, id.0
+                    );
                     for arg in fields {
                         let _ = write!(&mut self.output, ", _{}", arg.0);
                     }
@@ -547,12 +665,16 @@ impl CGenerator {
                     self.output.push_str("NULL");
                 }
             }
-            Rvalue::EnumTag(local) => { let _ = write!(&mut self.output, "_{}.tag", local.0); },
-            Rvalue::EnumFieldAccess(obj, variant_name, field_name) => { let _ = write!(
-                &mut self.output,
-                "_{}.payload.{}.{}",
-                obj.0, variant_name, field_name
-            ); },
+            Rvalue::EnumTag(local) => {
+                let _ = write!(&mut self.output, "_{}.tag", local.0);
+            }
+            Rvalue::EnumFieldAccess(obj, variant_name, field_name) => {
+                let _ = write!(
+                    &mut self.output,
+                    "_{}.payload.{}.{}",
+                    obj.0, variant_name, field_name
+                );
+            }
             Rvalue::InstantiateEnum(id, variant_name, fields) => {
                 let mut tag = 0;
                 let variants = self.enum_defs.get(id).unwrap();
@@ -600,32 +722,68 @@ impl CGenerator {
                 let env_struct_name = format!("__Env_{}", func_name);
                 self.output.push_str("(PaceClosure*)memcpy(pace_alloc(sizeof(PaceClosure), pace_closure_deinit), &(PaceClosure){");
                 if captured_locals.is_empty() {
-                    let _ = write!(&mut self.output, " .func = (void*){}, .env = NULL }}, sizeof(PaceClosure))", func_name);
+                    let _ = write!(
+                        &mut self.output,
+                        " .func = (void*){}, .env = NULL }}, sizeof(PaceClosure))",
+                        func_name
+                    );
                 } else {
                     let env_dtor = if self.closure_env_deinits.contains(func_name) {
                         format!("__Env_{}_deinit", func_name)
                     } else {
                         "NULL".to_string()
                     };
-                    let _ = write!(&mut self.output, " .func = (void*){}, .env = memcpy(pace_alloc(sizeof(struct {}), {}), &(struct {}){{ ", func_name, env_struct_name, env_dtor, env_struct_name);
+                    let _ = write!(
+                        &mut self.output,
+                        " .func = (void*){}, .env = memcpy(pace_alloc(sizeof(struct {}), {}), &(struct {}){{ ",
+                        func_name, env_struct_name, env_dtor, env_struct_name
+                    );
                     for (i, arg) in captured_locals.iter().enumerate() {
                         if i > 0 {
                             self.output.push_str(", ");
                         }
                         let _ = write!(&mut self.output, "_{}", arg.0);
                     }
-                    let _ = write!(&mut self.output, " }}, sizeof(struct {})) }}, sizeof(PaceClosure))", env_struct_name);
+                    let _ = write!(
+                        &mut self.output,
+                        " }}, sizeof(struct {})) }}, sizeof(PaceClosure))",
+                        env_struct_name
+                    );
                 }
             }
             Rvalue::ListNew(elem_ty, cap_local) => {
-                let is_ref = matches!(elem_ty, Ty::Class(_) | Ty::Actor(_) | Ty::Future(_) | Ty::String | Ty::List(_) | Ty::Map(_, _) | Ty::Set(_) | Ty::StringBuilder | Ty::Bytes | Ty::Any | Ty::Closure(_, _))
-                    || Self::is_freshly_boxed_in_collection(elem_ty)
+                let is_ref = matches!(
+                    elem_ty,
+                    Ty::Class(_)
+                        | Ty::Actor(_)
+                        | Ty::Future(_)
+                        | Ty::String
+                        | Ty::List(_)
+                        | Ty::Map(_, _)
+                        | Ty::Set(_)
+                        | Ty::StringBuilder
+                        | Ty::Bytes
+                        | Ty::Any
+                        | Ty::Closure(_, _)
+                ) || Self::is_freshly_boxed_in_collection(elem_ty)
                     || matches!(elem_ty, Ty::Optional(inner) if Self::is_boxed_collection_ty(inner));
-                let dtor = if is_ref { "(void (*)(void*))pace_release" } else { "NULL" };
-                let _ = write!(&mut self.output, "pace_list_new(_{}, {})", cap_local.0, dtor);
+                let dtor = if is_ref {
+                    "(void (*)(void*))pace_release"
+                } else {
+                    "NULL"
+                };
+                let _ = write!(
+                    &mut self.output,
+                    "pace_list_new(_{}, {})",
+                    cap_local.0, dtor
+                );
             }
             Rvalue::ListGet(list_local, idx_local) => {
-                let _ = write!(&mut self.output, "pace_list_get(_{}, _{})", list_local.0, idx_local.0);
+                let _ = write!(
+                    &mut self.output,
+                    "pace_list_get(_{}, _{})",
+                    list_local.0, idx_local.0
+                );
             }
             Rvalue::ListSet(list_local, idx_local, val_local) => {
                 let val_ty = &locals[val_local.0 as usize];
@@ -635,7 +793,11 @@ impl CGenerator {
                 } else {
                     "pace_list_set"
                 };
-                let _ = write!(&mut self.output, "{}(_{}, _{}, {})", fn_name, list_local.0, idx_local.0, val_cast);
+                let _ = write!(
+                    &mut self.output,
+                    "{}(_{}, _{}, {})",
+                    fn_name, list_local.0, idx_local.0, val_cast
+                );
             }
             Rvalue::MapNew(k_ty, v_ty) => {
                 let key_kind = match k_ty {
@@ -643,10 +805,26 @@ impl CGenerator {
                     Ty::Float => "2",
                     _ => "0",
                 };
-                let is_ref = matches!(v_ty, Ty::Class(_) | Ty::Actor(_) | Ty::Future(_) | Ty::String | Ty::List(_) | Ty::Map(_, _) | Ty::Set(_) | Ty::StringBuilder | Ty::Bytes | Ty::Any | Ty::Closure(_, _))
-                    || Self::is_freshly_boxed_in_collection(v_ty)
+                let is_ref = matches!(
+                    v_ty,
+                    Ty::Class(_)
+                        | Ty::Actor(_)
+                        | Ty::Future(_)
+                        | Ty::String
+                        | Ty::List(_)
+                        | Ty::Map(_, _)
+                        | Ty::Set(_)
+                        | Ty::StringBuilder
+                        | Ty::Bytes
+                        | Ty::Any
+                        | Ty::Closure(_, _)
+                ) || Self::is_freshly_boxed_in_collection(v_ty)
                     || matches!(v_ty, Ty::Optional(inner) if Self::is_boxed_collection_ty(inner));
-                let dtor = if is_ref { "(void (*)(void*))pace_release" } else { "NULL" };
+                let dtor = if is_ref {
+                    "(void (*)(void*))pace_release"
+                } else {
+                    "NULL"
+                };
                 let _ = write!(&mut self.output, "pace_map_new(16, {}, {})", key_kind, dtor);
             }
             Rvalue::MapNewWithCap(k_ty, v_ty, cap_local) => {
@@ -655,10 +833,26 @@ impl CGenerator {
                     Ty::Float => "2",
                     _ => "0",
                 };
-                let is_ref = matches!(v_ty, Ty::Class(_) | Ty::Actor(_) | Ty::Future(_) | Ty::String | Ty::List(_) | Ty::Map(_, _) | Ty::Set(_) | Ty::StringBuilder | Ty::Bytes | Ty::Any | Ty::Closure(_, _))
-                    || Self::is_freshly_boxed_in_collection(v_ty)
+                let is_ref = matches!(
+                    v_ty,
+                    Ty::Class(_)
+                        | Ty::Actor(_)
+                        | Ty::Future(_)
+                        | Ty::String
+                        | Ty::List(_)
+                        | Ty::Map(_, _)
+                        | Ty::Set(_)
+                        | Ty::StringBuilder
+                        | Ty::Bytes
+                        | Ty::Any
+                        | Ty::Closure(_, _)
+                ) || Self::is_freshly_boxed_in_collection(v_ty)
                     || matches!(v_ty, Ty::Optional(inner) if Self::is_boxed_collection_ty(inner));
-                let dtor = if is_ref { "(void (*)(void*))pace_release" } else { "NULL" };
+                let dtor = if is_ref {
+                    "(void (*)(void*))pace_release"
+                } else {
+                    "NULL"
+                };
                 let _ = write!(
                     &mut self.output,
                     "pace_map_new(_{}, {}, {})",
@@ -679,7 +873,11 @@ impl CGenerator {
                     Ty::Float => "float",
                     _ => "int",
                 };
-                let _ = write!(&mut self.output, "pace_map_get_{}(_{}, _{}, NULL)", key_suffix, map_local.0, key_local.0);
+                let _ = write!(
+                    &mut self.output,
+                    "pace_map_get_{}(_{}, _{}, NULL)",
+                    key_suffix, map_local.0, key_local.0
+                );
             }
             Rvalue::MapSet(map_local, key_local, val_local) => {
                 let key_ty = &locals[key_local.0 as usize];
@@ -722,7 +920,11 @@ impl CGenerator {
                         res.0
                     );
                 } else {
-                    let _ = write!(&mut self.output, "(PaceResult){{0, NULL, _{}.error}}", res.0);
+                    let _ = write!(
+                        &mut self.output,
+                        "(PaceResult){{0, NULL, _{}.error}}",
+                        res.0
+                    );
                 }
             }
             Rvalue::OptionIsSome(opt) => {
@@ -792,10 +994,19 @@ impl CGenerator {
             Rvalue::BoxAny(src) => {
                 let src_ty = &locals[src.0 as usize];
                 match src_ty {
-                    Ty::Void | Ty::Never => { let _ = write!(&mut self.output, "pace_any_from_unit()"); },
-                    t if t.is_int() => { let _ = write!(&mut self.output, "pace_any_from_int((long long)_{})", src.0); },
-                    Ty::Float | Ty::Float32 => { let _ = write!(&mut self.output, "pace_any_from_float((double)_{})", src.0); },
-                    Ty::Bool => { let _ = write!(&mut self.output, "pace_any_from_bool(_{})", src.0); },
+                    Ty::Void | Ty::Never => {
+                        let _ = write!(&mut self.output, "pace_any_from_unit()");
+                    }
+                    t if t.is_int() => {
+                        let _ =
+                            write!(&mut self.output, "pace_any_from_int((long long)_{})", src.0);
+                    }
+                    Ty::Float | Ty::Float32 => {
+                        let _ = write!(&mut self.output, "pace_any_from_float((double)_{})", src.0);
+                    }
+                    Ty::Bool => {
+                        let _ = write!(&mut self.output, "pace_any_from_bool(_{})", src.0);
+                    }
                     Ty::Struct(id) => {
                         let _ = write!(
                             &mut self.output,
@@ -896,10 +1107,22 @@ impl CGenerator {
                     other => other,
                 };
                 match inner_ty {
-                    Ty::Int => { let _ = write!(&mut self.output, "pace_any_as_opt_int(_{})", src.0); },
-                    Ty::Float => { let _ = write!(&mut self.output, "pace_any_as_opt_float(_{})", src.0); },
-                    Ty::Bool => { let _ = write!(&mut self.output, "pace_any_as_opt_bool(_{})", src.0); },
-                    Ty::Any => { let _ = write!(&mut self.output, "(struct PaceAny*)pace_retain_ptr((void*)_{})", src.0); },
+                    Ty::Int => {
+                        let _ = write!(&mut self.output, "pace_any_as_opt_int(_{})", src.0);
+                    }
+                    Ty::Float => {
+                        let _ = write!(&mut self.output, "pace_any_as_opt_float(_{})", src.0);
+                    }
+                    Ty::Bool => {
+                        let _ = write!(&mut self.output, "pace_any_as_opt_bool(_{})", src.0);
+                    }
+                    Ty::Any => {
+                        let _ = write!(
+                            &mut self.output,
+                            "(struct PaceAny*)pace_retain_ptr((void*)_{})",
+                            src.0
+                        );
+                    }
                     Ty::DynTrait(trait_id) => {
                         let _ = write!(
                             &mut self.output,
@@ -918,63 +1141,55 @@ impl CGenerator {
                     }
                 }
             }
-            Rvalue::UnboxAny(src, target_ty) => {
-                match target_ty {
-                    Ty::Int => { let _ = write!(&mut self.output, "pace_any_unbox_int(_{})", src.0); },
-                    Ty::Float => { let _ = write!(&mut self.output, "pace_any_unbox_float(_{})", src.0); },
-                    Ty::Bool => { let _ = write!(&mut self.output, "pace_any_unbox_bool(_{})", src.0); },
-                    Ty::Struct(id) => {
-                        if self.ty_has_rc_ownership(target_ty) {
-                            let _ = write!(
-                                &mut self.output,
-                                "pace_struct_{}_unbox_retain(pace_any_unbox_boxed_ptr(_{}, PACE_ANY_STRUCT, {}))",
-                                id.0, src.0, id.0
-                            );
-                        } else {
-                            let _ = write!(
-                                &mut self.output,
-                                "*(struct pace_{}*)pace_any_unbox_boxed_ptr(_{}, PACE_ANY_STRUCT, {})",
-                                id.0, src.0, id.0
-                            );
-                        }
+            Rvalue::UnboxAny(src, target_ty) => match target_ty {
+                Ty::Int => {
+                    let _ = write!(&mut self.output, "pace_any_unbox_int(_{})", src.0);
+                }
+                Ty::Float => {
+                    let _ = write!(&mut self.output, "pace_any_unbox_float(_{})", src.0);
+                }
+                Ty::Bool => {
+                    let _ = write!(&mut self.output, "pace_any_unbox_bool(_{})", src.0);
+                }
+                Ty::Struct(id) => {
+                    if self.ty_has_rc_ownership(target_ty) {
+                        let _ = write!(
+                            &mut self.output,
+                            "pace_struct_{}_unbox_retain(pace_any_unbox_boxed_ptr(_{}, PACE_ANY_STRUCT, {}))",
+                            id.0, src.0, id.0
+                        );
+                    } else {
+                        let _ = write!(
+                            &mut self.output,
+                            "*(struct pace_{}*)pace_any_unbox_boxed_ptr(_{}, PACE_ANY_STRUCT, {})",
+                            id.0, src.0, id.0
+                        );
                     }
-                    Ty::Enum(id) => {
-                        if self.ty_has_rc_ownership(target_ty) {
-                            let _ = write!(
-                                &mut self.output,
-                                "pace_enum_{}_unbox_retain(pace_any_unbox_boxed_ptr(_{}, PACE_ANY_ENUM, {}))",
-                                id.0, src.0, id.0
-                            );
-                        } else {
-                            let _ = write!(
-                                &mut self.output,
-                                "*(struct pace_{}*)pace_any_unbox_boxed_ptr(_{}, PACE_ANY_ENUM, {})",
-                                id.0, src.0, id.0
-                            );
-                        }
+                }
+                Ty::Enum(id) => {
+                    if self.ty_has_rc_ownership(target_ty) {
+                        let _ = write!(
+                            &mut self.output,
+                            "pace_enum_{}_unbox_retain(pace_any_unbox_boxed_ptr(_{}, PACE_ANY_ENUM, {}))",
+                            id.0, src.0, id.0
+                        );
+                    } else {
+                        let _ = write!(
+                            &mut self.output,
+                            "*(struct pace_{}*)pace_any_unbox_boxed_ptr(_{}, PACE_ANY_ENUM, {})",
+                            id.0, src.0, id.0
+                        );
                     }
-                    Ty::Optional(inner) => {
-                        match inner.as_ref() {
-                            Ty::Int => { let _ = write!(&mut self.output, "pace_any_as_opt_int(_{})", src.0); },
-                            Ty::Float => { let _ = write!(&mut self.output, "pace_any_as_opt_float(_{})", src.0); },
-                            Ty::Bool => { let _ = write!(&mut self.output, "pace_any_as_opt_bool(_{})", src.0); },
-                            Ty::DynTrait(trait_id) => {
-                                let _ = write!(
-                                    &mut self.output,
-                                    "(struct pace_dyn_{}*)pace_any_to_dyn(_{}, {})",
-                                    trait_id.0, src.0, trait_id.0
-                                );
-                            }
-                            other => {
-                                let (tag, type_id) = Self::any_tag_and_id(other);
-                                let opt_c_ty = self.emit_c_type(target_ty);
-                                let _ = write!(
-                                    &mut self.output,
-                                    "({})pace_any_as_rc(_{}, {}, {}, pace_class_is_subclass)",
-                                    opt_c_ty, src.0, tag, type_id
-                                );
-                            }
-                        }
+                }
+                Ty::Optional(inner) => match inner.as_ref() {
+                    Ty::Int => {
+                        let _ = write!(&mut self.output, "pace_any_as_opt_int(_{})", src.0);
+                    }
+                    Ty::Float => {
+                        let _ = write!(&mut self.output, "pace_any_as_opt_float(_{})", src.0);
+                    }
+                    Ty::Bool => {
+                        let _ = write!(&mut self.output, "pace_any_as_opt_bool(_{})", src.0);
                     }
                     Ty::DynTrait(trait_id) => {
                         let _ = write!(
@@ -983,17 +1198,33 @@ impl CGenerator {
                             trait_id.0, src.0, trait_id.0
                         );
                     }
-                    _ => {
-                        let (tag, type_id) = Self::any_tag_and_id(target_ty);
-                        let c_ty = self.emit_c_type(target_ty);
+                    other => {
+                        let (tag, type_id) = Self::any_tag_and_id(other);
+                        let opt_c_ty = self.emit_c_type(target_ty);
                         let _ = write!(
                             &mut self.output,
-                            "({})pace_any_unbox_rc(_{}, {}, {}, pace_class_is_subclass)",
-                            c_ty, src.0, tag, type_id
+                            "({})pace_any_as_rc(_{}, {}, {}, pace_class_is_subclass)",
+                            opt_c_ty, src.0, tag, type_id
                         );
                     }
+                },
+                Ty::DynTrait(trait_id) => {
+                    let _ = write!(
+                        &mut self.output,
+                        "(struct pace_dyn_{}*)pace_any_to_dyn(_{}, {})",
+                        trait_id.0, src.0, trait_id.0
+                    );
                 }
-            }
+                _ => {
+                    let (tag, type_id) = Self::any_tag_and_id(target_ty);
+                    let c_ty = self.emit_c_type(target_ty);
+                    let _ = write!(
+                        &mut self.output,
+                        "({})pace_any_unbox_rc(_{}, {}, {}, pace_class_is_subclass)",
+                        c_ty, src.0, tag, type_id
+                    );
+                }
+            },
         }
     }
 
@@ -1025,7 +1256,9 @@ impl CGenerator {
             | Ty::UInt32
             | Ty::UInt64 => ("PACE_ANY_INT", 0),
             Ty::Float32 => ("PACE_ANY_FLOAT", 0),
-            Ty::Any | Ty::Optional(_) | Ty::Future(_) | Ty::Weak(_) | Ty::Result(_, _) => ("PACE_ANY_UNIT", 0),
+            Ty::Any | Ty::Optional(_) | Ty::Future(_) | Ty::Weak(_) | Ty::Result(_, _) => {
+                ("PACE_ANY_UNIT", 0)
+            }
         }
     }
 
@@ -1139,9 +1372,10 @@ pub(super) fn format_c_int_literal(raw: &str) -> String {
             return format!("{}{}", sign, v);
         }
     } else if let Some(oct) = rest.strip_prefix("0o").or_else(|| rest.strip_prefix("0O"))
-        && let Ok(v) = i128::from_str_radix(oct, 8) {
-            return format!("{}{}", sign, v);
-        }
+        && let Ok(v) = i128::from_str_radix(oct, 8)
+    {
+        return format!("{}{}", sign, v);
+    }
     clean
 }
 
@@ -1318,10 +1552,8 @@ impl CGenerator {
                 let lvar = format!("__fmt_list_{}", id);
                 let nvar = format!("__fmt_ln_{}", id);
                 let ivar = format!("__fmt_li_{}", id);
-                let elem_expr = self.emit_unbox_void_ptr_expr(
-                    &format!("pace_list_get({}, {})", lvar, ivar),
-                    elem,
-                );
+                let elem_expr = self
+                    .emit_unbox_void_ptr_expr(&format!("pace_list_get({}, {})", lvar, ivar), elem);
                 let _ = writeln!(
                     &mut self.output,
                     "        {{ struct PaceList* {} = {}; if (!{}) {{ pace_sb_append_cstr_len({}, \"null\", 4); }} else {{ pace_sb_append_cstr_len({}, \"[\", 1); int64_t {} = pace_list_len({}); for (int64_t {} = 0; {} < {}; {}++) {{ if ({} > 0) pace_sb_append_cstr_len({}, \", \", 2);",
@@ -1350,7 +1582,23 @@ impl CGenerator {
                 let _ = writeln!(
                     &mut self.output,
                     "        {{ struct PaceMap* {} = {}; if (!{}) {{ pace_sb_append_cstr_len({}, \"null\", 4); }} else {{ pace_sb_append_cstr_len({}, \"{{\", 1); int64_t {} = pace_map_capacity({}); int {} = 1; for (int64_t {} = 0; {} < {}; {}++) {{ if (!pace_map_bucket_occupied({}, {})) continue; if (!{}) pace_sb_append_cstr_len({}, \", \", 2); {} = 0;",
-                    mvar, expr, mvar, sb, sb, capvar, mvar, firstvar, ivar, ivar, capvar, ivar, mvar, ivar, firstvar, sb, firstvar
+                    mvar,
+                    expr,
+                    mvar,
+                    sb,
+                    sb,
+                    capvar,
+                    mvar,
+                    firstvar,
+                    ivar,
+                    ivar,
+                    capvar,
+                    ivar,
+                    mvar,
+                    ivar,
+                    firstvar,
+                    sb,
+                    firstvar
                 );
                 self.emit_append_value_to_sb(sb, &k_expr, k_ty, depth + 1, counter);
                 let _ = writeln!(
@@ -1370,14 +1618,26 @@ impl CGenerator {
                 let lvar = format!("__fmt_sl_{}", id);
                 let nvar = format!("__fmt_sn_{}", id);
                 let ivar = format!("__fmt_si_{}", id);
-                let elem_expr = self.emit_unbox_void_ptr_expr(
-                    &format!("pace_list_get({}, {})", lvar, ivar),
-                    elem,
-                );
+                let elem_expr = self
+                    .emit_unbox_void_ptr_expr(&format!("pace_list_get({}, {})", lvar, ivar), elem);
                 let _ = writeln!(
                     &mut self.output,
                     "        {{ struct PaceSet* {} = {}; if (!{}) {{ pace_sb_append_cstr_len({}, \"null\", 4); }} else {{ struct PaceList* {} = pace_set_to_list({}); pace_sb_append_cstr_len({}, \"#{{\", 2); int64_t {} = pace_list_len({}); for (int64_t {} = 0; {} < {}; {}++) {{ if ({} > 0) pace_sb_append_cstr_len({}, \", \", 2);",
-                    svar, expr, svar, sb, lvar, svar, sb, nvar, lvar, ivar, ivar, nvar, ivar, ivar, sb
+                    svar,
+                    expr,
+                    svar,
+                    sb,
+                    lvar,
+                    svar,
+                    sb,
+                    nvar,
+                    lvar,
+                    ivar,
+                    ivar,
+                    nvar,
+                    ivar,
+                    ivar,
+                    sb
                 );
                 self.emit_append_value_to_sb(sb, &elem_expr, elem, depth + 1, counter);
                 let _ = writeln!(

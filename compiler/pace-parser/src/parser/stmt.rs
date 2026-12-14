@@ -157,7 +157,8 @@ impl<'a> Parser<'a> {
         } else if self.check(&TokenKind::For) {
             let start_tok = self.expect(TokenKind::For)?;
             let var_tok = self.current.take().ok_or_else(|| {
-                Diagnostic::error("Expected variable name after 'for'").with_span(self.current_span())
+                Diagnostic::error("Expected variable name after 'for'")
+                    .with_span(self.current_span())
             })?;
             let var = match var_tok.kind {
                 TokenKind::Ident(n) => Ident {
@@ -174,7 +175,12 @@ impl<'a> Parser<'a> {
             let iter = self.parse_expr()?;
             let body = self.parse_block()?;
             let span = start_tok.span.merge(body.span);
-            Ok(Stmt::For { var, iter, body, span })
+            Ok(Stmt::For {
+                var,
+                iter,
+                body,
+                span,
+            })
         } else if self.check(&TokenKind::Catch) {
             let span = self.current_span();
             self.advance();

@@ -1,6 +1,8 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 
-use crate::mir::{BasicBlockId, Constant, Local, Lvalue, MirBody, MirProgram, Rvalue, Statement, Terminator};
+use crate::mir::{
+    BasicBlockId, Constant, Local, Lvalue, MirBody, MirProgram, Rvalue, Statement, Terminator,
+};
 
 /// Folds constant `Branch` conditions, removes unreachable blocks, and merges
 /// trivial single-predecessor `Goto` chains in MIR basic-block graphs.
@@ -241,7 +243,10 @@ mod tests {
 
         BranchSimplifier::optimize_body(&mut body);
         assert_eq!(body.blocks.len(), 1);
-        assert!(matches!(body.blocks[0].terminator, Some(Terminator::Return(Local(1)))));
+        assert!(matches!(
+            body.blocks[0].terminator,
+            Some(Terminator::Return(Local(1)))
+        ));
         assert!(matches!(
             &body.blocks[0].statements[1],
             Statement::Assign(Lvalue::Local(Local(1)), Rvalue::Constant(Constant::Int(v))) if v == "42"

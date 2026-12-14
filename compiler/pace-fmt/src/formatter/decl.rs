@@ -687,5 +687,4 @@ impl Formatter {
             }
         }
     }
-
 }

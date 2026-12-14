@@ -11,11 +11,7 @@ use std::fs;
 use tokio::task::JoinSet;
 use toml_edit::{DocumentMut, InlineTable, Item, Value, value};
 
-fn set_dep_version_in_table(
-    table: &mut dyn toml_edit::TableLike,
-    pkg_name: &str,
-    new_ver: &str,
-) {
+fn set_dep_version_in_table(table: &mut dyn toml_edit::TableLike, pkg_name: &str, new_ver: &str) {
     if let Some(existing) = table.get_mut(pkg_name) {
         if let Some(inline) = existing.as_inline_table_mut() {
             inline.insert("version", new_ver.into());
@@ -77,7 +73,10 @@ fn upsert_dep_in_doc(
         return Ok(());
     }
 
-    Err(format!("Either a version or --path is required for '{}'", name))
+    Err(format!(
+        "Either a version or --path is required for '{}'",
+        name
+    ))
 }
 
 fn remove_dep_from_doc(doc: &mut DocumentMut, table_name: &str, name: &str) -> bool {
@@ -182,11 +181,7 @@ pub async fn download_lock_packages_with_options(
         let name = pkg_name.clone();
         let version = pkg_info.version.clone();
         let checksum = pkg_info.checksum.clone().unwrap_or_default();
-        join_set.spawn(async move {
-            cache
-                .download_and_extract(&name, &version, &checksum)
-                .await
-        });
+        join_set.spawn(async move { cache.download_and_extract(&name, &version, &checksum).await });
     }
 
     while let Some(res) = join_set.join_next().await {
@@ -283,7 +278,8 @@ pub async fn install_dependencies_with_options(
 fn looks_like_version_constraint(s: &str) -> bool {
     let trimmed = s.trim();
     trimmed == "*"
-        || trimmed.starts_with(|c: char| c.is_ascii_digit() || matches!(c, '^' | '~' | '=' | '<' | '>'))
+        || trimmed
+            .starts_with(|c: char| c.is_ascii_digit() || matches!(c, '^' | '~' | '=' | '<' | '>'))
 }
 
 pub fn parse_add_targets(inputs: &[String]) -> Result<Vec<(String, Option<String>)>, String> {
@@ -419,12 +415,7 @@ pub async fn add_dependency_with_options(
     let lock = resolver
         .resolve_from_dir(&toml, root, true)
         .await
-        .map_err(|e| {
-            format!(
-                "Dependency resolution failed for '{}': {}",
-                name, e
-            )
-        })?;
+        .map_err(|e| format!("Dependency resolution failed for '{}': {}", name, e))?;
 
     let cache = CacheManager::new();
     download_lock_packages_with_options(&cache, &lock, offline).await?;
@@ -466,9 +457,8 @@ pub async fn remove_dependencies(names: &[String]) -> Result<(), String> {
 
     let mut missing = Vec::new();
     for name in names {
-        let removed =
-            remove_dep_from_doc(&mut doc, "dependencies", name)
-                | remove_dep_from_doc(&mut doc, "dev-dependencies", name);
+        let removed = remove_dep_from_doc(&mut doc, "dependencies", name)
+            | remove_dep_from_doc(&mut doc, "dev-dependencies", name);
         if !removed {
             missing.push(name.as_str());
         }
@@ -666,7 +656,6 @@ pub async fn update_dependencies_full(
     Ok(())
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -675,7 +664,14 @@ mod tests {
     fn test_update_detailed_dependency_preserves_table() {
         let raw = "[package]\nname = \"app\"\nversion = \"0.1.0\"\n\n[environment]\nsdk = \">=0.1.0\"\n\n[dependencies]\nfoo = { version = \"^0.1.0\", path = \"../foo\" }\n";
         let mut doc = raw.parse::<DocumentMut>().unwrap();
-        upsert_dep_in_doc(&mut doc, "dependencies", "foo", Some("^0.2.0"), Some("../foo")).unwrap();
+        upsert_dep_in_doc(
+            &mut doc,
+            "dependencies",
+            "foo",
+            Some("^0.2.0"),
+            Some("../foo"),
+        )
+        .unwrap();
         let parsed: crate::PaceToml = toml::from_str(&doc.to_string()).unwrap();
         match &parsed.dependencies["foo"] {
             crate::Dependency::Detailed { version, path } => {

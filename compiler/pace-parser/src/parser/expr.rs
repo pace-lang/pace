@@ -406,13 +406,17 @@ impl<'a> Parser<'a> {
 
         if !self.check(&TokenKind::RParen) {
             loop {
-                if let Some(Token { kind: TokenKind::Ident(name), span }) = &self.current {
+                if let Some(Token {
+                    kind: TokenKind::Ident(name),
+                    span,
+                }) = &self.current
+                {
                     let ident = Ident {
                         name: pace_span::intern(name),
                         span: *span,
                     };
                     self.advance();
-                    
+
                     let ty = if self.check(&TokenKind::Colon) {
                         self.advance();
                         if let Ok(t) = self.parse_type() {
@@ -538,14 +542,20 @@ impl<'a> Parser<'a> {
                 }
             }
             let rbracket = self.expect(TokenKind::RBracket)?;
-            return Ok(Expr::ListLiteral(elements, start_tok.span.merge(rbracket.span)));
+            return Ok(Expr::ListLiteral(
+                elements,
+                start_tok.span.merge(rbracket.span),
+            ));
         }
 
         if self.check(&TokenKind::LBrace) {
             let start_tok = self.expect(TokenKind::LBrace)?;
             if self.check(&TokenKind::RBrace) {
                 let rbrace = self.expect(TokenKind::RBrace)?;
-                return Ok(Expr::MapLiteral(Vec::new(), start_tok.span.merge(rbrace.span)));
+                return Ok(Expr::MapLiteral(
+                    Vec::new(),
+                    start_tok.span.merge(rbrace.span),
+                ));
             }
 
             let first = self.parse_expr()?;
@@ -575,7 +585,10 @@ impl<'a> Parser<'a> {
                     set_elems.push(self.parse_expr()?);
                 }
                 let rbrace = self.expect(TokenKind::RBrace)?;
-                return Ok(Expr::SetLiteral(set_elems, start_tok.span.merge(rbrace.span)));
+                return Ok(Expr::SetLiteral(
+                    set_elems,
+                    start_tok.span.merge(rbrace.span),
+                ));
             }
         }
 
@@ -603,9 +616,7 @@ impl<'a> Parser<'a> {
                 let wrapped = format!("\"{}\"", inner);
                 self.parse_string_literal_or_interpolated(&wrapped, tok.span)
             }
-            TokenKind::String(val) => {
-                self.parse_string_literal_or_interpolated(val, tok.span)
-            }
+            TokenKind::String(val) => self.parse_string_literal_or_interpolated(val, tok.span),
             TokenKind::Ident(name) => {
                 let ident = Ident {
                     name: pace_span::intern(name),
@@ -620,10 +631,11 @@ impl<'a> Parser<'a> {
                 let _rparen = self.expect(TokenKind::RParen)?;
                 Ok(expr) // For now, we drop the span of the parens to keep AST simple, or we could add Expr::Paren. But returning the inner expr is fine.
             }
-            _ => Err(
-                Diagnostic::error(format!("Unexpected {} in expression", tok.kind.display_name()))
-                    .with_span(tok.span),
-            ),
+            _ => Err(Diagnostic::error(format!(
+                "Unexpected {} in expression",
+                tok.kind.display_name()
+            ))
+            .with_span(tok.span)),
         }
     }
 
@@ -646,8 +658,10 @@ impl<'a> Parser<'a> {
                 self.advance();
                 return Ok(Pattern::IntLiteral(v, sp));
             }
-            return Err(Diagnostic::error("Expected integer literal after '-' in pattern")
-                .with_span(self.current_span()));
+            return Err(
+                Diagnostic::error("Expected integer literal after '-' in pattern")
+                    .with_span(self.current_span()),
+            );
         }
         if let Some(Token { kind, span }) = &self.current {
             match kind {

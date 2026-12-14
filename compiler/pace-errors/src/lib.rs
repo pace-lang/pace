@@ -205,11 +205,16 @@ impl Reporter {
                 .finish()
                 .eprint((file_name, Source::from(source_text)))
             {
-                eprintln!("{}: {} ({})", match diag.severity {
-                    Severity::Error => "Error",
-                    Severity::Warning => "Warning",
-                    Severity::Note => "Note",
-                }, diag.message, err);
+                eprintln!(
+                    "{}: {} ({})",
+                    match diag.severity {
+                        Severity::Error => "Error",
+                        Severity::Warning => "Warning",
+                        Severity::Note => "Note",
+                    },
+                    diag.message,
+                    err
+                );
             }
         }
     }
@@ -271,26 +276,26 @@ impl Reporter {
                 Some(h) => format!("\"{}\"", escape_json(h)),
                 None => "null".to_string(),
             };
-            let (file_json, line_json, col_json, end_line_json, end_col_json) =
-                if let Some(span) = diag.span
-                    && let Some((path, sl, sc, el, ec)) = span_loc(source_map, span)
-                {
-                    (
-                        format!("\"{}\"", escape_json(path)),
-                        sl.to_string(),
-                        sc.to_string(),
-                        el.to_string(),
-                        ec.to_string(),
-                    )
-                } else {
-                    (
-                        "null".to_string(),
-                        "null".to_string(),
-                        "null".to_string(),
-                        "null".to_string(),
-                        "null".to_string(),
-                    )
-                };
+            let (file_json, line_json, col_json, end_line_json, end_col_json) = if let Some(span) =
+                diag.span
+                && let Some((path, sl, sc, el, ec)) = span_loc(source_map, span)
+            {
+                (
+                    format!("\"{}\"", escape_json(path)),
+                    sl.to_string(),
+                    sc.to_string(),
+                    el.to_string(),
+                    ec.to_string(),
+                )
+            } else {
+                (
+                    "null".to_string(),
+                    "null".to_string(),
+                    "null".to_string(),
+                    "null".to_string(),
+                    "null".to_string(),
+                )
+            };
 
             let fixes_json: Vec<String> = diag
                 .fixes

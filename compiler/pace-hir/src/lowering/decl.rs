@@ -715,7 +715,12 @@ impl LoweringContext {
                         new_params.extend(params);
                         new_defaults.extend(param_defaults);
                         let new_return_type = match return_type {
-                            Some(ast::Type::Generic(ref base, _, _)) if let ast::Type::Named(id) = &**base && id.name.as_str() == "Future" => return_type,
+                            Some(ast::Type::Generic(ref base, _, _))
+                                if let ast::Type::Named(id) = &**base
+                                    && id.name.as_str() == "Future" =>
+                            {
+                                return_type
+                            }
                             Some(t) => Some(ast::Type::Generic(
                                 Box::new(ast::Type::Named(ast::Ident {
                                     name: pace_span::intern("Future"),

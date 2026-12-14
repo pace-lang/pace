@@ -22,9 +22,9 @@ fn normalize_wildcard_and_build(word: &str) -> Result<String, String> {
     let (without_build, build_part) = match word.split_once('+') {
         Some((pre_build, build)) => {
             if build.is_empty()
-                || !build
-                    .split('.')
-                    .all(|seg| !seg.is_empty() && seg.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'))
+                || !build.split('.').all(|seg| {
+                    !seg.is_empty() && seg.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+                })
             {
                 return Err(format!("Invalid build metadata in '{}'", word));
             }
@@ -108,9 +108,7 @@ fn tokenize_and_normalize_branch(branch: &str) -> Result<String, String> {
                 ));
             }
             let word_len = after_op
-                .find(|c: char| {
-                    c.is_ascii_whitespace() || matches!(c, '>' | '<' | '=' | '^' | '~')
-                })
+                .find(|c: char| c.is_ascii_whitespace() || matches!(c, '>' | '<' | '=' | '^' | '~'))
                 .unwrap_or(after_op.len());
             let raw_word = &after_op[..word_len];
             if raw_word.is_empty() {
@@ -171,9 +169,8 @@ impl VersionConstraint {
         let mut branches = Vec::new();
         for branch_raw in trimmed.split("||") {
             let normalized = tokenize_and_normalize_branch(branch_raw)?;
-            let req = VersionReq::parse(&normalized).map_err(|e| {
-                format!("Invalid version constraint '{}': {}", trimmed, e)
-            })?;
+            let req = VersionReq::parse(&normalized)
+                .map_err(|e| format!("Invalid version constraint '{}': {}", trimmed, e))?;
             branches.push(req);
         }
 

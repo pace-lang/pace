@@ -148,10 +148,18 @@ fn write_project_files(
     } else {
         "/build\n/target\n/.pace\n"
     };
-    write_if_missing(&project_dir.join(".gitignore"), gitignore_content, overwrite)?;
+    write_if_missing(
+        &project_dir.join(".gitignore"),
+        gitignore_content,
+        overwrite,
+    )?;
     if is_lib {
         let paceignore_content = "# Files excluded when publishing to the Pace registry\n/test\n/example\n/.gitignore\n/.github\n";
-        write_if_missing(&project_dir.join(".paceignore"), paceignore_content, overwrite)?;
+        write_if_missing(
+            &project_dir.join(".paceignore"),
+            paceignore_content,
+            overwrite,
+        )?;
     }
 
     let readme_content = if is_lib {
@@ -219,7 +227,11 @@ fn write_project_files(
             "import {}\n\nfn main() {{\n    assert(add(2, 3) == 5, \"add(2, 3) should equal 5\")\n}}\n",
             pkg_name
         );
-        write_if_missing(&example_dir.join("test/main.pace"), &example_test, overwrite)?;
+        write_if_missing(
+            &example_dir.join("test/main.pace"),
+            &example_test,
+            overwrite,
+        )?;
     } else {
         write_if_missing(
             &project_dir.join("src/main.pace"),
@@ -255,7 +267,11 @@ pub fn scaffold_project(path: &str, is_lib: bool) -> Result<(), String> {
 }
 
 /// Initializes an existing directory as a Pace application or library package without overwriting existing files.
-pub fn init_project(dir: &Path, name_override: Option<&str>, is_lib: bool) -> Result<String, String> {
+pub fn init_project(
+    dir: &Path,
+    name_override: Option<&str>,
+    is_lib: bool,
+) -> Result<String, String> {
     if dir.join("pace.toml").exists() {
         return Err("pace.toml already exists in this directory".to_string());
     }
@@ -377,8 +393,7 @@ mod tests {
 
     #[test]
     fn test_init_project_preserves_existing_files_and_sets_sdk() {
-        let temp_dir =
-            std::env::temp_dir().join(format!("pace_init_proj_{}", std::process::id()));
+        let temp_dir = std::env::temp_dir().join(format!("pace_init_proj_{}", std::process::id()));
         let _ = fs::remove_dir_all(&temp_dir);
         fs::create_dir_all(temp_dir.join("src")).unwrap();
         fs::write(temp_dir.join("README.md"), "# Custom\n").unwrap();
@@ -413,10 +428,18 @@ mod tests {
         fs::create_dir_all(&dir).unwrap();
         let path = dir.join("pace.toml");
 
-        fs::write(&path, "[package]\nname = \"x\"\nversion = \"0.1.0\"\n\n[environment]\nsdk = \">=0.1.0\"\n").unwrap();
+        fs::write(
+            &path,
+            "[package]\nname = \"x\"\nversion = \"0.1.0\"\n\n[environment]\nsdk = \">=0.1.0\"\n",
+        )
+        .unwrap();
         assert!(parse_manifest(&path).is_err());
 
-        fs::write(&path, "[package]\nname = \"std\"\nversion = \"0.1.0\"\n\n[environment]\nsdk = \">=0.1.0\"\n").unwrap();
+        fs::write(
+            &path,
+            "[package]\nname = \"std\"\nversion = \"0.1.0\"\n\n[environment]\nsdk = \">=0.1.0\"\n",
+        )
+        .unwrap();
         assert!(parse_manifest(&path).is_err());
 
         fs::write(&path, "[package]\nname = \"valid_pkg\"\nversion = \"not-semver\"\n\n[environment]\nsdk = \">=0.1.0\"\n").unwrap();

@@ -30,26 +30,34 @@ impl TypeChecker {
                 continue;
             }
             let Some(args) = &annot.args else {
-                let msg = "@link requires at least one library name string (e.g., @link(\"sqlite3\"))".to_string();
-                self.reporter.report(Diagnostic::error(msg.clone()).with_span(annot.span));
+                let msg =
+                    "@link requires at least one library name string (e.g., @link(\"sqlite3\"))"
+                        .to_string();
+                self.reporter
+                    .report(Diagnostic::error(msg.clone()).with_span(annot.span));
                 return Err(msg);
             };
             if args.is_empty() {
-                let msg = "@link requires at least one library name string (e.g., @link(\"sqlite3\"))".to_string();
-                self.reporter.report(Diagnostic::error(msg.clone()).with_span(annot.span));
+                let msg =
+                    "@link requires at least one library name string (e.g., @link(\"sqlite3\"))"
+                        .to_string();
+                self.reporter
+                    .report(Diagnostic::error(msg.clone()).with_span(annot.span));
                 return Err(msg);
             }
             for arg in args {
                 if arg.label.is_some() {
                     let msg = "@link arguments cannot be labeled".to_string();
-                    self.reporter.report(Diagnostic::error(msg.clone()).with_span(annot.span));
+                    self.reporter
+                        .report(Diagnostic::error(msg.clone()).with_span(annot.span));
                     return Err(msg);
                 }
                 match &arg.expr {
                     Expr::StringLiteral(s, _) if !s.trim_matches('"').trim().is_empty() => {}
                     _ => {
                         let msg = "@link arguments must be non-empty string literals".to_string();
-                        self.reporter.report(Diagnostic::error(msg.clone()).with_span(arg.expr.span()));
+                        self.reporter
+                            .report(Diagnostic::error(msg.clone()).with_span(arg.expr.span()));
                         return Err(msg);
                     }
                 }
@@ -65,34 +73,44 @@ impl TypeChecker {
             }
             let is_extern_decl = matches!(
                 decl,
-                Decl::Function { is_extern: true, .. } | Decl::ExternConst { .. }
+                Decl::Function {
+                    is_extern: true,
+                    ..
+                } | Decl::ExternConst { .. }
             );
             if !is_extern_decl {
-                let msg = "@header(...) is only supported on 'extern fn' or 'extern const' declarations".to_string();
-                self.reporter.report(Diagnostic::error(msg.clone()).with_span(annot.span));
+                let msg =
+                    "@header(...) is only supported on 'extern fn' or 'extern const' declarations"
+                        .to_string();
+                self.reporter
+                    .report(Diagnostic::error(msg.clone()).with_span(annot.span));
                 return Err(msg);
             }
             let Some(args) = &annot.args else {
                 let msg = "@header requires at least one header path string (e.g., @header(\"sqlite3.h\"))".to_string();
-                self.reporter.report(Diagnostic::error(msg.clone()).with_span(annot.span));
+                self.reporter
+                    .report(Diagnostic::error(msg.clone()).with_span(annot.span));
                 return Err(msg);
             };
             if args.is_empty() {
                 let msg = "@header requires at least one header path string (e.g., @header(\"sqlite3.h\"))".to_string();
-                self.reporter.report(Diagnostic::error(msg.clone()).with_span(annot.span));
+                self.reporter
+                    .report(Diagnostic::error(msg.clone()).with_span(annot.span));
                 return Err(msg);
             }
             for arg in args {
                 if arg.label.is_some() {
                     let msg = "@header arguments cannot be labeled".to_string();
-                    self.reporter.report(Diagnostic::error(msg.clone()).with_span(annot.span));
+                    self.reporter
+                        .report(Diagnostic::error(msg.clone()).with_span(annot.span));
                     return Err(msg);
                 }
                 match &arg.expr {
                     Expr::StringLiteral(s, _) if !s.trim_matches('"').trim().is_empty() => {}
                     _ => {
                         let msg = "@header arguments must be non-empty string literals".to_string();
-                        self.reporter.report(Diagnostic::error(msg.clone()).with_span(arg.expr.span()));
+                        self.reporter
+                            .report(Diagnostic::error(msg.clone()).with_span(arg.expr.span()));
                         return Err(msg);
                     }
                 }
@@ -108,17 +126,20 @@ impl TypeChecker {
             }
             let Decl::Struct { id, name, span, .. } = decl else {
                 let msg = "@repr(...) is only supported on struct declarations".to_string();
-                self.reporter.report(Diagnostic::error(msg.clone()).with_span(annot.span));
+                self.reporter
+                    .report(Diagnostic::error(msg.clone()).with_span(annot.span));
                 return Err(msg);
             };
             let Some(args) = &annot.args else {
                 let msg = "@repr requires an argument (e.g., @repr(C))".to_string();
-                self.reporter.report(Diagnostic::error(msg.clone()).with_span(annot.span));
+                self.reporter
+                    .report(Diagnostic::error(msg.clone()).with_span(annot.span));
                 return Err(msg);
             };
             if args.len() != 1 || args[0].label.is_some() {
                 let msg = "@repr expects a single unlabeled argument (e.g., @repr(C))".to_string();
-                self.reporter.report(Diagnostic::error(msg.clone()).with_span(annot.span));
+                self.reporter
+                    .report(Diagnostic::error(msg.clone()).with_span(annot.span));
                 return Err(msg);
             }
             let is_c = match &args[0].expr {
@@ -128,13 +149,15 @@ impl TypeChecker {
             };
             if !is_c {
                 let msg = "Unsupported @repr layout (only @repr(C) is supported)".to_string();
-                self.reporter.report(Diagnostic::error(msg.clone()).with_span(args[0].expr.span()));
+                self.reporter
+                    .report(Diagnostic::error(msg.clone()).with_span(args[0].expr.span()));
                 return Err(msg);
             }
             let fields = self.struct_defs.get(id).cloned().unwrap_or_default();
             if fields.is_empty() {
                 let msg = format!("@repr(C) struct '{}' must have at least one field", name);
-                self.reporter.report(Diagnostic::error(msg.clone()).with_span(*span));
+                self.reporter
+                    .report(Diagnostic::error(msg.clone()).with_span(*span));
                 return Err(msg);
             }
             let mut visiting = std::collections::HashSet::new();
@@ -227,7 +250,11 @@ impl TypeChecker {
                     self.display_ty(other),
                     kind,
                     if in_struct { "" } else { "string, " },
-                    if is_return && !in_struct { ", Unit" } else { "" }
+                    if is_return && !in_struct {
+                        ", Unit"
+                    } else {
+                        ""
+                    }
                 );
                 self.reporter.report(
                     Diagnostic::error(msg.clone())
@@ -270,11 +297,14 @@ impl TypeChecker {
                         Some(ty) => ty,
                         None => {
                             self.reporter.report(
-                                pace_errors::Diagnostic::error("Variable declaration must have a type or an initializer")
-                                    .with_span(*span)
-                                    .with_code(pace_errors::ErrorCode::TypeMismatch),
+                                pace_errors::Diagnostic::error(
+                                    "Variable declaration must have a type or an initializer",
+                                )
+                                .with_span(*span)
+                                .with_code(pace_errors::ErrorCode::TypeMismatch),
                             );
-                            return Err("Variable declaration must have a type or an initializer".to_string());
+                            return Err("Variable declaration must have a type or an initializer"
+                                .to_string());
                         }
                     };
                     if let Ty::Optional(_) = expected {
@@ -571,7 +601,8 @@ impl TypeChecker {
             } => {
                 if *is_extern {
                     if generic_params.is_some() {
-                        let msg = format!("extern fn '{}' cannot have generic type parameters", name);
+                        let msg =
+                            format!("extern fn '{}' cannot have generic type parameters", name);
                         self.reporter.report(
                             Diagnostic::error(msg.clone())
                                 .with_span(*span)
@@ -611,13 +642,17 @@ impl TypeChecker {
                     self.generic_templates_by_id.insert(*id, name.to_string());
                     return Ok(());
                 }
-                
+
                 let mangled_name = if let Some(m) = self.resolved_global_names.get(id) {
                     m.clone()
                 } else {
-                    format!("{}_{}", self.current_module.as_ref().unwrap_or(&"".to_string()), name)
+                    format!(
+                        "{}_{}",
+                        self.current_module.as_ref().unwrap_or(&"".to_string()),
+                        name
+                    )
                 };
-                
+
                 let is_compiler_generated = self.is_compiler_generated_name(*id, name);
 
                 if !is_compiler_generated {
@@ -788,9 +823,12 @@ impl TypeChecker {
                         expected_block_ret = (**inner_ty).clone();
                     } else {
                         self.reporter.report(
-                            Diagnostic::error(format!("Async function '{}' must return Future<T>", name))
-                                .with_span(*span)
-                                .with_code(ErrorCode::TypeMismatch),
+                            Diagnostic::error(format!(
+                                "Async function '{}' must return Future<T>",
+                                name
+                            ))
+                            .with_span(*span)
+                            .with_code(ErrorCode::TypeMismatch),
                         );
                     }
                 }
@@ -800,7 +838,7 @@ impl TypeChecker {
                 self.collect_captured_vars_in_block(body);
 
                 self.check_block(body, Some(&expected_block_ret))?;
-                
+
                 self.current_return_ty = prev_ret;
                 self.in_async_context = prev_async;
                 self.in_unsafe_context = prev_unsafe;
@@ -905,9 +943,7 @@ impl TypeChecker {
                 Ok(())
             }
             Decl::TypeAlias {
-                generic_params,
-                ty,
-                ..
+                generic_params, ty, ..
             } => {
                 if generic_params.is_none() {
                     self.resolve_type(ty).map_err(|e| {

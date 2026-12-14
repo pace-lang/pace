@@ -68,7 +68,9 @@ impl EscapeAnalyzer {
 
         let mut trivial = HashSet::new();
         for (id, fields) in &program.class_defs {
-            let has_ref_field = fields.iter().any(|f| !matches!(f.ty, Ty::Int | Ty::Float | Ty::Bool));
+            let has_ref_field = fields
+                .iter()
+                .any(|f| !matches!(f.ty, Ty::Int | Ty::Float | Ty::Bool));
             if has_ref_field {
                 continue;
             }
@@ -171,17 +173,24 @@ impl EscapeAnalyzer {
                         }
                     }
                     Statement::Assign(lval, rval) => {
-                        if matches!(lval, Lvalue::FieldAccess(_, _) | Lvalue::EnumFieldAccess(_, _, _))
-                            && Self::rvalue_uses_any(rval, &aliases) {
-                                return true;
-                            }
+                        if matches!(
+                            lval,
+                            Lvalue::FieldAccess(_, _) | Lvalue::EnumFieldAccess(_, _, _)
+                        ) && Self::rvalue_uses_any(rval, &aliases)
+                        {
+                            return true;
+                        }
                         match rval {
                             Rvalue::Use(_)
                             | Rvalue::FieldAccess(_, _)
                             | Rvalue::OptionalFieldAccess(_, _)
                             | Rvalue::OptionIsSome(_)
                             | Rvalue::ResultIsOk(_)
-                            | Rvalue::BinaryOp(pace_ast::BinaryOp::EqEq | pace_ast::BinaryOp::NotEq, _, _) => {}
+                            | Rvalue::BinaryOp(
+                                pace_ast::BinaryOp::EqEq | pace_ast::BinaryOp::NotEq,
+                                _,
+                                _,
+                            ) => {}
                             Rvalue::GlobalCall(name, args) => {
                                 if fn_map.get(name).is_none_or(|f| f.is_async) {
                                     if args.iter().any(|a| aliases.contains(a)) {
@@ -189,7 +198,9 @@ impl EscapeAnalyzer {
                                     }
                                 } else if let Some(param_safe) = summaries.get(name) {
                                     for (idx, a) in args.iter().enumerate() {
-                                        if aliases.contains(a) && !param_safe.get(idx).copied().unwrap_or(false) {
+                                        if aliases.contains(a)
+                                            && !param_safe.get(idx).copied().unwrap_or(false)
+                                        {
                                             return true;
                                         }
                                     }
@@ -205,7 +216,10 @@ impl EscapeAnalyzer {
                                 for vt in vtables.clone() {
                                     if let Some(entry) = vt.get(*vidx) {
                                         found_any = true;
-                                        if fn_map.get(&entry.mangled_name).is_none_or(|f| f.is_async) {
+                                        if fn_map
+                                            .get(&entry.mangled_name)
+                                            .is_none_or(|f| f.is_async)
+                                        {
                                             obj_safe = false;
                                             arg_safe.fill(false);
                                             break;
@@ -312,7 +326,10 @@ impl EscapeAnalyzer {
             | Rvalue::PtrCast(l, _)
             | Rvalue::PtrFree(l)
             | Rvalue::AddrOf(l) => set.contains(l),
-            Rvalue::Constant(_) | Rvalue::GlobalRead(_) | Rvalue::MapNew(_, _) | Rvalue::SetNew(_) => false,
+            Rvalue::Constant(_)
+            | Rvalue::GlobalRead(_)
+            | Rvalue::MapNew(_, _)
+            | Rvalue::SetNew(_) => false,
         }
     }
 
@@ -365,9 +382,11 @@ impl EscapeAnalyzer {
                             {
                                 Some(*dst)
                             }
-                            Statement::Assign(Lvalue::Local(dst), Rvalue::GlobalCall(name, args))
-                                if name.ends_with("_init")
-                                    && args.first().is_some_and(|a| aliases.contains(a)) =>
+                            Statement::Assign(
+                                Lvalue::Local(dst),
+                                Rvalue::GlobalCall(name, args),
+                            ) if name.ends_with("_init")
+                                && args.first().is_some_and(|a| aliases.contains(a)) =>
                             {
                                 Some(*dst)
                             }
@@ -417,7 +436,9 @@ impl EscapeAnalyzer {
                             Statement::BoxSet(cell, val) => {
                                 aliases.contains(cell) || aliases.contains(val)
                             }
-                            Statement::Retain(_) | Statement::Release(_) | Statement::Line(_) => false,
+                            Statement::Retain(_) | Statement::Release(_) | Statement::Line(_) => {
+                                false
+                            }
                         };
                         if hits {
                             used_outside = true;
@@ -589,9 +610,10 @@ impl EscapeAnalyzer {
                 && let Rvalue::Instantiate(ty, fields) = std::mem::replace(
                     rval,
                     Rvalue::Constant(crate::mir::Constant::Int("0".to_string())),
-                ) {
-                    *rval = Rvalue::StackInstantiate(ty, fields);
-                }
+                )
+            {
+                *rval = Rvalue::StackInstantiate(ty, fields);
+            }
         }
 
         if !stack_deinit_locals.is_empty() {
@@ -775,7 +797,8 @@ impl EscapeAnalyzer {
                                 safe = false;
                                 break;
                             }
-                            if matches!(rval, Rvalue::ListSet(l, _, _) if list_aliases.contains(l)) {
+                            if matches!(rval, Rvalue::ListSet(l, _, _) if list_aliases.contains(l))
+                            {
                                 safe = false;
                                 break;
                             }
@@ -817,9 +840,7 @@ impl EscapeAnalyzer {
                                 break;
                             }
                         }
-                        Statement::GlobalWrite(_, l)
-                            if *l == elem || list_aliases.contains(l) =>
-                        {
+                        Statement::GlobalWrite(_, l) if *l == elem || list_aliases.contains(l) => {
                             safe = false;
                             break;
                         }
@@ -952,10 +973,7 @@ mod tests {
                                 Lvalue::Local(Local(1)),
                                 Rvalue::Instantiate(Ty::Class(cid), vec![]),
                             ),
-                            Statement::Assign(
-                                Lvalue::Local(Local(2)),
-                                Rvalue::Use(Local(1)),
-                            ),
+                            Statement::Assign(Lvalue::Local(Local(2)), Rvalue::Use(Local(1))),
                             Statement::Retain(Lvalue::Local(Local(2))),
                         ],
                         terminator: Some(Terminator::Branch {
@@ -971,10 +989,7 @@ mod tests {
                                 Rvalue::Instantiate(Ty::Class(cid), vec![]),
                             ),
                             Statement::Release(Lvalue::Local(Local(2))),
-                            Statement::Assign(
-                                Lvalue::Local(Local(2)),
-                                Rvalue::Use(Local(3)),
-                            ),
+                            Statement::Assign(Lvalue::Local(Local(2)), Rvalue::Use(Local(3))),
                         ],
                         terminator: Some(Terminator::Goto(BasicBlockId(2))),
                     },
@@ -1131,10 +1146,7 @@ mod tests {
                             Lvalue::Local(Local(0)),
                             Rvalue::Instantiate(Ty::Class(cid), vec![Local(2)]),
                         ),
-                        Statement::Assign(
-                            Lvalue::Local(Local(1)),
-                            Rvalue::OptionIsSome(Local(0)),
-                        ),
+                        Statement::Assign(Lvalue::Local(Local(1)), Rvalue::OptionIsSome(Local(0))),
                     ],
                     terminator: Some(Terminator::Branch {
                         cond: Local(1),
@@ -1172,12 +1184,7 @@ mod tests {
             extern_consts: vec![],
             functions: vec![],
             main_body: MirBody {
-                locals: vec![
-                    Ty::List(Box::new(Ty::String)),
-                    Ty::Int,
-                    Ty::String,
-                    Ty::Int,
-                ],
+                locals: vec![Ty::List(Box::new(Ty::String)), Ty::Int, Ty::String, Ty::Int],
                 blocks: vec![BasicBlock {
                     statements: vec![
                         Statement::Assign(

@@ -315,10 +315,7 @@ impl DependencyResolver {
         }
 
         if v_info.is_empty() {
-            return Err(format!(
-                "Failed to find package '{}' in local cache",
-                name
-            ));
+            return Err(format!("Failed to find package '{}' in local cache", name));
         }
 
         v_info.sort_by(|a, b| {
@@ -417,7 +414,8 @@ impl DependencyResolver {
         root_dir: Option<&Path>,
         prefer_locked: bool,
     ) -> Result<PaceLock, String> {
-        self.resolve_inner(toml, root_dir, prefer_locked, None).await
+        self.resolve_inner(toml, root_dir, prefer_locked, None)
+            .await
     }
 
     async fn resolve_inner(
@@ -524,7 +522,9 @@ impl DependencyResolver {
                 Some(dir) => dir.join(&raw_path),
                 None => PathBuf::from(&raw_path),
             };
-            let local_canon = local_root.canonicalize().unwrap_or_else(|_| local_root.clone());
+            let local_canon = local_root
+                .canonicalize()
+                .unwrap_or_else(|_| local_root.clone());
             let manifest_path = local_root.join("pace.toml");
             if !local_root.exists() || !manifest_path.exists() {
                 return Err(format!(
@@ -584,7 +584,10 @@ impl DependencyResolver {
                     ));
                 }
                 if dname == &name {
-                    return Err(format!("Local dependency '{}' cannot depend on itself", name));
+                    return Err(format!(
+                        "Local dependency '{}' cannot depend on itself",
+                        name
+                    ));
                 }
             }
             local_packages.insert(
@@ -696,9 +699,12 @@ impl DependencyResolver {
         {
             if let Ok(pace_dir) = pace_home_dir() {
                 let cache_dir = pace_dir.join("cache");
-                if let Some(cached) =
-                    read_cached_version_from_dir(&cache_dir, name, &hint.version, hint.checksum.clone())
-                    && is_sdk_compatible(cached.sdk.as_deref(), sdk_version)
+                if let Some(cached) = read_cached_version_from_dir(
+                    &cache_dir,
+                    name,
+                    &hint.version,
+                    hint.checksum.clone(),
+                ) && is_sdk_compatible(cached.sdk.as_deref(), sdk_version)
                 {
                     seen_versions.insert(cached.version.clone());
                     candidates.push(cached);
@@ -814,8 +820,10 @@ impl DependencyResolver {
                 .await?;
 
             // If only a fast-path locked candidate was tried initially and failed, allow fallback to full registry list
-            let had_single_locked =
-                prefer_locked && unlocked_pkgs.is_none_or(|s| !s.contains(&name)) && candidates.len() == 1 && !self.info_cache.contains_key(&name);
+            let had_single_locked = prefer_locked
+                && unlocked_pkgs.is_none_or(|s| !s.contains(&name))
+                && candidates.len() == 1
+                && !self.info_cache.contains_key(&name);
 
             let mut tried_idx = 0usize;
             let mut last_err: Option<String> = None;
@@ -1086,7 +1094,11 @@ pub fn try_fast_path_lock(
         if locked.dev != !prod_reachable.contains(name) {
             return None;
         }
-        if let Some(local_rel) = locked.source.as_deref().and_then(|s| s.strip_prefix("local+")) {
+        if let Some(local_rel) = locked
+            .source
+            .as_deref()
+            .and_then(|s| s.strip_prefix("local+"))
+        {
             let local_root = root_dir.join(local_rel);
             let local_toml = parse_manifest(&local_root.join("pace.toml")).ok()?;
             if local_toml.package.name != *name || local_toml.package.version != locked.version {
@@ -1227,7 +1239,10 @@ mod tests {
             version: PACE_LOCK_VERSION,
             packages: stale,
         });
-        let lock = resolver.resolve_from_dir(&toml, &app_dir, true).await.unwrap();
+        let lock = resolver
+            .resolve_from_dir(&toml, &app_dir, true)
+            .await
+            .unwrap();
         let _ = fs::remove_dir_all(&base);
 
         assert!(!lock.packages.contains_key("removed_pkg"));
@@ -1290,12 +1305,21 @@ mod tests {
         )
         .unwrap();
 
-        let pinned = resolver.resolve_with_options(&toml, None, true).await.unwrap();
+        let pinned = resolver
+            .resolve_with_options(&toml, None, true)
+            .await
+            .unwrap();
         assert_eq!(pinned.packages["demo_pkg"].version, "0.1.0");
 
-        let updated = resolver.resolve_with_options(&toml, None, false).await.unwrap();
+        let updated = resolver
+            .resolve_with_options(&toml, None, false)
+            .await
+            .unwrap();
         assert_eq!(updated.packages["demo_pkg"].version, "0.1.5");
-        assert_eq!(updated.packages["demo_pkg"].checksum.as_deref(), Some("newsum"));
+        assert_eq!(
+            updated.packages["demo_pkg"].checksum.as_deref(),
+            Some("newsum")
+        );
     }
 
     #[tokio::test]
@@ -1377,7 +1401,10 @@ mod tests {
         )
         .unwrap();
 
-        let lock = resolver.resolve_with_options(&toml, None, false).await.unwrap();
+        let lock = resolver
+            .resolve_with_options(&toml, None, false)
+            .await
+            .unwrap();
         assert_eq!(lock.packages["shared"].version, "1.3.0");
         assert!(
             !lock.packages.contains_key("orphan_dep"),
@@ -1500,7 +1527,10 @@ mod tests {
         )
         .unwrap();
 
-        let lock = resolver.resolve_with_options(&toml, None, false).await.unwrap();
+        let lock = resolver
+            .resolve_with_options(&toml, None, false)
+            .await
+            .unwrap();
         assert!(!lock.packages["runtime_pkg"].dev);
         assert!(!lock.packages["shared"].dev);
         assert!(lock.packages["test_helper"].dev);
@@ -1603,8 +1633,14 @@ mod tests {
 
         let toml = parse_manifest(&app_dir.join("pace.toml")).unwrap();
         let mut resolver = DependencyResolver::new();
-        let lock = resolver.resolve_from_dir(&toml, &app_dir, true).await.unwrap();
-        assert_eq!(lock.packages["pkg_b"].source.as_deref(), Some("local+../libs/b"));
+        let lock = resolver
+            .resolve_from_dir(&toml, &app_dir, true)
+            .await
+            .unwrap();
+        assert_eq!(
+            lock.packages["pkg_b"].source.as_deref(),
+            Some("local+../libs/b")
+        );
         assert!(lock.packages.contains_key("pkg_a"));
         assert_eq!(
             app_dir.join("../libs/b").canonicalize().unwrap(),
@@ -1643,8 +1679,15 @@ mod tests {
 
         let toml = parse_manifest(&app_dir.join("pace.toml")).unwrap();
         let mut resolver = DependencyResolver::new();
-        let cycle_err = resolver.resolve_from_dir(&toml, &app_dir, true).await.unwrap_err();
-        assert!(cycle_err.contains("Circular local dependency"), "{}", cycle_err);
+        let cycle_err = resolver
+            .resolve_from_dir(&toml, &app_dir, true)
+            .await
+            .unwrap_err();
+        assert!(
+            cycle_err.contains("Circular local dependency"),
+            "{}",
+            cycle_err
+        );
 
         // 2. Break cycle and test fast-path hit + invalidation on local manifest edit
         fs::write(
@@ -1652,9 +1695,15 @@ mod tests {
             "[package]\nname = \"lib_b\"\nversion = \"0.1.0\"\n\n[environment]\nsdk = \">=0.1.0\"\n",
         )
         .unwrap();
-        let lock = resolver.resolve_from_dir(&toml, &app_dir, true).await.unwrap();
+        let lock = resolver
+            .resolve_from_dir(&toml, &app_dir, true)
+            .await
+            .unwrap();
         assert_eq!(lock.version, PACE_LOCK_VERSION);
-        assert_eq!(lock.packages["lib_a"].dependencies, vec!["lib_b".to_string()]);
+        assert_eq!(
+            lock.packages["lib_a"].dependencies,
+            vec!["lib_b".to_string()]
+        );
 
         let cache = crate::cache::CacheManager::new();
         assert!(try_fast_path_lock(&toml, &app_dir, &lock, &cache).is_some());
@@ -1674,8 +1723,15 @@ mod tests {
         )
         .unwrap();
         let bad_toml = parse_manifest(&app_dir.join("pace.toml")).unwrap();
-        let mismatch_err = resolver.resolve_from_dir(&bad_toml, &app_dir, true).await.unwrap_err();
-        assert!(mismatch_err.contains("package name must match dependency key"), "{}", mismatch_err);
+        let mismatch_err = resolver
+            .resolve_from_dir(&bad_toml, &app_dir, true)
+            .await
+            .unwrap_err();
+        assert!(
+            mismatch_err.contains("package name must match dependency key"),
+            "{}",
+            mismatch_err
+        );
 
         let _ = fs::remove_dir_all(&base);
     }

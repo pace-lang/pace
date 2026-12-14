@@ -149,13 +149,25 @@ impl TreeShaker {
             program.enum_defs.len(),
             program.global_vars.len(),
         );
-        program.functions.retain(|f| reachable_fns.contains(&f.name));
-        program.class_vtables.retain(|id, _| reachable_types.contains(id));
-        program.class_defs.retain(|id, _| reachable_types.contains(id));
+        program
+            .functions
+            .retain(|f| reachable_fns.contains(&f.name));
+        program
+            .class_vtables
+            .retain(|id, _| reachable_types.contains(id));
+        program
+            .class_defs
+            .retain(|id, _| reachable_types.contains(id));
         program.actor_defs.retain(|id| reachable_types.contains(id));
-        program.struct_defs.retain(|id, _| reachable_types.contains(id));
-        program.enum_defs.retain(|id, _| reachable_types.contains(id));
-        program.global_vars.retain(|(name, _)| reachable_globals.contains(name));
+        program
+            .struct_defs
+            .retain(|id, _| reachable_types.contains(id));
+        program
+            .enum_defs
+            .retain(|id, _| reachable_types.contains(id));
+        program
+            .global_vars
+            .retain(|(name, _)| reachable_globals.contains(name));
         let after = (
             program.functions.len(),
             program.class_vtables.len(),
@@ -213,10 +225,9 @@ impl TreeShaker {
                             Self::collect_ty_ids(k, reachable_types, type_queue);
                             Self::collect_ty_ids(v, reachable_types, type_queue);
                         }
-                        Rvalue::InstantiateEnum(id, _, _)
-                            if reachable_types.insert(*id) => {
-                                type_queue.push_back(*id);
-                            }
+                        Rvalue::InstantiateEnum(id, _, _) if reachable_types.insert(*id) => {
+                            type_queue.push_back(*id);
+                        }
                         _ => {}
                     },
                     _ => {}
@@ -232,7 +243,11 @@ impl TreeShaker {
                     queue.push_back(*id);
                 }
             }
-            Ty::Optional(inner) | Ty::List(inner) | Ty::Set(inner) | Ty::Future(inner) | Ty::Weak(inner) => {
+            Ty::Optional(inner)
+            | Ty::List(inner)
+            | Ty::Set(inner)
+            | Ty::Future(inner)
+            | Ty::Weak(inner) => {
                 Self::collect_ty_ids(inner, out, queue);
             }
             Ty::Map(k, v) | Ty::Result(k, v) => {

@@ -1,5 +1,6 @@
 use crate::{
-    ExtraBuildOptions, LockOptions, execute_build_or_run, execute_test, fatal_exit, get_project_info,
+    ExtraBuildOptions, LockOptions, execute_build_or_run, execute_test, fatal_exit,
+    get_project_info,
 };
 
 pub async fn execute_publish(dry_run: bool, allow_dirty: bool, yes: bool) {

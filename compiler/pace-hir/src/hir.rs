@@ -144,15 +144,13 @@ impl Program {
                                 {
                                     // Extract actual method name (remove trait prefix)
                                     let trait_prefix = format!("{}_", trait_name);
-                                    let actual_name =
-                                        t_m_name.trim_prefix(&trait_prefix);
+                                    let actual_name = t_m_name.trim_prefix(&trait_prefix);
 
                                     // Check if class already has this method
                                     let class_prefix = format!("{}_", name);
                                     let has_method = methods.iter().any(|m| {
                                         if let Decl::Function { name: m_name, .. } = m {
-                                            m_name.trim_prefix(&class_prefix)
-                                                == actual_name
+                                            m_name.trim_prefix(&class_prefix) == actual_name
                                         } else {
                                             false
                                         }
@@ -329,8 +327,7 @@ impl Program {
                     CatchBody::Block(b) => Self::remap_block_ids(b, id_map, next_id),
                 }
             }
-            Expr::Assign { target, value, .. }
-            | Expr::CompoundAssign { target, value, .. } => {
+            Expr::Assign { target, value, .. } | Expr::CompoundAssign { target, value, .. } => {
                 Self::remap_expr_ids(target, id_map, next_id);
                 Self::remap_expr_ids(value, id_map, next_id);
             }
@@ -433,7 +430,9 @@ impl Program {
                 id_map.insert(*id, new_id);
                 *id = new_id;
             }
-            Pattern::Variant { fields: Some(fs), .. } => {
+            Pattern::Variant {
+                fields: Some(fs), ..
+            } => {
                 for (id, _, _) in fs {
                     let new_id = HirId(*next_id);
                     *next_id += 1;

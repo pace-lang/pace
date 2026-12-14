@@ -12,9 +12,7 @@ class TaskRepository {
 
     /// Creates the `tasks` table if it does not already exist.
     fn createSchema() -> Result<Unit, string> {
-        return self.db.execute(
-            "CREATE TABLE IF NOT EXISTS tasks (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, priority INTEGER NOT NULL, done INTEGER NOT NULL, note TEXT)"
-        )
+        return self.db.execute("CREATE TABLE IF NOT EXISTS tasks (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, priority INTEGER NOT NULL, done INTEGER NOT NULL, note TEXT)")
     }
 
     /// Drops and recreates the `tasks` table (useful for clean demo runs).
@@ -25,9 +23,7 @@ class TaskRepository {
 
     /// Inserts a new task and returns its generated row ID.
     fn add(title: string, priority: int, note: string?) -> Result<int, string> {
-        let stmt = self.db.prepare(
-            "INSERT INTO tasks (title, priority, done, note) VALUES (?, ?, 0, ?)"
-        )?
+        let stmt = self.db.prepare("INSERT INTO tasks (title, priority, done, note) VALUES (?, ?, 0, ?)")?
         stmt.bindText(1, title)?
         stmt.bindInt(2, priority)?
         if note != null {
@@ -52,18 +48,9 @@ class TaskRepository {
     /// Lists all tasks ordered by descending priority, then ascending ID.
     fn listAll() -> Result<List<Task>, string> {
         var tasks: List<Task> = []
-        self.db.each(
-            "SELECT id, title, priority, done, note FROM tasks ORDER BY priority DESC, id ASC",
-            (row) => {
-                tasks.push(Task(
-                    id: row.int(0),
-                    title: row.text(1),
-                    priority: row.int(2),
-                    done: row.bool(3),
-                    note: row.textOpt(4),
-                ))
-            },
-        )?
+        self.db.each("SELECT id, title, priority, done, note FROM tasks ORDER BY priority DESC, id ASC", (row) => {
+            tasks.push(Task(id: row.int(0), title: row.text(1), priority: row.int(2), done: row.bool(3), note: row.textOpt(4)))
+        })?
         return ok(tasks)
     }
 

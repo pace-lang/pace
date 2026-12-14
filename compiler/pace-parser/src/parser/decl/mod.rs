@@ -396,8 +396,10 @@ impl<'a> Parser<'a> {
                         ident
                     }
                     _ => {
-                        return Err(Diagnostic::error("Expected constant name after 'extern const'")
-                            .with_span(self.current_span()));
+                        return Err(Diagnostic::error(
+                            "Expected constant name after 'extern const'",
+                        )
+                        .with_span(self.current_span()));
                     }
                 };
                 self.expect(TokenKind::Colon)?;
@@ -411,7 +413,8 @@ impl<'a> Parser<'a> {
                     span: eff_start.merge(end_span),
                 });
             }
-            let mut decl = self.parse_fn_decl_inner(is_private, false, true, false, false, eff_start)?;
+            let mut decl =
+                self.parse_fn_decl_inner(is_private, false, true, false, false, eff_start)?;
             Self::attach_annotations(&mut decl, annotations);
             Ok(decl)
         } else if self.check(&TokenKind::Fn) {
@@ -513,10 +516,10 @@ impl<'a> Parser<'a> {
 
         let body = if is_extern {
             if self.check(&TokenKind::LBrace) {
-                return Err(Diagnostic::error(
-                    "extern fn declarations cannot have a body",
-                )
-                .with_span(self.current_span()));
+                return Err(
+                    Diagnostic::error("extern fn declarations cannot have a body")
+                        .with_span(self.current_span()),
+                );
             }
             let sig_end = return_type
                 .as_ref()

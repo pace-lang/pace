@@ -96,9 +96,7 @@ impl ArcPeephole {
             }
             Rvalue::Call(c, args)
             | Rvalue::VirtualCall(_, c, args)
-            | Rvalue::DynCall(_, _, c, args) => {
-                *c == target || args.contains(&target)
-            }
+            | Rvalue::DynCall(_, _, c, args) => *c == target || args.contains(&target),
             Rvalue::BuiltinCall(_, args)
             | Rvalue::GlobalCall(_, args)
             | Rvalue::Instantiate(_, args)
@@ -123,9 +121,9 @@ impl ArcPeephole {
                 lh || Self::rvalue_uses_local(rval, target)
             }
             Statement::Retain(lval) | Statement::Release(lval) => match lval {
-                Lvalue::Local(l)
-                | Lvalue::FieldAccess(l, _)
-                | Lvalue::EnumFieldAccess(l, _, _) => *l == target,
+                Lvalue::Local(l) | Lvalue::FieldAccess(l, _) | Lvalue::EnumFieldAccess(l, _, _) => {
+                    *l == target
+                }
             },
             Statement::GlobalWrite(_, l) => *l == target,
             Statement::BoxSet(c, v) => *c == target || *v == target,
@@ -212,9 +210,9 @@ impl ArcPeephole {
             Statement::GlobalWrite(_, l) => *l != x,
             Statement::BoxSet(c, v) => *c != x && *v != x,
             Statement::Retain(lval) | Statement::Release(lval) => match lval {
-                Lvalue::Local(l)
-                | Lvalue::FieldAccess(l, _)
-                | Lvalue::EnumFieldAccess(l, _, _) => *l != x,
+                Lvalue::Local(l) | Lvalue::FieldAccess(l, _) | Lvalue::EnumFieldAccess(l, _, _) => {
+                    *l != x
+                }
             },
             _ => false,
         }
@@ -405,10 +403,12 @@ mod tests {
         };
 
         assert!(ArcPeephole::optimize_function(&mut func));
-        assert!(!func.body.blocks[0]
-            .statements
-            .iter()
-            .any(|s| matches!(s, Statement::Retain(_) | Statement::Release(_))));
+        assert!(
+            !func.body.blocks[0]
+                .statements
+                .iter()
+                .any(|s| matches!(s, Statement::Retain(_) | Statement::Release(_)))
+        );
     }
 
     #[test]

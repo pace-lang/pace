@@ -5,7 +5,12 @@ use pace_ty::Ty;
 use super::super::MirBuilder;
 
 impl<'a> MirBuilder<'a> {
-    pub(super) fn build_index_on_local(&mut self, obj_local: Local, obj_ty: Ty, index: &Expr) -> Local {
+    pub(super) fn build_index_on_local(
+        &mut self,
+        obj_local: Local,
+        obj_ty: Ty,
+        index: &Expr,
+    ) -> Local {
         let idx_local = self.build_expr(index);
         match obj_ty {
             Ty::List(elem_ty) => {
@@ -41,7 +46,12 @@ impl<'a> MirBuilder<'a> {
         }
     }
 
-    pub(super) fn build_optional_index(&mut self, opt_local: Local, inner_ty: Ty, index: &Expr) -> Local {
+    pub(super) fn build_optional_index(
+        &mut self,
+        opt_local: Local,
+        inner_ty: Ty,
+        index: &Expr,
+    ) -> Local {
         let elem_ty = match &inner_ty {
             Ty::List(e) => (**e).clone(),
             Ty::Map(_, v) => (**v).clone(),
@@ -197,10 +207,7 @@ impl<'a> MirBuilder<'a> {
                 self.register_scope_managed_local(res);
             }
             let coerced = self.coerce_to_ty(call_val, &res_ty);
-            self.push_stmt(Statement::Assign(
-                Lvalue::Local(res),
-                Rvalue::Use(coerced),
-            ));
+            self.push_stmt(Statement::Assign(Lvalue::Local(res), Rvalue::Use(coerced)));
             self.retain_if_rc(res);
         }
         self.blocks[self.current_block.0 as usize].terminator = Some(Terminator::Goto(merge_bb));
@@ -232,14 +239,14 @@ impl<'a> MirBuilder<'a> {
     ) -> Local {
         if args.is_empty() && (member == "isEmpty" || member == "isNotEmpty") {
             if obj_ty == Ty::String && member == "byteLen" {
-            let temp = self.new_local(Ty::Int);
-            self.push_stmt(Statement::Assign(
-                Lvalue::Local(temp),
-                Rvalue::BuiltinCall("pace_string_byte_len".to_string(), vec![obj_local]),
-            ));
-            return temp;
-        }
-        let len_fn = match &obj_ty {
+                let temp = self.new_local(Ty::Int);
+                self.push_stmt(Statement::Assign(
+                    Lvalue::Local(temp),
+                    Rvalue::BuiltinCall("pace_string_byte_len".to_string(), vec![obj_local]),
+                ));
+                return temp;
+            }
+            let len_fn = match &obj_ty {
                 Ty::List(_) => Some("pace_list_len"),
                 Ty::String => Some("pace_string_len"),
                 Ty::StringBuilder => Some("pace_sb_len"),
@@ -279,8 +286,14 @@ impl<'a> MirBuilder<'a> {
                     "toUpper" => ("pace_string_to_upper", Ty::String),
                     "split" => ("pace_string_split", Ty::List(Box::new(Ty::String))),
                     "lines" => ("pace_string_lines", Ty::List(Box::new(Ty::String))),
-                    "toInt" => ("pace_string_to_int", Ty::Result(Box::new(Ty::Int), Box::new(Ty::String))),
-                    "toFloat" => ("pace_string_to_float", Ty::Result(Box::new(Ty::Float), Box::new(Ty::String))),
+                    "toInt" => (
+                        "pace_string_to_int",
+                        Ty::Result(Box::new(Ty::Int), Box::new(Ty::String)),
+                    ),
+                    "toFloat" => (
+                        "pace_string_to_float",
+                        Ty::Result(Box::new(Ty::Float), Box::new(Ty::String)),
+                    ),
                     "charAt" => ("pace_string_char_at", Ty::Optional(Box::new(Ty::String))),
                     "chars" => ("pace_string_chars", Ty::List(Box::new(Ty::String))),
                     _ => ("", Ty::Void),
@@ -510,7 +523,11 @@ impl<'a> MirBuilder<'a> {
                         let temp = self.new_local(ret_ty);
                         self.push_stmt(Statement::Assign(
                             Lvalue::Local(temp),
-                            Rvalue::VirtualCall(vtable_idx, obj_local, new_arg_locals[1..].to_vec()),
+                            Rvalue::VirtualCall(
+                                vtable_idx,
+                                obj_local,
+                                new_arg_locals[1..].to_vec(),
+                            ),
                         ));
                         return temp;
                     }

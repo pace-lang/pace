@@ -127,5 +127,4 @@ impl Formatter {
         self.print_remaining_comments();
         self.output.trim().to_string() + "\n"
     }
-
 }

@@ -24,7 +24,10 @@ impl TypeChecker {
         self.check_expr(expr)
     }
 
-    pub(super) fn extract_null_facts(&self, expr: &Expr) -> (Vec<pace_hir::HirId>, Vec<pace_hir::HirId>) {
+    pub(super) fn extract_null_facts(
+        &self,
+        expr: &Expr,
+    ) -> (Vec<pace_hir::HirId>, Vec<pace_hir::HirId>) {
         match expr {
             Expr::Unary {
                 op: pace_ast::UnaryOp::Not,
@@ -95,9 +98,7 @@ impl TypeChecker {
                 (f, t)
             }
             Expr::Is {
-                expr: inner,
-                ty,
-                ..
+                expr: inner, ty, ..
             } => {
                 if let Expr::Ident(id, _, _, _) = &**inner
                     && let Ok(resolved) = self.resolve_type(ty).or_else(|_| {
@@ -143,7 +144,11 @@ impl TypeChecker {
             _ => return None,
         };
         if self.captured_vars.contains(&candidate)
-            && self.mutability_env.get(&candidate).copied().unwrap_or(false)
+            && self
+                .mutability_env
+                .get(&candidate)
+                .copied()
+                .unwrap_or(false)
         {
             return None;
         }
@@ -185,10 +190,13 @@ impl TypeChecker {
         }
     }
 
-    pub(super) fn collect_mutated_vars_in_expr(&self, expr: &Expr, out: &mut HashSet<pace_hir::HirId>) {
+    pub(super) fn collect_mutated_vars_in_expr(
+        &self,
+        expr: &Expr,
+        out: &mut HashSet<pace_hir::HirId>,
+    ) {
         match expr {
-            Expr::Assign { target, value, .. }
-            | Expr::CompoundAssign { target, value, .. } => {
+            Expr::Assign { target, value, .. } | Expr::CompoundAssign { target, value, .. } => {
                 if let Expr::Ident(id, _, _, _) = &**target {
                     out.insert(*id);
                 }
@@ -259,7 +267,10 @@ impl TypeChecker {
         }
     }
 
-    pub(in crate::typechecker) fn collect_captured_vars_in_block(&mut self, block: &pace_hir::Block) {
+    pub(in crate::typechecker) fn collect_captured_vars_in_block(
+        &mut self,
+        block: &pace_hir::Block,
+    ) {
         let mut declared = HashSet::new();
         self.scan_block_for_captures(block, &mut declared, false);
     }
@@ -272,8 +283,7 @@ impl TypeChecker {
     ) {
         for stmt in &block.statements {
             match stmt {
-                pace_hir::Stmt::Let { id, value, .. }
-                | pace_hir::Stmt::Var { id, value, .. } => {
+                pace_hir::Stmt::Let { id, value, .. } | pace_hir::Stmt::Var { id, value, .. } => {
                     if in_closure {
                         declared_in_closure.insert(*id);
                     }
@@ -400,5 +410,4 @@ impl TypeChecker {
             _ => {}
         }
     }
-
 }

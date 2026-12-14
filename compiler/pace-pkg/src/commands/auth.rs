@@ -17,7 +17,6 @@ struct GitHubOidcTokenResponse {
     value: String,
 }
 
-
 fn save_credentials(token: &str) -> Result<std::path::PathBuf, String> {
     let trimmed = token.trim();
     if trimmed.is_empty() {
@@ -25,8 +24,7 @@ fn save_credentials(token: &str) -> Result<std::path::PathBuf, String> {
     }
     let pace_dir = pace_home_dir()?;
     if !pace_dir.exists() {
-        fs::create_dir_all(&pace_dir)
-            .map_err(|e| format!("Failed to create .pace dir: {}", e))?;
+        fs::create_dir_all(&pace_dir).map_err(|e| format!("Failed to create .pace dir: {}", e))?;
     }
     let creds_path = pace_dir.join("credentials.toml");
     let content = format!("token = \"{}\"\n", trimmed.replace('"', "\\\""));
@@ -243,7 +241,10 @@ pub async fn login_with_options(token: Option<&str>, with_stdin: bool) -> Result
         .map(|s| format!(" [scopes: {}]", s))
         .unwrap_or_default();
 
-    println!("Authenticated as {}{}{}", info.name, email_part, scopes_part);
+    println!(
+        "Authenticated as {}{}{}",
+        info.name, email_part, scopes_part
+    );
     println!("Credentials saved to {}", creds_path.display());
     Ok(())
 }
@@ -252,8 +253,7 @@ pub fn logout() -> Result<(), String> {
     let pace_dir = pace_home_dir()?;
     let creds_path = pace_dir.join("credentials.toml");
     if creds_path.exists() {
-        fs::remove_file(&creds_path)
-            .map_err(|e| format!("Failed to remove credentials: {}", e))?;
+        fs::remove_file(&creds_path).map_err(|e| format!("Failed to remove credentials: {}", e))?;
         println!("Logged out (removed {})", creds_path.display());
     } else {
         println!("Not currently logged in.");
@@ -278,7 +278,6 @@ pub async fn whoami() -> Result<(), String> {
     println!("Token source: {}", source);
     Ok(())
 }
-
 
 #[cfg(test)]
 mod tests {

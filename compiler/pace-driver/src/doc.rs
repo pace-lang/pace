@@ -230,11 +230,7 @@ fn collect_field_members(
         members.push(DocMember {
             kind: "static_field".to_string(),
             name: sf.name.name.to_string(),
-            signature: format!(
-                "static let {}: {}",
-                sf.name.name,
-                format_ast_type(&sf.ty)
-            ),
+            signature: format!("static let {}: {}", sf.name.name, format_ast_type(&sf.ty)),
             doc: extract_doc_comment(source, comments, file_id, sf.name.span.start as usize),
         });
     }
@@ -434,7 +430,8 @@ pub fn generate_docs(
                     is_private,
                     ..
                 } if !*is_private => {
-                    let mut sig = format!("struct {}{}", name.name, format_generics(generic_params));
+                    let mut sig =
+                        format!("struct {}{}", name.name, format_generics(generic_params));
                     if !with.is_empty() {
                         let traits: Vec<String> = with.iter().map(|t| t.name.to_string()).collect();
                         sig.push_str(&format!(" with {}", traits.join(", ")));
@@ -550,29 +547,38 @@ pub fn generate_docs(
                     let sig = format!("enum {}{}", name.name, format_generics(generic_params));
                     let members = variants
                         .iter()
-                        .map(|EnumVariant { name: vname, fields, span: vspan, .. }| {
-                            let vsig = match fields {
-                                Some(fs) if !fs.is_empty() => {
-                                    let args: Vec<String> = fs
-                                        .iter()
-                                        .map(|(n, t)| format!("{}: {}", n.name, format_ast_type(t)))
-                                        .collect();
-                                    format!("{}({})", vname.name, args.join(", "))
+                        .map(
+                            |EnumVariant {
+                                 name: vname,
+                                 fields,
+                                 span: vspan,
+                                 ..
+                             }| {
+                                let vsig = match fields {
+                                    Some(fs) if !fs.is_empty() => {
+                                        let args: Vec<String> = fs
+                                            .iter()
+                                            .map(|(n, t)| {
+                                                format!("{}: {}", n.name, format_ast_type(t))
+                                            })
+                                            .collect();
+                                        format!("{}({})", vname.name, args.join(", "))
+                                    }
+                                    _ => vname.name.to_string(),
+                                };
+                                DocMember {
+                                    kind: "variant".to_string(),
+                                    name: vname.name.to_string(),
+                                    signature: vsig,
+                                    doc: extract_doc_comment(
+                                        source,
+                                        &module.comments,
+                                        module.file_id,
+                                        vspan.start as usize,
+                                    ),
                                 }
-                                _ => vname.name.to_string(),
-                            };
-                            DocMember {
-                                kind: "variant".to_string(),
-                                name: vname.name.to_string(),
-                                signature: vsig,
-                                doc: extract_doc_comment(
-                                    source,
-                                    &module.comments,
-                                    module.file_id,
-                                    vspan.start as usize,
-                                ),
-                            }
-                        })
+                            },
+                        )
                         .collect();
                     items.push(DocItem {
                         kind: "enum".to_string(),
@@ -704,9 +710,7 @@ fn extract_decl_annotations(decl: &Decl) -> (Vec<String>, Option<String>) {
                 .as_ref()
                 .and_then(|args| args.first())
                 .and_then(|arg| match &arg.expr {
-                    pace_ast::Expr::StringLiteral(s, _) => {
-                        Some(s.trim_matches('"').to_string())
-                    }
+                    pace_ast::Expr::StringLiteral(s, _) => Some(s.trim_matches('"').to_string()),
                     _ => None,
                 })
                 .unwrap_or_else(|| "deprecated".to_string());
@@ -850,7 +854,10 @@ pub fn render_docs_markdown(pkg: &DocPackage) -> String {
             }
             out.push('\n');
         }
-        out.push_str(&format!("_Defined at `{}:{}`_\n\n---\n\n", item.file, item.line));
+        out.push_str(&format!(
+            "_Defined at `{}:{}`_\n\n---\n\n",
+            item.file, item.line
+        ));
     }
     out
 }
@@ -994,7 +1001,10 @@ fn add(a: int, b: int) -> int => a + b
         let (decls, parse_diags, _) = parser.parse_program();
         assert!(parse_diags.is_empty());
         let (annots, deprecated) = extract_decl_annotations(&decls[0]);
-        assert_eq!(annots, vec!["@deprecated".to_string(), "@inline".to_string()]);
+        assert_eq!(
+            annots,
+            vec!["@deprecated".to_string(), "@inline".to_string()]
+        );
         assert_eq!(deprecated.as_deref(), Some("Use add2 instead"));
 
         let pkg = DocPackage {
@@ -1029,7 +1039,10 @@ fn add(a: int, b: int) -> int => a + b
                 name: "add".to_string(),
                 module: "lib".to_string(),
                 signature: "fn add(a: int, b: int) -> int".to_string(),
-                doc: Some("Adds two numbers.\n```pace\nlet s = add(1, 2)\nassert(s == 3)\n```".to_string()),
+                doc: Some(
+                    "Adds two numbers.\n```pace\nlet s = add(1, 2)\nassert(s == 3)\n```"
+                        .to_string(),
+                ),
                 file: "src/lib.pace".to_string(),
                 line: 1,
                 annotations: Vec::new(),

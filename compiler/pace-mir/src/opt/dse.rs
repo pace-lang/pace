@@ -46,12 +46,8 @@ impl DseOptimizer {
             Self::add_terminator_uses(&block.terminator, &mut live_locals);
             let mut keep = vec![true; block.statements.len()];
             for (si, stmt) in block.statements.iter().enumerate().rev() {
-                if Self::step_stmt_backward(
-                    stmt,
-                    &non_escaping,
-                    &mut live_locals,
-                    &mut live_fields,
-                ) {
+                if Self::step_stmt_backward(stmt, &non_escaping, &mut live_locals, &mut live_fields)
+                {
                     keep[si] = false;
                     changed = true;
                 }
@@ -153,7 +149,10 @@ impl DseOptimizer {
             for bi in (0..n).rev() {
                 let mut out_locals = HashSet::new();
                 let mut out_fields = HashSet::new();
-                for succ in successors(&body.blocks[bi].terminator).into_iter().flatten() {
+                for succ in successors(&body.blocks[bi].terminator)
+                    .into_iter()
+                    .flatten()
+                {
                     if let Some((sl, sf)) = live_ins.get(succ.0 as usize) {
                         out_locals.extend(sl.iter().copied());
                         out_fields.extend(sf.iter().cloned());
@@ -206,10 +205,7 @@ impl DseOptimizer {
                 let is_non_escaping = non_escaping.contains(obj);
                 let is_field_live = live_fields.contains(&(*obj, Some(field.clone())))
                     || live_fields.contains(&(*obj, None));
-                if is_non_escaping
-                    && !is_field_live
-                    && DceOptimizer::is_pure_rvalue(rval)
-                {
+                if is_non_escaping && !is_field_live && DceOptimizer::is_pure_rvalue(rval) {
                     return true;
                 }
                 if is_non_escaping {

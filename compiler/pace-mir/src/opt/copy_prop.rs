@@ -85,11 +85,7 @@ impl CopyPropagator {
                 }
                 cur = next;
             }
-            if cur != start {
-                Some(cur)
-            } else {
-                None
-            }
+            if cur != start { Some(cur) } else { None }
         };
 
         let mut repl: HashMap<Local, Local> = HashMap::new();
@@ -208,7 +204,10 @@ impl CopyPropagator {
                     sub(a);
                 }
             }
-            Rvalue::Constant(_) | Rvalue::GlobalRead(_) | Rvalue::MapNew(_, _) | Rvalue::SetNew(_) => {}
+            Rvalue::Constant(_)
+            | Rvalue::GlobalRead(_)
+            | Rvalue::MapNew(_, _)
+            | Rvalue::SetNew(_) => {}
             Rvalue::PtrAlloc(_, l)
             | Rvalue::PtrRead(l, _)
             | Rvalue::PtrCast(l, _)
@@ -247,7 +246,10 @@ mod tests {
         };
 
         CopyPropagator::optimize_body(&[Local(0)], &mut body);
-        assert_eq!(body.blocks[0].terminator, Some(Terminator::Return(Local(0))));
+        assert_eq!(
+            body.blocks[0].terminator,
+            Some(Terminator::Return(Local(0)))
+        );
         assert!(matches!(
             &body.blocks[0].statements[2],
             Statement::Assign(Lvalue::Local(Local(3)), Rvalue::Use(Local(0)))
@@ -277,7 +279,10 @@ mod tests {
             body.blocks[0].statements[2],
             Statement::Release(Lvalue::Local(Local(0)))
         );
-        assert_eq!(body.blocks[0].terminator, Some(Terminator::Return(Local(0))));
+        assert_eq!(
+            body.blocks[0].terminator,
+            Some(Terminator::Return(Local(0)))
+        );
     }
 
     #[test]
@@ -308,6 +313,9 @@ mod tests {
                 Rvalue::Use(Local(2)),
             )
         );
-        assert_eq!(body.blocks[0].terminator, Some(Terminator::Return(Local(1))));
+        assert_eq!(
+            body.blocks[0].terminator,
+            Some(Terminator::Return(Local(1)))
+        );
     }
 }

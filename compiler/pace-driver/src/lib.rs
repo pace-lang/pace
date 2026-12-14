@@ -413,7 +413,8 @@ fn parse_file_and_imports(
                 let Some(std_root) = find_std_package_root(Some(file_path)) else {
                     state.all_diags.push(
                         pace_errors::Diagnostic::error(
-                            "Could not locate Pace standard library package ('pace_std')".to_string(),
+                            "Could not locate Pace standard library package ('pace_std')"
+                                .to_string(),
                         )
                         .with_span(*span)
                         .with_code(pace_errors::ErrorCode::UnresolvedImport)
@@ -476,9 +477,8 @@ fn parse_file_and_imports(
                         import_path.push(seg);
                     }
                 }
-                let resolves_to_self = |candidate: &Path| {
-                    candidate.canonicalize().ok().as_ref() == Some(&canonical)
-                };
+                let resolves_to_self =
+                    |candidate: &Path| candidate.canonicalize().ok().as_ref() == Some(&canonical);
                 let mut local_found = !is_synthetic_auto_test
                     && import_path.exists()
                     && !resolves_to_self(&import_path);
@@ -502,7 +502,8 @@ fn parse_file_and_imports(
                 {
                     let pkg_src = pkg_root.join("src");
                     if first_ident.as_str() == pkg_name {
-                        if let Some(found) = resolve_module_in_src(&pkg_src, &segs[1..], &canonical) {
+                        if let Some(found) = resolve_module_in_src(&pkg_src, &segs[1..], &canonical)
+                        {
                             import_path = found;
                             resolved_path_exists = true;
                             target_pkg = Some(pkg_name);
@@ -525,7 +526,9 @@ fn parse_file_and_imports(
                         import_path = found;
                         resolved_path_exists = true;
                     } else {
-                        import_path = pkg_path.join("src").join(format!("{}.pace", segs[1..].join("/")));
+                        import_path = pkg_path
+                            .join("src")
+                            .join(format!("{}.pace", segs[1..].join("/")));
                     }
                 }
 
@@ -608,11 +611,16 @@ fn parse_file_and_imports(
                     continue;
                 }
             };
-            state.deps.add_edge(module_name.clone(), actual_imported_mod.clone());
+            state
+                .deps
+                .add_edge(module_name.clone(), actual_imported_mod.clone());
             if actual_imported_mod != base_imported_name
                 && let Some(pace_ast::Decl::Import { path, .. }) = module_decls.last_mut()
             {
-                let span = path.first().map(|i| i.span).unwrap_or(pace_span::Span::DUMMY);
+                let span = path
+                    .first()
+                    .map(|i| i.span)
+                    .unwrap_or(pace_span::Span::DUMMY);
                 *path = vec![pace_ast::Ident {
                     name: pace_span::intern(&actual_imported_mod),
                     span,
@@ -728,7 +736,9 @@ fn collect_pace_files_recursive(dir: &Path, out: &mut Vec<PathBuf>) {
     let Ok(entries) = fs::read_dir(dir) else {
         return;
     };
-    let mut paths: Vec<PathBuf> = entries.filter_map(|e| e.ok().map(|ent| ent.path())).collect();
+    let mut paths: Vec<PathBuf> = entries
+        .filter_map(|e| e.ok().map(|ent| ent.path()))
+        .collect();
     paths.sort();
     for path in paths {
         if path.is_dir() {
@@ -756,13 +766,16 @@ fn file_mentions_import(
     target_tokens: &[String],
     overrides: &std::collections::HashMap<PathBuf, String>,
 ) -> bool {
-    let Some(content) = read_source_with_overrides(candidate, canonical_candidate, overrides) else {
+    let Some(content) = read_source_with_overrides(candidate, canonical_candidate, overrides)
+    else {
         return false;
     };
     content.lines().any(|line| {
         let trimmed = line.trim_start();
         trimmed.starts_with("import ")
-            && target_tokens.iter().any(|tok| trimmed.contains(tok.as_str()))
+            && target_tokens
+                .iter()
+                .any(|tok| trimmed.contains(tok.as_str()))
     })
 }
 
@@ -799,9 +812,7 @@ fn collect_importer_candidates(
         if !seen_canonical.insert(canon.clone()) {
             return;
         }
-        if !require_import_hint
-            || file_mentions_import(&p, &canon, &target_tokens, overrides)
-        {
+        if !require_import_hint || file_mentions_import(&p, &canon, &target_tokens, overrides) {
             raw_candidates.push(p);
         }
     };
@@ -809,7 +820,8 @@ fn collect_importer_candidates(
     if let Some(root) = workspace_root {
         let src_dir = root.join("src");
         let in_src = file_path.starts_with(&src_dir)
-            || canonical_target.starts_with(src_dir.canonicalize().unwrap_or_else(|_| src_dir.clone()));
+            || canonical_target
+                .starts_with(src_dir.canonicalize().unwrap_or_else(|_| src_dir.clone()));
         if in_src {
             push_unique(src_dir.join("main.pace"), false);
             push_unique(src_dir.join("lib.pace"), false);
@@ -875,8 +887,7 @@ pub fn analyze_file_in_context(
         }
     }
 
-    let (program, source_map, diagnostics) =
-        analyze_workspace(file_path, overrides, dependencies)?;
+    let (program, source_map, diagnostics) = analyze_workspace(file_path, overrides, dependencies)?;
     Ok(ContextAnalysis {
         program,
         source_map,
@@ -1194,12 +1205,20 @@ pub fn compile_and_capture(opts: CompileOptions) -> Result<String, String> {
         .map_err(|e| format!("Failed to write pace_program.h: {}", e))?;
 
     let cache_key_for_deps = cache_key.clone();
-    let (bin_file, cache_target) = if let (Some(cache_dir), Some(key)) = (opts.cache_dir, cache_key) {
+    let (bin_file, cache_target) = if let (Some(cache_dir), Some(key)) = (opts.cache_dir, cache_key)
+    {
         fs::create_dir_all(cache_dir)
             .map_err(|e| format!("Failed to create test cache dir: {}", e))?;
         let final_bin = cache_dir.join(format!("{}{}", key, exe_suffix));
         let tmp_bin = cache_dir.join(format!("{}.tmp.{}{}", key, std::process::id(), exe_suffix));
-        (tmp_bin, Some((final_bin, cache_dir.join(format!("{}.ok", key)), had_warnings)))
+        (
+            tmp_bin,
+            Some((
+                final_bin,
+                cache_dir.join(format!("{}.ok", key)),
+                had_warnings,
+            )),
+        )
     } else {
         (
             opts.output_dir
@@ -1285,103 +1304,111 @@ pub fn compile_and_capture(opts: CompileOptions) -> Result<String, String> {
 
         std::thread::scope(|s| {
             for _ in 0..max_workers {
-                s.spawn(|| loop {
-                    if first_err.lock().unwrap_or_else(|e| e.into_inner()).is_some() {
-                        break;
-                    }
-                    let i = next_idx.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                    if i >= dirty_units.len() {
-                        break;
-                    }
-                    let (unit_idx, ref c_path, ref obj_path) = dirty_units[i];
-                    let tmp_obj = obj_cache_dir.join(format!(
-                        ".tmp.{}.{}.{}.{}",
-                        pid, build_seq, unit_idx, obj_ext
-                    ));
-                    let mut cmd = build_c_object_command(&CObjectCompileSpec {
-                        compiler: &compiler,
-                        kind: compiler_kind,
-                        c_file: c_path,
-                        obj_file: &tmp_obj,
-                        include_dir: &build_tmp_dir,
-                        runtime_dir,
-                        release: opts.release,
-                    });
-                    if let Some(ref pch) = pch_artifact {
-                        match pch {
-                            PchArtifact::GccIncludeDir(dir) => {
-                                cmd.arg("-include").arg(dir.join("pace_runtime.h"));
-                            }
-                            PchArtifact::ClangPchFile(file) => {
-                                cmd.arg("-include-pch").arg(file);
-                            }
+                s.spawn(|| {
+                    loop {
+                        if first_err
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .is_some()
+                        {
+                            break;
                         }
-                    }
-                    let _cc_permit = acquire_cc_permit();
-                    let res = if opts.capture_output {
-                        match cmd.output() {
-                            Ok(out) if out.status.success() => Ok(()),
-                            Ok(out) => {
-                                let _ = fs::remove_file(&tmp_obj);
-                                let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
-                                let stdout = String::from_utf8_lossy(&out.stdout).trim().to_string();
-                                let combined = match (stdout.is_empty(), stderr.is_empty()) {
-                                    (true, true) => String::new(),
-                                    (false, true) => stdout,
-                                    (true, false) => stderr,
-                                    (false, false) => format!("{}\n{}", stdout, stderr),
-                                };
-                                Err(if combined.is_empty() {
-                                    format!("C compilation failed ({})", compiler.display())
-                                } else {
-                                    format!(
-                                        "C compilation failed ({}):\n{}",
-                                        compiler.display(),
-                                        combined
-                                    )
-                                })
-                            }
-                            Err(e) => Err(format!(
-                                "Failed to invoke C compiler '{}': {}",
-                                compiler.display(),
-                                e
-                            )),
+                        let i = next_idx.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        if i >= dirty_units.len() {
+                            break;
                         }
-                    } else {
-                        match cmd.status() {
-                            Ok(st) if st.success() => Ok(()),
-                            Ok(_) => {
-                                let _ = fs::remove_file(&tmp_obj);
-                                Err(format!("C compilation failed ({})", compiler.display()))
-                            }
-                            Err(e) => Err(format!(
-                                "Failed to invoke C compiler '{}': {}",
-                                compiler.display(),
-                                e
-                            )),
-                        }
-                    };
-                    match res {
-                        Ok(()) => {
-                            if let Err(e) = fs::rename(&tmp_obj, obj_path) {
-                                let _ = fs::remove_file(&tmp_obj);
-                                if !obj_path.is_file() {
-                                    let mut guard =
-                                        first_err.lock().unwrap_or_else(|e| e.into_inner());
-                                    if guard.is_none() {
-                                        *guard = Some(format!(
-                                            "Failed to store cached object {}: {}",
-                                            obj_path.display(),
-                                            e
-                                        ));
-                                    }
+                        let (unit_idx, ref c_path, ref obj_path) = dirty_units[i];
+                        let tmp_obj = obj_cache_dir.join(format!(
+                            ".tmp.{}.{}.{}.{}",
+                            pid, build_seq, unit_idx, obj_ext
+                        ));
+                        let mut cmd = build_c_object_command(&CObjectCompileSpec {
+                            compiler: &compiler,
+                            kind: compiler_kind,
+                            c_file: c_path,
+                            obj_file: &tmp_obj,
+                            include_dir: &build_tmp_dir,
+                            runtime_dir,
+                            release: opts.release,
+                        });
+                        if let Some(ref pch) = pch_artifact {
+                            match pch {
+                                PchArtifact::GccIncludeDir(dir) => {
+                                    cmd.arg("-include").arg(dir.join("pace_runtime.h"));
+                                }
+                                PchArtifact::ClangPchFile(file) => {
+                                    cmd.arg("-include-pch").arg(file);
                                 }
                             }
                         }
-                        Err(err) => {
-                            let mut guard = first_err.lock().unwrap_or_else(|e| e.into_inner());
-                            if guard.is_none() {
-                                *guard = Some(err);
+                        let _cc_permit = acquire_cc_permit();
+                        let res = if opts.capture_output {
+                            match cmd.output() {
+                                Ok(out) if out.status.success() => Ok(()),
+                                Ok(out) => {
+                                    let _ = fs::remove_file(&tmp_obj);
+                                    let stderr =
+                                        String::from_utf8_lossy(&out.stderr).trim().to_string();
+                                    let stdout =
+                                        String::from_utf8_lossy(&out.stdout).trim().to_string();
+                                    let combined = match (stdout.is_empty(), stderr.is_empty()) {
+                                        (true, true) => String::new(),
+                                        (false, true) => stdout,
+                                        (true, false) => stderr,
+                                        (false, false) => format!("{}\n{}", stdout, stderr),
+                                    };
+                                    Err(if combined.is_empty() {
+                                        format!("C compilation failed ({})", compiler.display())
+                                    } else {
+                                        format!(
+                                            "C compilation failed ({}):\n{}",
+                                            compiler.display(),
+                                            combined
+                                        )
+                                    })
+                                }
+                                Err(e) => Err(format!(
+                                    "Failed to invoke C compiler '{}': {}",
+                                    compiler.display(),
+                                    e
+                                )),
+                            }
+                        } else {
+                            match cmd.status() {
+                                Ok(st) if st.success() => Ok(()),
+                                Ok(_) => {
+                                    let _ = fs::remove_file(&tmp_obj);
+                                    Err(format!("C compilation failed ({})", compiler.display()))
+                                }
+                                Err(e) => Err(format!(
+                                    "Failed to invoke C compiler '{}': {}",
+                                    compiler.display(),
+                                    e
+                                )),
+                            }
+                        };
+                        match res {
+                            Ok(()) => {
+                                if let Err(e) = fs::rename(&tmp_obj, obj_path) {
+                                    let _ = fs::remove_file(&tmp_obj);
+                                    if !obj_path.is_file() {
+                                        let mut guard =
+                                            first_err.lock().unwrap_or_else(|e| e.into_inner());
+                                        if guard.is_none() {
+                                            *guard = Some(format!(
+                                                "Failed to store cached object {}: {}",
+                                                obj_path.display(),
+                                                e
+                                            ));
+                                        }
+                                    }
+                                }
+                            }
+                            Err(err) => {
+                                let mut guard = first_err.lock().unwrap_or_else(|e| e.into_inner());
+                                if guard.is_none() {
+                                    *guard = Some(err);
+                                }
                             }
                         }
                     }
@@ -1441,9 +1468,11 @@ pub fn compile_and_capture(opts: CompileOptions) -> Result<String, String> {
     let final_bin = if let Some((target_bin, ok_marker, _has_warn)) = cache_target {
         if fs::rename(&bin_file, &target_bin).is_ok() {
             let _ = fs::write(&ok_marker, b"");
-            if let (Some(cache_dir), Some(entry_id), Some(key)) =
-                (opts.cache_dir, entry_cache_id.as_ref(), cache_key_for_deps.as_ref())
-            {
+            if let (Some(cache_dir), Some(entry_id), Some(key)) = (
+                opts.cache_dir,
+                entry_cache_id.as_ref(),
+                cache_key_for_deps.as_ref(),
+            ) {
                 write_preparse_cache_deps(
                     cache_dir,
                     entry_id,
@@ -1462,7 +1491,11 @@ pub fn compile_and_capture(opts: CompileOptions) -> Result<String, String> {
     };
 
     if !opts.run {
-        let file_name = opts.file_path.file_name().unwrap_or_default().to_string_lossy();
+        let file_name = opts
+            .file_path
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy();
         let display_bin = std::env::current_dir()
             .ok()
             .and_then(|cwd| final_bin.strip_prefix(&cwd).ok().map(|p| p.to_path_buf()))
@@ -1556,10 +1589,7 @@ fn is_std_relevant_header_line(line: &str) -> bool {
         return false;
     }
     // Keep runtime/std symbols and vtable/trait plumbing; exclude user module prototypes/globals.
-    t.contains("std_")
-        || t.contains("pace_")
-        || t.contains("Pace")
-        || !t.ends_with(';')
+    t.contains("std_") || t.contains("pace_") || t.contains("Pace") || !t.ends_with(';')
 }
 
 struct CcPermit {
@@ -1930,7 +1960,9 @@ mod tests {
             diags.iter().any(|d| {
                 d.code == Some(pace_errors::ErrorCode::UnresolvedImport)
                     && d.span.is_some()
-                    && d.hint.as_deref().is_some_and(|h| h.contains("import std.io"))
+                    && d.hint
+                        .as_deref()
+                        .is_some_and(|h| h.contains("import std.io"))
             }),
             "expected spanned UnresolvedImport diagnostic with std.io hint, got: {:?}",
             diags
@@ -1962,7 +1994,8 @@ mod tests {
 
     #[test]
     fn test_multiple_unresolved_imports_all_reported_with_spans() {
-        let base = std::env::temp_dir().join(format!("pace_multi_import_err_{}", std::process::id()));
+        let base =
+            std::env::temp_dir().join(format!("pace_multi_import_err_{}", std::process::id()));
         let _ = fs::remove_dir_all(&base);
         fs::create_dir_all(&base).unwrap();
 
@@ -2006,12 +2039,22 @@ mod tests {
     #[test]
     fn test_std_header_filter_ignores_user_prototypes() {
         assert!(is_std_relevant_header_line("#include \"pace_runtime.h\""));
-        assert!(is_std_relevant_header_line("struct pace_12 { long long x; };"));
-        assert!(is_std_relevant_header_line("long long std_io_print(struct PaceString* _0);"));
-        assert!(is_std_relevant_header_line("void pace_12_deinit(void* ptr);"));
+        assert!(is_std_relevant_header_line(
+            "struct pace_12 { long long x; };"
+        ));
+        assert!(is_std_relevant_header_line(
+            "long long std_io_print(struct PaceString* _0);"
+        ));
+        assert!(is_std_relevant_header_line(
+            "void pace_12_deinit(void* ptr);"
+        ));
         assert!(!is_std_relevant_header_line("long long pace_main(void);"));
-        assert!(!is_std_relevant_header_line("long long main_helper(long long _0);"));
-        assert!(!is_std_relevant_header_line("extern long long main_counter;"));
+        assert!(!is_std_relevant_header_line(
+            "long long main_helper(long long _0);"
+        ));
+        assert!(!is_std_relevant_header_line(
+            "extern long long main_counter;"
+        ));
     }
 
     #[test]
@@ -2029,4 +2072,3 @@ mod tests {
         assert_eq!(remaining, 2);
     }
 }
-

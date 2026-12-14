@@ -5,8 +5,8 @@ use pace_ty::Ty;
 use tower_lsp::jsonrpc::Result;
 use tower_lsp::lsp_types::*;
 
-use crate::find_node;
 use crate::Backend;
+use crate::find_node;
 
 impl Backend {
     pub(crate) async fn completion_impl(
@@ -51,14 +51,14 @@ impl Backend {
                     .rsplit(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
                     .next()
                     .unwrap_or("");
-                let is_bare_ident = !recv_ident.is_empty() && recv_str.ends_with(recv_ident)
+                let is_bare_ident = !recv_ident.is_empty()
+                    && recv_str.ends_with(recv_ident)
                     && (recv_str.len() == recv_ident.len()
                         || !recv_str.as_bytes()[recv_str.len() - recv_ident.len() - 1]
                             .is_ascii_alphanumeric());
 
                 if is_bare_ident
-                    && let Some(mod_items) =
-                        module_alias_completions(hir, tc, file_id, recv_ident)
+                    && let Some(mod_items) = module_alias_completions(hir, tc, file_id, recv_ident)
                 {
                     return Ok(Some(CompletionResponse::Array(mod_items)));
                 }
@@ -87,11 +87,7 @@ impl Backend {
                         && let Some(id) =
                             find_node::find_ident_at_offset(hir, file_id, recv_end - 1)
                     {
-                        resolved_ty = tc
-                            .local_types
-                            .get(&id)
-                            .or_else(|| tc.env.get(&id))
-                            .cloned();
+                        resolved_ty = tc.local_types.get(&id).or_else(|| tc.env.get(&id)).cloned();
                     }
                     // Fallback for literal receivers like `"hi".` when trailing `.` prevented full expr check
                     if resolved_ty.is_none() {
@@ -297,7 +293,11 @@ fn collect_doc_map(
                         }
                     }
                     for m in methods {
-                        if let pace_ast::Decl::Function { name: mname, span: mspan, .. } = m
+                        if let pace_ast::Decl::Function {
+                            name: mname,
+                            span: mspan,
+                            ..
+                        } = m
                             && let Some(doc) = pace_driver::doc::extract_doc_comment(
                                 src,
                                 &module.comments,
@@ -450,10 +450,7 @@ fn module_alias_completions(
             Decl::Function {
                 name, is_private, ..
             } if !*is_private && seen.insert(name.to_string()) => {
-                let detail = tc
-                    .env
-                    .values()
-                    .find_map(|_| None::<String>);
+                let detail = tc.env.values().find_map(|_| None::<String>);
                 items.push(CompletionItem {
                     label: name.to_string(),
                     kind: Some(CompletionItemKind::FUNCTION),

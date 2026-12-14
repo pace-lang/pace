@@ -110,7 +110,10 @@ mod tests {
                 match &body.statements[2] {
                     Stmt::Return(Some(Expr::Ident(ret_id, name, _, _)), _) => {
                         assert_eq!(name.as_str(), "x");
-                        assert_eq!(*ret_id, outer_id, "Return should resolve to outer x, not inner shadowed x");
+                        assert_eq!(
+                            *ret_id, outer_id,
+                            "Return should resolve to outer x, not inner shadowed x"
+                        );
                     }
                     _ => panic!("Expected return with ident"),
                 }

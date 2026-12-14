@@ -1,8 +1,8 @@
 use tower_lsp::jsonrpc::Result;
 use tower_lsp::lsp_types::*;
 
-use crate::diagnostics::{offset_to_position, uri_to_path};
 use crate::Backend;
+use crate::diagnostics::{offset_to_position, uri_to_path};
 
 impl Backend {
     pub(crate) async fn document_symbol_impl(
@@ -173,8 +173,10 @@ impl Backend {
         })))
     }
 
-
-    pub(crate) async fn inlay_hint_impl(&self, params: InlayHintParams) -> Result<Option<Vec<InlayHint>>> {
+    pub(crate) async fn inlay_hint_impl(
+        &self,
+        params: InlayHintParams,
+    ) -> Result<Option<Vec<InlayHint>>> {
         let uri = params.text_document.uri.to_string();
 
         if let Some(ide) = self.analyze_for_ide(&uri, true).await {
@@ -212,7 +214,6 @@ impl Backend {
         }
         Ok(None)
     }
-
 }
 
 pub(crate) fn decl_to_document_symbol(
@@ -361,7 +362,8 @@ pub(crate) fn decl_to_document_symbol(
                 children: Some(children),
             })
         }
-        Decl::TypeAlias { name, span, .. } if is_valid(span) => {
+        Decl::TypeAlias { name, span, .. } if is_valid(span) =>
+        {
             #[allow(deprecated)]
             Some(DocumentSymbol {
                 name: name.name.to_string(),
@@ -520,7 +522,8 @@ fn collect_semantic_tokens_for_slice(
 
         match &tok.kind {
             pace_lexer::TokenKind::String(_) | pace_lexer::TokenKind::MultiLineString(_) => {
-                let raw = &slice[(tok.span.start as usize).min(slice.len())..(tok.span.end as usize).min(slice.len())];
+                let raw = &slice[(tok.span.start as usize).min(slice.len())
+                    ..(tok.span.end as usize).min(slice.len())];
                 collect_interpolated_string_tokens(raw, start, out);
             }
             pace_lexer::TokenKind::RawString(_) => {

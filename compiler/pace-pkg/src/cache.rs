@@ -66,8 +66,7 @@ fn safe_extract_tar_gz(bytes: &[u8], dest: &Path) -> Result<(), String> {
         .map_err(|e| format!("Failed to read package archive entries: {}", e))?;
 
     for entry_res in entries {
-        let mut entry =
-            entry_res.map_err(|e| format!("Invalid archive entry: {}", e))?;
+        let mut entry = entry_res.map_err(|e| format!("Invalid archive entry: {}", e))?;
         let entry_type = entry.header().entry_type();
 
         if entry_type.is_symlink() || entry_type.is_hard_link() {
@@ -171,8 +170,9 @@ impl CacheManager {
             return Ok(pkg_dir);
         }
 
-        let registry_url = std::env::var("PACE_REGISTRY_URL")
-            .unwrap_or_else(|_| "https://pace-registry.pace-lang.workers.dev/api/packages".to_string());
+        let registry_url = std::env::var("PACE_REGISTRY_URL").unwrap_or_else(|_| {
+            "https://pace-registry.pace-lang.workers.dev/api/packages".to_string()
+        });
 
         let url = format!("{}/{}/download/{}", registry_url, name, version);
         let resp = self

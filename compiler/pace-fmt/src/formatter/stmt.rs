@@ -73,7 +73,9 @@ impl Formatter {
                 self.format_block(body);
                 self.newline();
             }
-            Stmt::For { var, iter, body, .. } => {
+            Stmt::For {
+                var, iter, body, ..
+            } => {
                 self.write("for ");
                 self.write(&var.name);
                 self.write(" in ");
@@ -84,5 +86,4 @@ impl Formatter {
             }
         }
     }
-
 }

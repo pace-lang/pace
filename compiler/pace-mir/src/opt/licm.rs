@@ -135,10 +135,7 @@ impl LicmOptimizer {
 
     /// Finds natural loops `(header, loop_block_set)` from back-edges `tail -> header`
     /// where `header` dominates `tail`.
-    fn find_natural_loops(
-        body: &MirBody,
-        doms: &[HashSet<usize>],
-    ) -> Vec<(usize, HashSet<usize>)> {
+    fn find_natural_loops(body: &MirBody, doms: &[HashSet<usize>]) -> Vec<(usize, HashSet<usize>)> {
         let n = body.blocks.len();
         let mut preds: Vec<Vec<usize>> = vec![Vec::new(); n];
         for (i, b) in body.blocks.iter().enumerate() {
@@ -151,7 +148,9 @@ impl LicmOptimizer {
         for (tail, block) in body.blocks.iter().enumerate() {
             for head in Self::successors(block, n) {
                 if doms[tail].contains(&head) {
-                    let entry = by_header.entry(head).or_insert_with(|| HashSet::from([head]));
+                    let entry = by_header
+                        .entry(head)
+                        .or_insert_with(|| HashSet::from([head]));
                     if tail != head && entry.insert(tail) {
                         let mut work = VecDeque::from([tail]);
                         while let Some(cur) = work.pop_front() {
@@ -171,11 +170,7 @@ impl LicmOptimizer {
         loops
     }
 
-    fn hoist_from_loop(
-        body: &mut MirBody,
-        header: usize,
-        loop_blocks: &HashSet<usize>,
-    ) -> bool {
+    fn hoist_from_loop(body: &mut MirBody, header: usize, loop_blocks: &HashSet<usize>) -> bool {
         if header == 0 {
             return false; // Entry block cannot have a preheader without shifting block 0.
         }
@@ -217,12 +212,13 @@ impl LicmOptimizer {
                                 }
                             }
                             Rvalue::BuiltinCall(name, args)
-                                if !Self::is_readonly_len_builtin(name) => {
-                                    has_call_or_field_write = true;
-                                    for a in args {
-                                        mutated_colls.insert(*a);
-                                    }
+                                if !Self::is_readonly_len_builtin(name) =>
+                            {
+                                has_call_or_field_write = true;
+                                for a in args {
+                                    mutated_colls.insert(*a);
                                 }
+                            }
                             _ => {}
                         }
                     }
@@ -455,19 +451,16 @@ mod tests {
         assert!(LicmOptimizer::optimize_body(&mut body));
         // `pace_list_len` should be hoisted out of bb1 into the newly created preheader (bb4),
         // and bb0 should jump to bb4.
-        assert_eq!(body.blocks[0].terminator, Some(Terminator::Goto(BasicBlockId(4))));
-        assert!(
-            !body.blocks[1]
-                .statements
-                .iter()
-                .any(|s| matches!(s, Statement::Assign(_, Rvalue::BuiltinCall(n, _)) if n == "pace_list_len"))
+        assert_eq!(
+            body.blocks[0].terminator,
+            Some(Terminator::Goto(BasicBlockId(4)))
         );
-        assert!(
-            body.blocks[4]
-                .statements
-                .iter()
-                .any(|s| matches!(s, Statement::Assign(_, Rvalue::BuiltinCall(n, _)) if n == "pace_list_len"))
-        );
+        assert!(!body.blocks[1].statements.iter().any(
+            |s| matches!(s, Statement::Assign(_, Rvalue::BuiltinCall(n, _)) if n == "pace_list_len")
+        ));
+        assert!(body.blocks[4].statements.iter().any(
+            |s| matches!(s, Statement::Assign(_, Rvalue::BuiltinCall(n, _)) if n == "pace_list_len")
+        ));
     }
 
     #[test]

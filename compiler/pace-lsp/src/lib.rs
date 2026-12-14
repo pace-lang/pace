@@ -62,7 +62,11 @@ impl LanguageServer for Backend {
                 }),
                 completion_provider: Some(CompletionOptions {
                     resolve_provider: Some(false),
-                    trigger_characters: Some(vec![".".to_string(), ":".to_string(), "@".to_string()]),
+                    trigger_characters: Some(vec![
+                        ".".to_string(),
+                        ":".to_string(),
+                        "@".to_string(),
+                    ]),
                     ..Default::default()
                 }),
                 document_symbol_provider: Some(OneOf::Left(true)),
@@ -282,7 +286,6 @@ pub async fn start_server() {
     Server::new(stdin, stdout, socket).serve(service).await;
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -345,7 +348,14 @@ mod tests {
 
         let actor_sym = symbols::decl_to_document_symbol(&decls[0], src, fid).unwrap();
         assert_eq!(actor_sym.name, "Counter");
-        assert!(actor_sym.children.as_ref().unwrap().iter().any(|c| c.name == "get"));
+        assert!(
+            actor_sym
+                .children
+                .as_ref()
+                .unwrap()
+                .iter()
+                .any(|c| c.name == "get")
+        );
 
         let mut mod_map = std::collections::HashMap::new();
         mod_map.insert(
@@ -432,8 +442,18 @@ fn main() {
             .unwrap()
             .expect("expected hover for split");
         if let HoverContents::Markup(m) = split_hover.contents {
-            assert_eq!(m.value.matches("```pace").count(), 1, "must not double-wrap fence: {}", m.value);
-            assert!(m.value.contains("fn string.split(separator: string) -> List<string>"), "got: {}", m.value);
+            assert_eq!(
+                m.value.matches("```pace").count(),
+                1,
+                "must not double-wrap fence: {}",
+                m.value
+            );
+            assert!(
+                m.value
+                    .contains("fn string.split(separator: string) -> List<string>"),
+                "got: {}",
+                m.value
+            );
             assert!(m.value.contains("Splits the string"), "got: {}", m.value);
         } else {
             panic!("expected markdown hover");
@@ -441,7 +461,8 @@ fn main() {
 
         // 2. Hover & Go to Definition on `HttpRequest` inside `var handler: (HttpRequest) -> Unit`
         let handler_line_offset = src.find("var handler: (HttpRequest)").unwrap();
-        let http_req_pos = diagnostics::offset_to_position(src, handler_line_offset + "var handler: (".len() + 2);
+        let http_req_pos =
+            diagnostics::offset_to_position(src, handler_line_offset + "var handler: (".len() + 2);
         let type_hover = backend
             .hover(HoverParams {
                 text_document_position_params: TextDocumentPositionParams {
@@ -472,13 +493,17 @@ fn main() {
             .unwrap()
             .expect("expected goto definition for HttpRequest");
         if let GotoDefinitionResponse::Scalar(loc) = goto_res {
-            assert_eq!(loc.range.start.line, 0, "expected jump to class HttpRequest on line 0");
+            assert_eq!(
+                loc.range.start.line, 0,
+                "expected jump to class HttpRequest on line 0"
+            );
         } else {
             panic!("expected scalar location");
         }
 
         // 3. Hover on `pattern` field declaration and `var` keyword
-        let field_pos = diagnostics::offset_to_position(src, src.find("var pattern: string").unwrap() + 5);
+        let field_pos =
+            diagnostics::offset_to_position(src, src.find("var pattern: string").unwrap() + 5);
         let field_hover = backend
             .hover(HoverParams {
                 text_document_position_params: TextDocumentPositionParams {
@@ -491,10 +516,15 @@ fn main() {
             .unwrap()
             .expect("expected hover for field declaration");
         if let HoverContents::Markup(m) = field_hover.contents {
-            assert!(m.value.contains("(field) _WsRoute.pattern: string"), "got: {}", m.value);
+            assert!(
+                m.value.contains("(field) _WsRoute.pattern: string"),
+                "got: {}",
+                m.value
+            );
         }
 
-        let var_pos = diagnostics::offset_to_position(src, src.find("var pattern: string").unwrap() + 1);
+        let var_pos =
+            diagnostics::offset_to_position(src, src.find("var pattern: string").unwrap() + 1);
         let var_hover = backend
             .hover(HoverParams {
                 text_document_position_params: TextDocumentPositionParams {
@@ -511,7 +541,10 @@ fn main() {
         }
 
         // 4. Signature help on `matchPath("/a/b", "/a/b")`
-        let sig_pos = diagnostics::offset_to_position(src, src.find("matchPath(\"/a/b\", \"/a/b\")").unwrap() + "matchPath(\"/a/b\", ".len());
+        let sig_pos = diagnostics::offset_to_position(
+            src,
+            src.find("matchPath(\"/a/b\", \"/a/b\")").unwrap() + "matchPath(\"/a/b\", ".len(),
+        );
         let sig_help = backend
             .signature_help(SignatureHelpParams {
                 text_document_position_params: TextDocumentPositionParams {
@@ -608,8 +641,16 @@ fn main() {
                 .await
                 .unwrap(),
         );
-        assert!(u_items.iter().any(|l| l == "name"), "struct field missing: {:?}", u_items);
-        assert!(u_items.iter().any(|l| l == "greet"), "struct method missing: {:?}", u_items);
+        assert!(
+            u_items.iter().any(|l| l == "name"),
+            "struct field missing: {:?}",
+            u_items
+        );
+        assert!(
+            u_items.iter().any(|l| l == "greet"),
+            "struct method missing: {:?}",
+            u_items
+        );
 
         let s_items = labels(
             backend
@@ -625,7 +666,11 @@ fn main() {
                 .await
                 .unwrap(),
         );
-        assert!(s_items.iter().any(|l| l == "trim"), "string method missing: {:?}", s_items);
+        assert!(
+            s_items.iter().any(|l| l == "trim"),
+            "string method missing: {:?}",
+            s_items
+        );
 
         let xs_items = labels(
             backend
@@ -641,7 +686,11 @@ fn main() {
                 .await
                 .unwrap(),
         );
-        assert!(xs_items.iter().any(|l| l == "push"), "List method missing: {:?}", xs_items);
+        assert!(
+            xs_items.iter().any(|l| l == "push"),
+            "List method missing: {:?}",
+            xs_items
+        );
 
         let n_items = labels(
             backend
@@ -657,7 +706,11 @@ fn main() {
                 .await
                 .unwrap(),
         );
-        assert!(n_items.iter().any(|l| l == "toInt"), "i32 toInt missing: {:?}", n_items);
+        assert!(
+            n_items.iter().any(|l| l == "toInt"),
+            "i32 toInt missing: {:?}",
+            n_items
+        );
 
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -721,7 +774,11 @@ fn main() {
             .await
             .unwrap()
             .unwrap_or_default();
-        assert!(refs.len() >= 2, "expected multiple references for x, got: {:?}", refs);
+        assert!(
+            refs.len() >= 2,
+            "expected multiple references for x, got: {:?}",
+            refs
+        );
 
         // 3. Hover includes doc comment for `add`
         let hover = backend

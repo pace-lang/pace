@@ -184,5 +184,4 @@ impl<'a> Parser<'a> {
         }
         Ok(traits)
     }
-
 }

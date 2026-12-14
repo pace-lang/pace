@@ -108,8 +108,7 @@ impl Backend {
             return None;
         }
         let file_path = uri_to_path(uri)?;
-        let file_id =
-            pace_driver::find_file_id_in_source_map(&analysis.source_map, &file_path)?;
+        let file_id = pace_driver::find_file_id_in_source_map(&analysis.source_map, &file_path)?;
 
         let mut lowerer = pace_hir::LoweringContext::new();
         let mut hir = lowerer.lower_program(analysis.program).ok()?;
@@ -127,10 +126,10 @@ impl Backend {
             file_id,
         });
         if !has_errors {
-            self.ide_cache
-                .lock()
-                .await
-                .insert(uri.to_string(), (analysis.text, std::sync::Arc::clone(&ide)));
+            self.ide_cache.lock().await.insert(
+                uri.to_string(),
+                (analysis.text, std::sync::Arc::clone(&ide)),
+            );
         }
         Some(ide)
     }
@@ -374,7 +373,8 @@ pub(crate) fn resolve_dependencies_for_file(
                             .entry(dep_name.clone())
                             .or_insert_with(|| dep_root.clone());
                         if visited_roots.insert(canon)
-                            && let Ok(dep_toml) = pace_pkg::parse_manifest(&dep_root.join("pace.toml"))
+                            && let Ok(dep_toml) =
+                                pace_pkg::parse_manifest(&dep_root.join("pace.toml"))
                         {
                             local_queue.push((dep_root, dep_toml));
                         }
@@ -435,9 +435,9 @@ pub(crate) fn analyze_uri_context_with_error(
     let is_std_source = file_path
         .components()
         .any(|c| matches!(c, std::path::Component::Normal(n) if n == "std"))
-        && file_path
-            .components()
-            .any(|c| matches!(c, std::path::Component::Normal(n) if n == "src" || n == "pace-driver"));
+        && file_path.components().any(
+            |c| matches!(c, std::path::Component::Normal(n) if n == "src" || n == "pace-driver"),
+        );
 
     Ok(LspAnalysis {
         program: ctx.program,
@@ -502,7 +502,8 @@ mod tests {
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let root = std::env::temp_dir().join(format!("pace_lsp_diag_{}_{}", std::process::id(), unique));
+        let root =
+            std::env::temp_dir().join(format!("pace_lsp_diag_{}_{}", std::process::id(), unique));
         let src_dir = root.join("src");
         std::fs::create_dir_all(&src_dir).unwrap();
 
@@ -513,7 +514,8 @@ mod tests {
         .unwrap();
 
         let main_src = "import actors\nfn main() {\n    let _ = usedAsync()\n}\n";
-        let actors_src = "async fn usedAsync() -> Future<Unit> {}\nasync fn unusedHelper() -> Future<Unit> {}\n";
+        let actors_src =
+            "async fn usedAsync() -> Future<Unit> {}\nasync fn unusedHelper() -> Future<Unit> {}\n";
         std::fs::write(src_dir.join("main.pace"), main_src).unwrap();
         let actors_path = src_dir.join("actors.pace");
         std::fs::write(&actors_path, actors_src).unwrap();
@@ -589,8 +591,7 @@ mod tests {
         let test_helper_path = test_dir.join("fixture.pace");
         std::fs::write(&test_helper_path, test_helper_src).unwrap();
 
-        let test_src =
-            "import lsp_lib_pkg.helper\nimport fixture\nfn main() {\n    let _ = usedInTest() + sharedFixture()\n}\n";
+        let test_src = "import lsp_lib_pkg.helper\nimport fixture\nfn main() {\n    let _ = usedInTest() + sharedFixture()\n}\n";
         std::fs::write(test_dir.join("helper_runner.pace"), test_src).unwrap();
 
         let orphan_src = "fn orphanFn() {}\n";
@@ -607,16 +608,23 @@ mod tests {
         docs.insert(test_helper_uri.clone(), test_helper_src.to_string());
         docs.insert(orphan_uri.clone(), orphan_src.to_string());
 
-        let lib_diags = collect_diagnostics(&lib_uri, lib_src, analyze_uri_context(&docs, &lib_uri));
-        let helper_diags =
-            collect_diagnostics(&helper_uri, helper_src, analyze_uri_context(&docs, &helper_uri));
+        let lib_diags =
+            collect_diagnostics(&lib_uri, lib_src, analyze_uri_context(&docs, &lib_uri));
+        let helper_diags = collect_diagnostics(
+            &helper_uri,
+            helper_src,
+            analyze_uri_context(&docs, &helper_uri),
+        );
         let test_helper_diags = collect_diagnostics(
             &test_helper_uri,
             test_helper_src,
             analyze_uri_context(&docs, &test_helper_uri),
         );
-        let orphan_diags =
-            collect_diagnostics(&orphan_uri, orphan_src, analyze_uri_context(&docs, &orphan_uri));
+        let orphan_diags = collect_diagnostics(
+            &orphan_uri,
+            orphan_src,
+            analyze_uri_context(&docs, &orphan_uri),
+        );
         let _ = std::fs::remove_dir_all(&root);
 
         assert!(
@@ -630,7 +638,9 @@ mod tests {
             lib_diags
         );
         assert!(
-            !helper_diags.iter().any(|d| d.message.contains("usedInTest")),
+            !helper_diags
+                .iter()
+                .any(|d| d.message.contains("usedInTest")),
             "module imported by tests should not warn unused: {:?}",
             helper_diags
         );
@@ -647,7 +657,9 @@ mod tests {
             orphan_diags
         );
         assert!(
-            orphan_diags.iter().any(|d| d.message.contains("`orphanFn`")),
+            orphan_diags
+                .iter()
+                .any(|d| d.message.contains("`orphanFn`")),
             "unimported module function should still warn unused: {:?}",
             orphan_diags
         );
@@ -698,7 +710,8 @@ mod tests {
         .unwrap();
 
         let main_path = root.join("src/main.pace");
-        let main_src = "fn main() {\n    sayHello(\"World\")\n    println(\"2 + 3 = ${add(2, 3)}\")\n}\n";
+        let main_src =
+            "fn main() {\n    sayHello(\"World\")\n    println(\"2 + 3 = ${add(2, 3)}\")\n}\n";
         std::fs::write(&main_path, main_src).unwrap();
 
         let uri = Url::from_file_path(&main_path).unwrap().to_string();

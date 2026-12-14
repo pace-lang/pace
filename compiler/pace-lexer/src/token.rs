@@ -375,9 +375,9 @@ impl<'a> TokenKind<'a> {
             TokenKind::Ident(_) => "identifier",
             TokenKind::Float(_) => "float literal",
             TokenKind::Int(_) => "integer literal",
-            TokenKind::RawString(_)
-            | TokenKind::MultiLineString(_)
-            | TokenKind::String(_) => "string literal",
+            TokenKind::RawString(_) | TokenKind::MultiLineString(_) | TokenKind::String(_) => {
+                "string literal"
+            }
             TokenKind::DocComment(_) => "doc comment",
             TokenKind::Comment(_) => "comment",
             TokenKind::LParen => "'('",

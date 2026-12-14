@@ -60,8 +60,7 @@ impl MirInliner {
                 return false;
             }
         } else {
-            if func.body.blocks.len() > MAX_AUTO_INLINE_BLOCKS
-                || stmt_count > MAX_AUTO_INLINE_STMTS
+            if func.body.blocks.len() > MAX_AUTO_INLINE_BLOCKS || stmt_count > MAX_AUTO_INLINE_STMTS
             {
                 return false;
             }
@@ -198,9 +197,7 @@ impl MirInliner {
             | Ty::Future(_)
             | Ty::Weak(_)
             | Ty::Ptr(_) => true,
-            Ty::Optional(inner) => {
-                matches!(**inner, Ty::Void) || Self::is_nullable_rc_ty(inner)
-            }
+            Ty::Optional(inner) => matches!(**inner, Ty::Void) || Self::is_nullable_rc_ty(inner),
             _ => false,
         }
     }
@@ -296,7 +293,10 @@ impl MirInliner {
                     s(a);
                 }
             }
-            Rvalue::Constant(_) | Rvalue::GlobalRead(_) | Rvalue::MapNew(_, _) | Rvalue::SetNew(_) => {}
+            Rvalue::Constant(_)
+            | Rvalue::GlobalRead(_)
+            | Rvalue::MapNew(_, _)
+            | Rvalue::SetNew(_) => {}
             Rvalue::PtrAlloc(_, l)
             | Rvalue::PtrRead(l, _)
             | Rvalue::PtrCast(l, _)
@@ -391,9 +391,9 @@ mod tests {
         MirInliner::new().optimize_program(&mut prog);
         let main_after = prog.functions.iter().find(|f| f.name == "main").unwrap();
         let has_global_call = main_after.body.blocks.iter().any(|b| {
-            b.statements
-                .iter()
-                .any(|s| matches!(s, Statement::Assign(_, Rvalue::GlobalCall(n, _)) if n == "addOne"))
+            b.statements.iter().any(
+                |s| matches!(s, Statement::Assign(_, Rvalue::GlobalCall(n, _)) if n == "addOne"),
+            )
         });
         assert!(!has_global_call, "expected addOne call to be inlined");
     }
@@ -495,7 +495,10 @@ mod tests {
             .flat_map(|b| &b.statements)
             .filter(|s| matches!(s, Statement::Assign(_, Rvalue::GlobalCall(n, _)) if n == "inc"))
             .count();
-        assert_eq!(remaining_calls, 0, "expected both then and else calls to be inlined");
+        assert_eq!(
+            remaining_calls, 0,
+            "expected both then and else calls to be inlined"
+        );
     }
 
     #[test]
@@ -584,17 +587,20 @@ mod tests {
         assert!(MirInliner::new().optimize_program(&mut prog));
         let main_after = prog.functions.iter().find(|f| f.name == "main").unwrap();
         let has_small = main_after.body.blocks.iter().any(|b| {
-            b.statements
-                .iter()
-                .any(|s| matches!(s, Statement::Assign(_, Rvalue::GlobalCall(n, _)) if n == "small"))
+            b.statements.iter().any(
+                |s| matches!(s, Statement::Assign(_, Rvalue::GlobalCall(n, _)) if n == "small"),
+            )
         });
         let has_loopy = main_after.body.blocks.iter().any(|b| {
-            b.statements
-                .iter()
-                .any(|s| matches!(s, Statement::Assign(_, Rvalue::GlobalCall(n, _)) if n == "loopy"))
+            b.statements.iter().any(
+                |s| matches!(s, Statement::Assign(_, Rvalue::GlobalCall(n, _)) if n == "loopy"),
+            )
         });
         assert!(!has_small, "small non-@inline helper should be inlined");
-        assert!(has_loopy, "looping non-@inline function should not be inlined");
+        assert!(
+            has_loopy,
+            "looping non-@inline function should not be inlined"
+        );
     }
 
     #[test]

@@ -49,9 +49,10 @@ impl BuiltinTy {
             BuiltinTy::ResListIntString => {
                 Ty::Result(Box::new(Ty::List(Box::new(Ty::Int))), Box::new(Ty::String))
             }
-            BuiltinTy::ResListStringString => {
-                Ty::Result(Box::new(Ty::List(Box::new(Ty::String))), Box::new(Ty::String))
-            }
+            BuiltinTy::ResListStringString => Ty::Result(
+                Box::new(Ty::List(Box::new(Ty::String))),
+                Box::new(Ty::String),
+            ),
             BuiltinTy::ResListAnyString => {
                 Ty::Result(Box::new(Ty::List(Box::new(Ty::Any))), Box::new(Ty::String))
             }
@@ -146,16 +147,9 @@ pub fn lookup_pace_builtin(name: &str) -> Option<(&'static [BuiltinTy], BuiltinT
         "pace_fh_close" => Some((P_INT, Void)),
 
         // Math
-        "pace_math_sqrt"
-        | "pace_math_abs"
-        | "pace_math_round"
-        | "pace_math_floor"
-        | "pace_math_ceil"
-        | "pace_math_sin"
-        | "pace_math_cos"
-        | "pace_math_tan"
-        | "pace_math_log"
-        | "pace_math_exp" => Some((P_FLOAT, Float)),
+        "pace_math_sqrt" | "pace_math_abs" | "pace_math_round" | "pace_math_floor"
+        | "pace_math_ceil" | "pace_math_sin" | "pace_math_cos" | "pace_math_tan"
+        | "pace_math_log" | "pace_math_exp" => Some((P_FLOAT, Float)),
         "pace_math_pow" | "pace_math_atan2" => Some((P_FLOAT_FLOAT, Float)),
         "pace_math_is_nan" => Some((P_FLOAT, Bool)),
         "pace_math_random" => Some((P0, Float)),

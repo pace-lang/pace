@@ -384,13 +384,18 @@ impl CGenerator {
                                                     .iter()
                                                     .enumerate()
                                                     .map(|(j, pt)| {
-                                                        format!("{} _p{}", self.emit_ffi_c_type(pt), j)
+                                                        format!(
+                                                            "{} _p{}",
+                                                            self.emit_ffi_c_type(pt),
+                                                            j
+                                                        )
                                                     })
                                                     .collect::<Vec<_>>()
                                                     .join(", ")
                                             };
 
-                                            let proto = format!("{} {}({})", ret_c, cb_name, params_decl);
+                                            let proto =
+                                                format!("{} {}({})", ret_c, cb_name, params_decl);
                                             let mut def = format!("{} {{\n", proto);
                                             let mut call_args = Vec::new();
                                             if has_env {
@@ -409,7 +414,8 @@ impl CGenerator {
                                                         str_temps.push(s_tmp);
                                                     }
                                                     Ty::Int | Ty::Bool => {
-                                                        call_args.push(format!("(long long)_p{}", j));
+                                                        call_args
+                                                            .push(format!("(long long)_p{}", j));
                                                     }
                                                     _ => {
                                                         call_args.push(format!("_p{}", j));
@@ -439,12 +445,12 @@ impl CGenerator {
                                                     ));
                                                 }
                                                 match cb_ret.as_ref() {
-                                                    Ty::Int => def.push_str(
-                                                        "    return (int64_t)_res;\n",
-                                                    ),
-                                                    Ty::Bool => def.push_str(
-                                                        "    return (_res != 0);\n",
-                                                    ),
+                                                    Ty::Int => {
+                                                        def.push_str("    return (int64_t)_res;\n")
+                                                    }
+                                                    Ty::Bool => {
+                                                        def.push_str("    return (_res != 0);\n")
+                                                    }
                                                     Ty::String => def.push_str(
                                                         "    return pace_ffi_pace_to_cstr(_res);\n",
                                                     ),
@@ -452,8 +458,7 @@ impl CGenerator {
                                                 }
                                             }
                                             def.push_str("}\n");
-                                            self.ffi_callback_trampolines
-                                                .insert(key, cb_name);
+                                            self.ffi_callback_trampolines.insert(key, cb_name);
                                             self.ffi_callback_protos.push(format!("{};", proto));
                                             self.ffi_callback_defs.push(def);
                                         }
@@ -563,8 +568,9 @@ impl CGenerator {
                     }
                     cg.enum_defs.get(id).is_some_and(|vs| {
                         vs.iter().any(|(_, fs)| {
-                            fs.as_ref()
-                                .is_some_and(|fields| fields.iter().any(|(_, fty)| inner(cg, fty, visited)))
+                            fs.as_ref().is_some_and(|fields| {
+                                fields.iter().any(|(_, fty)| inner(cg, fty, visited))
+                            })
                         })
                     })
                 }
@@ -583,20 +589,36 @@ impl CGenerator {
 
     fn emit_val_rc_op(&self, expr: &str, ty: &Ty, is_retain: bool, indent: &str) -> String {
         if matches!(ty, Ty::Weak(_)) {
-            let op = if is_retain { "pace_weak_retain" } else { "pace_weak_release" };
+            let op = if is_retain {
+                "pace_weak_retain"
+            } else {
+                "pace_weak_release"
+            };
             return format!("{}{}({});\n", indent, op, expr);
         }
         if Self::is_class_deinit_release_ty(ty) {
-            let op = if is_retain { "pace_retain" } else { "pace_release" };
+            let op = if is_retain {
+                "pace_retain"
+            } else {
+                "pace_release"
+            };
             return format!("{}{}({});\n", indent, op, expr);
         }
         match ty {
             Ty::Struct(id) if self.ty_has_rc_ownership(ty) => {
-                let op = if is_retain { "retain_val" } else { "release_val" };
+                let op = if is_retain {
+                    "retain_val"
+                } else {
+                    "release_val"
+                };
                 format!("{}pace_struct_{}_{}({});\n", indent, id.0, op, expr)
             }
             Ty::Enum(id) if self.ty_has_rc_ownership(ty) => {
-                let op = if is_retain { "retain_val" } else { "release_val" };
+                let op = if is_retain {
+                    "retain_val"
+                } else {
+                    "release_val"
+                };
                 format!("{}pace_enum_{}_{}({});\n", indent, id.0, op, expr)
             }
             Ty::Result(ok, err) => {
@@ -605,7 +627,11 @@ impl CGenerator {
                 if !ok_rc && !err_rc {
                     return String::new();
                 }
-                let op = if is_retain { "pace_retain" } else { "pace_release" };
+                let op = if is_retain {
+                    "pace_retain"
+                } else {
+                    "pace_release"
+                };
                 let mut s = format!("{}{{ PaceResult __r = {}; ", indent, expr);
                 if ok_rc && err_rc {
                     s.push_str(&format!(
@@ -633,12 +659,14 @@ impl CGenerator {
         self.string_pool.clear();
         self.extern_fns.clear();
         for ext in &program.extern_functions {
-            self.extern_fns.insert(ext.mangled_name.clone(), ext.clone());
+            self.extern_fns
+                .insert(ext.mangled_name.clone(), ext.clone());
             self.extern_fns.insert(ext.c_name.clone(), ext.clone());
         }
         self.extern_consts.clear();
         for ec in &program.extern_consts {
-            self.extern_consts.insert(ec.mangled_name.clone(), ec.clone());
+            self.extern_consts
+                .insert(ec.mangled_name.clone(), ec.clone());
             self.extern_consts.insert(ec.c_name.clone(), ec.clone());
         }
         self.enum_defs = program.enum_defs.clone();
@@ -695,11 +723,19 @@ impl CGenerator {
 
     fn emit_runtime_helpers_and_types(&mut self, program: &MirProgram) {
         self.output.push_str("static inline void pace_closure_deinit(void* ptr) { PaceClosure* c = (PaceClosure*)ptr; pace_release(c->env); }\n");
-        self.output.push_str("static inline void pace_box_rc_deinit(void* ptr) { pace_release(*(void**)ptr); }\n\n");
+        self.output.push_str(
+            "static inline void pace_box_rc_deinit(void* ptr) { pace_release(*(void**)ptr); }\n\n",
+        );
 
-        self.output.push_str("typedef struct PaceOptInt { int has_value; long long value; } PaceOptInt;\n");
-        self.output.push_str("typedef struct PaceOptFloat { int has_value; double value; } PaceOptFloat;\n");
-        self.output.push_str("typedef struct PaceOptBool { int has_value; long long value; } PaceOptBool;\n");
+        self.output.push_str(
+            "typedef struct PaceOptInt { int has_value; long long value; } PaceOptInt;\n",
+        );
+        self.output.push_str(
+            "typedef struct PaceOptFloat { int has_value; double value; } PaceOptFloat;\n",
+        );
+        self.output.push_str(
+            "typedef struct PaceOptBool { int has_value; long long value; } PaceOptBool;\n",
+        );
         self.output.push_str("static inline PaceOptInt pace_opt_int_from_ptr(void* p) { return p ? (PaceOptInt){1, (long long)(intptr_t)p} : (PaceOptInt){0, 0}; }\n");
         self.output.push_str("static inline PaceOptInt pace_opt_int_from_found(void* p, int found) { return found ? (PaceOptInt){1, (long long)(intptr_t)p} : (PaceOptInt){0, 0}; }\n");
         self.output.push_str("static inline PaceOptInt pace_opt_int_from_boxed_ptr(void* p) { return p ? (PaceOptInt){1, *(long long*)p} : (PaceOptInt){0, 0}; }\n");
@@ -729,15 +765,21 @@ impl CGenerator {
         self.output.push_str("static inline PaceOptFloat pace_any_as_opt_float(struct PaceAny* a) { double v = 0.0; return pace_any_try_float(a, &v) ? (PaceOptFloat){1, v} : (PaceOptFloat){0, 0}; }\n");
         self.output.push_str("static inline PaceOptBool pace_any_as_opt_bool(struct PaceAny* a) { long long v = 0; return pace_any_try_bool(a, &v) ? (PaceOptBool){1, v} : (PaceOptBool){0, 0}; }\n\n");
 
-        self.output.push_str("static inline int pace_class_is_subclass(uint32_t child_id, uint32_t target_id) {\n");
+        self.output.push_str(
+            "static inline int pace_class_is_subclass(uint32_t child_id, uint32_t target_id) {\n",
+        );
         self.output.push_str("    uint32_t curr = child_id;\n");
         self.output.push_str("    while (1) {\n");
-        self.output.push_str("        if (curr == target_id) return 1;\n");
+        self.output
+            .push_str("        if (curr == target_id) return 1;\n");
         self.output.push_str("        switch (curr) {\n");
         let mut parent_pairs: Vec<_> = program.class_parents.iter().collect();
         parent_pairs.sort_by_key(|(c, _)| c.0);
         for (child, parent) in parent_pairs {
-            self.output.push_str(&format!("            case {}: curr = {}; break;\n", child.0, parent.0));
+            self.output.push_str(&format!(
+                "            case {}: curr = {}; break;\n",
+                child.0, parent.0
+            ));
         }
         self.output.push_str("            default: return 0;\n");
         self.output.push_str("        }\n");
@@ -767,7 +809,8 @@ impl CGenerator {
                         id.0, id.0
                     ));
                     for f in fields {
-                        let op_str = self.emit_val_rc_op(&format!("val.{}", f.name), &f.ty, true, "    ");
+                        let op_str =
+                            self.emit_val_rc_op(&format!("val.{}", f.name), &f.ty, true, "    ");
                         self.output.push_str(&op_str);
                     }
                     self.output.push_str("}\n");
@@ -776,7 +819,8 @@ impl CGenerator {
                         id.0, id.0
                     ));
                     for f in fields {
-                        let op_str = self.emit_val_rc_op(&format!("val.{}", f.name), &f.ty, false, "    ");
+                        let op_str =
+                            self.emit_val_rc_op(&format!("val.{}", f.name), &f.ty, false, "    ");
                         self.output.push_str(&op_str);
                     }
                     self.output.push_str("}\n");
@@ -818,7 +862,8 @@ impl CGenerator {
                 self.output.push_str("    } payload;\n");
                 self.output.push_str("};\n\n");
                 let has_rc = variants.iter().any(|(_, fs)| {
-                    fs.as_ref().is_some_and(|v| v.iter().any(|(_, fty)| self.ty_has_rc_ownership(fty)))
+                    fs.as_ref()
+                        .is_some_and(|v| v.iter().any(|(_, fty)| self.ty_has_rc_ownership(fty)))
                 });
                 if has_rc {
                     for (fn_suffix, is_retain) in [("retain_val", true), ("release_val", false)] {
@@ -830,7 +875,8 @@ impl CGenerator {
                             if let Some(fields) = v_fields
                                 && fields.iter().any(|(_, fty)| self.ty_has_rc_ownership(fty))
                             {
-                                self.output.push_str(&format!("        case {}:\n", tag_idx));
+                                self.output
+                                    .push_str(&format!("        case {}:\n", tag_idx));
                                 for (fname, fty) in fields {
                                     let op_str = self.emit_val_rc_op(
                                         &format!("val.payload.{}.{}", v_name, fname),
@@ -868,9 +914,11 @@ impl CGenerator {
 
         for func in &program.functions {
             if let Some(env_layout) = &func.env_layout {
-                self.output.push_str(&format!("struct __Env_{} {{\n", func.name));
+                self.output
+                    .push_str(&format!("struct __Env_{} {{\n", func.name));
                 for (local, ty) in env_layout {
-                    self.output.push_str(&format!("    {} _{};\n", self.emit_c_type(ty), local.0));
+                    self.output
+                        .push_str(&format!("    {} _{};\n", self.emit_c_type(ty), local.0));
                 }
                 self.output.push_str("};\n");
                 let rc_locals: Vec<_> = env_layout
@@ -937,7 +985,8 @@ impl CGenerator {
             self.output.push_str("    switch (a.tag) {\n");
             for (tag_idx, (v_name, v_fields)) in variants.iter().enumerate() {
                 if let Some(fields) = v_fields {
-                    self.output.push_str(&format!("        case {}:\n", tag_idx));
+                    self.output
+                        .push_str(&format!("        case {}:\n", tag_idx));
                     for (fname, fty) in fields {
                         let lhs = format!("a.payload.{}.{}", v_name, fname);
                         let rhs = format!("b.payload.{}.{}", v_name, fname);
@@ -948,7 +997,8 @@ impl CGenerator {
                     self.output.push_str("            return 1;\n");
                 }
             }
-            self.output.push_str("        default: return 1;\n    }\n}\n\n");
+            self.output
+                .push_str("        default: return 1;\n    }\n}\n\n");
         }
 
         let mut class_ids: Vec<_> = program.class_defs.keys().copied().collect();
@@ -1023,7 +1073,8 @@ impl CGenerator {
             self.output
                 .push_str(&format!("    struct pace_{}_vtable* vtable;\n", id.0));
             if program.actor_defs.contains(id) {
-                self.output.push_str("    pthread_mutex_t __mailbox_mutex;\n");
+                self.output
+                    .push_str("    pthread_mutex_t __mailbox_mutex;\n");
                 self.output.push_str("    void* __mailbox_head;\n");
                 self.output.push_str("    void* __mailbox_tail;\n");
                 self.output.push_str("    int __is_running;\n");
@@ -1045,7 +1096,8 @@ impl CGenerator {
         for (name, ty) in &program.global_vars {
             let c_ty = self.emit_c_type(ty);
             if is_extern {
-                self.output.push_str(&format!("extern {} {};\n", c_ty, name));
+                self.output
+                    .push_str(&format!("extern {} {};\n", c_ty, name));
             } else {
                 self.output.push_str(&format!("{} {};\n", c_ty, name));
             }
@@ -1056,7 +1108,6 @@ impl CGenerator {
     }
 
     fn emit_extern_and_fn_decls(&mut self, program: &MirProgram) {
-
         // Forward declare extern FFI functions
         if !program.extern_functions.is_empty() {
             let mut emitted_externs = std::collections::HashSet::new();
@@ -1068,7 +1119,8 @@ impl CGenerator {
                     continue;
                 }
                 let ret_ty = self.emit_ffi_c_type(&ext.return_type);
-                self.output.push_str(&format!("extern {} {}(", ret_ty, ext.c_name));
+                self.output
+                    .push_str(&format!("extern {} {}(", ret_ty, ext.c_name));
                 if ext.params.is_empty() {
                     self.output.push_str("void");
                 } else {
@@ -1110,11 +1162,7 @@ impl CGenerator {
             } else {
                 self.emit_c_type(&func.return_type)
             };
-            self.output.push_str(&format!(
-                "{} {}(",
-                ret_ty,
-                func_name
-            ));
+            self.output.push_str(&format!("{} {}(", ret_ty, func_name));
             if func.env_layout.is_some() {
                 self.output.push_str("void* __env");
                 if !func.params.is_empty() {
@@ -1123,7 +1171,7 @@ impl CGenerator {
             } else if func.params.is_empty() {
                 self.output.push_str("void");
             }
-            
+
             for (i, p) in func.params.iter().enumerate() {
                 if i > 0 {
                     self.output.push_str(", ");
@@ -1226,10 +1274,8 @@ impl CGenerator {
             for (slot, (mty, impl_name)) in trait_sigs.iter().zip(impl_names.iter()).enumerate() {
                 if let Ty::Function(params, ret) = mty {
                     let ret_c = self.emit_c_type(ret);
-                    let tramp_name = format!(
-                        "pace_dyn_tramp_{}_{}_{}_{}",
-                        tag, type_id, trait_id.0, slot
-                    );
+                    let tramp_name =
+                        format!("pace_dyn_tramp_{}_{}_{}_{}", tag, type_id, trait_id.0, slot);
                     self.output
                         .push_str(&format!("static {} {}(void* self_ptr", ret_c, tramp_name));
                     for (j, p) in params.iter().skip(1).enumerate() {
@@ -1241,7 +1287,9 @@ impl CGenerator {
                         self.output.push_str("return ");
                     }
                     let self_arg = match cty {
-                        Ty::Struct(id) | Ty::Enum(id) => format!("*(struct pace_{}*)self_ptr", id.0),
+                        Ty::Struct(id) | Ty::Enum(id) => {
+                            format!("*(struct pace_{}*)self_ptr", id.0)
+                        }
                         Ty::Class(id) | Ty::Actor(id) => format!("(struct pace_{}*)self_ptr", id.0),
                         _ => "self_ptr".to_string(),
                     };
@@ -1330,7 +1378,8 @@ impl CGenerator {
         let main_func = program.functions.iter().find(|f| f.name == "main");
         if let Some(m) = main_func {
             if m.is_async {
-                self.output.push_str("    void* __main_fut = pace_main();\n");
+                self.output
+                    .push_str("    void* __main_fut = pace_main();\n");
                 self.output.push_str("    pace_event_loop_run();\n");
                 self.output.push_str("    pace_release(__main_fut);\n");
             } else {
@@ -1380,7 +1429,8 @@ impl CGenerator {
         self.init_program_state(program);
 
         // 1. Emit shared header `pace_program.h`
-        self.output.push_str("#ifndef PACE_PROGRAM_H\n#define PACE_PROGRAM_H\n\n");
+        self.output
+            .push_str("#ifndef PACE_PROGRAM_H\n#define PACE_PROGRAM_H\n\n");
         self.emit_preamble_headers();
         self.emit_extern_headers(program);
         self.output.push_str(
@@ -1412,9 +1462,13 @@ impl CGenerator {
                 id.0, id.0
             ));
         }
-        self.output.push_str("void* pace_make_dyn_trait(void* data, const void* vtable);\n");
-        self.output.push_str("const void* pace_trait_vtable_lookup(int tag, uint32_t type_id, uint32_t trait_id);\n");
-        self.output.push_str("void* pace_any_to_dyn(PaceAny* a, uint32_t trait_id);\n");
+        self.output
+            .push_str("void* pace_make_dyn_trait(void* data, const void* vtable);\n");
+        self.output.push_str(
+            "const void* pace_trait_vtable_lookup(int tag, uint32_t type_id, uint32_t trait_id);\n",
+        );
+        self.output
+            .push_str("void* pace_any_to_dyn(PaceAny* a, uint32_t trait_id);\n");
         for (cty, trait_id, _) in &program.trait_impls {
             let (tag, type_id) = match cty {
                 Ty::Struct(id) => ("PACE_ANY_STRUCT", id.0),
@@ -1524,11 +1578,8 @@ impl CGenerator {
                 format!("pace_bytes_eq({}, {})", lhs, rhs)
             }
             Ty::Optional(inner) if Self::is_boxed_collection_ty(inner) => {
-                let deref_eq = self.emit_value_eq_expr(
-                    inner,
-                    &format!("(*{})", lhs),
-                    &format!("(*{})", rhs),
-                );
+                let deref_eq =
+                    self.emit_value_eq_expr(inner, &format!("(*{})", lhs), &format!("(*{})", rhs));
                 format!(
                     "(({} == NULL && {} == NULL) || ({} != NULL && {} != NULL && {}))",
                     lhs, rhs, lhs, rhs, deref_eq

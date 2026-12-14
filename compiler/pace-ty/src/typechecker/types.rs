@@ -29,7 +29,10 @@ impl TypeChecker {
         if (target.is_int() && *source == Ty::Int) || (*target == Ty::Int && source.is_int()) {
             return true;
         }
-        if matches!((target, source), (Ty::Float32, Ty::Float) | (Ty::Float, Ty::Float32)) {
+        if matches!(
+            (target, source),
+            (Ty::Float32, Ty::Float) | (Ty::Float, Ty::Float32)
+        ) {
             return true;
         }
         if let (Ty::Weak(t_inner), Ty::Weak(s_inner)) = (target, source) {
@@ -131,7 +134,11 @@ impl TypeChecker {
         }
     }
 
-    pub(crate) fn validate_list_comparable_elem(&self, ty: &Ty, method: &str) -> Result<(), String> {
+    pub(crate) fn validate_list_comparable_elem(
+        &self,
+        ty: &Ty,
+        method: &str,
+    ) -> Result<(), String> {
         if matches!(
             ty,
             Ty::Int
@@ -247,11 +254,13 @@ impl TypeChecker {
             pace_ast::Type::Generic(base, args, _) => {
                 if let pace_ast::Type::Named(id) = &**base {
                     if id.name.as_str() == "Future" && args.len() == 1 {
-                        let inner = self.get_type_with_context(&args[0], curr_mod, subst, visited)?;
+                        let inner =
+                            self.get_type_with_context(&args[0], curr_mod, subst, visited)?;
                         return Ok(Ty::Future(Box::new(inner)));
                     }
                     if id.name.as_str() == "Weak" && args.len() == 1 {
-                        let inner = self.get_type_with_context(&args[0], curr_mod, subst, visited)?;
+                        let inner =
+                            self.get_type_with_context(&args[0], curr_mod, subst, visited)?;
                         if !Self::is_strong_rc_ty(&inner) {
                             return Err(format!(
                                 "Weak<T> requires a reference-counted type, found '{}'",
@@ -261,7 +270,8 @@ impl TypeChecker {
                         return Ok(Ty::Weak(Box::new(inner)));
                     }
                     if id.name.as_str() == "Option" && args.len() == 1 {
-                        let inner = self.get_type_with_context(&args[0], curr_mod, subst, visited)?;
+                        let inner =
+                            self.get_type_with_context(&args[0], curr_mod, subst, visited)?;
                         return Ok(Ty::Optional(Box::new(inner)));
                     }
                     if id.name.as_str() == "Result" && args.len() == 2 {
@@ -270,7 +280,8 @@ impl TypeChecker {
                         return Ok(Ty::Result(Box::new(ok), Box::new(err)));
                     }
                     if id.name.as_str() == "List" && args.len() == 1 {
-                        let inner = self.get_type_with_context(&args[0], curr_mod, subst, visited)?;
+                        let inner =
+                            self.get_type_with_context(&args[0], curr_mod, subst, visited)?;
                         return Ok(Ty::List(Box::new(inner)));
                     }
                     if id.name.as_str() == "Map" && args.len() == 2 {
@@ -280,12 +291,14 @@ impl TypeChecker {
                         return Ok(Ty::Map(Box::new(k), Box::new(v)));
                     }
                     if id.name.as_str() == "Set" && args.len() == 1 {
-                        let inner = self.get_type_with_context(&args[0], curr_mod, subst, visited)?;
+                        let inner =
+                            self.get_type_with_context(&args[0], curr_mod, subst, visited)?;
                         self.validate_hashable_collection_key(&inner, "Set")?;
                         return Ok(Ty::Set(Box::new(inner)));
                     }
                     if id.name.as_str() == "Ptr" && args.len() == 1 {
-                        let inner = self.get_type_with_context(&args[0], curr_mod, subst, visited)?;
+                        let inner =
+                            self.get_type_with_context(&args[0], curr_mod, subst, visited)?;
                         return Ok(Ty::Ptr(Box::new(inner)));
                     }
                     let mangled = self
@@ -880,9 +893,8 @@ impl TypeChecker {
                         return true;
                     }
                     let fields = tc.struct_defs.get(id).cloned();
-                    let ok = fields.is_some_and(|fields| {
-                        fields.iter().all(|f| check(tc, &f.ty, visited))
-                    });
+                    let ok = fields
+                        .is_some_and(|fields| fields.iter().all(|f| check(tc, &f.ty, visited)));
                     visited.remove(id);
                     ok
                 }
@@ -947,7 +959,9 @@ impl TypeChecker {
             Ty::Optional(inner) => format!("{}?", self.display_ty(inner)),
             Ty::Weak(inner) => format!("Weak<{}>", self.display_ty(inner)),
             Ty::Future(inner) => format!("Future<{}>", self.display_ty(inner)),
-            Ty::Result(ok, err) => format!("Result<{}, {}>", self.display_ty(ok), self.display_ty(err)),
+            Ty::Result(ok, err) => {
+                format!("Result<{}, {}>", self.display_ty(ok), self.display_ty(err))
+            }
             Ty::List(inner) => format!("List<{}>", self.display_ty(inner)),
             Ty::Map(k, v) => format!("Map<{}, {}>", self.display_ty(k), self.display_ty(v)),
             Ty::Set(inner) => format!("Set<{}>", self.display_ty(inner)),

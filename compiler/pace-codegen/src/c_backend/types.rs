@@ -173,9 +173,10 @@ impl CGenerator {
             return opt_name.to_string();
         }
         if let Ty::Optional(inner) = ty
-            && Self::is_boxed_collection_ty(inner) {
-                return format!("{}*", self.emit_c_type(inner));
-            }
+            && Self::is_boxed_collection_ty(inner)
+        {
+            return format!("{}*", self.emit_c_type(inner));
+        }
         match ty {
             Ty::Int | Ty::Bool => "long long".to_string(),
             Ty::Float => "double".to_string(),
@@ -229,9 +230,10 @@ impl CGenerator {
             return "{0, 0}".to_string();
         }
         if let Ty::Optional(inner) = ty
-            && Self::is_boxed_collection_ty(inner) {
-                return "NULL".to_string();
-            }
+            && Self::is_boxed_collection_ty(inner)
+        {
+            return "NULL".to_string();
+        }
         match ty {
             Ty::Int
             | Ty::Bool
@@ -245,7 +247,20 @@ impl CGenerator {
             | Ty::UInt16
             | Ty::UInt32
             | Ty::UInt64 => "0".to_string(),
-            Ty::String | Ty::CStr | Ty::Class(_) | Ty::Actor(_) | Ty::DynTrait(_) | Ty::Function(_, _) | Ty::Closure(_, _) | Ty::List(_) | Ty::Map(_, _) | Ty::Set(_) | Ty::StringBuilder | Ty::Bytes | Ty::Any | Ty::Weak(_) => "NULL".to_string(),
+            Ty::String
+            | Ty::CStr
+            | Ty::Class(_)
+            | Ty::Actor(_)
+            | Ty::DynTrait(_)
+            | Ty::Function(_, _)
+            | Ty::Closure(_, _)
+            | Ty::List(_)
+            | Ty::Map(_, _)
+            | Ty::Set(_)
+            | Ty::StringBuilder
+            | Ty::Bytes
+            | Ty::Any
+            | Ty::Weak(_) => "NULL".to_string(),
             Ty::Struct(_) | Ty::Enum(_) => "{0}".to_string(),
             Ty::Optional(inner) => {
                 let default_val = self.emit_c_default_val(inner);
@@ -260,5 +275,4 @@ impl CGenerator {
             Ty::Void | Ty::Never => "".to_string(),
         }
     }
-
 }

@@ -5,7 +5,7 @@ use std::process::Command;
 use std::sync::OnceLock;
 
 use crate::link::CompilerKind;
-use crate::{collect_pace_files_recursive, find_std_package_root, RUNTIME_HEADER, RUNTIME_LIB};
+use crate::{RUNTIME_HEADER, RUNTIME_LIB, collect_pace_files_recursive, find_std_package_root};
 
 pub(crate) fn hex_digest(h: Sha256) -> String {
     h.finalize().iter().map(|b| format!("{:02x}", b)).collect()
@@ -125,7 +125,8 @@ pub(crate) fn ensure_runtime_pch(
     let ver_out = Command::new(compiler).arg("--version").output().ok()?;
     let ver_str = String::from_utf8_lossy(&ver_out.stdout).to_lowercase();
     let is_clang = ver_str.contains("clang");
-    let is_gcc = !is_clang && (ver_str.contains("gcc") || ver_str.contains("free software foundation"));
+    let is_gcc =
+        !is_clang && (ver_str.contains("gcc") || ver_str.contains("free software foundation"));
     if !is_clang && !is_gcc {
         return None;
     }
@@ -189,10 +190,7 @@ pub(crate) fn ensure_runtime_pch(
             .arg(&hdr_path)
             .arg("-o")
             .arg(&tmp_pch);
-        let ok = cmd
-            .output()
-            .map(|o| o.status.success())
-            .unwrap_or(false);
+        let ok = cmd.output().map(|o| o.status.success()).unwrap_or(false);
         if !ok {
             let _ = fs::remove_file(&tmp_pch);
             if let Ok(mut guard) = cache.lock() {

@@ -145,7 +145,9 @@ impl Devirtualizer {
                         }
                     });
                     let Some(cid) = target_cid else { continue };
-                    let Some(vt) = vtables.get(&cid) else { continue };
+                    let Some(vt) = vtables.get(&cid) else {
+                        continue;
+                    };
                     let Some(entry) = vt.get(*vidx) else { continue };
 
                     let is_exact = exact_class.contains_key(obj);
@@ -213,11 +215,12 @@ impl Devirtualizer {
                     eligible.remove(name);
                 }
             }
-            let mark_bad = |l: Local, local_to_fn: &HashMap<Local, String>, eligible: &mut HashSet<String>| {
-                if let Some(name) = local_to_fn.get(&l) {
-                    eligible.remove(name);
-                }
-            };
+            let mark_bad =
+                |l: Local, local_to_fn: &HashMap<Local, String>, eligible: &mut HashSet<String>| {
+                    if let Some(name) = local_to_fn.get(&l) {
+                        eligible.remove(name);
+                    }
+                };
             for block in &body.blocks {
                 for stmt in &block.statements {
                     match stmt {
@@ -251,7 +254,7 @@ impl Devirtualizer {
                                 | Rvalue::OptionIsSome(l)
                                 | Rvalue::UnaryOp(_, l)
                                 | Rvalue::ListNew(_, l)
-            | Rvalue::MapNewWithCap(_, _, l)
+                                | Rvalue::MapNewWithCap(_, _, l)
                                 | Rvalue::BoxNew(l)
                                 | Rvalue::BoxAny(l)
                                 | Rvalue::UnboxAny(l, _)
@@ -332,7 +335,8 @@ impl Devirtualizer {
             let mut local_to_fn: HashMap<Local, String> = HashMap::new();
             for block in &body.blocks {
                 for stmt in &block.statements {
-                    if let Statement::Assign(Lvalue::Local(dst), Rvalue::MakeClosure(name, _)) = stmt
+                    if let Statement::Assign(Lvalue::Local(dst), Rvalue::MakeClosure(name, _)) =
+                        stmt
                         && eligible_fns.contains(name)
                     {
                         local_to_fn.insert(*dst, name.clone());
@@ -518,11 +522,11 @@ impl DceOptimizer {
             | Rvalue::ListNew(_, l)
             | Rvalue::MapNewWithCap(_, _, l)
             | Rvalue::BoxNew(l)
-                                | Rvalue::BoxAny(l)
-                                | Rvalue::UnboxAny(l, _)
-                                | Rvalue::AnyIs(l, _)
-                                | Rvalue::AnyAsOpt(l, _)
-                                | Rvalue::MakeDynTrait(l, _, _)
+            | Rvalue::BoxAny(l)
+            | Rvalue::UnboxAny(l, _)
+            | Rvalue::AnyIs(l, _)
+            | Rvalue::AnyAsOpt(l, _)
+            | Rvalue::MakeDynTrait(l, _, _)
             | Rvalue::BoxGet(l, _) => {
                 used.insert(*l);
             }
@@ -699,4 +703,3 @@ mod tests {
         assert!(cl_after.env_layout.is_none());
     }
 }
-

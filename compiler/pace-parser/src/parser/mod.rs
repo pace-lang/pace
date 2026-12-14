@@ -63,7 +63,10 @@ impl<'a> Parser<'a> {
             self.advance();
             Ok(tok)
         } else {
-            Err(Diagnostic::error(format!("Expected {}", kind.display_name())).with_span(self.current_span()))
+            Err(
+                Diagnostic::error(format!("Expected {}", kind.display_name()))
+                    .with_span(self.current_span()),
+            )
         }
     }
 
@@ -217,10 +220,8 @@ impl<'a> Parser<'a> {
                     span,
                 }) => (name.to_string(), *span),
                 _ => {
-                    return Err(
-                        Diagnostic::error("Expected type name after '.'")
-                            .with_span(self.current_span()),
-                    );
+                    return Err(Diagnostic::error("Expected type name after '.'")
+                        .with_span(self.current_span()));
                 }
             };
             self.advance();

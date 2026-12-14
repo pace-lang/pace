@@ -76,7 +76,9 @@ impl TypeChecker {
                 Diagnostic::error("Cannot reassign immutable variable")
                     .with_span(span)
                     .with_code(ErrorCode::ImmutableAssignment)
-                    .with_hint("Declare this variable with 'var' instead of 'let' to make it mutable"),
+                    .with_hint(
+                        "Declare this variable with 'var' instead of 'let' to make it mutable",
+                    ),
             );
         } else if let Expr::MemberAccess { object, member, .. } = target {
             self.check_member_target_mutability(object, member, span);
@@ -110,7 +112,8 @@ impl TypeChecker {
                 self.display_ty(&target_ty),
                 self.display_ty(&val_ty)
             );
-            self.reporter.report(Diagnostic::error(msg.clone()).with_span(span));
+            self.reporter
+                .report(Diagnostic::error(msg.clone()).with_span(span));
             return Err(msg);
         }
         Ok(target_ty)
@@ -208,9 +211,9 @@ impl TypeChecker {
                                 missing.join("', '")
                             );
                             self.reporter.report(
-                                Diagnostic::error(&msg)
-                                    .with_span(span)
-                                    .with_hint("Handle all enum variants or add a '_ =>' catch-all arm"),
+                                Diagnostic::error(&msg).with_span(span).with_hint(
+                                    "Handle all enum variants or add a '_ =>' catch-all arm",
+                                ),
                             );
                             return Err(msg);
                         }
@@ -219,21 +222,24 @@ impl TypeChecker {
                 Ty::Result(_, _) => {
                     if !(cov.covered_ok && cov.covered_err) {
                         let msg = "Non-exhaustive match on Result: handle both 'ok(...)' and 'error(...)' or add '_ =>'".to_string();
-                        self.reporter.report(Diagnostic::error(&msg).with_span(span));
+                        self.reporter
+                            .report(Diagnostic::error(&msg).with_span(span));
                         return Err(msg);
                     }
                 }
                 Ty::Optional(_) => {
                     if !(cov.covered_null && cov.covered_some) {
                         let msg = "Non-exhaustive match on optional: handle both 'null' and value or add '_ =>'".to_string();
-                        self.reporter.report(Diagnostic::error(&msg).with_span(span));
+                        self.reporter
+                            .report(Diagnostic::error(&msg).with_span(span));
                         return Err(msg);
                     }
                 }
                 Ty::Bool => {
                     if !(cov.covered_true && cov.covered_false) {
                         let msg = "Non-exhaustive match on bool: handle both 'true' and 'false' or add '_ =>'".to_string();
-                        self.reporter.report(Diagnostic::error(&msg).with_span(span));
+                        self.reporter
+                            .report(Diagnostic::error(&msg).with_span(span));
                         return Err(msg);
                     }
                 }
@@ -242,7 +248,8 @@ impl TypeChecker {
                         "Non-exhaustive match on {}: add a '_ =>' catch-all arm",
                         self.display_ty(&subject_ty)
                     );
-                    self.reporter.report(Diagnostic::error(&msg).with_span(span));
+                    self.reporter
+                        .report(Diagnostic::error(&msg).with_span(span));
                     return Err(msg);
                 }
                 _ => {}
@@ -269,7 +276,14 @@ impl TypeChecker {
             }
             pace_hir::Pattern::Or(pats, _) => {
                 for p in pats {
-                    self.check_match_pattern(p, subject_ty, enum_variants, has_guard, arm_env, cov)?;
+                    self.check_match_pattern(
+                        p,
+                        subject_ty,
+                        enum_variants,
+                        has_guard,
+                        arm_env,
+                        cov,
+                    )?;
                 }
             }
             pace_hir::Pattern::Null(pspan) => {
@@ -278,7 +292,8 @@ impl TypeChecker {
                         "'null' pattern requires an optional type, found {}",
                         self.display_ty(subject_ty)
                     );
-                    self.reporter.report(Diagnostic::error(msg.clone()).with_span(*pspan));
+                    self.reporter
+                        .report(Diagnostic::error(msg.clone()).with_span(*pspan));
                     return Err(msg);
                 }
                 if !has_guard {
@@ -291,7 +306,8 @@ impl TypeChecker {
                         "Boolean pattern requires bool subject, found {}",
                         self.display_ty(subject_ty)
                     );
-                    self.reporter.report(Diagnostic::error(msg.clone()).with_span(*pspan));
+                    self.reporter
+                        .report(Diagnostic::error(msg.clone()).with_span(*pspan));
                     return Err(msg);
                 }
                 if !has_guard {
@@ -310,7 +326,8 @@ impl TypeChecker {
                         "Integer pattern requires int subject, found {}",
                         self.display_ty(subject_ty)
                     );
-                    self.reporter.report(Diagnostic::error(msg.clone()).with_span(*pspan));
+                    self.reporter
+                        .report(Diagnostic::error(msg.clone()).with_span(*pspan));
                     return Err(msg);
                 }
             }
@@ -320,7 +337,8 @@ impl TypeChecker {
                         "String pattern requires string subject, found {}",
                         self.display_ty(subject_ty)
                     );
-                    self.reporter.report(Diagnostic::error(msg.clone()).with_span(*pspan));
+                    self.reporter
+                        .report(Diagnostic::error(msg.clone()).with_span(*pspan));
                     return Err(msg);
                 }
             }
@@ -349,8 +367,12 @@ impl TypeChecker {
                             cov.covered_err = true;
                         }
                     } else {
-                        let msg = format!("Unknown Result pattern '{}', expected 'ok' or 'error'", name);
-                        self.reporter.report(Diagnostic::error(msg.clone()).with_span(*span));
+                        let msg = format!(
+                            "Unknown Result pattern '{}', expected 'ok' or 'error'",
+                            name
+                        );
+                        self.reporter
+                            .report(Diagnostic::error(msg.clone()).with_span(*span));
                         return Err(msg);
                     }
                 } else {
@@ -446,7 +468,8 @@ impl TypeChecker {
                     "'catch' requires a Result<T, E> or optional T? value, found {}",
                     self.display_ty(&other)
                 );
-                self.reporter.report(Diagnostic::error(msg.clone()).with_span(span));
+                self.reporter
+                    .report(Diagnostic::error(msg.clone()).with_span(span));
                 return Err(msg);
             }
         };
@@ -457,7 +480,8 @@ impl TypeChecker {
                 err_name,
                 self.display_ty(&Ty::Optional(Box::new(ok_ty)))
             );
-            self.reporter.report(Diagnostic::error(msg.clone()).with_span(*err_span));
+            self.reporter
+                .report(Diagnostic::error(msg.clone()).with_span(*err_span));
             return Err(msg);
         }
 
@@ -516,7 +540,8 @@ impl TypeChecker {
                 "'catch' block must either diverge ('return', 'break', 'continue', 'panic') or end with an expression of type {}",
                 self.display_ty(ok_ty)
             );
-            self.reporter.report(Diagnostic::error(msg.clone()).with_span(span));
+            self.reporter
+                .report(Diagnostic::error(msg.clone()).with_span(span));
             return Err(msg);
         }
 
@@ -532,7 +557,9 @@ impl TypeChecker {
                 let tail_res = self.check_expr(tail_expr);
                 self.current_expected_ty = prev;
                 let tail_ty = tail_res?;
-                if tail_ty == Ty::Never || (*ok_ty == Ty::Void && self.expr_always_diverges(tail_expr)) {
+                if tail_ty == Ty::Never
+                    || (*ok_ty == Ty::Void && self.expr_always_diverges(tail_expr))
+                {
                     Ok(ok_ty.clone())
                 } else if let Some(unified) = self.unify_types(ok_ty, &tail_ty) {
                     Ok(unified)
@@ -556,11 +583,11 @@ impl TypeChecker {
                         "'catch' block must either diverge ('return', 'break', 'continue', 'panic') or end with an expression of type {}",
                         self.display_ty(ok_ty)
                     );
-                    self.reporter.report(Diagnostic::error(msg.clone()).with_span(span));
+                    self.reporter
+                        .report(Diagnostic::error(msg.clone()).with_span(span));
                     Err(msg)
                 }
             }
         }
     }
-
 }

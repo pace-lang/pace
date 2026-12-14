@@ -73,9 +73,19 @@ mod tests {
     fn test_crlf_lexing() {
         let source = "/// doc\r\nlet x = 1\r\n// cmt\r\nlet y = 2\r\n";
         let lexer = Lexer::new(source, pace_span::FileId::DUMMY);
-        let tokens: Vec<_> = lexer.collect::<Result<Vec<_>, _>>().expect("CRLF should lex cleanly");
-        assert!(tokens.iter().any(|t| matches!(t.kind, TokenKind::DocComment("/// doc"))));
-        assert!(tokens.iter().any(|t| matches!(t.kind, TokenKind::Comment("// cmt"))));
+        let tokens: Vec<_> = lexer
+            .collect::<Result<Vec<_>, _>>()
+            .expect("CRLF should lex cleanly");
+        assert!(
+            tokens
+                .iter()
+                .any(|t| matches!(t.kind, TokenKind::DocComment("/// doc")))
+        );
+        assert!(
+            tokens
+                .iter()
+                .any(|t| matches!(t.kind, TokenKind::Comment("// cmt")))
+        );
     }
 
     #[test]

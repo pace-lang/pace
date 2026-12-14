@@ -103,7 +103,11 @@ mod tests {
 
         let (declarations, diags, _) = parser.parse_program();
         assert!(!diags.is_empty(), "Expected syntax error on broken let");
-        assert_eq!(declarations.len(), 2, "Expected actor and import to recover and parse");
+        assert_eq!(
+            declarations.len(),
+            2,
+            "Expected actor and import to recover and parse"
+        );
     }
 
     #[test]
@@ -113,7 +117,10 @@ mod tests {
         let mut parser = Parser::new(lexer);
 
         let (_declarations, diags, _) = parser.parse_program();
-        assert!(!diags.is_empty(), "Expected error from invalid syntax inside string interpolation");
+        assert!(
+            !diags.is_empty(),
+            "Expected error from invalid syntax inside string interpolation"
+        );
     }
 
     #[test]
@@ -144,7 +151,9 @@ mod tests {
 
         let (_declarations, diags, _) = parser.parse_program();
         assert!(
-            diags.iter().any(|d| d.message.contains("Unrecognized token")),
+            diags
+                .iter()
+                .any(|d| d.message.contains("Unrecognized token")),
             "Expected Unrecognized token diagnostic"
         );
     }
@@ -183,7 +192,10 @@ mod tests {
         assert_eq!(declarations.len(), 1);
         if let Decl::Function { body: block, .. } = &declarations[0] {
             assert_eq!(block.statements.len(), 1);
-            if let Stmt::Let { value: Some(expr), .. } = &block.statements[0] {
+            if let Stmt::Let {
+                value: Some(expr), ..
+            } = &block.statements[0]
+            {
                 assert!(matches!(expr, Expr::Try(..)));
             } else {
                 panic!("Expected let statement with initializer");
@@ -214,7 +226,9 @@ async fn run() -> void {
                 panic!("Expected a");
             }
             if let Stmt::Let { value: Some(e), .. } = &body.statements[1] {
-                assert!(matches!(e, Expr::ForceUnwrap(inner, _) if matches!(&**inner, Expr::Await(..))));
+                assert!(
+                    matches!(e, Expr::ForceUnwrap(inner, _) if matches!(&**inner, Expr::Await(..)))
+                );
             } else {
                 panic!("Expected b");
             }
@@ -276,9 +290,12 @@ fn run() -> int {
         assert_eq!(decls.len(), 1);
 
         let bad_catch = "fn main() {\n    catch { }\n}\n";
-        let (_, catch_diags, _) = Parser::new(Lexer::new(bad_catch, pace_span::FileId::DUMMY)).parse_program();
+        let (_, catch_diags, _) =
+            Parser::new(Lexer::new(bad_catch, pace_span::FileId::DUMMY)).parse_program();
         assert!(
-            catch_diags.iter().any(|d| d.message.contains("'catch' must follow an expression")),
+            catch_diags
+                .iter()
+                .any(|d| d.message.contains("'catch' must follow an expression")),
             "Expected catch hint, got: {:?}",
             catch_diags
         );
@@ -409,9 +426,15 @@ fn bits(a: int, b: int, nested: List<List<int>>) -> int {
         assert!(!d1.is_empty(), "Expected error for empty ${{}}");
 
         // Non-expression ${let x = 1}
-        let mut p2 = Parser::new(Lexer::new(r#"let b = "${let x = 1}""#, pace_span::FileId::DUMMY));
+        let mut p2 = Parser::new(Lexer::new(
+            r#"let b = "${let x = 1}""#,
+            pace_span::FileId::DUMMY,
+        ));
         let (_, d2, _) = p2.parse_program();
-        assert!(!d2.is_empty(), "Expected error for statement inside ${{...}}");
+        assert!(
+            !d2.is_empty(),
+            "Expected error for statement inside ${{...}}"
+        );
 
         // Unterminated ${x
         let mut p3 = Parser::new(Lexer::new(r#"let c = "${x""#, pace_span::FileId::DUMMY));
@@ -477,7 +500,10 @@ fn main() {
         let bodiless_fn = "fn foo(x: int) -> int";
         let mut p_fn = Parser::new(Lexer::new(bodiless_fn, pace_span::FileId::DUMMY));
         let (_, fn_diags, _) = p_fn.parse_program();
-        assert!(!fn_diags.is_empty(), "Expected error on bodiless non-trait fn");
+        assert!(
+            !fn_diags.is_empty(),
+            "Expected error on bodiless non-trait fn"
+        );
 
         // 4. Recovery inside parse_block, type decls, and match
         let recover_src = r#"

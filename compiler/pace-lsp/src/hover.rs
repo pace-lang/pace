@@ -1,8 +1,8 @@
 use tower_lsp::jsonrpc::Result;
 use tower_lsp::lsp_types::*;
 
-use crate::find_node;
 use crate::Backend;
+use crate::find_node;
 
 fn markdown_hover(content: String) -> Hover {
     markdown_hover_with_range(content, None)
@@ -54,18 +54,34 @@ fn keyword_hover_at(text: &str, offset: usize) -> Option<&'static str> {
     match word {
         "var" => Some("```pace\nvar name: T = value\n```\n\nDeclares a mutable variable or field."),
         "let" => Some("```pace\nlet name: T = value\n```\n\nDeclares an immutable binding."),
-        "fn" => Some("```pace\nfn name(params) -> ReturnType { ... }\n```\n\nDeclares a function or method."),
-        "enum" => Some("```pace\nenum Name { Variant, ... }\n```\n\nDeclares an algebraic sum type (tagged union) with optional associated values and methods."),
-        "import" => Some("```pace\nimport module.path\n```\n\nImports public symbols from another module or package."),
+        "fn" => Some(
+            "```pace\nfn name(params) -> ReturnType { ... }\n```\n\nDeclares a function or method.",
+        ),
+        "enum" => Some(
+            "```pace\nenum Name { Variant, ... }\n```\n\nDeclares an algebraic sum type (tagged union) with optional associated values and methods.",
+        ),
+        "import" => Some(
+            "```pace\nimport module.path\n```\n\nImports public symbols from another module or package.",
+        ),
         "pub" => Some("`pub` — Marks a declaration or member as visible outside its module."),
         "priv" => Some("`priv` — Restricts a struct/class/actor member to the declaring type."),
         "self" => Some("`self` — Reference to the current receiver instance inside a method."),
-        "return" => Some("```pace\nreturn expr\n```\n\nReturns from the enclosing function or method."),
-        "match" => Some("```pace\nmatch value { pattern => expr, ... }\n```\n\nExhaustive pattern matching expression/statement."),
-        "if" => Some("```pace\nif cond { ... } else { ... }\n```\n\nConditional branch (can also be used as an expression)."),
+        "return" => {
+            Some("```pace\nreturn expr\n```\n\nReturns from the enclosing function or method.")
+        }
+        "match" => Some(
+            "```pace\nmatch value { pattern => expr, ... }\n```\n\nExhaustive pattern matching expression/statement.",
+        ),
+        "if" => Some(
+            "```pace\nif cond { ... } else { ... }\n```\n\nConditional branch (can also be used as an expression).",
+        ),
         "else" => Some("`else` — Fallback branch for an `if` expression/statement."),
-        "while" => Some("```pace\nwhile cond { ... }\n```\n\nLoops while `cond` evaluates to `true`."),
-        "for" => Some("```pace\nfor item in iterable { ... }\n```\n\nIterates over elements of a collection or range."),
+        "while" => {
+            Some("```pace\nwhile cond { ... }\n```\n\nLoops while `cond` evaluates to `true`.")
+        }
+        "for" => Some(
+            "```pace\nfor item in iterable { ... }\n```\n\nIterates over elements of a collection or range.",
+        ),
         "in" => Some("`in` — Separates the loop binding from the iterable in a `for` loop."),
         "break" => Some("`break` — Exits the innermost `while` or `for` loop."),
         "continue" => Some("`continue` — Skips to the next iteration of the innermost loop."),
@@ -75,20 +91,48 @@ fn keyword_hover_at(text: &str, offset: usize) -> Option<&'static str> {
         "float" => Some("```pace\nfloat\n```\n\n64-bit IEEE-754 floating-point primitive."),
         "bool" => Some("```pace\nbool\n```\n\nBoolean primitive (`true` or `false`)."),
         "string" => Some("```pace\nstring\n```\n\nUTF-8 immutable string primitive."),
-        "Unit" => Some("```pace\nUnit\n```\n\nUnit type (single value `()`, used as the return type for procedures)."),
-        "defer" => Some("```pace\ndefer { ... }\n```\n\nRuns cleanup statements in LIFO order when execution leaves the enclosing lexical block (on fall-through, `return`, `break`, or `continue`)."),
-        "Weak" => Some("```pace\nWeak<T>\n```\n\nNon-owning weak reference to a reference-counted type `T` for breaking retain cycles. Construct with `Weak(obj)` and call `.upgrade()` to get `T?` (`null` if deallocated)."),
-        "actor" => Some("```pace\nactor Name { ... }\n```\n\nIsolated concurrent reference type whose methods execute sequentially via a serialized mailbox. Parameters and return values must be `Sendable`."),
-        "class" => Some("```pace\nclass Name { ... }\n```\n\nSingle-thread shared reference type managed by deterministic ARC with optional `fn deinit()`."),
-        "struct" => Some("```pace\nstruct Name { ... }\n```\n\nValue type stored inline/on the stack with copy semantics and zero ARC cycle risk."),
-        "trait" => Some("```pace\ntrait Name { ... }\n```\n\nBehavioral contract implemented by `struct`, `class`, `actor`, or `enum` via `with Name` (or `dyn Name` for dynamic dispatch)."),
-        "dyn" => Some("```pace\ndyn Trait\n```\n\nFat-pointer dynamic dispatch handle for any type implementing `Trait`."),
-        "async" => Some("```pace\nasync fn name(...) -> Future<T>\n```\n\nDeclares a suspending function backed by a lazy 64 KB stackful cooperative fiber."),
-        "await" => Some("```pace\nawait future\n```\n\nSuspends the current fiber until a `Future<T>` completes and returns `T`."),
-        "unsafe" => Some("```pace\nunsafe { ... }\n```\n\nMarks a block or function permitted to perform raw `Ptr` dereferences or unchecked FFI operations."),
-        "extern" => Some("```pace\nextern fn name(...) -> Ret\n```\n\nDeclares a foreign C ABI function (often paired with `@link(...)`)."),
-        "Result" => Some("```pace\nResult<T, E>\n```\n\nExplicit success (`ok(v)`) or error (`error(e)`) value. Propagate with `?` or handle with `catch` / `match`."),
-        "Future" => Some("```pace\nFuture<T>\n```\n\nARC-managed handle to an asynchronous fiber or actor call. Unwrap with `await`."),
+        "Unit" => Some(
+            "```pace\nUnit\n```\n\nUnit type (single value `()`, used as the return type for procedures).",
+        ),
+        "defer" => Some(
+            "```pace\ndefer { ... }\n```\n\nRuns cleanup statements in LIFO order when execution leaves the enclosing lexical block (on fall-through, `return`, `break`, or `continue`).",
+        ),
+        "Weak" => Some(
+            "```pace\nWeak<T>\n```\n\nNon-owning weak reference to a reference-counted type `T` for breaking retain cycles. Construct with `Weak(obj)` and call `.upgrade()` to get `T?` (`null` if deallocated).",
+        ),
+        "actor" => Some(
+            "```pace\nactor Name { ... }\n```\n\nIsolated concurrent reference type whose methods execute sequentially via a serialized mailbox. Parameters and return values must be `Sendable`.",
+        ),
+        "class" => Some(
+            "```pace\nclass Name { ... }\n```\n\nSingle-thread shared reference type managed by deterministic ARC with optional `fn deinit()`.",
+        ),
+        "struct" => Some(
+            "```pace\nstruct Name { ... }\n```\n\nValue type stored inline/on the stack with copy semantics and zero ARC cycle risk.",
+        ),
+        "trait" => Some(
+            "```pace\ntrait Name { ... }\n```\n\nBehavioral contract implemented by `struct`, `class`, `actor`, or `enum` via `with Name` (or `dyn Name` for dynamic dispatch).",
+        ),
+        "dyn" => Some(
+            "```pace\ndyn Trait\n```\n\nFat-pointer dynamic dispatch handle for any type implementing `Trait`.",
+        ),
+        "async" => Some(
+            "```pace\nasync fn name(...) -> Future<T>\n```\n\nDeclares a suspending function backed by a lazy 64 KB stackful cooperative fiber.",
+        ),
+        "await" => Some(
+            "```pace\nawait future\n```\n\nSuspends the current fiber until a `Future<T>` completes and returns `T`.",
+        ),
+        "unsafe" => Some(
+            "```pace\nunsafe { ... }\n```\n\nMarks a block or function permitted to perform raw `Ptr` dereferences or unchecked FFI operations.",
+        ),
+        "extern" => Some(
+            "```pace\nextern fn name(...) -> Ret\n```\n\nDeclares a foreign C ABI function (often paired with `@link(...)`).",
+        ),
+        "Result" => Some(
+            "```pace\nResult<T, E>\n```\n\nExplicit success (`ok(v)`) or error (`error(e)`) value. Propagate with `?` or handle with `catch` / `match`.",
+        ),
+        "Future" => Some(
+            "```pace\nFuture<T>\n```\n\nARC-managed handle to an asynchronous fiber or actor call. Unwrap with `await`.",
+        ),
         _ => None,
     }
 }
@@ -217,13 +261,22 @@ fn enrich_builtin_hover(hover_text: &str) -> (String, Option<&'static str>) {
     }
     if hover_text.starts_with("fn List<") {
         if hover_text.contains(".push(") {
-            return (hover_text.to_string(), Some("Appends an element to the end of the list."));
+            return (
+                hover_text.to_string(),
+                Some("Appends an element to the end of the list."),
+            );
         }
         if hover_text.contains(".pop(") {
-            return (hover_text.to_string(), Some("Removes and returns the last element, or `null` if empty."));
+            return (
+                hover_text.to_string(),
+                Some("Removes and returns the last element, or `null` if empty."),
+            );
         }
         if hover_text.contains(".join(") {
-            return (hover_text.to_string(), Some("Joins list elements into a string using the given separator."));
+            return (
+                hover_text.to_string(),
+                Some("Joins list elements into a string using the given separator."),
+            );
         }
     }
     if hover_text.starts_with("fn Weak<") && hover_text.contains(".upgrade(") {
@@ -349,7 +402,12 @@ fn format_ast_fn_sig(
         None => name.to_string(),
     };
     match return_type {
-        Some(rt) => format!("fn {}({}) -> {}", full_name, param_strs.join(", "), format_ast_type(rt)),
+        Some(rt) => format!(
+            "fn {}({}) -> {}",
+            full_name,
+            param_strs.join(", "),
+            format_ast_type(rt)
+        ),
         None => format!("fn {}({})", full_name, param_strs.join(", ")),
     }
 }
@@ -381,12 +439,7 @@ fn find_decl_hover_at(
                             file_id,
                             span.start as usize,
                         );
-                        let sig = format_ast_fn_sig(
-                            None,
-                            &name.name,
-                            params,
-                            return_type.as_ref(),
-                        );
+                        let sig = format_ast_fn_sig(None, &name.name, params, return_type.as_ref());
                         let mut out = format!("```pace\n{}\n```", sig);
                         if let Some(d) = doc {
                             out.push_str(&format!("\n\n{}", d));
@@ -396,7 +449,11 @@ fn find_decl_hover_at(
                     for (p, pty) in params {
                         if span_contains(p.span, file_id, offset) {
                             return Some((
-                                format!("```pace\n(parameter) {}: {}\n```", p.name, format_ast_type(pty)),
+                                format!(
+                                    "```pace\n(parameter) {}: {}\n```",
+                                    p.name,
+                                    format_ast_type(pty)
+                                ),
                                 p.span,
                             ));
                         }
@@ -687,7 +744,11 @@ impl Backend {
             }
 
             let is_member_hover = best_hover
-                .map(|h| h.starts_with("(field) ") || (h.starts_with("fn ") && h.split('(').next().is_some_and(|p| p.contains('.'))))
+                .map(|h| {
+                    h.starts_with("(field) ")
+                        || (h.starts_with("fn ")
+                            && h.split('(').next().is_some_and(|p| p.contains('.')))
+                })
                 .unwrap_or(false);
 
             let doc_comment = find_def_doc_at(&ide.tc, &ide.source_map, ide.file_id, offset)
@@ -781,7 +842,8 @@ impl Backend {
             }
 
             if let Some((span, ty)) = best_call
-                && let pace_ty::Ty::Function(ref args, ref ret) | pace_ty::Ty::Closure(ref args, ref ret) = ty
+                && let pace_ty::Ty::Function(ref args, ref ret)
+                | pace_ty::Ty::Closure(ref args, ref ret) = ty
             {
                 let span_text = ide.source_map.get_source(span.file_id).unwrap_or_default();
                 let mut start = (span.start as usize).min(span_text.len());

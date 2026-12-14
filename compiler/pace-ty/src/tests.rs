@@ -105,7 +105,8 @@ fn test_user_facing_type_diagnostics() {
     let errs = &tc.reporter.diagnostics;
     assert!(!errs.is_empty());
     assert!(
-        errs.iter().any(|d| d.message.contains("Type mismatch: expected User, got int")),
+        errs.iter()
+            .any(|d| d.message.contains("Type mismatch: expected User, got int")),
         "Expected 'Type mismatch: expected User, got int' in diagnostics: {:?}",
         errs.iter().map(|d| &d.message).collect::<Vec<_>>()
     );
@@ -141,7 +142,10 @@ fn test_unknown_type_error() {
     let mut tc = TypeChecker::new();
     let result = tc.check_program(&hir);
 
-    assert!(result.is_err(), "Expected type checker error on unknown type");
+    assert!(
+        result.is_err(),
+        "Expected type checker error on unknown type"
+    );
     assert!(
         result.unwrap_err().contains("Type resolution failed"),
         "Expected type resolution failure"
@@ -176,7 +180,8 @@ fn test_loop_break_continue_success() {
     let hir = lowerer.lower_program(program).expect("HIR lowering failed");
 
     let mut tc = TypeChecker::new();
-    tc.check_program(&hir).expect("Typecheck failed for valid break/continue");
+    tc.check_program(&hir)
+        .expect("Typecheck failed for valid break/continue");
 }
 
 #[test]
@@ -210,9 +215,16 @@ fn test_break_outside_loop_diagnostic() {
     let result = tc.check_program(&hir);
     assert!(result.is_err(), "Expected error for break outside loop");
     assert!(
-        tc.reporter.diagnostics.iter().any(|d| d.message.contains("Cannot 'break' outside of a loop")),
+        tc.reporter
+            .diagnostics
+            .iter()
+            .any(|d| d.message.contains("Cannot 'break' outside of a loop")),
         "Expected \"Cannot 'break' outside of a loop\" error: {:?}",
-        tc.reporter.diagnostics.iter().map(|d| &d.message).collect::<Vec<_>>()
+        tc.reporter
+            .diagnostics
+            .iter()
+            .map(|d| &d.message)
+            .collect::<Vec<_>>()
     );
 }
 
@@ -247,9 +259,16 @@ fn test_continue_outside_loop_diagnostic() {
     let result = tc.check_program(&hir);
     assert!(result.is_err(), "Expected error for continue outside loop");
     assert!(
-        tc.reporter.diagnostics.iter().any(|d| d.message.contains("Cannot 'continue' outside of a loop")),
+        tc.reporter
+            .diagnostics
+            .iter()
+            .any(|d| d.message.contains("Cannot 'continue' outside of a loop")),
         "Expected \"Cannot 'continue' outside of a loop\" error: {:?}",
-        tc.reporter.diagnostics.iter().map(|d| &d.message).collect::<Vec<_>>()
+        tc.reporter
+            .diagnostics
+            .iter()
+            .map(|d| &d.message)
+            .collect::<Vec<_>>()
     );
 }
 
@@ -285,9 +304,14 @@ fn test_trait_method_resolution() {
     assert!(
         tc.reporter.diagnostics.is_empty(),
         "Expected no trait resolution errors, got: {:?}",
-        tc.reporter.diagnostics.iter().map(|d| &d.message).collect::<Vec<_>>()
+        tc.reporter
+            .diagnostics
+            .iter()
+            .map(|d| &d.message)
+            .collect::<Vec<_>>()
     );
-    tc.check_program(&hir).expect("Typecheck failed for trait method");
+    tc.check_program(&hir)
+        .expect("Typecheck failed for trait method");
 }
 
 #[test]
@@ -320,9 +344,16 @@ fn test_trait_missing_method_diagnostic() {
     let mut tc = TypeChecker::new();
     hir.resolve_traits(&mut tc.reporter);
     assert!(
-        tc.reporter.diagnostics.iter().any(|d| d.message.contains("required method 'toString'")),
+        tc.reporter
+            .diagnostics
+            .iter()
+            .any(|d| d.message.contains("required method 'toString'")),
         "Expected diagnostic mentioning 'toString', got: {:?}",
-        tc.reporter.diagnostics.iter().map(|d| &d.message).collect::<Vec<_>>()
+        tc.reporter
+            .diagnostics
+            .iter()
+            .map(|d| &d.message)
+            .collect::<Vec<_>>()
     );
 }
 
@@ -354,12 +385,14 @@ fn test_option_generic_type() {
     let hir = lowerer.lower_program(program).expect("HIR lowering failed");
 
     let mut tc = TypeChecker::new();
-    tc.check_program(&hir).expect("Typecheck failed for Option<int>");
+    tc.check_program(&hir)
+        .expect("Typecheck failed for Option<int>");
 }
 
 #[test]
 fn test_result_generic_and_try_operator_success() {
-    let source = "fn helper(r: Result<int, string>) -> Result<int, string> { let x: int = r? return r }";
+    let source =
+        "fn helper(r: Result<int, string>) -> Result<int, string> { let x: int = r? return r }";
     let lexer = Lexer::new(source, pace_span::FileId::DUMMY);
     let mut parser = Parser::new(lexer);
     let (ast, diags, _) = parser.parse_program();
@@ -385,7 +418,8 @@ fn test_result_generic_and_try_operator_success() {
     let hir = lowerer.lower_program(program).expect("HIR lowering failed");
 
     let mut tc = TypeChecker::new();
-    tc.check_program(&hir).expect("Typecheck failed for Result and ?");
+    tc.check_program(&hir)
+        .expect("Typecheck failed for Result and ?");
 }
 
 #[test]
@@ -417,11 +451,20 @@ fn test_try_operator_in_non_result_function_diagnostic() {
 
     let mut tc = TypeChecker::new();
     let result = tc.check_program(&hir);
-    assert!(result.is_err(), "Expected error for ? in non-Result function");
     assert!(
-        tc.reporter.diagnostics.iter().any(|d| d.message.contains("The '?' operator can only be used in a function that returns 'Result'")),
+        result.is_err(),
+        "Expected error for ? in non-Result function"
+    );
+    assert!(
+        tc.reporter.diagnostics.iter().any(|d| d
+            .message
+            .contains("The '?' operator can only be used in a function that returns 'Result'")),
         "Expected non-Result function error: {:?}",
-        tc.reporter.diagnostics.iter().map(|d| &d.message).collect::<Vec<_>>()
+        tc.reporter
+            .diagnostics
+            .iter()
+            .map(|d| &d.message)
+            .collect::<Vec<_>>()
     );
 }
 
@@ -454,11 +497,20 @@ fn test_try_operator_error_type_mismatch_diagnostic() {
 
     let mut tc = TypeChecker::new();
     let result = tc.check_program(&hir);
-    assert!(result.is_err(), "Expected error for ? with mismatched error type");
     assert!(
-        tc.reporter.diagnostics.iter().any(|d| d.message.contains("cannot propagate error type 'string' from function returning error type 'int'")),
+        result.is_err(),
+        "Expected error for ? with mismatched error type"
+    );
+    assert!(
+        tc.reporter.diagnostics.iter().any(|d| d.message.contains(
+            "cannot propagate error type 'string' from function returning error type 'int'"
+        )),
         "Expected error type mismatch error: {:?}",
-        tc.reporter.diagnostics.iter().map(|d| &d.message).collect::<Vec<_>>()
+        tc.reporter
+            .diagnostics
+            .iter()
+            .map(|d| &d.message)
+            .collect::<Vec<_>>()
     );
 }
 
@@ -490,7 +542,8 @@ fn test_try_operator_optional_success() {
     let hir = lowerer.lower_program(program).expect("HIR lowering failed");
 
     let mut tc = TypeChecker::new();
-    tc.check_program(&hir).expect("Typecheck failed for ? on optional");
+    tc.check_program(&hir)
+        .expect("Typecheck failed for ? on optional");
 }
 
 fn check_two_modules(secret_src: &str, main_src: &str) -> Result<(), Vec<String>> {
@@ -521,8 +574,12 @@ fn check_two_modules(secret_src: &str, main_src: &str) -> Result<(), Vec<String>
     match tc.check_program(&hir) {
         Ok(()) => Ok(()),
         Err(e) => {
-            let mut msgs: Vec<String> =
-                tc.reporter.diagnostics.iter().map(|d| d.message.clone()).collect();
+            let mut msgs: Vec<String> = tc
+                .reporter
+                .diagnostics
+                .iter()
+                .map(|d| d.message.clone())
+                .collect();
             msgs.push(e);
             Err(msgs)
         }
@@ -531,13 +588,20 @@ fn check_two_modules(secret_src: &str, main_src: &str) -> Result<(), Vec<String>
 
 #[test]
 fn test_top_level_private_wildcard_import_blocked() {
-    let secret = "private fn hiddenFn() -> int { return 1 }\nfn publicFn() -> int { return hiddenFn() }";
+    let secret =
+        "private fn hiddenFn() -> int { return 1 }\nfn publicFn() -> int { return hiddenFn() }";
     let main = "import secret\nfn main() { let x = hiddenFn() }";
     let res = check_two_modules(secret, main);
-    assert!(res.is_err(), "Expected private symbol to be inaccessible via wildcard import");
+    assert!(
+        res.is_err(),
+        "Expected private symbol to be inaccessible via wildcard import"
+    );
 
     let main_ok = "import secret\nfn main() { let x = publicFn() }";
-    assert!(check_two_modules(secret, main_ok).is_ok(), "Public symbol should be accessible");
+    assert!(
+        check_two_modules(secret, main_ok).is_ok(),
+        "Public symbol should be accessible"
+    );
 }
 
 #[test]
@@ -546,7 +610,8 @@ fn test_top_level_private_alias_import_blocked() {
     let main = "import secret as s\nfn main() { let x = s.hiddenFn() }";
     let err = check_two_modules(secret, main).expect_err("Expected private symbol error");
     assert!(
-        err.iter().any(|m| m.contains("is private in module 'secret'")),
+        err.iter()
+            .any(|m| m.contains("is private in module 'secret'")),
         "Expected private diagnostic, got: {:?}",
         err
     );
@@ -590,9 +655,15 @@ fn test_enum_match_non_exhaustive_diagnostic() {
     let res = tc.check_program(&hir);
     assert!(res.is_err(), "Expected non-exhaustive match error");
     assert!(
-        tc.reporter.diagnostics.iter().any(|d| d.message.contains("Non-exhaustive match: missing variant 'failed'")),
+        tc.reporter.diagnostics.iter().any(|d| d
+            .message
+            .contains("Non-exhaustive match: missing variant 'failed'")),
         "Expected missing variant 'failed', got: {:?}",
-        tc.reporter.diagnostics.iter().map(|d| &d.message).collect::<Vec<_>>()
+        tc.reporter
+            .diagnostics
+            .iter()
+            .map(|d| &d.message)
+            .collect::<Vec<_>>()
     );
 }
 
@@ -638,7 +709,8 @@ fn test_enum_match_exhaustive_and_catchall_success() {
     let mut lowerer = LoweringContext::new();
     let hir = lowerer.lower_program(program).expect("HIR lowering failed");
     let mut tc = TypeChecker::new();
-    tc.check_program(&hir).expect("Exhaustive match should typecheck");
+    tc.check_program(&hir)
+        .expect("Exhaustive match should typecheck");
 }
 
 #[test]
@@ -677,7 +749,8 @@ fn test_unit_and_never_types() {
     let mut lowerer = LoweringContext::new();
     let hir = lowerer.lower_program(program).expect("HIR lowering failed");
     let mut tc = TypeChecker::new();
-    tc.check_program(&hir).expect("Unit and Never should typecheck");
+    tc.check_program(&hir)
+        .expect("Unit and Never should typecheck");
 }
 
 #[test]
@@ -788,11 +861,17 @@ fn test_init_definite_assignment_and_static_override_errors() {
 
     let init_err = check("class Bad { x: int y: int fn init() { self.x = 1 } } fn main() {}")
         .expect_err("Missing field in init should fail");
-    assert!(init_err.contains("Definite assignment error"), "got: {init_err}");
+    assert!(
+        init_err.contains("Definite assignment error"),
+        "got: {init_err}"
+    );
 
     let trait_sig_err = check("trait Greeter { fn greet(name: string) -> string } class BadUser with Greeter { fn greet(x: int) -> string { return \"hi\" } } fn main() {}")
         .expect_err("Mismatched trait method signature should fail");
-    assert!(trait_sig_err.contains("does not match signature in trait"), "got: {trait_sig_err}");
+    assert!(
+        trait_sig_err.contains("does not match signature in trait"),
+        "got: {trait_sig_err}"
+    );
 }
 
 #[test]
@@ -828,13 +907,18 @@ fn test_call_op_cond_and_wildcard_type_checks() {
     assert!(check("fn main() { let x = 1 && true }").is_err());
     assert!(check("fn main() { if 42 {} }").is_err());
     assert!(check("fn main() { while \"no\" {} }").is_err());
-    check("fn main() { let m: Map<string, int?> = {\"a\": 1} let v: int? = m[\"a\"] let x = v ?? 0 }")
-        .expect("Map<string, int?> indexing should not double-wrap into int??");
+    check(
+        "fn main() { let m: Map<string, int?> = {\"a\": 1} let v: int? = m[\"a\"] let x = v ?? 0 }",
+    )
+    .expect("Map<string, int?> indexing should not double-wrap into int??");
 
     // Wildcard-imported type used in function signature
     let lexer_b = Lexer::new("struct Foo { x: int }", pace_span::FileId::DUMMY);
     let (ast_b, _, _) = Parser::new(lexer_b).parse_program();
-    let lexer_a = Lexer::new("import mod_b fn make(f: Foo) -> int { return f.x } fn main() {}", pace_span::FileId::DUMMY);
+    let lexer_a = Lexer::new(
+        "import mod_b fn make(f: Foo) -> int { return f.x } fn main() {}",
+        pace_span::FileId::DUMMY,
+    );
     let (ast_a, _, _) = Parser::new(lexer_a).parse_program();
     let mut modules = std::collections::HashMap::new();
     modules.insert(
@@ -983,7 +1067,8 @@ fn test_library_exports_exempt_but_private_and_locals_still_warn() {
     let hir = LoweringContext::new().lower_program(program).unwrap();
     let mut tc = TypeChecker::new();
     tc.is_lib = true;
-    tc.check_program(&hir).expect("library typecheck should succeed");
+    tc.check_program(&hir)
+        .expect("library typecheck should succeed");
 
     let unused_msgs: Vec<&str> = tc
         .reporter
@@ -993,7 +1078,9 @@ fn test_library_exports_exempt_but_private_and_locals_still_warn() {
         .map(|d| d.message.as_str())
         .collect();
     assert!(
-        !unused_msgs.iter().any(|m| m.contains("`add`") || m.contains("`greet`")),
+        !unused_msgs
+            .iter()
+            .any(|m| m.contains("`add`") || m.contains("`greet`")),
         "exported library functions must not warn unused: {:?}",
         unused_msgs
     );
@@ -1030,7 +1117,8 @@ fn test_cross_module_generic_and_normal_calls_not_unused() {
         "    println(a + b + c)\n",
         "}\n",
     );
-    let (ast_h, _, _) = Parser::new(Lexer::new(helpers_src, pace_span::FileId::DUMMY)).parse_program();
+    let (ast_h, _, _) =
+        Parser::new(Lexer::new(helpers_src, pace_span::FileId::DUMMY)).parse_program();
     let (ast_m, _, _) = Parser::new(Lexer::new(main_src, pace_span::FileId::DUMMY)).parse_program();
     let mut modules = std::collections::HashMap::new();
     modules.insert(
@@ -1068,7 +1156,9 @@ fn test_cross_module_generic_and_normal_calls_not_unused() {
         .map(|d| d.message.as_str())
         .collect();
     assert!(
-        !unused_msgs.iter().any(|m| m.contains("identity") || m.contains("`greet`")),
+        !unused_msgs
+            .iter()
+            .any(|m| m.contains("identity") || m.contains("`greet`")),
         "cross-module called functions must not warn unused: {:?}",
         unused_msgs
     );
@@ -1120,7 +1210,10 @@ fn test_collection_abi_constructor_and_closure_checks() {
 
     // Unsupported Map/Set/List key & element types
     assert!(
-        check_src("struct Pt { x: int }\nfn main() {\n    let _: Map<Pt, int> = Map<Pt, int>()\n}\n").is_err()
+        check_src(
+            "struct Pt { x: int }\nfn main() {\n    let _: Map<Pt, int> = Map<Pt, int>()\n}\n"
+        )
+        .is_err()
     );
     assert!(check_src("fn main() {\n    let _: Set<bool> = Set<bool>()\n}\n").is_ok());
     assert!(
@@ -1135,12 +1228,13 @@ fn test_collection_abi_constructor_and_closure_checks() {
 
     // Closure parameter / return checks on map & reduce
     assert!(
-        check_src("fn main() {\n    let _ = [1, 2].map((s: string) -> string => s)\n}\n")
-            .is_err()
+        check_src("fn main() {\n    let _ = [1, 2].map((s: string) -> string => s)\n}\n").is_err()
     );
     assert!(
-        check_src("fn main() {\n    let _ = [1, 2].reduce(0, (acc: string, x: int) -> int => x)\n}\n")
-            .is_err()
+        check_src(
+            "fn main() {\n    let _ = [1, 2].reduce(0, (acc: string, x: int) -> int => x)\n}\n"
+        )
+        .is_err()
     );
 }
 
@@ -1194,15 +1288,16 @@ fn test_catch_must_use_result_and_ok_error_inference() {
     );
     assert!(res2.is_ok());
     assert!(
-        !diags2.iter().any(|d| d.message.contains("Unused 'Result' value")),
+        !diags2
+            .iter()
+            .any(|d| d.message.contains("Unused 'Result' value")),
         "Unexpected unused Result warning: {:?}",
         diags2
     );
 
     // Error binding on optional T? is rejected
-    let (res3, _) = check_with_diags(
-        "fn main() {\n    let o: int? = null\n    let _ = o catch err => 0\n}\n",
-    );
+    let (res3, _) =
+        check_with_diags("fn main() {\n    let o: int? = null\n    let _ = o catch err => 0\n}\n");
     assert!(res3.is_err());
 
     // Non-diverging catch block without trailing T value is rejected
@@ -1235,7 +1330,11 @@ let _ = f(true)
 }
 "#,
     );
-    assert!(res5.is_ok(), "Expected ok/error inference to succeed: {:?}", res5);
+    assert!(
+        res5.is_ok(),
+        "Expected ok/error inference to succeed: {:?}",
+        res5
+    );
 }
 
 #[test]
@@ -1327,17 +1426,13 @@ if x != null {
 
     // Non-exhaustive Result / bool / T? / guarded match errors
     assert!(
-        check("fn f(r: Result<int, string>) -> int { return match r { ok(v) => v } }\nfn main() {}")
-            .is_err()
+        check(
+            "fn f(r: Result<int, string>) -> int { return match r { ok(v) => v } }\nfn main() {}"
+        )
+        .is_err()
     );
-    assert!(
-        check("fn f(b: bool) -> int { return match b { true => 1 } }\nfn main() {}")
-            .is_err()
-    );
-    assert!(
-        check("fn f(x: int?) -> int { return match x { null => 0 } }\nfn main() {}")
-            .is_err()
-    );
+    assert!(check("fn f(b: bool) -> int { return match b { true => 1 } }\nfn main() {}").is_err());
+    assert!(check("fn f(x: int?) -> int { return match x { null => 0 } }\nfn main() {}").is_err());
     assert!(
         check("fn f(b: bool) -> int { return match b { true => 1, false if false => 0 } }\nfn main() {}")
             .is_err()
@@ -1424,7 +1519,9 @@ c_log("hi", true)
 
     // Reject extern fn, unsafe fn, and Ptr.readPtr outside unsafe context
     assert!(check("extern fn c_log(msg: string)\nfn main() { c_log(\"hi\") }").is_err());
-    assert!(check("unsafe fn danger() -> int { return 1 }\nfn main() { let _ = danger() }").is_err());
+    assert!(
+        check("unsafe fn danger() -> int { return 1 }\nfn main() { let _ = danger() }").is_err()
+    );
     assert!(check("unsafe fn danger() -> int { return 1 }\nunsafe fn caller() -> int { return danger() }\nfn main() { let _ = unsafe { caller() } }").is_ok());
     assert!(check("fn main() { let p = Ptr.zero()\nlet _ = p.readPtr() }").is_err());
 
@@ -1442,18 +1539,28 @@ c_log("hi", true)
     // Reject non-FFI-safe parameter/return types
     assert!(check("extern fn bad_list(xs: List<int>) -> int\nfn main() {}").is_err());
     assert!(check("extern fn bad_opt(x: int?) -> int\nfn main() {}").is_err());
-    assert!(check("class Obj { let a: int = 1 }\nextern fn bad_cls(o: Obj)\nfn main() {}").is_err());
+    assert!(
+        check("class Obj { let a: int = 1 }\nextern fn bad_cls(o: Obj)\nfn main() {}").is_err()
+    );
     assert!(check("extern fn bad_void_param(v: Unit)\nfn main() {}").is_err());
     assert!(check("extern fn bad_generic<T>(x: T) -> T\nfn main() {}").is_err());
-    assert!(check("struct Named { name: string }\nextern fn bad_struct_str(n: Named)\nfn main() {}").is_err());
+    assert!(
+        check("struct Named { name: string }\nextern fn bad_struct_str(n: Named)\nfn main() {}")
+            .is_err()
+    );
 
     // Reject structs without @repr(C) in extern fn or nested inside @repr(C)
     assert!(check("struct Plain { x: int }\nextern fn bad_plain(p: Plain)\nfn main() {}").is_err());
-    assert!(check("struct Inner { x: int }\n@repr(C)\nstruct Outer { inner: Inner }\nfn main() {}").is_err());
+    assert!(
+        check("struct Inner { x: int }\n@repr(C)\nstruct Outer { inner: Inner }\nfn main() {}")
+            .is_err()
+    );
 
     // Reject Ptr<Unit> (void*) dereference/write/offset
     assert!(check("fn main() { unsafe { let p = Ptr.zero()\nlet _ = p.read() } }").is_err());
-    assert!(check("fn main() { unsafe { let p: Ptr<Unit> = Ptr.zero()\np.write(unit) } }").is_err());
+    assert!(
+        check("fn main() { unsafe { let p: Ptr<Unit> = Ptr.zero()\np.write(unit) } }").is_err()
+    );
     assert!(check("fn main() { unsafe { let p = Ptr.zero()\nlet _ = p.offset(1) } }").is_err());
 
     // Reject FFI callbacks returning string (UAF), allow CStr return
@@ -1461,8 +1568,9 @@ c_log("hi", true)
     assert!(check("extern fn ok_cb(cb: () -> CStr)\nfn main() {}").is_ok());
 
     // C ABI scalar types
-    assert!(check(
-        r#"
+    assert!(
+        check(
+            r#"
 @repr(C)
 struct CSigs {
     var a: c_int
@@ -1478,7 +1586,9 @@ fn main() {
     let _rc: c_int = unsafe { c_open("test".asCStr(), 0, 0, 16) }
 }
 "#
-    ).is_ok());
+        )
+        .is_ok()
+    );
 
     // Reject invalid @link annotations
     assert!(check("@link\nextern fn bad_link1()\nfn main() {}").is_err());
@@ -1539,10 +1649,7 @@ let _a = c_apply(5, f)
         )
         .is_err()
     );
-    assert!(
-        check("extern fn bad_cb(cb: (List<int>) -> int)\nfn main() {}")
-            .is_err()
-    );
+    assert!(check("extern fn bad_cb(cb: (List<int>) -> int)\nfn main() {}").is_err());
 }
 
 #[test]
@@ -1638,9 +1745,18 @@ let _x = u.usedFn()
     };
 
     let mut modules = std::collections::HashMap::new();
-    modules.insert(pace_span::intern("used_mod"), parse_mod("used_mod", used_src, f_used));
-    modules.insert(pace_span::intern("unused_mod"), parse_mod("unused_mod", unused_src, f_unused));
-    modules.insert(pace_span::intern("main"), parse_mod("main", main_src, f_main));
+    modules.insert(
+        pace_span::intern("used_mod"),
+        parse_mod("used_mod", used_src, f_used),
+    );
+    modules.insert(
+        pace_span::intern("unused_mod"),
+        parse_mod("unused_mod", unused_src, f_unused),
+    );
+    modules.insert(
+        pace_span::intern("main"),
+        parse_mod("main", main_src, f_main),
+    );
     let prog = pace_ast::Program {
         modules,
         module_order: vec![
@@ -1678,7 +1794,10 @@ let _x = u.usedFn()
     let f_bad = sm2.add_file("bad_lib.pace".to_string(), bad_lib.to_string());
     let f_ok = sm2.add_file("main.pace".to_string(), ok_main.to_string());
     let mut modules2 = std::collections::HashMap::new();
-    modules2.insert(pace_span::intern("bad_lib"), parse_mod("bad_lib", bad_lib, f_bad));
+    modules2.insert(
+        pace_span::intern("bad_lib"),
+        parse_mod("bad_lib", bad_lib, f_bad),
+    );
     modules2.insert(pace_span::intern("main"), parse_mod("main", ok_main, f_ok));
     let prog2 = pace_ast::Program {
         modules: modules2,
@@ -1689,12 +1808,10 @@ let _x = u.usedFn()
     let mut tc2 = TypeChecker::new();
     let _ = tc2.check_program(&hir2);
     assert!(tc2.reporter.has_errors());
-    assert!(
-        tc2.reporter
-            .diagnostics
-            .iter()
-            .any(|d| d.message.contains("Top-level executable statements are not allowed"))
-    );
+    assert!(tc2.reporter.diagnostics.iter().any(|d| {
+        d.message
+            .contains("Top-level executable statements are not allowed")
+    }));
 }
 
 #[test]
@@ -1751,7 +1868,9 @@ let _ = p.counts
     assert!(
         errs1.iter().any(|d| {
             d.code == Some(pace_errors::ErrorCode::UnknownField)
-                && d.hint.as_deref().is_some_and(|h| h.contains("Did you mean 'count'?"))
+                && d.hint
+                    .as_deref()
+                    .is_some_and(|h| h.contains("Did you mean 'count'?"))
         }),
         "expected field typo hint in {:?}",
         errs1
@@ -1772,11 +1891,17 @@ let _a: int = getResult()
         .iter()
         .filter(|d| d.severity == pace_errors::Severity::Error)
         .collect();
-    assert!(errs_res.iter().all(|d| d.span.is_some() && d.code.is_some()));
+    assert!(
+        errs_res
+            .iter()
+            .all(|d| d.span.is_some() && d.code.is_some())
+    );
     assert!(
         errs_res.iter().any(|d| {
             d.code == Some(pace_errors::ErrorCode::TypeMismatch)
-                && d.hint.as_deref().is_some_and(|h| h.contains("Use '?' to propagate the Result"))
+                && d.hint
+                    .as_deref()
+                    .is_some_and(|h| h.contains("Use '?' to propagate the Result"))
         }),
         "expected Result hint in {:?}",
         errs_res
@@ -1796,11 +1921,17 @@ let _b: int = getFuture()
         .iter()
         .filter(|d| d.severity == pace_errors::Severity::Error)
         .collect();
-    assert!(errs_fut.iter().all(|d| d.span.is_some() && d.code.is_some()));
+    assert!(
+        errs_fut
+            .iter()
+            .all(|d| d.span.is_some() && d.code.is_some())
+    );
     assert!(
         errs_fut.iter().any(|d| {
             d.code == Some(pace_errors::ErrorCode::TypeMismatch)
-                && d.hint.as_deref().is_some_and(|h| h.contains("Use 'await' to unwrap the Future"))
+                && d.hint
+                    .as_deref()
+                    .is_some_and(|h| h.contains("Use 'await' to unwrap the Future"))
         }),
         "expected Future hint in {:?}",
         errs_fut
@@ -1817,11 +1948,17 @@ let _c: int = opt
         .iter()
         .filter(|d| d.severity == pace_errors::Severity::Error)
         .collect();
-    assert!(errs_opt.iter().all(|d| d.span.is_some() && d.code.is_some()));
+    assert!(
+        errs_opt
+            .iter()
+            .all(|d| d.span.is_some() && d.code.is_some())
+    );
     assert!(
         errs_opt.iter().any(|d| {
             d.code == Some(pace_errors::ErrorCode::TypeMismatch)
-                && d.hint.as_deref().is_some_and(|h| h.contains("Use '?? <default>'"))
+                && d.hint
+                    .as_deref()
+                    .is_some_and(|h| h.contains("Use '?? <default>'"))
         }),
         "expected Optional hint in {:?}",
         errs_opt
@@ -1836,7 +1973,9 @@ let _c: int = opt
     assert!(!errs3.is_empty());
     assert!(errs3.iter().all(|d| d.span.is_some() && d.code.is_some()));
     assert!(
-        errs3.iter().any(|d| d.code == Some(pace_errors::ErrorCode::UndefinedType)),
+        errs3
+            .iter()
+            .any(|d| d.code == Some(pace_errors::ErrorCode::UndefinedType)),
         "expected UndefinedType (E009) in {:?}",
         errs3
     );
@@ -1928,23 +2067,38 @@ fn test_rejects_mutating_immutable_struct_bindings_and_params() {
     };
 
     // 1. Immutable function parameter struct field mutation
-    let (res1, diags1) = check_src(
-        "struct Point { var x: int }\nfn f(p: Point) { p.x = 10 }\nfn main() {}\n",
+    let (res1, diags1) =
+        check_src("struct Point { var x: int }\nfn f(p: Point) { p.x = 10 }\nfn main() {}\n");
+    assert!(
+        res1.is_err()
+            || diags1
+                .iter()
+                .any(|d| d.code == Some(pace_errors::ErrorCode::ImmutableAssignment))
     );
-    assert!(res1.is_err() || diags1.iter().any(|d| d.code == Some(pace_errors::ErrorCode::ImmutableAssignment)));
-    assert!(diags1.iter().any(|d| d.code == Some(pace_errors::ErrorCode::ImmutableAssignment)));
+    assert!(
+        diags1
+            .iter()
+            .any(|d| d.code == Some(pace_errors::ErrorCode::ImmutableAssignment))
+    );
 
     // 2. Nested field mutation on `let` struct binding
     let (_, diags2) = check_src(
         "struct Inner { var x: int }\nstruct Outer { var inner: Inner }\nfn main() { let o = Outer(inner: Inner(x: 1))\no.inner.x = 2 }\n",
     );
-    assert!(diags2.iter().any(|d| d.code == Some(pace_errors::ErrorCode::ImmutableAssignment)));
+    assert!(
+        diags2
+            .iter()
+            .any(|d| d.code == Some(pace_errors::ErrorCode::ImmutableAssignment))
+    );
 
     // 3. Compound assignment on `let` struct binding
-    let (_, diags3) = check_src(
-        "struct Point { var x: int }\nfn main() { let p = Point(x: 1)\np.x += 1 }\n",
+    let (_, diags3) =
+        check_src("struct Point { var x: int }\nfn main() { let p = Point(x: 1)\np.x += 1 }\n");
+    assert!(
+        diags3
+            .iter()
+            .any(|d| d.code == Some(pace_errors::ErrorCode::ImmutableAssignment))
     );
-    assert!(diags3.iter().any(|d| d.code == Some(pace_errors::ErrorCode::ImmutableAssignment)));
 
     // 4. Mutable `var` struct binding works
     let (res4, diags4) = check_src(
@@ -1953,10 +2107,13 @@ fn test_rejects_mutating_immutable_struct_bindings_and_params() {
     assert!(res4.is_ok(), "unexpected error: {:?}", diags4);
 
     // 5. Bare struct field defaults to immutable `let`
-    let (_, diags5) = check_src(
-        "struct BareImmut { x: int }\nfn main() { var b = BareImmut(x: 1)\nb.x = 2 }\n",
+    let (_, diags5) =
+        check_src("struct BareImmut { x: int }\nfn main() { var b = BareImmut(x: 1)\nb.x = 2 }\n");
+    assert!(
+        diags5
+            .iter()
+            .any(|d| d.code == Some(pace_errors::ErrorCode::ImmutableAssignment))
     );
-    assert!(diags5.iter().any(|d| d.code == Some(pace_errors::ErrorCode::ImmutableAssignment)));
 }
 
 #[test]
@@ -2002,7 +2159,11 @@ actor Worker {
 fn main() {}
 "#,
     );
-    assert!(res_ok.is_ok(), "expected Sendable actor to pass, got {:?}", diags_ok);
+    assert!(
+        res_ok.is_ok(),
+        "expected Sendable actor to pass, got {:?}",
+        diags_ok
+    );
 
     // 2. Reject Class parameter on actor method
     let (res_cls, diags_cls) = check_src(
@@ -2027,7 +2188,11 @@ fn main() {}
 "#,
     );
     assert!(res_list.is_err());
-    assert!(diags_list.iter().any(|d| d.message.contains("non-Sendable")));
+    assert!(
+        diags_list
+            .iter()
+            .any(|d| d.message.contains("non-Sendable"))
+    );
 
     // 4. Reject Struct containing a Class on actor boundary
     let (res_nested, diags_nested) = check_src(
@@ -2041,7 +2206,11 @@ fn main() {}
 "#,
     );
     assert!(res_nested.is_err());
-    assert!(diags_nested.iter().any(|d| d.message.contains("non-Sendable")));
+    assert!(
+        diags_nested
+            .iter()
+            .any(|d| d.message.contains("non-Sendable"))
+    );
 
     // 5. Reject Closure parameter on actor method
     let (res_fn, diags_fn) = check_src(
@@ -2067,8 +2236,14 @@ fn main() {}
 "#,
     );
     assert!(res_field.is_err());
-    assert!(diags_field.iter().any(|d| d.message.contains("Actor field 'bag' has non-Sendable type")));
-    assert!(diags_field.iter().any(|d| d.message.contains("Actor field 'items' has non-Sendable type")));
+    assert!(diags_field.iter().any(|d| {
+        d.message
+            .contains("Actor field 'bag' has non-Sendable type")
+    }));
+    assert!(diags_field.iter().any(|d| {
+        d.message
+            .contains("Actor field 'items' has non-Sendable type")
+    }));
 }
 
 #[test]
@@ -2124,7 +2299,11 @@ fn main() {
 }
 "#,
     );
-    assert!(res_ok.is_ok(), "expected exact-width types to pass, got {:?}", diags_ok);
+    assert!(
+        res_ok.is_ok(),
+        "expected exact-width types to pass, got {:?}",
+        diags_ok
+    );
 
     // Reject mixing distinct exact-width types without explicit conversion
     let (res_bad, _) = check_src(
@@ -2180,7 +2359,11 @@ fn main() {
 "#,
     );
     assert!(res_extern.is_err());
-    assert!(diags_extern.iter().any(|d| d.message.contains("first-class value")));
+    assert!(
+        diags_extern
+            .iter()
+            .any(|d| d.message.contains("first-class value"))
+    );
 
     // 2. Reject passing unsafe fn as a callback
     let (res_unsafe, diags_unsafe) = check_src(
@@ -2193,7 +2376,11 @@ fn main() {
 "#,
     );
     assert!(res_unsafe.is_err());
-    assert!(diags_unsafe.iter().any(|d| d.message.contains("first-class value")));
+    assert!(
+        diags_unsafe
+            .iter()
+            .any(|d| d.message.contains("first-class value"))
+    );
 
     // 3. Direct call inside unsafe still succeeds
     let (res_ok, diags_ok) = check_src(
@@ -2208,7 +2395,11 @@ fn main() {
 }
 "#,
     );
-    assert!(res_ok.is_ok(), "direct unsafe/extern calls should succeed: {:?}", diags_ok);
+    assert!(
+        res_ok.is_ok(),
+        "direct unsafe/extern calls should succeed: {:?}",
+        diags_ok
+    );
 }
 
 #[test]
@@ -2239,8 +2430,24 @@ fn test_json_diagnostics_include_end_spans_and_fixes() {
     let _ = tc.check_program(&hir);
     let json = tc.reporter.to_json(&sm);
 
-    assert!(json.contains("\"end_line\":"), "missing end_line in JSON: {}", json);
-    assert!(json.contains("\"end_column\":"), "missing end_column in JSON: {}", json);
-    assert!(json.contains("\"replacement\":\"myHelper\""), "missing camelCase fix in JSON: {}", json);
-    assert!(json.contains("\"replacement\":\"_unusedVal\""), "missing underscore fix in JSON: {}", json);
+    assert!(
+        json.contains("\"end_line\":"),
+        "missing end_line in JSON: {}",
+        json
+    );
+    assert!(
+        json.contains("\"end_column\":"),
+        "missing end_column in JSON: {}",
+        json
+    );
+    assert!(
+        json.contains("\"replacement\":\"myHelper\""),
+        "missing camelCase fix in JSON: {}",
+        json
+    );
+    assert!(
+        json.contains("\"replacement\":\"_unusedVal\""),
+        "missing underscore fix in JSON: {}",
+        json
+    );
 }

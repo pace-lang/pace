@@ -89,12 +89,18 @@ impl TypeChecker {
         let recv_display = self.display_ty(&obj_ty);
         let res = self.check_member_on_ty_inner(obj_ty, member, span);
         if let Ok(ref ty) = res {
-            let hover = if let Some(method_name) = self.resolved_member_methods.get(&span).cloned() {
+            let hover = if let Some(method_name) = self.resolved_member_methods.get(&span).cloned()
+            {
                 self.format_fn_signature(&format!("{}.{}", recv_display, member), &method_name, ty)
             } else if matches!(ty, Ty::Function(_, _) | Ty::Closure(_, _)) {
                 self.format_fn_signature(&format!("{}.{}", recv_display, member), "", ty)
             } else {
-                format!("(field) {}.{}: {}", recv_display, member, self.display_ty(ty))
+                format!(
+                    "(field) {}.{}: {}",
+                    recv_display,
+                    member,
+                    self.display_ty(ty)
+                )
             };
             self.hover_info.insert(span, hover);
         }
@@ -157,7 +163,8 @@ impl TypeChecker {
 
                 let method_name = format!("{}_{}", struct_name, member);
                 if let Some(mty) = self.methods_env.get(&method_name) {
-                    self.resolved_member_methods.insert(span, method_name.clone());
+                    self.resolved_member_methods
+                        .insert(span, method_name.clone());
                     self.used_bindings_by_name.insert(method_name.clone());
                     let short_struct = struct_name.split('_').next_back().unwrap_or(struct_name);
                     self.used_bindings_by_name
@@ -170,8 +177,10 @@ impl TypeChecker {
 
                 let msg = format!("Struct has no member '{}'", member);
                 let field_names: Vec<String> = fields.iter().map(|f| f.name.clone()).collect();
-                let suggestion =
-                    Self::suggest_similar_name(member.as_str(), field_names.iter().map(|s| s.as_str()));
+                let suggestion = Self::suggest_similar_name(
+                    member.as_str(),
+                    field_names.iter().map(|s| s.as_str()),
+                );
                 if let Some(s) = suggestion {
                     return Err(self.report_err_with_hint(
                         msg,
@@ -259,7 +268,8 @@ impl TypeChecker {
                     }
                     let method_name = format!("{}_{}", cname, member);
                     if let Some(mty) = self.methods_env.get(&method_name) {
-                        self.resolved_member_methods.insert(span, method_name.clone());
+                        self.resolved_member_methods
+                            .insert(span, method_name.clone());
                         self.used_bindings_by_name.insert(method_name.clone());
                         let short_class = cname.split('_').next_back().unwrap_or(cname);
                         self.used_bindings_by_name
@@ -278,8 +288,10 @@ impl TypeChecker {
                     .filter(|f| !f.name.starts_with("__"))
                     .map(|f| f.name.clone())
                     .collect();
-                let suggestion =
-                    Self::suggest_similar_name(member.as_str(), field_names.iter().map(|s| s.as_str()));
+                let suggestion = Self::suggest_similar_name(
+                    member.as_str(),
+                    field_names.iter().map(|s| s.as_str()),
+                );
                 if let Some(s) = suggestion {
                     return Err(self.report_err_with_hint(
                         msg,
@@ -503,21 +515,33 @@ impl TypeChecker {
                     vec![],
                     Box::new(Ty::List(Box::new(Ty::List(Box::new(Ty::Any))))),
                 )),
-                "clone" => Ok(Ty::Function(vec![], Box::new(Ty::Map(k.clone(), v.clone())))),
+                "clone" => Ok(Ty::Function(
+                    vec![],
+                    Box::new(Ty::Map(k.clone(), v.clone())),
+                )),
                 "merge" => Ok(Ty::Function(
                     vec![Ty::Map(k.clone(), v.clone())],
                     Box::new(Ty::Map(k.clone(), v.clone())),
                 )),
                 "forEach" => Ok(Ty::Function(
-                    vec![Ty::Closure(vec![*k.clone(), *v.clone()], Box::new(Ty::Void))],
+                    vec![Ty::Closure(
+                        vec![*k.clone(), *v.clone()],
+                        Box::new(Ty::Void),
+                    )],
                     Box::new(Ty::Void),
                 )),
                 "filter" => Ok(Ty::Function(
-                    vec![Ty::Closure(vec![*k.clone(), *v.clone()], Box::new(Ty::Bool))],
+                    vec![Ty::Closure(
+                        vec![*k.clone(), *v.clone()],
+                        Box::new(Ty::Bool),
+                    )],
                     Box::new(Ty::Map(k.clone(), v.clone())),
                 )),
                 "any" | "every" => Ok(Ty::Function(
-                    vec![Ty::Closure(vec![*k.clone(), *v.clone()], Box::new(Ty::Bool))],
+                    vec![Ty::Closure(
+                        vec![*k.clone(), *v.clone()],
+                        Box::new(Ty::Bool),
+                    )],
                     Box::new(Ty::Bool),
                 )),
                 _ => Err(format!("Map has no member '{}'", member)),
@@ -561,17 +585,9 @@ impl TypeChecker {
                 "contains" | "startsWith" | "endsWith" => {
                     Ok(Ty::Function(vec![Ty::String], Box::new(Ty::Bool)))
                 }
-                "startsWithAt" => Ok(Ty::Function(
-                    vec![Ty::String, Ty::Int],
-                    Box::new(Ty::Bool),
-                )),
-                "indexOf" | "lastIndexOf" => {
-                    Ok(Ty::Function(vec![Ty::String], Box::new(Ty::Int)))
-                }
-                "indexOfFrom" => Ok(Ty::Function(
-                    vec![Ty::String, Ty::Int],
-                    Box::new(Ty::Int),
-                )),
+                "startsWithAt" => Ok(Ty::Function(vec![Ty::String, Ty::Int], Box::new(Ty::Bool))),
+                "indexOf" | "lastIndexOf" => Ok(Ty::Function(vec![Ty::String], Box::new(Ty::Int))),
+                "indexOfFrom" => Ok(Ty::Function(vec![Ty::String, Ty::Int], Box::new(Ty::Int))),
                 "trim" | "trimStart" | "trimEnd" | "toLower" | "toUpper" => {
                     Ok(Ty::Function(vec![], Box::new(Ty::String)))
                 }
@@ -582,10 +598,7 @@ impl TypeChecker {
                     Box::new(Ty::String),
                 )),
                 "byteAt" => Ok(Ty::Function(vec![Ty::Int], Box::new(Ty::Int))),
-                "bytes" => Ok(Ty::Function(
-                    vec![],
-                    Box::new(Ty::List(Box::new(Ty::Int))),
-                )),
+                "bytes" => Ok(Ty::Function(vec![], Box::new(Ty::List(Box::new(Ty::Int))))),
                 "lines" => Ok(Ty::Function(
                     vec![],
                     Box::new(Ty::List(Box::new(Ty::String))),
@@ -834,7 +847,10 @@ impl TypeChecker {
                         );
                         return Err(msg);
                     }
-                    Ok(Ty::Function(vec![Ty::Ptr(Box::new(Ty::Void))], Box::new(Ty::Void)))
+                    Ok(Ty::Function(
+                        vec![Ty::Ptr(Box::new(Ty::Void))],
+                        Box::new(Ty::Void),
+                    ))
                 }
                 _ => Err(format!("Ptr has no member '{}'", member)),
             },

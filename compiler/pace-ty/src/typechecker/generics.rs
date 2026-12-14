@@ -104,7 +104,10 @@ impl TypeChecker {
                         "Type {} does not implement any traits, required for generic parameter",
                         self.display_ty(&arg_ty)
                     ));
-                } else if matches!(arg_ty, Ty::Int | Ty::Float | Ty::Bool | Ty::String | Ty::Bytes) {
+                } else if matches!(
+                    arg_ty,
+                    Ty::Int | Ty::Float | Ty::Bool | Ty::String | Ty::Bytes
+                ) {
                     for bound in &trait_bounds {
                         let bound_name = if let pace_ast::Type::Named(ident) = bound {
                             ident.name.to_string()
@@ -120,7 +123,10 @@ impl TypeChecker {
                             .and_then(|mangled| self.trait_defs.get(mangled))
                             .or_else(|| self.trait_defs.get(&bound_name))
                             .cloned();
-                        let Some(pace_hir::Decl::Trait { methods: t_methods, .. }) = resolved_trait else {
+                        let Some(pace_hir::Decl::Trait {
+                            methods: t_methods, ..
+                        }) = resolved_trait
+                        else {
                             return Err(format!(
                                 "Type {} cannot satisfy unknown trait bound {}",
                                 self.display_ty(&arg_ty),
@@ -222,7 +228,11 @@ impl TypeChecker {
             }),
         );
 
-        let short_template_name = template_name.split('_').next_back().unwrap_or(template_name).to_string();
+        let short_template_name = template_name
+            .split('_')
+            .next_back()
+            .unwrap_or(template_name)
+            .to_string();
         mapping.insert(
             pace_span::intern(&short_template_name),
             pace_ast::Type::Named(pace_ast::Ident {
@@ -250,7 +260,7 @@ impl TypeChecker {
                 const_fields,
                 generic_params,
                 methods,
-                .. 
+                ..
             } => {
                 *name = pace_span::intern(&mono_name);
                 *generic_params = None;
@@ -272,7 +282,10 @@ impl TypeChecker {
                         ..
                     } = method
                     {
-                        let short_template_name = template_name.split('_').next_back().unwrap_or(template_name);
+                        let short_template_name = template_name
+                            .split('_')
+                            .next_back()
+                            .unwrap_or(template_name);
                         let base_method_name = m_name
                             .trim_prefix(&format!("{}_", short_template_name))
                             .to_string();
@@ -309,8 +322,10 @@ impl TypeChecker {
                         ..
                     } = method
                     {
-                        let short_template_name =
-                            template_name.split('_').next_back().unwrap_or(template_name);
+                        let short_template_name = template_name
+                            .split('_')
+                            .next_back()
+                            .unwrap_or(template_name);
                         let base_method_name = m_name
                             .trim_prefix(&format!("{}_", short_template_name))
                             .to_string();
@@ -551,9 +566,7 @@ impl TypeChecker {
                         && !*is_static
                         && let Some(ty) = self.methods_env.get(&m_name.to_string())
                     {
-                        let base_name = m_name
-                            .trim_prefix(&format!("{}_", name))
-                            .to_string();
+                        let base_name = m_name.trim_prefix(&format!("{}_", name)).to_string();
                         let entry = VTableEntry {
                             name: base_name.clone(),
                             ty: ty.clone(),
@@ -609,7 +622,6 @@ impl TypeChecker {
             _ => Err("Unsupported declaration".to_string()),
         }
     }
-
 }
 
 pub fn substitute_type(
@@ -744,8 +756,16 @@ fn substitute_types_in_expr(
         }
         pace_hir::Expr::Assign { target, value, .. }
         | pace_hir::Expr::CompoundAssign { target, value, .. }
-        | pace_hir::Expr::Index { target, index: value, .. }
-        | pace_hir::Expr::OptionalIndex { target, index: value, .. } => {
+        | pace_hir::Expr::Index {
+            target,
+            index: value,
+            ..
+        }
+        | pace_hir::Expr::OptionalIndex {
+            target,
+            index: value,
+            ..
+        } => {
             substitute_types_in_expr(target, mapping);
             substitute_types_in_expr(value, mapping);
         }

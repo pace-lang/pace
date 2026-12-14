@@ -164,7 +164,11 @@ fn test_cli_run_args_build_file_and_cc_override() {
     let _ = fs::remove_dir_all(&base);
     fs::create_dir_all(&base).unwrap();
 
-    assert!(run_pace(&base, &["new", "--lib", "my_lib"]).status.success());
+    assert!(
+        run_pace(&base, &["new", "--lib", "my_lib"])
+            .status
+            .success()
+    );
     assert!(run_pace(&base, &["new", "my_app"]).status.success());
 
     let app_dir = base.join("my_app");
@@ -199,10 +203,17 @@ fn test_cli_run_args_build_file_and_cc_override() {
             .is_file()
     );
     assert!(!app_dir.join("extra.c").exists());
-    assert!(!app_dir.join(format!("extra{}", std::env::consts::EXE_SUFFIX)).exists());
+    assert!(
+        !app_dir
+            .join(format!("extra{}", std::env::consts::EXE_SUFFIX))
+            .exists()
+    );
 
     // 2. `pace run src/extra.pace -- --flag hello` forwards args and does not pollute CWD
-    let run_file_out = run_pace(&app_dir, &["run", "src/extra.pace", "--", "--flag", "hello"]);
+    let run_file_out = run_pace(
+        &app_dir,
+        &["run", "src/extra.pace", "--", "--flag", "hello"],
+    );
     let run_file_stdout = String::from_utf8_lossy(&run_file_out.stdout);
     assert!(
         run_file_out.status.success(),
@@ -262,19 +273,32 @@ fn test_fmt_check_stdout_and_test_runner_reliability_e2e() {
     // 2. Unformatted file in `test/` is caught by `pace fmt --check`, formatted by `pace fmt`, then passes `--check`
     fs::create_dir_all(app_dir.join("test")).unwrap();
     let test_file = app_dir.join("test/basic.pace");
-    fs::write(&test_file, "fn main() {\nassertTrue(true)\nfinishTests()\n}\n").unwrap();
+    fs::write(
+        &test_file,
+        "fn main() {\nassertTrue(true)\nfinishTests()\n}\n",
+    )
+    .unwrap();
     let check_fail = run_pace(&app_dir, &["fmt", "--check"]);
-    assert!(!check_fail.status.success(), "expected --check to fail on unformatted test/");
+    assert!(
+        !check_fail.status.success(),
+        "expected --check to fail on unformatted test/"
+    );
 
     let fmt_all = run_pace(&app_dir, &["fmt"]);
     assert!(fmt_all.status.success());
     let check_ok = run_pace(&app_dir, &["fmt", "--check"]);
-    assert!(check_ok.status.success(), "expected --check to pass after pace fmt");
+    assert!(
+        check_ok.status.success(),
+        "expected --check to pass after pace fmt"
+    );
 
     // 3. `pace fmt` returns non-zero on parse error
     fs::write(app_dir.join("test/bad_syntax.pace"), "fn broken( {\n").unwrap();
     let fmt_err = run_pace(&app_dir, &["fmt"]);
-    assert!(!fmt_err.status.success(), "expected pace fmt to fail on syntax error");
+    assert!(
+        !fmt_err.status.success(),
+        "expected pace fmt to fail on syntax error"
+    );
     let _ = fs::remove_file(app_dir.join("test/bad_syntax.pace"));
 
     // 4. `pace test` fails if test() / assert* used without finishTests()

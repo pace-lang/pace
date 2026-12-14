@@ -152,7 +152,11 @@ impl TypeChecker {
 
                 if let Some(ty) = self.env.get(id).cloned() {
                     self.symbol_references.entry(*id).or_default().push(*span);
-                    if let Some((_, _, decl_span)) = self.declared_bindings.iter().find(|(d_id, _, _)| d_id == id) {
+                    if let Some((_, _, decl_span)) = self
+                        .declared_bindings
+                        .iter()
+                        .find(|(d_id, _, _)| d_id == id)
+                    {
                         self.definition_info.insert(*span, *decl_span);
                     }
                     if let Some(orig_ty) = self.local_types.get(id)
@@ -258,7 +262,9 @@ impl TypeChecker {
                         Err(format!("Cannot infer type for generic template '{}'", name))
                     }
                 } else if name == "List" {
-                    if let Some(args) = generic_args && args.len() == 1 {
+                    if let Some(args) = generic_args
+                        && args.len() == 1
+                    {
                         let inner = self.resolve_type(&args[0])?;
                         let inst_ty = Ty::List(Box::new(inner));
                         self.local_types.insert(*id, inst_ty.clone());
@@ -271,7 +277,9 @@ impl TypeChecker {
                     }
                     Err("List requires a type parameter, e.g. List<int>".to_string())
                 } else if name == "Map" {
-                    if let Some(args) = generic_args && args.len() == 2 {
+                    if let Some(args) = generic_args
+                        && args.len() == 2
+                    {
                         let k = self.resolve_type(&args[0])?;
                         let v = self.resolve_type(&args[1])?;
                         self.validate_hashable_collection_key(&k, "Map")?;
@@ -287,7 +295,9 @@ impl TypeChecker {
                     }
                     Err("Map requires two type parameters, e.g. Map<int, int>".to_string())
                 } else if name == "Set" {
-                    if let Some(args) = generic_args && args.len() == 1 {
+                    if let Some(args) = generic_args
+                        && args.len() == 1
+                    {
                         let inner = self.resolve_type(&args[0])?;
                         self.validate_hashable_collection_key(&inner, "Set")?;
                         let inst_ty = Ty::Set(Box::new(inner));
@@ -510,7 +520,8 @@ impl TypeChecker {
                         };
                         if right_ty == Ty::Never {
                             Ok(inner.clone())
-                        } else if matches!(&right_ty, Ty::Optional(r_inner) if **r_inner == Ty::Void) {
+                        } else if matches!(&right_ty, Ty::Optional(r_inner) if **r_inner == Ty::Void)
+                        {
                             Ok(Self::wrap_optional(inner))
                         } else if self.is_assignable(inner, &right_ty) {
                             Ok(inner.clone())
@@ -538,7 +549,11 @@ impl TypeChecker {
                     }
                 }
             }
-            Expr::OptionalMemberAccess { object, member, span } => {
+            Expr::OptionalMemberAccess {
+                object,
+                member,
+                span,
+            } => {
                 let obj_ty = self.check_expr_un_narrowed(object)?;
                 if let Ty::Optional(inner) = obj_ty {
                     let member_ty = self.check_member_on_ty(*inner, member, *span)?;
@@ -559,7 +574,8 @@ impl TypeChecker {
                 if let Expr::Ident(id, name, _, _) = &**object
                     && let Some(curr) = &self.current_module
                     && let Some(scope) = self.module_scopes.get(curr)
-                    && let Some((target_module, alias_filter)) = scope.aliases.get(&name.to_string()).cloned()
+                    && let Some((target_module, alias_filter)) =
+                        scope.aliases.get(&name.to_string()).cloned()
                 {
                     self.mark_import_alias_used(curr, name.as_str());
                     // It IS a module alias access!
@@ -577,7 +593,8 @@ impl TypeChecker {
                             "Symbol '{}' is hidden by import filter on alias '{}'",
                             member, name
                         );
-                        self.reporter.report(Diagnostic::error(&err).with_span(*span));
+                        self.reporter
+                            .report(Diagnostic::error(&err).with_span(*span));
                         return Err(err);
                     }
                     if let Some(target_scope) = self.module_scopes.get(&target_module) {
@@ -586,46 +603,48 @@ impl TypeChecker {
                                 "Symbol '{}' is private in module '{}'",
                                 member, target_module
                             );
-                            self.reporter.report(Diagnostic::error(&err).with_span(*span));
+                            self.reporter
+                                .report(Diagnostic::error(&err).with_span(*span));
                             return Err(err);
                         }
                         if let Some(mangled_name) =
                             target_scope.exported_symbols.get(&member.to_string())
                         {
-                        // The object is a module reference. Record the target module so MirBuilder can use it.
-                        self.resolved_global_names
-                            .insert(*id, target_module.to_string());
-                        self.used_bindings_by_name.insert(member.to_string());
+                            // The object is a module reference. Record the target module so MirBuilder can use it.
+                            self.resolved_global_names
+                                .insert(*id, target_module.to_string());
+                            self.used_bindings_by_name.insert(member.to_string());
 
-                        if let Some(ty) = self.global_functions.get(mangled_name).cloned() {
-                            self.resolved_member_methods
-                                .insert(*span, mangled_name.clone());
-                            if let Some(def_span) = self.global_spans.get(mangled_name) {
-                                self.definition_info.insert(*span, *def_span);
+                            if let Some(ty) = self.global_functions.get(mangled_name).cloned() {
+                                self.resolved_member_methods
+                                    .insert(*span, mangled_name.clone());
+                                if let Some(def_span) = self.global_spans.get(mangled_name) {
+                                    self.definition_info.insert(*span, *def_span);
+                                }
+                                return Ok(ty);
+                            } else if let Some(ty) = self.global_vars.get(mangled_name).cloned() {
+                                if let Some(def_span) = self.global_spans.get(mangled_name) {
+                                    self.definition_info.insert(*span, *def_span);
+                                }
+                                return Ok(ty);
+                            } else if let Some(&(hir_id, kind)) = self.named_types.get(mangled_name)
+                            {
+                                self.resolved_member_methods
+                                    .insert(*span, mangled_name.clone());
+                                let ty = if kind == 0 {
+                                    Ty::Struct(hir_id)
+                                } else if kind == 1 {
+                                    Ty::Class(hir_id)
+                                } else {
+                                    Ty::Enum(hir_id)
+                                };
+                                if let Some(def_span) = self.global_spans.get(mangled_name) {
+                                    self.definition_info.insert(*span, *def_span);
+                                }
+                                return Ok(ty);
                             }
-                            return Ok(ty);
-                        } else if let Some(ty) = self.global_vars.get(mangled_name).cloned() {
-                            if let Some(def_span) = self.global_spans.get(mangled_name) {
-                                self.definition_info.insert(*span, *def_span);
-                            }
-                            return Ok(ty);
-                        } else if let Some(&(hir_id, kind)) = self.named_types.get(mangled_name) {
-                            self.resolved_member_methods
-                                .insert(*span, mangled_name.clone());
-                            let ty = if kind == 0 {
-                                Ty::Struct(hir_id)
-                            } else if kind == 1 {
-                                Ty::Class(hir_id)
-                            } else {
-                                Ty::Enum(hir_id)
-                            };
-                            if let Some(def_span) = self.global_spans.get(mangled_name) {
-                                self.definition_info.insert(*span, *def_span);
-                            }
-                            return Ok(ty);
                         }
                     }
-                }
                 }
 
                 let obj_ty = self.check_expr(object)?;
@@ -859,15 +878,14 @@ impl TypeChecker {
                     return Ok(target_ty); // Return target type to continue checking gracefully
                 }
                 if let Expr::Ident(id, _, _, _) = &**target
-                    && matches!(target_ty, Ty::Optional(_)) {
-                        if !matches!(val_ty, Ty::Optional(_))
-                            && !self.captured_vars.contains(id)
-                        {
-                            self.env_insert(*id, val_ty);
-                        } else {
-                            self.env_insert(*id, target_ty.clone());
-                        }
+                    && matches!(target_ty, Ty::Optional(_))
+                {
+                    if !matches!(val_ty, Ty::Optional(_)) && !self.captured_vars.contains(id) {
+                        self.env_insert(*id, val_ty);
+                    } else {
+                        self.env_insert(*id, target_ty.clone());
                     }
+                }
                 Ok(target_ty)
             }
             Expr::CompoundAssign {
@@ -987,15 +1005,24 @@ impl TypeChecker {
             }
             Expr::Await(inner, span) => {
                 if !self.in_async_context {
-                    self.reporter.report(Diagnostic::error("`await` can only be used inside `async` functions or closures")
-                        .with_span(*span));
+                    self.reporter.report(
+                        Diagnostic::error(
+                            "`await` can only be used inside `async` functions or closures",
+                        )
+                        .with_span(*span),
+                    );
                 }
                 let inner_ty = self.check_expr(inner)?;
                 match inner_ty {
                     Ty::Future(t) => Ok(*t),
                     _ => {
-                        self.reporter.report(Diagnostic::error(format!("`await` requires a Future type, found {}", self.display_ty(&inner_ty)))
-                            .with_span(*span));
+                        self.reporter.report(
+                            Diagnostic::error(format!(
+                                "`await` requires a Future type, found {}",
+                                self.display_ty(&inner_ty)
+                            ))
+                            .with_span(*span),
+                        );
                         Ok(Ty::Void)
                     }
                 }
@@ -1048,7 +1075,8 @@ impl TypeChecker {
                                     ))
                                     .with_span(*span),
                                 );
-                                return Err("Cannot use '?' on optional in non-optional function".to_string());
+                                return Err("Cannot use '?' on optional in non-optional function"
+                                    .to_string());
                             }
                         } else {
                             self.reporter.report(
@@ -1088,8 +1116,9 @@ impl TypeChecker {
                 }
 
                 let prev_exp = self.current_expected_ty.take();
-                self.current_expected_ty =
-                    expected_elem.clone().or_else(|| allow_any_unify.then_some(Ty::Any));
+                self.current_expected_ty = expected_elem
+                    .clone()
+                    .or_else(|| allow_any_unify.then_some(Ty::Any));
                 let mut first_elem_ty = self.check_expr(&elements[0])?;
                 self.current_expected_ty = prev_exp;
 
@@ -1218,7 +1247,8 @@ impl TypeChecker {
                 self.current_expected_ty = prev_exp;
                 for elem in &elements[1..] {
                     let prev_exp = self.current_expected_ty.take();
-                    self.current_expected_ty = expected_elem.clone().or_else(|| Some(first_ty.clone()));
+                    self.current_expected_ty =
+                        expected_elem.clone().or_else(|| Some(first_ty.clone()));
                     let elem_ty = self.check_expr(elem)?;
                     self.current_expected_ty = prev_exp;
                     if let Some(unified) = self.unify_types(&first_ty, &elem_ty) {
@@ -1262,7 +1292,8 @@ impl TypeChecker {
                             "Cannot force-unwrap non-optional/non-Result type '{}'",
                             self.display_ty(&other)
                         );
-                        self.reporter.report(Diagnostic::error(msg.clone()).with_span(*span));
+                        self.reporter
+                            .report(Diagnostic::error(msg.clone()).with_span(*span));
                         Err(msg)
                     }
                 }
@@ -1273,7 +1304,11 @@ impl TypeChecker {
                 body,
                 span,
             } => self.check_catch_expr(expr, err_binding.as_ref(), body, *span),
-            Expr::Index { target, index, span } => {
+            Expr::Index {
+                target,
+                index,
+                span,
+            } => {
                 let target_ty = self.check_expr(target)?;
                 self.check_index_on_ty(target_ty, index, *span)
             }
@@ -1293,7 +1328,8 @@ impl TypeChecker {
                             "Left side of '?[' must be an optional type, found {}",
                             self.display_ty(&other)
                         );
-                        self.reporter.report(Diagnostic::error(msg.clone()).with_span(*span));
+                        self.reporter
+                            .report(Diagnostic::error(msg.clone()).with_span(*span));
                         Err(msg)
                     }
                 }
@@ -1316,12 +1352,12 @@ impl TypeChecker {
                     .map_err(|_| orig_err)
             })
             .inspect_err(|e| {
-            self.reporter.report(
-                Diagnostic::error(e.clone())
-                    .with_span(ty.span())
-                    .with_code(ErrorCode::UndefinedType),
-            );
-        })?;
+                self.reporter.report(
+                    Diagnostic::error(e.clone())
+                        .with_span(ty.span())
+                        .with_code(ErrorCode::UndefinedType),
+                );
+            })?;
         self.resolved_type_casts.insert(span, target_ty.clone());
         Ok(target_ty)
     }

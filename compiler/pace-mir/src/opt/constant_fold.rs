@@ -3,7 +3,7 @@ use crate::mir::{
 };
 use pace_ast::{BinaryOp, UnaryOp};
 use pace_ty::Ty;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 pub struct ConstantFolder;
 
@@ -34,6 +34,14 @@ impl ConstantFolder {
     fn optimize_body(&mut self, body: &mut MirBody) -> bool {
         if body.blocks.is_empty() {
             return false;
+        }
+        let mut addr_taken: HashSet<Local> = HashSet::new();
+        for block in &body.blocks {
+            for stmt in &block.statements {
+                if let Statement::Assign(_, Rvalue::AddrOf(l)) = stmt {
+                    addr_taken.insert(*l);
+                }
+            }
         }
         let n = body.blocks.len();
         let mut preds: Vec<Vec<usize>> = vec![Vec::new(); n];
@@ -81,7 +89,8 @@ impl ConstantFolder {
                     let mut state = map.clone();
                     for stmt in &body.blocks[i].statements {
                         if let Statement::Assign(Lvalue::Local(local), rvalue) = stmt {
-                            let is_prim = Self::is_foldable_local_ty(&body.locals, *local);
+                            let is_prim = !addr_taken.contains(local)
+                                && Self::is_foldable_local_ty(&body.locals, *local);
                             if is_prim {
                                 let mut cloned = rvalue.clone();
                                 self.fold_rvalue(&mut cloned, &state, &body.locals);
@@ -110,7 +119,7 @@ impl ConstantFolder {
         let mut changed = false;
         for (i, block) in body.blocks.iter_mut().enumerate() {
             if let Some(entry_map) = in_facts[i].take()
-                && self.optimize_block_with_env(block, entry_map, &body.locals)
+                && self.optimize_block_with_env(block, entry_map, &body.locals, &addr_taken)
             {
                 changed = true;
             }
@@ -139,7 +148,7 @@ impl ConstantFolder {
 
     #[cfg(test)]
     fn optimize_block(&mut self, block: &mut BasicBlock) -> bool {
-        self.optimize_block_with_env(block, HashMap::new(), &[])
+        self.optimize_block_with_env(block, HashMap::new(), &[], &HashSet::new())
     }
 
     fn is_foldable_local_ty(locals: &[Ty], local: Local) -> bool {
@@ -157,6 +166,7 @@ impl ConstantFolder {
         block: &mut BasicBlock,
         mut known_constants: HashMap<Local, Constant>,
         locals: &[Ty],
+        addr_taken: &HashSet<Local>,
     ) -> bool {
         let mut changed = false;
 
@@ -170,7 +180,9 @@ impl ConstantFolder {
                     changed = true;
                 }
 
-                if let Rvalue::Constant(c) = rvalue {
+                if !addr_taken.contains(local)
+                    && let Rvalue::Constant(c) = rvalue
+                {
                     known_constants.insert(*local, c.clone());
                 } else {
                     known_constants.remove(local);
@@ -295,9 +307,11 @@ impl ConstantFolder {
 
     fn eval_unary_op(&self, op: &UnaryOp, c: &Constant) -> Option<Constant> {
         match (op, c) {
-            (UnaryOp::Neg, Constant::Int(s)) => {
-                s.parse::<i64>().ok()?.checked_neg().map(|r| Constant::Int(r.to_string()))
-            }
+            (UnaryOp::Neg, Constant::Int(s)) => s
+                .parse::<i64>()
+                .ok()?
+                .checked_neg()
+                .map(|r| Constant::Int(r.to_string())),
             (UnaryOp::Neg, Constant::Float(s)) => {
                 let v = -s.parse::<f64>().ok()?;
                 v.is_finite().then(|| Constant::Float(format!("{:?}", v)))
@@ -315,14 +329,18 @@ impl ConstantFolder {
                         BinaryOp::Add => v1.checked_add(v2).map(|r| Constant::Int(r.to_string())),
                         BinaryOp::Sub => v1.checked_sub(v2).map(|r| Constant::Int(r.to_string())),
                         BinaryOp::Mul => v1.checked_mul(v2).map(|r| Constant::Int(r.to_string())),
-                        BinaryOp::Div if v2 != 0 => v1.checked_div(v2).map(|r| Constant::Int(r.to_string())),
-                        BinaryOp::Mod if v2 != 0 => v1.checked_rem(v2).map(|r| Constant::Int(r.to_string())),
+                        BinaryOp::Div if v2 != 0 => {
+                            v1.checked_div(v2).map(|r| Constant::Int(r.to_string()))
+                        }
+                        BinaryOp::Mod if v2 != 0 => {
+                            v1.checked_rem(v2).map(|r| Constant::Int(r.to_string()))
+                        }
                         BinaryOp::BitAnd => Some(Constant::Int((v1 & v2).to_string())),
                         BinaryOp::BitOr => Some(Constant::Int((v1 | v2).to_string())),
                         BinaryOp::BitXor => Some(Constant::Int((v1 ^ v2).to_string())),
-                        BinaryOp::Shl if (0..64).contains(&v2) => {
-                            Some(Constant::Int((((v1 as u64) << (v2 as u32)) as i64).to_string()))
-                        }
+                        BinaryOp::Shl if (0..64).contains(&v2) => Some(Constant::Int(
+                            (((v1 as u64) << (v2 as u32)) as i64).to_string(),
+                        )),
                         BinaryOp::Shr if (0..64).contains(&v2) => {
                             Some(Constant::Int((v1 >> (v2 as u32)).to_string()))
                         }
@@ -626,7 +644,10 @@ mod tests {
 
         assert!(ConstantFolder::new().optimize_program(&mut prog));
         let b0 = &prog.functions[0].body.blocks[0];
-        assert!(matches!(b0.statements[1], Statement::Assign(_, Rvalue::Use(Local(1)))));
+        assert!(matches!(
+            b0.statements[1],
+            Statement::Assign(_, Rvalue::Use(Local(1)))
+        ));
         assert!(matches!(
             &b0.statements[3],
             Statement::Assign(_, Rvalue::Constant(Constant::Float(s))) if s == "-1.5"

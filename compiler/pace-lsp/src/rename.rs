@@ -2,9 +2,9 @@ use std::collections::HashMap;
 use tower_lsp::jsonrpc::Result;
 use tower_lsp::lsp_types::*;
 
+use crate::Backend;
 use crate::diagnostics::offset_to_position;
 use crate::find_node;
-use crate::Backend;
 
 impl Backend {
     pub(crate) async fn prepare_rename_impl(
@@ -83,13 +83,11 @@ impl Backend {
                 // Add references
                 if let Some(refs) = tc.symbol_references.get(&id) {
                     for span in refs {
-                        let span_text =
-                            source_map.get_source(span.file_id).unwrap_or_default();
+                        let span_text = source_map.get_source(span.file_id).unwrap_or_default();
                         let pos = offset_to_position(span_text, span.start as usize);
                         let end_pos = offset_to_position(span_text, span.end as usize);
 
-                        let file_path =
-                            source_map.get_path(span.file_id).unwrap_or_default();
+                        let file_path = source_map.get_path(span.file_id).unwrap_or_default();
                         if let Ok(file_uri) = Url::from_file_path(file_path) {
                             let edit = TextEdit {
                                 range: Range {
@@ -118,7 +116,10 @@ impl Backend {
         Ok(None)
     }
 
-    pub(crate) async fn code_action_impl(&self, params: CodeActionParams) -> Result<Option<CodeActionResponse>> {
+    pub(crate) async fn code_action_impl(
+        &self,
+        params: CodeActionParams,
+    ) -> Result<Option<CodeActionResponse>> {
         let mut actions = Vec::new();
         let doc_uri_str = params.text_document.uri.to_string();
         let doc_text = {
@@ -241,8 +242,7 @@ impl Backend {
                     }
                 }
             }
-            if let Some(edit) =
-                organize_imports_edit(&doc_uri_str, &doc_text, &unused_import_lines)
+            if let Some(edit) = organize_imports_edit(&doc_uri_str, &doc_text, &unused_import_lines)
             {
                 let mut changes = HashMap::new();
                 changes.insert(params.text_document.uri.clone(), vec![edit]);
@@ -410,16 +410,36 @@ fn file_exports_symbol(path: &std::path::Path, symbol: &str) -> bool {
     let mut parser = pace_parser::Parser::new(lexer);
     let (ast, _, _) = parser.parse_program();
     ast.iter().any(|decl| match decl {
-        pace_ast::Decl::Function { name, is_private, .. }
-        | pace_ast::Decl::Struct { name, is_private, .. }
-        | pace_ast::Decl::Class { name, is_private, .. }
-        | pace_ast::Decl::Actor { name, is_private, .. }
-        | pace_ast::Decl::Trait { name, is_private, .. }
-        | pace_ast::Decl::Enum { name, is_private, .. }
-        | pace_ast::Decl::TypeAlias { name, is_private, .. }
-        | pace_ast::Decl::Const { name, is_private, .. }
-        | pace_ast::Decl::Let { name, is_private, .. }
-        | pace_ast::Decl::Var { name, is_private, .. } => !is_private && name.name == symbol,
+        pace_ast::Decl::Function {
+            name, is_private, ..
+        }
+        | pace_ast::Decl::Struct {
+            name, is_private, ..
+        }
+        | pace_ast::Decl::Class {
+            name, is_private, ..
+        }
+        | pace_ast::Decl::Actor {
+            name, is_private, ..
+        }
+        | pace_ast::Decl::Trait {
+            name, is_private, ..
+        }
+        | pace_ast::Decl::Enum {
+            name, is_private, ..
+        }
+        | pace_ast::Decl::TypeAlias {
+            name, is_private, ..
+        }
+        | pace_ast::Decl::Const {
+            name, is_private, ..
+        }
+        | pace_ast::Decl::Let {
+            name, is_private, ..
+        }
+        | pace_ast::Decl::Var {
+            name, is_private, ..
+        } => !is_private && name.name == symbol,
         _ => false,
     })
 }
@@ -523,14 +543,21 @@ mod tests {
         let found = find_import_candidates(&main_path, "sayHello", main_src);
         let hidden = find_import_candidates(&main_path, "secretHelper", main_src);
         let unknown = find_import_candidates(&main_path, "doesNotExist", main_src);
-        let already = find_import_candidates(&main_path, "sayHello", "import hello_pace\nfn main() {}");
+        let already =
+            find_import_candidates(&main_path, "sayHello", "import hello_pace\nfn main() {}");
 
         let _ = std::fs::remove_dir_all(&root);
 
         assert_eq!(found, vec!["hello_pace".to_string()]);
         assert!(hidden.is_empty(), "private symbol should not be suggested");
-        assert!(unknown.is_empty(), "unknown symbol should not suggest anything");
-        assert!(already.is_empty(), "already-imported package should not be suggested again");
+        assert!(
+            unknown.is_empty(),
+            "unknown symbol should not suggest anything"
+        );
+        assert!(
+            already.is_empty(),
+            "already-imported package should not be suggested again"
+        );
     }
 
     #[test]
@@ -559,15 +586,33 @@ mod tests {
         assert_eq!(pos.character, 0);
 
         let no_imports = "fn main() {}\n";
-        assert_eq!(import_insert_position(no_imports), Position { line: 0, character: 0 });
+        assert_eq!(
+            import_insert_position(no_imports),
+            Position {
+                line: 0,
+                character: 0
+            }
+        );
     }
 
     #[test]
     fn test_remove_unused_import_and_organize_imports_edit() {
         let src = "import std.math\nimport std.io\n\nfn main() {\n    println(\"hi\")\n}\n";
         let del = line_delete_range(src, 0, 0);
-        assert_eq!(del.start, Position { line: 0, character: 0 });
-        assert_eq!(del.end, Position { line: 1, character: 0 });
+        assert_eq!(
+            del.start,
+            Position {
+                line: 0,
+                character: 0
+            }
+        );
+        assert_eq!(
+            del.end,
+            Position {
+                line: 1,
+                character: 0
+            }
+        );
 
         let mut unused = std::collections::HashSet::new();
         unused.insert(0);
@@ -583,6 +628,10 @@ mod tests {
             &std::collections::HashSet::new(),
         )
         .expect("should sort imports");
-        assert!(sorted_edit.new_text.starts_with("import std.cli\nimport std.io\n"));
+        assert!(
+            sorted_edit
+                .new_text
+                .starts_with("import std.cli\nimport std.io\n")
+        );
     }
 }

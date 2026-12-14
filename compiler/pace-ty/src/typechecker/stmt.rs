@@ -105,11 +105,15 @@ impl TypeChecker {
                 Some(ty) => ty,
                 None => {
                     self.reporter.report(
-                        Diagnostic::error("Variable declaration must have a type or an initializer")
-                            .with_span(span)
-                            .with_code(ErrorCode::TypeMismatch),
+                        Diagnostic::error(
+                            "Variable declaration must have a type or an initializer",
+                        )
+                        .with_span(span)
+                        .with_code(ErrorCode::TypeMismatch),
                     );
-                    return Err("Variable declaration must have a type or an initializer".to_string());
+                    return Err(
+                        "Variable declaration must have a type or an initializer".to_string()
+                    );
                 }
             };
             if let Ty::Optional(_) = expected {
@@ -146,119 +150,121 @@ impl TypeChecker {
         expected_ret_ty: Option<&Ty>,
     ) -> Result<(), String> {
         match stmt {
-                pace_hir::Stmt::Let {
-                    id,
-                    name,
-                    ty: explicit_ty,
-                    value,
-                    span,
-                } => {
-                    self.check_binding(*id, name, explicit_ty, value, false, *span)?;
+            pace_hir::Stmt::Let {
+                id,
+                name,
+                ty: explicit_ty,
+                value,
+                span,
+            } => {
+                self.check_binding(*id, name, explicit_ty, value, false, *span)?;
+            }
+            pace_hir::Stmt::Var {
+                id,
+                name,
+                ty: explicit_ty,
+                value,
+                span,
+            } => {
+                self.check_binding(*id, name, explicit_ty, value, true, *span)?;
+            }
+            pace_hir::Stmt::ExprStmt(expr, span) => {
+                let ty = self.check_expr(expr)?;
+                if matches!(ty, Ty::Result(_, _)) {
+                    let msg = "Unused 'Result' value must be handled with '?', '!', '??', 'catch', 'match', or assigned to '_'";
+                    self.reporter
+                        .report(Diagnostic::error(msg).with_span(*span));
+                    return Err(msg.to_string());
                 }
-                pace_hir::Stmt::Var {
-                    id,
-                    name,
-                    ty: explicit_ty,
-                    value,
-                    span,
-                } => {
-                    self.check_binding(*id, name, explicit_ty, value, true, *span)?;
+            }
+            pace_hir::Stmt::Return(expr, span) => {
+                if self.in_defer_depth > 0 {
+                    let msg = "Cannot 'return' inside a 'defer' block".to_string();
+                    self.reporter
+                        .report(Diagnostic::error(msg.clone()).with_span(*span));
+                    return Err(msg);
                 }
-                pace_hir::Stmt::ExprStmt(expr, span) => {
-                    let ty = self.check_expr(expr)?;
-                    if matches!(ty, Ty::Result(_, _)) {
-                        let msg = "Unused 'Result' value must be handled with '?', '!', '??', 'catch', 'match', or assigned to '_'";
-                        self.reporter.report(
-                            Diagnostic::error(msg).with_span(*span),
-                        );
-                        return Err(msg.to_string());
+                let expected = expected_ret_ty
+                    .cloned()
+                    .or_else(|| self.current_return_ty.clone());
+                let ret_ty = if let Some(e) = expr {
+                    let prev_expected = self.current_expected_ty.take();
+                    if let Some(ref exp) = expected {
+                        self.current_expected_ty = Some(exp.clone());
                     }
-                }
-                pace_hir::Stmt::Return(expr, span) => {
-                    if self.in_defer_depth > 0 {
-                        let msg = "Cannot 'return' inside a 'defer' block".to_string();
-                        self.reporter.report(Diagnostic::error(msg.clone()).with_span(*span));
-                        return Err(msg);
-                    }
-                    let expected = expected_ret_ty.cloned().or_else(|| self.current_return_ty.clone());
-                    let ret_ty = if let Some(e) = expr {
-                        let prev_expected = self.current_expected_ty.take();
-                        if let Some(ref exp) = expected {
-                            self.current_expected_ty = Some(exp.clone());
-                        }
-                        let res = self.check_expr(e);
-                        self.current_expected_ty = prev_expected;
-                        res?
-                    } else {
-                        Ty::Void
-                    };
-                    if let Some(ref expected) = expected {
-                        let mut type_matches =
-                            ret_ty == *expected || self.is_assignable(expected, &ret_ty);
-                        if !type_matches {
-                            if *expected == Ty::Optional(Box::new(ret_ty.clone())) {
-                                type_matches = true;
-                            } else if let (Ty::Optional(_), Ty::Optional(inner_val)) =
-                                (expected, &ret_ty)
-                                && **inner_val == Ty::Void
-                            {
-                                type_matches = true;
-                            }
-                        }
-                        if !type_matches
-                            && expected_ret_ty.is_none()
-                            && self.is_inferring_return_ty
-                            && let Some(unified) = self.unify_types(expected, &ret_ty)
+                    let res = self.check_expr(e);
+                    self.current_expected_ty = prev_expected;
+                    res?
+                } else {
+                    Ty::Void
+                };
+                if let Some(ref expected) = expected {
+                    let mut type_matches =
+                        ret_ty == *expected || self.is_assignable(expected, &ret_ty);
+                    if !type_matches {
+                        if *expected == Ty::Optional(Box::new(ret_ty.clone())) {
+                            type_matches = true;
+                        } else if let (Ty::Optional(_), Ty::Optional(inner_val)) =
+                            (expected, &ret_ty)
+                            && **inner_val == Ty::Void
                         {
-                            self.current_return_ty = Some(unified);
                             type_matches = true;
                         }
-                        if !type_matches {
-                            let msg = format!(
-                                "Type mismatch: function expects to return {}, but returned {}",
-                                self.display_ty(expected),
-                                self.display_ty(&ret_ty)
-                            );
-                            self.report_type_mismatch(msg, *span, expected, &ret_ty);
-                        }
-                    } else if self.current_return_ty.is_none() {
-                        self.current_return_ty = Some(ret_ty);
                     }
-                }
-                pace_hir::Stmt::Break(span) => {
-                    if self.in_defer_depth > 0 {
-                        let msg = "Cannot 'break' inside a 'defer' block".to_string();
-                        self.reporter.report(Diagnostic::error(msg.clone()).with_span(*span));
-                        return Err(msg);
+                    if !type_matches
+                        && expected_ret_ty.is_none()
+                        && self.is_inferring_return_ty
+                        && let Some(unified) = self.unify_types(expected, &ret_ty)
+                    {
+                        self.current_return_ty = Some(unified);
+                        type_matches = true;
                     }
-                    if self.loop_depth == 0 {
-                        self.reporter.report(
-                            Diagnostic::error("Cannot 'break' outside of a loop")
-                                .with_span(*span),
+                    if !type_matches {
+                        let msg = format!(
+                            "Type mismatch: function expects to return {}, but returned {}",
+                            self.display_ty(expected),
+                            self.display_ty(&ret_ty)
                         );
-                        return Err("Cannot 'break' outside of a loop".to_string());
+                        self.report_type_mismatch(msg, *span, expected, &ret_ty);
                     }
+                } else if self.current_return_ty.is_none() {
+                    self.current_return_ty = Some(ret_ty);
                 }
-                pace_hir::Stmt::Continue(span) => {
-                    if self.in_defer_depth > 0 {
-                        let msg = "Cannot 'continue' inside a 'defer' block".to_string();
-                        self.reporter.report(Diagnostic::error(msg.clone()).with_span(*span));
-                        return Err(msg);
-                    }
-                    if self.loop_depth == 0 {
-                        self.reporter.report(
-                            Diagnostic::error("Cannot 'continue' outside of a loop")
-                                .with_span(*span),
-                        );
-                        return Err("Cannot 'continue' outside of a loop".to_string());
-                    }
+            }
+            pace_hir::Stmt::Break(span) => {
+                if self.in_defer_depth > 0 {
+                    let msg = "Cannot 'break' inside a 'defer' block".to_string();
+                    self.reporter
+                        .report(Diagnostic::error(msg.clone()).with_span(*span));
+                    return Err(msg);
                 }
-                pace_hir::Stmt::Defer(block, _) => {
-                    self.in_defer_depth += 1;
-                    let res = self.check_block(block, expected_ret_ty);
-                    self.in_defer_depth -= 1;
-                    res?;
+                if self.loop_depth == 0 {
+                    self.reporter.report(
+                        Diagnostic::error("Cannot 'break' outside of a loop").with_span(*span),
+                    );
+                    return Err("Cannot 'break' outside of a loop".to_string());
                 }
+            }
+            pace_hir::Stmt::Continue(span) => {
+                if self.in_defer_depth > 0 {
+                    let msg = "Cannot 'continue' inside a 'defer' block".to_string();
+                    self.reporter
+                        .report(Diagnostic::error(msg.clone()).with_span(*span));
+                    return Err(msg);
+                }
+                if self.loop_depth == 0 {
+                    self.reporter.report(
+                        Diagnostic::error("Cannot 'continue' outside of a loop").with_span(*span),
+                    );
+                    return Err("Cannot 'continue' outside of a loop".to_string());
+                }
+            }
+            pace_hir::Stmt::Defer(block, _) => {
+                self.in_defer_depth += 1;
+                let res = self.check_block(block, expected_ret_ty);
+                self.in_defer_depth -= 1;
+                res?;
+            }
         }
         Ok(())
     }
@@ -290,7 +296,9 @@ impl TypeChecker {
                         .as_ref()
                         .is_some_and(|b| self.block_always_diverges(b))
             }
-            pace_hir::Expr::BuiltinCall(name, _, _) => name == "panic" || name == "pace_process_exit",
+            pace_hir::Expr::BuiltinCall(name, _, _) => {
+                name == "panic" || name == "pace_process_exit"
+            }
             pace_hir::Expr::Match { arms, .. } => {
                 !arms.is_empty()
                     && arms.iter().all(|arm| match &arm.body {
@@ -348,5 +356,4 @@ impl TypeChecker {
             _ => false,
         }
     }
-
 }

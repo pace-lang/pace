@@ -56,26 +56,37 @@ pub(super) fn resolve_ast_type(
                 None
             }
         },
-        pace_ast::Type::Optional(inner, _) => {
-            Some(Ty::Optional(Box::new(resolve_ast_type(named_types, inner)?)))
-        }
+        pace_ast::Type::Optional(inner, _) => Some(Ty::Optional(Box::new(resolve_ast_type(
+            named_types,
+            inner,
+        )?))),
         pace_ast::Type::Generic(base, args, _) => {
             if let pace_ast::Type::Named(id) = base.as_ref() {
                 match (id.name.as_str(), args.as_slice()) {
-                    ("Future", [a]) => Some(Ty::Future(Box::new(resolve_ast_type(named_types, a)?))),
+                    ("Future", [a]) => {
+                        Some(Ty::Future(Box::new(resolve_ast_type(named_types, a)?)))
+                    }
                     ("Weak", [a]) => Some(Ty::Weak(Box::new(resolve_ast_type(named_types, a)?))),
-                    ("Option", [a]) => Some(Ty::Optional(Box::new(resolve_ast_type(named_types, a)?))),
+                    ("Option", [a]) => {
+                        Some(Ty::Optional(Box::new(resolve_ast_type(named_types, a)?)))
+                    }
                     ("Result", [ok, err]) => Some(Ty::Result(
                         Box::new(resolve_ast_type(named_types, ok)?),
                         Box::new(resolve_ast_type(named_types, err)?),
                     )),
-                    ("List", [elem]) => Some(Ty::List(Box::new(resolve_ast_type(named_types, elem)?))),
+                    ("List", [elem]) => {
+                        Some(Ty::List(Box::new(resolve_ast_type(named_types, elem)?)))
+                    }
                     ("Map", [k, v]) => Some(Ty::Map(
                         Box::new(resolve_ast_type(named_types, k)?),
                         Box::new(resolve_ast_type(named_types, v)?),
                     )),
-                    ("Set", [elem]) => Some(Ty::Set(Box::new(resolve_ast_type(named_types, elem)?))),
-                    ("Ptr", [elem]) => Some(Ty::Ptr(Box::new(resolve_ast_type(named_types, elem)?))),
+                    ("Set", [elem]) => {
+                        Some(Ty::Set(Box::new(resolve_ast_type(named_types, elem)?)))
+                    }
+                    ("Ptr", [elem]) => {
+                        Some(Ty::Ptr(Box::new(resolve_ast_type(named_types, elem)?)))
+                    }
                     (other, args) => {
                         let mut mono_name = other.to_string();
                         for arg in args {
@@ -86,12 +97,14 @@ pub(super) fn resolve_ast_type(
                                     .replace(['(', ')', ':'], "_"),
                             );
                         }
-                        named_types.get(&mono_name).map(|&(hir_id, kind)| match kind {
-                            1 => Ty::Class(hir_id),
-                            0 => Ty::Struct(hir_id),
-                            3 => Ty::Actor(hir_id),
-                            _ => Ty::Enum(hir_id),
-                        })
+                        named_types
+                            .get(&mono_name)
+                            .map(|&(hir_id, kind)| match kind {
+                                1 => Ty::Class(hir_id),
+                                0 => Ty::Struct(hir_id),
+                                3 => Ty::Actor(hir_id),
+                                _ => Ty::Enum(hir_id),
+                            })
                     }
                 }
             } else {
@@ -116,7 +129,6 @@ pub(super) fn tc_get_type(tc: &TypeChecker, ty: &pace_ast::Type) -> Option<Ty> {
     }
     resolve_ast_type(&tc.named_types, ty)
 }
-
 
 pub struct MirBuilder<'a> {
     pub blocks: Vec<BasicBlock>,
@@ -278,10 +290,12 @@ impl<'a> MirBuilder<'a> {
         }
         match ty {
             Ty::Struct(_) | Ty::Enum(_) | Ty::Float | Ty::Result(_, _) => true,
-            Ty::Optional(inner) => matches!(
-                inner.as_ref(),
-                Ty::Struct(_) | Ty::Enum(_) | Ty::Result(_, _) | Ty::Int | Ty::Float | Ty::Bool
-            ) || Self::is_rc_ty(inner),
+            Ty::Optional(inner) => {
+                matches!(
+                    inner.as_ref(),
+                    Ty::Struct(_) | Ty::Enum(_) | Ty::Result(_, _) | Ty::Int | Ty::Float | Ty::Bool
+                ) || Self::is_rc_ty(inner)
+            }
             _ => false,
         }
     }
@@ -439,7 +453,6 @@ impl<'a> MirBuilder<'a> {
         let idx = self.current_block.0 as usize;
         self.blocks[idx].statements.push(stmt);
     }
-
 }
 
 impl<'a> MirBuilder<'a> {

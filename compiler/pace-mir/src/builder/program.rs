@@ -3,7 +3,7 @@ use pace_hir::HirId;
 use pace_ty::Ty;
 use std::collections::HashMap;
 
-use super::{tc_get_type, MirBuilder, MirTypeEnv};
+use super::{MirBuilder, MirTypeEnv, tc_get_type};
 
 impl<'a> MirBuilder<'a> {
     pub fn build_program(program: &pace_hir::Program, tc: &mut pace_ty::TypeChecker) -> MirProgram {
@@ -14,7 +14,9 @@ impl<'a> MirBuilder<'a> {
             if let Some(module) = program.modules.get(mod_sym) {
                 seen_modules.insert(*mod_sym);
                 let mod_name = module.name.to_string();
-                file_id_to_module.entry(module.file_id).or_insert_with(|| mod_name.clone());
+                file_id_to_module
+                    .entry(module.file_id)
+                    .or_insert_with(|| mod_name.clone());
                 for decl in &module.declarations {
                     decl_with_modules.push((mod_name.clone(), decl.clone()));
                 }
@@ -23,7 +25,9 @@ impl<'a> MirBuilder<'a> {
         for (mod_sym, module) in &program.modules {
             if !seen_modules.contains(mod_sym) {
                 let mod_name = module.name.to_string();
-                file_id_to_module.entry(module.file_id).or_insert_with(|| mod_name.clone());
+                file_id_to_module
+                    .entry(module.file_id)
+                    .or_insert_with(|| mod_name.clone());
                 for decl in &module.declarations {
                     decl_with_modules.push((mod_name.clone(), decl.clone()));
                 }
@@ -163,8 +167,12 @@ impl<'a> MirBuilder<'a> {
 
         for (mod_name, decl) in &decl_with_modules {
             match decl {
-                pace_hir::Decl::Let { id, name, value, .. }
-                | pace_hir::Decl::Var { id, name, value, .. } => {
+                pace_hir::Decl::Let {
+                    id, name, value, ..
+                }
+                | pace_hir::Decl::Var {
+                    id, name, value, ..
+                } => {
                     let global_name = tc
                         .resolved_global_names
                         .get(id)
@@ -179,7 +187,8 @@ impl<'a> MirBuilder<'a> {
                         let var_ty = declared_ty
                             .unwrap_or_else(|| main_builder.locals[rval_local.0 as usize].clone());
                         global_vars.push((global_name.clone(), var_ty.clone()));
-                        let stored = main_builder.emit_global_write(global_name, &var_ty, rval_local);
+                        let stored =
+                            main_builder.emit_global_write(global_name, &var_ty, rval_local);
                         _main_last_local = stored;
                     } else {
                         // Uninitialized global variable
@@ -281,9 +290,10 @@ impl<'a> MirBuilder<'a> {
                             ..
                         } = method
                         {
-                            let mut fn_builder = MirBuilder::new(global_fns.clone(), MirTypeEnv::from_tc(tc));
+                            let mut fn_builder =
+                                MirBuilder::new(global_fns.clone(), MirTypeEnv::from_tc(tc));
                             fn_builder.fn_param_names = tc.fn_param_names.clone();
-                    fn_builder.fn_param_defaults = tc.fn_param_defaults.clone();
+                            fn_builder.fn_param_defaults = tc.fn_param_defaults.clone();
                             fn_builder.narrowed_ident_spans = tc.narrowed_ident_spans.clone();
                             fn_builder.narrowed_ident_types = tc.narrowed_ident_types.clone();
                             fn_builder.resolved_type_casts = tc.resolved_type_casts.clone();
@@ -305,10 +315,14 @@ impl<'a> MirBuilder<'a> {
                             } else {
                                 Ty::Void
                             };
-                            collect_captured_vars_in_block(body, &mut fn_builder.captured_vars_in_scope);
+                            collect_captured_vars_in_block(
+                                body,
+                                &mut fn_builder.captured_vars_in_scope,
+                            );
                             fn_builder.current_return_ty = Some(ret_ty.clone());
                             fn_builder.build_block(body);
-                            let extracted_closures = std::mem::take(&mut fn_builder.closure_functions);
+                            let extracted_closures =
+                                std::mem::take(&mut fn_builder.closure_functions);
                             let fn_body = fn_builder.finish(&mir_params, &ret_ty);
 
                             let fn_span = method.span();
@@ -397,7 +411,7 @@ impl<'a> MirBuilder<'a> {
                 pace_hir::Decl::ExternConst { .. } => {}
             }
         }
-        
+
         let extracted_closures = std::mem::take(&mut main_builder.closure_functions);
         functions.extend(extracted_closures);
 
@@ -427,10 +441,7 @@ impl<'a> MirBuilder<'a> {
 
         let mut trait_vtables = std::collections::HashMap::new();
         for (&trait_id, methods) in &tc.trait_methods {
-            trait_vtables.insert(
-                trait_id,
-                methods.iter().map(|(_, ty)| ty.clone()).collect(),
-            );
+            trait_vtables.insert(trait_id, methods.iter().map(|(_, ty)| ty.clone()).collect());
         }
 
         let mut trait_impls = Vec::new();
@@ -496,7 +507,6 @@ impl<'a> MirBuilder<'a> {
         }
     }
 }
-
 
 #[allow(clippy::too_many_arguments)]
 fn lower_hir_function(

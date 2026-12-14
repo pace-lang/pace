@@ -418,7 +418,10 @@ where
     if let Err(e) = task().await {
         eprintln!("{}", e);
     }
-    println!("\n[watch] Watching for changes in {} (Ctrl+C to stop)...", root.display());
+    println!(
+        "\n[watch] Watching for changes in {} (Ctrl+C to stop)...",
+        root.display()
+    );
     loop {
         tokio::time::sleep(std::time::Duration::from_millis(350)).await;
         let curr = collect_watch_snapshot(&root);
@@ -459,8 +462,7 @@ async fn execute_build_or_run(
         {
             let root = root.to_path_buf();
             let include_dev = check || pace_driver::is_in_test_dir(&abs_p);
-            let deps =
-                resolve_package_deps_for_root(&root, !check, include_dev, lock_opts).await?;
+            let deps = resolve_package_deps_for_root(&root, !check, include_dev, lock_opts).await?;
             (Some(root), deps)
         } else {
             (None, std::collections::HashMap::new())
@@ -620,8 +622,7 @@ async fn resolve_package_deps_for_toml(
 
     let cache = pace_pkg::cache::CacheManager::new();
     let lock = if let Some(ref existing) = old_lock
-        && let Some(fast_lock) =
-            pace_pkg::resolve::try_fast_path_lock(toml, root, existing, &cache)
+        && let Some(fast_lock) = pace_pkg::resolve::try_fast_path_lock(toml, root, existing, &cache)
     {
         fast_lock
     } else {
@@ -847,7 +848,10 @@ async fn execute_doc_tests(
         return Ok(());
     }
 
-    println!("\x1b[1mpace test --doc\x1b[0m v{}", env!("CARGO_PKG_VERSION"));
+    println!(
+        "\x1b[1mpace test --doc\x1b[0m v{}",
+        env!("CARGO_PKG_VERSION")
+    );
     println!("Running {} doc example(s)...\n", examples.len());
 
     let tmp_root = std::env::temp_dir().join(format!("pace-doctest-{}", std::process::id()));
@@ -861,7 +865,10 @@ async fn execute_doc_tests(
         let _ = fs::create_dir_all(&ex_out);
         if let Err(e) = fs::write(&ex_file, &ex.code) {
             failed += 1;
-            eprintln!("  \x1b[31m✗\x1b[0m {} ({}:{}): {}", ex.item_name, ex.file, ex.line, e);
+            eprintln!(
+                "  \x1b[31m✗\x1b[0m {} ({}:{}): {}",
+                ex.item_name, ex.file, ex.line, e
+            );
             if fail_fast {
                 break;
             }
@@ -921,10 +928,7 @@ async fn execute_doc_tests(
     let _ = fs::remove_dir_all(&tmp_root);
     println!();
     if failed > 0 {
-        println!(
-            "\x1b[31m{} failed\x1b[0m, {} passed",
-            failed, passed
-        );
+        println!("\x1b[31m{} failed\x1b[0m, {} passed", failed, passed);
         return Err(format!("{} doc test(s) failed", failed));
     }
     println!("\x1b[32m{} passed\x1b[0m", passed);
@@ -990,11 +994,11 @@ async fn execute_test(
         let test_dir = test_file.parent().unwrap_or(&current_dir);
         if let Some(manifest_path) = pace_pkg::find_manifest(test_dir)
             && let Some(manifest_root) = manifest_path.parent()
-            && !package_deps_cache.contains_key(manifest_root) {
-                let d =
-                    resolve_package_deps_for_root(manifest_root, true, true, lock_opts).await?;
-                package_deps_cache.insert(manifest_root.to_path_buf(), d);
-            }
+            && !package_deps_cache.contains_key(manifest_root)
+        {
+            let d = resolve_package_deps_for_root(manifest_root, true, true, lock_opts).await?;
+            package_deps_cache.insert(manifest_root.to_path_buf(), d);
+        }
     }
 
     let concurrency = std::thread::available_parallelism()
@@ -1015,8 +1019,8 @@ async fn execute_test(
             .to_string_lossy()
             .to_string();
         let test_dir = test_file.parent().unwrap_or(&current_dir);
-        let test_root = pace_pkg::find_manifest(test_dir)
-            .and_then(|p| p.parent().map(|r| r.to_path_buf()));
+        let test_root =
+            pace_pkg::find_manifest(test_dir).and_then(|p| p.parent().map(|r| r.to_path_buf()));
         let deps = test_root
             .as_ref()
             .and_then(|root| package_deps_cache.get(root).cloned())
@@ -1115,7 +1119,9 @@ async fn execute_test(
     }
 
     if !failures.is_empty() {
-        eprintln!("\n\x1b[31m\x1b[1m── FAILURES ──────────────────────────────────────────────\x1b[0m");
+        eprintln!(
+            "\n\x1b[31m\x1b[1m── FAILURES ──────────────────────────────────────────────\x1b[0m"
+        );
         for (rel_path, duration_str, err) in &failures {
             eprintln!(
                 "\n  \x1b[31m✗\x1b[0m \x1b[1m{}\x1b[0m \x1b[2m({})\x1b[0m",
@@ -1167,9 +1173,14 @@ async fn main() {
             }
         }
         Commands::Init { lib, name } => {
-            let current_dir = env::current_dir().unwrap_or_else(|e| fatal_exit(format!("Error: {}", e)));
+            let current_dir =
+                env::current_dir().unwrap_or_else(|e| fatal_exit(format!("Error: {}", e)));
             match pace_pkg::init_project(&current_dir, name.as_deref(), lib) {
-                Ok(pkg) => println!("Initialized Pace package '{}' in {}", pkg, current_dir.display()),
+                Ok(pkg) => println!(
+                    "Initialized Pace package '{}' in {}",
+                    pkg,
+                    current_dir.display()
+                ),
                 Err(e) => fatal_exit(format!("Error: {}", e)),
             }
         }
@@ -1194,7 +1205,10 @@ async fn main() {
                 json_diagnostics: json,
             };
             if watch {
-                watch_loop(|| execute_build_or_run(file.clone(), false, false, !debug, &[], lock_opts, extra)).await;
+                watch_loop(|| {
+                    execute_build_or_run(file.clone(), false, false, !debug, &[], lock_opts, extra)
+                })
+                .await;
             } else if let Err(e) =
                 execute_build_or_run(file, false, false, !debug, &[], lock_opts, extra).await
             {
@@ -1210,9 +1224,21 @@ async fn main() {
                 json_diagnostics: json,
             };
             if watch {
-                watch_loop(|| execute_build_or_run(file.clone(), false, true, false, &[], LockOptions::default(), extra)).await;
+                watch_loop(|| {
+                    execute_build_or_run(
+                        file.clone(),
+                        false,
+                        true,
+                        false,
+                        &[],
+                        LockOptions::default(),
+                        extra,
+                    )
+                })
+                .await;
             } else if let Err(e) =
-                execute_build_or_run(file, false, true, false, &[], LockOptions::default(), extra).await
+                execute_build_or_run(file, false, true, false, &[], LockOptions::default(), extra)
+                    .await
             {
                 if let Some(code) = pace_driver::parse_child_exit_code(&e) {
                     std::process::exit(code);
@@ -1235,7 +1261,18 @@ async fn main() {
                 offline,
             };
             if watch {
-                watch_loop(|| execute_build_or_run(file.clone(), true, false, release, &args, lock_opts, ExtraBuildOptions::default())).await;
+                watch_loop(|| {
+                    execute_build_or_run(
+                        file.clone(),
+                        true,
+                        false,
+                        release,
+                        &args,
+                        lock_opts,
+                        ExtraBuildOptions::default(),
+                    )
+                })
+                .await;
             } else if let Err(e) = execute_build_or_run(
                 file,
                 true,
@@ -1280,16 +1317,19 @@ async fn main() {
                     fatal_exit(e);
                 }
             } else if watch {
-                watch_loop(|| execute_test(filter.clone(), name.clone(), fail_fast, verbose, release, lock_opts)).await;
-            } else if let Err(e) = execute_test(
-                filter,
-                name,
-                fail_fast,
-                verbose,
-                release,
-                lock_opts,
-            )
-            .await
+                watch_loop(|| {
+                    execute_test(
+                        filter.clone(),
+                        name.clone(),
+                        fail_fast,
+                        verbose,
+                        release,
+                        lock_opts,
+                    )
+                })
+                .await;
+            } else if let Err(e) =
+                execute_test(filter, name, fail_fast, verbose, release, lock_opts).await
             {
                 if let Some(code) = pace_driver::parse_child_exit_code(&e) {
                     std::process::exit(code);
@@ -1402,9 +1442,7 @@ async fn main() {
             );
         }
         Commands::Remove { names } => {
-            commands::pkg::unwrap_pkg_result(
-                pace_pkg::commands::remove_dependencies(&names).await,
-            );
+            commands::pkg::unwrap_pkg_result(pace_pkg::commands::remove_dependencies(&names).await);
         }
         Commands::Clean { cache } => {
             commands::pkg::unwrap_pkg_result(pace_pkg::commands::clean(cache));
@@ -1481,9 +1519,10 @@ mod tests {
         .unwrap();
 
         // Check mode (`write_lock = false`, `include_dev = true`) must not write pace.lock
-        let check_deps = resolve_package_deps_for_root(&app_dir, false, true, LockOptions::default())
-            .await
-            .unwrap();
+        let check_deps =
+            resolve_package_deps_for_root(&app_dir, false, true, LockOptions::default())
+                .await
+                .unwrap();
         assert!(!app_dir.join("pace.lock").exists());
         assert!(check_deps.contains_key("runtime_lib"));
         assert!(check_deps.contains_key("dev_lib"));
@@ -1505,9 +1544,10 @@ mod tests {
         );
 
         // Build mode (`write_lock = true`, `include_dev = false`) omits dev_lib
-        let build_deps = resolve_package_deps_for_root(&app_dir, true, false, LockOptions::default())
-            .await
-            .unwrap();
+        let build_deps =
+            resolve_package_deps_for_root(&app_dir, true, false, LockOptions::default())
+                .await
+                .unwrap();
         assert!(app_dir.join("pace.lock").exists());
         assert!(build_deps.contains_key("runtime_lib"));
         assert!(!build_deps.contains_key("dev_lib"));
@@ -1590,9 +1630,16 @@ mod tests {
             _ => panic!("expected Run"),
         }
 
-        let cli2 =
-            Cli::try_parse_from(["pace", "run", "script.pace", "--release", "--", "a1", "--flag"])
-                .unwrap();
+        let cli2 = Cli::try_parse_from([
+            "pace",
+            "run",
+            "script.pace",
+            "--release",
+            "--",
+            "a1",
+            "--flag",
+        ])
+        .unwrap();
         match cli2.command {
             Commands::Run {
                 file,

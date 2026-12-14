@@ -50,22 +50,25 @@ mod tests {
         let resolved_global_names = HashMap::new();
         let empty_trait_methods = HashMap::new();
 
-        let mut builder = MirBuilder::new(global_fns, MirTypeEnv {
-            struct_defs: &struct_defs,
-            class_defs: &class_defs,
-            class_vtables: &class_vtables,
-            enum_defs: &enum_defs,
-            global_env: &global_env,
-            local_types: &local_types,
-            named_types: &named_types,
-            static_fields_env: &static_fields_env,
-            methods_env: &methods_env,
-            class_parents: &class_parents,
-            global_functions_env: &global_functions_env,
-            global_vars_env: &global_vars_env,
-            resolved_global_names: &resolved_global_names,
-            trait_methods: &empty_trait_methods,
-        });
+        let mut builder = MirBuilder::new(
+            global_fns,
+            MirTypeEnv {
+                struct_defs: &struct_defs,
+                class_defs: &class_defs,
+                class_vtables: &class_vtables,
+                enum_defs: &enum_defs,
+                global_env: &global_env,
+                local_types: &local_types,
+                named_types: &named_types,
+                static_fields_env: &static_fields_env,
+                methods_env: &methods_env,
+                class_parents: &class_parents,
+                global_functions_env: &global_functions_env,
+                global_vars_env: &global_vars_env,
+                resolved_global_names: &resolved_global_names,
+                trait_methods: &empty_trait_methods,
+            },
+        );
         builder.locals.push(pace_ty::Ty::Int);
         builder.hir_to_local.insert(HirId(1), Local(0));
 
@@ -121,7 +124,10 @@ mod tests {
             }],
         );
         let mut local_types = HashMap::new();
-        local_types.insert(HirId(1), pace_ty::Ty::List(Box::new(pace_ty::Ty::Class(HirId(10)))));
+        local_types.insert(
+            HirId(1),
+            pace_ty::Ty::List(Box::new(pace_ty::Ty::Class(HirId(10)))),
+        );
         local_types.insert(HirId(2), pace_ty::Ty::Class(HirId(10)));
 
         let expr_idx = pace_hir::Expr::Index {
@@ -161,23 +167,28 @@ mod tests {
         let resolved_global_names = HashMap::new();
         let empty_trait_methods = HashMap::new();
 
-        let mut builder = MirBuilder::new(HashMap::new(), MirTypeEnv {
-            struct_defs: &struct_defs,
-            class_defs: &class_defs,
-            class_vtables: &class_vtables,
-            enum_defs: &enum_defs,
-            global_env: &global_env,
-            local_types: &local_types,
-            named_types: &named_types,
-            static_fields_env: &static_fields_env,
-            methods_env: &methods_env,
-            class_parents: &class_parents,
-            global_functions_env: &global_functions_env,
-            global_vars_env: &global_vars_env,
-            resolved_global_names: &resolved_global_names,
-            trait_methods: &empty_trait_methods,
-        });
-        builder.locals.push(pace_ty::Ty::List(Box::new(pace_ty::Ty::Class(HirId(10)))));
+        let mut builder = MirBuilder::new(
+            HashMap::new(),
+            MirTypeEnv {
+                struct_defs: &struct_defs,
+                class_defs: &class_defs,
+                class_vtables: &class_vtables,
+                enum_defs: &enum_defs,
+                global_env: &global_env,
+                local_types: &local_types,
+                named_types: &named_types,
+                static_fields_env: &static_fields_env,
+                methods_env: &methods_env,
+                class_parents: &class_parents,
+                global_functions_env: &global_functions_env,
+                global_vars_env: &global_vars_env,
+                resolved_global_names: &resolved_global_names,
+                trait_methods: &empty_trait_methods,
+            },
+        );
+        builder
+            .locals
+            .push(pace_ty::Ty::List(Box::new(pace_ty::Ty::Class(HirId(10)))));
         builder.locals.push(pace_ty::Ty::Class(HirId(10)));
         builder.hir_to_local.insert(HirId(1), Local(0));
         builder.hir_to_local.insert(HirId(2), Local(1));
@@ -232,30 +243,32 @@ mod tests {
                             Span::DUMMY,
                         )),
                         body: pace_hir::ClosureBody::Block(pace_hir::Block {
-                            statements: vec![pace_hir::Stmt::ExprStmt(
-                                Expr::If {
-                                    cond: Box::new(Expr::Ident(
-                                        HirId(3),
-                                        pace_span::intern("cond"),
-                                        None,
-                                        Span::DUMMY,
-                                    )),
-                                    then_block: pace_hir::Block {
-                                        statements: vec![pace_hir::Stmt::Return(
-                                            Some(Expr::Null(Span::DUMMY)),
+                            statements: vec![
+                                pace_hir::Stmt::ExprStmt(
+                                    Expr::If {
+                                        cond: Box::new(Expr::Ident(
+                                            HirId(3),
+                                            pace_span::intern("cond"),
+                                            None,
                                             Span::DUMMY,
-                                        )],
+                                        )),
+                                        then_block: pace_hir::Block {
+                                            statements: vec![pace_hir::Stmt::Return(
+                                                Some(Expr::Null(Span::DUMMY)),
+                                                Span::DUMMY,
+                                            )],
+                                            span: Span::DUMMY,
+                                        },
+                                        else_block: None,
                                         span: Span::DUMMY,
                                     },
-                                    else_block: None,
-                                    span: Span::DUMMY,
-                                },
-                                Span::DUMMY,
-                            ),
-                            pace_hir::Stmt::Return(
-                                Some(Expr::IntLiteral("42".to_string(), Span::DUMMY)),
-                                Span::DUMMY,
-                            )],
+                                    Span::DUMMY,
+                                ),
+                                pace_hir::Stmt::Return(
+                                    Some(Expr::IntLiteral("42".to_string(), Span::DUMMY)),
+                                    Span::DUMMY,
+                                ),
+                            ],
                             span: Span::DUMMY,
                         }),
                         captured_vars: vec![HirId(1), HirId(2)],
@@ -281,23 +294,28 @@ mod tests {
         let resolved_global_names = HashMap::new();
         let empty_trait_methods = HashMap::new();
 
-        let mut builder = MirBuilder::new(HashMap::new(), MirTypeEnv {
-            struct_defs: &struct_defs,
-            class_defs: &class_defs,
-            class_vtables: &class_vtables,
-            enum_defs: &enum_defs,
-            global_env: &global_env,
-            local_types: &local_types,
-            named_types: &named_types,
-            static_fields_env: &static_fields_env,
-            methods_env: &methods_env,
-            class_parents: &class_parents,
-            global_functions_env: &global_functions_env,
-            global_vars_env: &global_vars_env,
-            resolved_global_names: &resolved_global_names,
-            trait_methods: &empty_trait_methods,
-        });
-        builder.locals.push(pace_ty::Ty::List(Box::new(pace_ty::Ty::Int)));
+        let mut builder = MirBuilder::new(
+            HashMap::new(),
+            MirTypeEnv {
+                struct_defs: &struct_defs,
+                class_defs: &class_defs,
+                class_vtables: &class_vtables,
+                enum_defs: &enum_defs,
+                global_env: &global_env,
+                local_types: &local_types,
+                named_types: &named_types,
+                static_fields_env: &static_fields_env,
+                methods_env: &methods_env,
+                class_parents: &class_parents,
+                global_functions_env: &global_functions_env,
+                global_vars_env: &global_vars_env,
+                resolved_global_names: &resolved_global_names,
+                trait_methods: &empty_trait_methods,
+            },
+        );
+        builder
+            .locals
+            .push(pace_ty::Ty::List(Box::new(pace_ty::Ty::Int)));
         builder.hir_to_local.insert(HirId(1), Local(0));
         builder.captured_vars_in_scope.insert(HirId(2));
 
@@ -320,10 +338,11 @@ mod tests {
                     && builder.locals[src.0 as usize] == pace_ty::Ty::Optional(Box::new(pace_ty::Ty::Int))
         )));
         // Captured List<int> and box cell are both retained before MakeClosure
-        assert!(outer_stmts.iter().any(|s| matches!(
-            s,
-            Statement::Retain(Lvalue::Local(Local(0)))
-        )));
+        assert!(
+            outer_stmts
+                .iter()
+                .any(|s| matches!(s, Statement::Retain(Lvalue::Local(Local(0)))))
+        );
         assert!(outer_stmts.iter().any(|s| matches!(
             s,
             Statement::Retain(Lvalue::Local(cell)) if builder.boxed_cell_locals.contains(cell)
@@ -351,29 +370,30 @@ mod tests {
         let empty_trait_methods = HashMap::new();
         global_vars_env.insert("cfg".to_string(), pace_ty::Ty::Class(HirId(10)));
 
-        let mut builder = MirBuilder::new(HashMap::new(), MirTypeEnv {
-            struct_defs: &struct_defs,
-            class_defs: &class_defs,
-            class_vtables: &class_vtables,
-            enum_defs: &enum_defs,
-            global_env: &global_env,
-            local_types: &local_types,
-            named_types: &named_types,
-            static_fields_env: &static_fields_env,
-            methods_env: &methods_env,
-            class_parents: &class_parents,
-            global_functions_env: &global_functions_env,
-            global_vars_env: &global_vars_env,
-            resolved_global_names: &resolved_global_names,
-            trait_methods: &empty_trait_methods,
-        });
-        builder.locals.push(pace_ty::Ty::Class(HirId(10)));
-        let written = builder.emit_global_write(
-            "cfg".to_string(),
-            &pace_ty::Ty::Class(HirId(10)),
-            Local(0),
+        let mut builder = MirBuilder::new(
+            HashMap::new(),
+            MirTypeEnv {
+                struct_defs: &struct_defs,
+                class_defs: &class_defs,
+                class_vtables: &class_vtables,
+                enum_defs: &enum_defs,
+                global_env: &global_env,
+                local_types: &local_types,
+                named_types: &named_types,
+                static_fields_env: &static_fields_env,
+                methods_env: &methods_env,
+                class_parents: &class_parents,
+                global_functions_env: &global_functions_env,
+                global_vars_env: &global_vars_env,
+                resolved_global_names: &resolved_global_names,
+                trait_methods: &empty_trait_methods,
+            },
         );
-        let read_local = builder.build_global_read("cfg".to_string(), pace_ty::Ty::Class(HirId(10)));
+        builder.locals.push(pace_ty::Ty::Class(HirId(10)));
+        let written =
+            builder.emit_global_write("cfg".to_string(), &pace_ty::Ty::Class(HirId(10)), Local(0));
+        let read_local =
+            builder.build_global_read("cfg".to_string(), pace_ty::Ty::Class(HirId(10)));
 
         let stmts = &builder.blocks[0].statements;
         assert!(stmts.iter().any(|s| matches!(
@@ -463,22 +483,25 @@ mod tests {
         let resolved_global_names = HashMap::new();
         let empty_trait_methods = HashMap::new();
 
-        let mut builder = MirBuilder::new(HashMap::new(), MirTypeEnv {
-            struct_defs: &struct_defs,
-            class_defs: &class_defs,
-            class_vtables: &class_vtables,
-            enum_defs: &enum_defs,
-            global_env: &global_env,
-            local_types: &local_types,
-            named_types: &named_types,
-            static_fields_env: &static_fields_env,
-            methods_env: &methods_env,
-            class_parents: &class_parents,
-            global_functions_env: &global_functions_env,
-            global_vars_env: &global_vars_env,
-            resolved_global_names: &resolved_global_names,
-            trait_methods: &empty_trait_methods,
-        });
+        let mut builder = MirBuilder::new(
+            HashMap::new(),
+            MirTypeEnv {
+                struct_defs: &struct_defs,
+                class_defs: &class_defs,
+                class_vtables: &class_vtables,
+                enum_defs: &enum_defs,
+                global_env: &global_env,
+                local_types: &local_types,
+                named_types: &named_types,
+                static_fields_env: &static_fields_env,
+                methods_env: &methods_env,
+                class_parents: &class_parents,
+                global_functions_env: &global_functions_env,
+                global_vars_env: &global_vars_env,
+                resolved_global_names: &resolved_global_names,
+                trait_methods: &empty_trait_methods,
+            },
+        );
         builder.locals.push(pace_ty::Ty::Bool);
         builder.hir_to_local.insert(HirId(3), Local(0));
 
@@ -492,18 +515,28 @@ mod tests {
         let releases_before_goto = |target_bb: u32| -> bool {
             body.blocks.iter().any(|b| {
                 matches!(b.terminator, Some(Terminator::Goto(bb)) if bb.0 == target_bb)
-                    && b.statements.iter().any(|s| matches!(
-                        s,
-                        Statement::Release(Lvalue::Local(l)) if *l == inner_local
-                    ))
-                    && !b.statements.iter().any(|s| matches!(
-                        s,
-                        Statement::Release(Lvalue::Local(l)) if *l == outer_local
-                    ))
+                    && b.statements.iter().any(|s| {
+                        matches!(
+                            s,
+                            Statement::Release(Lvalue::Local(l)) if *l == inner_local
+                        )
+                    })
+                    && !b.statements.iter().any(|s| {
+                        matches!(
+                            s,
+                            Statement::Release(Lvalue::Local(l)) if *l == outer_local
+                        )
+                    })
             })
         };
-        assert!(releases_before_goto(1), "continue must release inner_local before Goto(cond_bb)");
-        assert!(releases_before_goto(3), "break must release inner_local before Goto(merge_bb)");
+        assert!(
+            releases_before_goto(1),
+            "continue must release inner_local before Goto(cond_bb)"
+        );
+        assert!(
+            releases_before_goto(3),
+            "break must release inner_local before Goto(merge_bb)"
+        );
     }
 
     #[test]
@@ -538,22 +571,25 @@ mod tests {
             span: Span::DUMMY,
         };
 
-        let mut builder = MirBuilder::new(HashMap::new(), MirTypeEnv {
-            struct_defs: &struct_defs,
-            class_defs: &class_defs,
-            class_vtables: &class_vtables,
-            enum_defs: &enum_defs,
-            global_env: &global_env,
-            local_types: &local_types,
-            named_types: &named_types,
-            static_fields_env: &static_fields_env,
-            methods_env: &methods_env,
-            class_parents: &class_parents,
-            global_functions_env: &global_functions_env,
-            global_vars_env: &global_vars_env,
-            resolved_global_names: &resolved_global_names,
-            trait_methods: &empty_trait_methods,
-        });
+        let mut builder = MirBuilder::new(
+            HashMap::new(),
+            MirTypeEnv {
+                struct_defs: &struct_defs,
+                class_defs: &class_defs,
+                class_vtables: &class_vtables,
+                enum_defs: &enum_defs,
+                global_env: &global_env,
+                local_types: &local_types,
+                named_types: &named_types,
+                static_fields_env: &static_fields_env,
+                methods_env: &methods_env,
+                class_parents: &class_parents,
+                global_functions_env: &global_functions_env,
+                global_vars_env: &global_vars_env,
+                resolved_global_names: &resolved_global_names,
+                trait_methods: &empty_trait_methods,
+            },
+        );
         builder.scope_stack.push(Vec::new());
         builder.build_block(&block);
         let body = builder.finish(&[], &pace_ty::Ty::Void);
@@ -569,7 +605,13 @@ mod tests {
             .flat_map(|b| &b.statements)
             .filter(|s| matches!(s, Statement::Release(Lvalue::Local(l)) if *l == Local(0)))
             .count();
-        assert_eq!(retain_count, 0, "fresh string let-binding should move without Retain");
-        assert_eq!(temp_release_count, 0, "moved temporary Local(0) must not be released");
+        assert_eq!(
+            retain_count, 0,
+            "fresh string let-binding should move without Retain"
+        );
+        assert_eq!(
+            temp_release_count, 0,
+            "moved temporary Local(0) must not be released"
+        );
     }
 }

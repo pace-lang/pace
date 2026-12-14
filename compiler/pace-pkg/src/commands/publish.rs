@@ -18,7 +18,6 @@ struct GitignoreRule {
     pattern: String,
 }
 
-
 fn glob_match(pattern: &str, text: &str) -> bool {
     let p: Vec<char> = pattern.chars().collect();
     let t: Vec<char> = text.chars().collect();
@@ -258,7 +257,10 @@ async fn check_version_already_published(
     pkg_name: &str,
     version: &str,
 ) -> Result<bool, String> {
-    let url = format!("{}/api/packages/{}/versions/{}", base_url, pkg_name, version);
+    let url = format!(
+        "{}/api/packages/{}/versions/{}",
+        base_url, pkg_name, version
+    );
     let res = client
         .get(&url)
         .send()
@@ -344,7 +346,10 @@ pub async fn publish_with_confirmation(
         .ok_or("No pace.toml found in this directory or any parent directory")?;
 
     let root = manifest_path.parent().ok_or("Invalid manifest path")?;
-    if !allow_dirty && let Some(dirty_files) = check_git_clean(root) && !dirty_files.is_empty() {
+    if !allow_dirty
+        && let Some(dirty_files) = check_git_clean(root)
+        && !dirty_files.is_empty()
+    {
         if dry_run {
             eprintln!(
                 "warning: working tree has {} uncommitted change(s); pass --allow-dirty when publishing",
@@ -441,7 +446,14 @@ pub async fn publish_with_confirmation(
     let base_url = registry_base_url();
     let client = crate::resolve::build_http_client();
 
-    match check_version_already_published(&client, &base_url, &toml.package.name, &toml.package.version).await {
+    match check_version_already_published(
+        &client,
+        &base_url,
+        &toml.package.name,
+        &toml.package.version,
+    )
+    .await
+    {
         Ok(true) if dry_run => {
             eprintln!(
                 "warning: version {} of '{}' is already published on {}. Bump the version in pace.toml before publishing.",
@@ -521,10 +533,7 @@ pub async fn publish_with_confirmation(
             "Successfully published {} v{}",
             toml.package.name, toml.package.version
         );
-        println!(
-            "Package page: {}/packages/{}",
-            base_url, toml.package.name
-        );
+        println!("Package page: {}/packages/{}", base_url, toml.package.name);
         Ok(())
     } else {
         let status = res.status();
@@ -542,7 +551,6 @@ pub async fn publish_with_confirmation(
 mod tests {
     use super::*;
     use std::path::Path;
-
 
     #[test]
     fn test_is_ignored_path_and_negations() {
@@ -588,7 +596,11 @@ mod tests {
             Path::new("private_notes.txt"),
             &patterns
         ));
-        assert!(is_ignored_path("root_only", Path::new("root_only"), &patterns));
+        assert!(is_ignored_path(
+            "root_only",
+            Path::new("root_only"),
+            &patterns
+        ));
         assert!(!is_ignored_path(
             "root_only",
             Path::new("src/root_only"),

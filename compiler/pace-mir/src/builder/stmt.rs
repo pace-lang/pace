@@ -82,18 +82,74 @@ impl<'a> MirBuilder<'a> {
             self.push_stmt(Statement::Line(stmt_span));
         }
         match stmt {
-                pace_hir::Stmt::Let { id, value, .. } => {
-                    let var_ty = self
-                        .local_types
-                        .get(id)
-                        .expect("Variable type not found in local_types environment")
-                        .clone();
-                    if let Some(val) = value {
-                        let prev = self.current_expected_ty.take();
-                        self.current_expected_ty = Some(var_ty.clone());
-                        let rval_local = self.build_expr(val);
-                        self.current_expected_ty = prev;
-                        let rval_local = self.coerce_if_any(rval_local, &var_ty);
+            pace_hir::Stmt::Let { id, value, .. } => {
+                let var_ty = self
+                    .local_types
+                    .get(id)
+                    .expect("Variable type not found in local_types environment")
+                    .clone();
+                if let Some(val) = value {
+                    let prev = self.current_expected_ty.take();
+                    self.current_expected_ty = Some(var_ty.clone());
+                    let rval_local = self.build_expr(val);
+                    self.current_expected_ty = prev;
+                    let rval_local = self.coerce_if_any(rval_local, &var_ty);
+                    let moved = self.try_elide_move_retain(rval_local, &var_ty);
+                    let var_local = self.new_local(var_ty.clone());
+                    self.hir_to_local.insert(*id, var_local);
+                    self.push_stmt(Statement::Assign(
+                        Lvalue::Local(var_local),
+                        Rvalue::Use(rval_local),
+                    ));
+                    let fresh_boxed_opt =
+                        Self::is_fresh_boxed_optional(&var_ty, &self.locals[rval_local.0 as usize]);
+                    if self.has_rc_ownership(&var_ty) && !moved && !fresh_boxed_opt {
+                        self.push_stmt(Statement::Retain(Lvalue::Local(var_local)));
+                    }
+                } else {
+                    let var_local = self.new_local(var_ty.clone());
+                    self.hir_to_local.insert(*id, var_local);
+                }
+            }
+            pace_hir::Stmt::Var { id, value, .. } => {
+                let var_ty = self
+                    .local_types
+                    .get(id)
+                    .expect("Variable type not found in local_types environment")
+                    .clone();
+                let is_boxed = self.captured_vars_in_scope.contains(id);
+                if let Some(val) = value {
+                    let prev = self.current_expected_ty.take();
+                    self.current_expected_ty = Some(var_ty.clone());
+                    let rval_local = self.build_expr(val);
+                    self.current_expected_ty = prev;
+                    let rval_local = self.coerce_if_any(rval_local, &var_ty);
+                    if is_boxed {
+                        let store_local = if self.locals[rval_local.0 as usize] != var_ty {
+                            let src_ty = self.locals[rval_local.0 as usize].clone();
+                            let coerced = self.new_local(var_ty.clone());
+                            self.push_stmt(Statement::Assign(
+                                Lvalue::Local(coerced),
+                                Rvalue::Use(rval_local),
+                            ));
+                            if !Self::is_fresh_boxed_optional(&var_ty, &src_ty) {
+                                self.retain_if_rc(coerced);
+                            }
+                            coerced
+                        } else {
+                            rval_local
+                        };
+                        let moved = self.try_elide_move_retain(store_local, &var_ty);
+                        if self.is_owned_field_rc_ty(&var_ty) && !moved {
+                            self.push_stmt(Statement::Retain(Lvalue::Local(store_local)));
+                        }
+                        let cell_local = self.new_box_cell_local();
+                        self.push_stmt(Statement::Assign(
+                            Lvalue::Local(cell_local),
+                            Rvalue::BoxNew(store_local),
+                        ));
+                        self.boxed_var_cells.insert(*id, (cell_local, var_ty));
+                    } else {
                         let moved = self.try_elide_move_retain(rval_local, &var_ty);
                         let var_local = self.new_local(var_ty.clone());
                         self.hir_to_local.insert(*id, var_local);
@@ -101,158 +157,99 @@ impl<'a> MirBuilder<'a> {
                             Lvalue::Local(var_local),
                             Rvalue::Use(rval_local),
                         ));
-                        let fresh_boxed_opt =
-                            Self::is_fresh_boxed_optional(&var_ty, &self.locals[rval_local.0 as usize]);
+                        let fresh_boxed_opt = Self::is_fresh_boxed_optional(
+                            &var_ty,
+                            &self.locals[rval_local.0 as usize],
+                        );
                         if self.has_rc_ownership(&var_ty) && !moved && !fresh_boxed_opt {
                             self.push_stmt(Statement::Retain(Lvalue::Local(var_local)));
                         }
-                    } else {
-                        let var_local = self.new_local(var_ty.clone());
-                        self.hir_to_local.insert(*id, var_local);
                     }
+                } else if is_boxed {
+                    let init_local = self.new_local(var_ty.clone());
+                    let cell_local = self.new_box_cell_local();
+                    self.push_stmt(Statement::Assign(
+                        Lvalue::Local(cell_local),
+                        Rvalue::BoxNew(init_local),
+                    ));
+                    self.boxed_var_cells.insert(*id, (cell_local, var_ty));
+                } else {
+                    let var_local = self.new_local(var_ty.clone());
+                    self.hir_to_local.insert(*id, var_local);
                 }
-                pace_hir::Stmt::Var { id, value, .. } => {
-                    let var_ty = self
-                        .local_types
-                        .get(id)
-                        .expect("Variable type not found in local_types environment")
-                        .clone();
-                    let is_boxed = self.captured_vars_in_scope.contains(id);
-                    if let Some(val) = value {
+            }
+            pace_hir::Stmt::ExprStmt(expr, _) => {
+                self.build_expr(expr);
+            }
+            pace_hir::Stmt::Return(expr, _) => {
+                let local = match expr {
+                    Some(e) => {
                         let prev = self.current_expected_ty.take();
-                        self.current_expected_ty = Some(var_ty.clone());
-                        let rval_local = self.build_expr(val);
-                        self.current_expected_ty = prev;
-                        let rval_local = self.coerce_if_any(rval_local, &var_ty);
-                        if is_boxed {
-                            let store_local = if self.locals[rval_local.0 as usize] != var_ty {
-                                let src_ty = self.locals[rval_local.0 as usize].clone();
-                                let coerced = self.new_local(var_ty.clone());
-                                self.push_stmt(Statement::Assign(
-                                    Lvalue::Local(coerced),
-                                    Rvalue::Use(rval_local),
-                                ));
-                                if !Self::is_fresh_boxed_optional(&var_ty, &src_ty) {
-                                    self.retain_if_rc(coerced);
-                                }
-                                coerced
-                            } else {
-                                rval_local
-                            };
-                            let moved = self.try_elide_move_retain(store_local, &var_ty);
-                            if self.is_owned_field_rc_ty(&var_ty) && !moved {
-                                self.push_stmt(Statement::Retain(Lvalue::Local(store_local)));
-                            }
-                            let cell_local = self.new_box_cell_local();
-                            self.push_stmt(Statement::Assign(
-                                Lvalue::Local(cell_local),
-                                Rvalue::BoxNew(store_local),
-                            ));
-                            self.boxed_var_cells.insert(*id, (cell_local, var_ty));
+                        if self.current_return_ty.is_some() {
+                            self.current_expected_ty = self.current_return_ty.clone();
                         } else {
-                            let moved = self.try_elide_move_retain(rval_local, &var_ty);
-                            let var_local = self.new_local(var_ty.clone());
-                            self.hir_to_local.insert(*id, var_local);
-                            self.push_stmt(Statement::Assign(
-                                Lvalue::Local(var_local),
-                                Rvalue::Use(rval_local),
-                            ));
-                            let fresh_boxed_opt = Self::is_fresh_boxed_optional(
-                                &var_ty,
-                                &self.locals[rval_local.0 as usize],
-                            );
-                            if self.has_rc_ownership(&var_ty) && !moved && !fresh_boxed_opt {
-                                self.push_stmt(Statement::Retain(Lvalue::Local(var_local)));
-                            }
+                            self.current_expected_ty = prev.clone();
                         }
-                    } else if is_boxed {
-                        let init_local = self.new_local(var_ty.clone());
-                        let cell_local = self.new_box_cell_local();
-                        self.push_stmt(Statement::Assign(
-                            Lvalue::Local(cell_local),
-                            Rvalue::BoxNew(init_local),
-                        ));
-                        self.boxed_var_cells.insert(*id, (cell_local, var_ty));
-                    } else {
-                        let var_local = self.new_local(var_ty.clone());
-                        self.hir_to_local.insert(*id, var_local);
+                        let res = self.build_expr(e);
+                        self.current_expected_ty = prev;
+                        if let Some(ret_ty) = self.current_return_ty.clone() {
+                            self.coerce_if_any(res, &ret_ty)
+                        } else {
+                            res
+                        }
                     }
-                }
-                pace_hir::Stmt::ExprStmt(expr, _) => {
-                    self.build_expr(expr);
-                }
-                pace_hir::Stmt::Return(expr, _) => {
-                    let local = match expr {
-                        Some(e) => {
-                            let prev = self.current_expected_ty.take();
-                            if self.current_return_ty.is_some() {
-                                self.current_expected_ty = self.current_return_ty.clone();
-                            } else {
-                                self.current_expected_ty = prev.clone();
-                            }
-                            let res = self.build_expr(e);
-                            self.current_expected_ty = prev;
-                            if let Some(ret_ty) = self.current_return_ty.clone() {
-                                self.coerce_if_any(res, &ret_ty)
-                            } else {
-                                res
-                            }
-                        }
-                        None => {
-                            let temp = self.new_local(Ty::Int);
-                            self.push_stmt(Statement::Assign(
-                                Lvalue::Local(temp),
-                                Rvalue::Constant(Constant::Int("0".to_string())),
-                            ));
-                            temp
-                        }
-                    };
-                    let ret_local_ty = self.locals[local.0 as usize].clone();
-                    let has_active_defers = self.defer_stack.iter().any(|f| !f.is_empty());
-                    let ret_local = if has_active_defers && expr.is_some() {
-                        let snap = self.new_local(ret_local_ty.clone());
+                    None => {
+                        let temp = self.new_local(Ty::Int);
                         self.push_stmt(Statement::Assign(
-                            Lvalue::Local(snap),
-                            Rvalue::Use(local),
+                            Lvalue::Local(temp),
+                            Rvalue::Constant(Constant::Int("0".to_string())),
                         ));
-                        self.retain_if_rc(snap);
-                        snap
-                    } else {
-                        local
-                    };
+                        temp
+                    }
+                };
+                let ret_local_ty = self.locals[local.0 as usize].clone();
+                let has_active_defers = self.defer_stack.iter().any(|f| !f.is_empty());
+                let ret_local = if has_active_defers && expr.is_some() {
+                    let snap = self.new_local(ret_local_ty.clone());
+                    self.push_stmt(Statement::Assign(Lvalue::Local(snap), Rvalue::Use(local)));
+                    self.retain_if_rc(snap);
+                    snap
+                } else {
+                    local
+                };
 
-                    self.emit_defers_from(0);
-                    self.release_scopes_from(1, Some(ret_local));
+                self.emit_defers_from(0);
+                self.release_scopes_from(1, Some(ret_local));
 
+                let current_bb = self.current_block.0 as usize;
+                self.blocks[current_bb].terminator = Some(Terminator::Return(ret_local));
+                return true;
+            }
+            pace_hir::Stmt::Break(_) => {
+                if let Some(&(_, merge_bb, loop_scope_depth)) = self.loop_stack.last() {
+                    self.emit_defers_from(loop_scope_depth);
+                    self.release_scopes_from(loop_scope_depth, None);
                     let current_bb = self.current_block.0 as usize;
-                    self.blocks[current_bb].terminator = Some(Terminator::Return(ret_local));
+                    self.blocks[current_bb].terminator = Some(Terminator::Goto(merge_bb));
+                    self.current_block = self.new_block();
                     return true;
                 }
-                pace_hir::Stmt::Break(_) => {
-                    if let Some(&(_, merge_bb, loop_scope_depth)) = self.loop_stack.last() {
-                        self.emit_defers_from(loop_scope_depth);
-                        self.release_scopes_from(loop_scope_depth, None);
-                        let current_bb = self.current_block.0 as usize;
-                        self.blocks[current_bb].terminator = Some(Terminator::Goto(merge_bb));
-                        self.current_block = self.new_block();
-                        return true;
-                    }
+            }
+            pace_hir::Stmt::Continue(_) => {
+                if let Some(&(cond_bb, _, loop_scope_depth)) = self.loop_stack.last() {
+                    self.emit_defers_from(loop_scope_depth);
+                    self.release_scopes_from(loop_scope_depth, None);
+                    let current_bb = self.current_block.0 as usize;
+                    self.blocks[current_bb].terminator = Some(Terminator::Goto(cond_bb));
+                    self.current_block = self.new_block();
+                    return true;
                 }
-                pace_hir::Stmt::Continue(_) => {
-                    if let Some(&(cond_bb, _, loop_scope_depth)) = self.loop_stack.last() {
-                        self.emit_defers_from(loop_scope_depth);
-                        self.release_scopes_from(loop_scope_depth, None);
-                        let current_bb = self.current_block.0 as usize;
-                        self.blocks[current_bb].terminator = Some(Terminator::Goto(cond_bb));
-                        self.current_block = self.new_block();
-                        return true;
-                    }
+            }
+            pace_hir::Stmt::Defer(block, _) => {
+                if let Some(top) = self.defer_stack.last_mut() {
+                    top.push(block.clone());
                 }
-                pace_hir::Stmt::Defer(block, _) => {
-                    if let Some(top) = self.defer_stack.last_mut() {
-                        top.push(block.clone());
-                    }
-                }
+            }
         }
         false
     }

@@ -1,8 +1,7 @@
 use crate::{
     find_manifest, parse_manifest,
     resolve::{
-        DependencyResolver, current_sdk_version, is_sdk_compatible,
-        version_req_allows_prerelease,
+        DependencyResolver, current_sdk_version, is_sdk_compatible, version_req_allows_prerelease,
     },
     semver_req::VersionConstraint,
 };
@@ -255,4 +254,3 @@ pub async fn list_outdated_full(
 
     Ok(())
 }
-

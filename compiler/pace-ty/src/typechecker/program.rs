@@ -149,11 +149,11 @@ impl TypeChecker {
                         self.repr_c_structs.insert(*id);
                     }
                     let mangled_name = format!("{}_{}", module_name, name);
-                    self.display_names.insert(mangled_name.clone(), name.to_string());
-                    if *is_private
-                        && let Some(scope) = self.module_scopes.get_mut(module_name) {
-                            scope.private_symbols.insert(name.to_string());
-                        }
+                    self.display_names
+                        .insert(mangled_name.clone(), name.to_string());
+                    if *is_private && let Some(scope) = self.module_scopes.get_mut(module_name) {
+                        scope.private_symbols.insert(name.to_string());
+                    }
                     if generic_params.is_some() {
                         self.generic_templates
                             .insert(mangled_name.clone(), decl.clone());
@@ -168,9 +168,7 @@ impl TypeChecker {
                     self.resolved_global_names.insert(*id, mangled_name.clone());
                     self.global_spans.insert(mangled_name.clone(), *span);
                     if let Some(scope) = self.module_scopes.get_mut(module_name) {
-                        scope
-                            .visible_symbols
-                            .insert(name.to_string(), mangled_name);
+                        scope.visible_symbols.insert(name.to_string(), mangled_name);
                     }
                 }
                 Decl::Class {
@@ -182,11 +180,11 @@ impl TypeChecker {
                     ..
                 } => {
                     let mangled_name = format!("{}_{}", module_name, name);
-                    self.display_names.insert(mangled_name.clone(), name.to_string());
-                    if *is_private
-                        && let Some(scope) = self.module_scopes.get_mut(module_name) {
-                            scope.private_symbols.insert(name.to_string());
-                        }
+                    self.display_names
+                        .insert(mangled_name.clone(), name.to_string());
+                    if *is_private && let Some(scope) = self.module_scopes.get_mut(module_name) {
+                        scope.private_symbols.insert(name.to_string());
+                    }
                     if generic_params.is_some() {
                         self.generic_templates
                             .insert(mangled_name.clone(), decl.clone());
@@ -201,9 +199,7 @@ impl TypeChecker {
                     self.resolved_global_names.insert(*id, mangled_name.clone());
                     self.global_spans.insert(mangled_name.clone(), *span);
                     if let Some(scope) = self.module_scopes.get_mut(module_name) {
-                        scope
-                            .visible_symbols
-                            .insert(name.to_string(), mangled_name);
+                        scope.visible_symbols.insert(name.to_string(), mangled_name);
                     }
                 }
                 Decl::Actor {
@@ -215,11 +211,11 @@ impl TypeChecker {
                     ..
                 } => {
                     let mangled_name = format!("{}_{}", module_name, name);
-                    self.display_names.insert(mangled_name.clone(), name.to_string());
-                    if *is_private
-                        && let Some(scope) = self.module_scopes.get_mut(module_name) {
-                            scope.private_symbols.insert(name.to_string());
-                        }
+                    self.display_names
+                        .insert(mangled_name.clone(), name.to_string());
+                    if *is_private && let Some(scope) = self.module_scopes.get_mut(module_name) {
+                        scope.private_symbols.insert(name.to_string());
+                    }
                     if generic_params.is_some() {
                         self.generic_templates
                             .insert(mangled_name.clone(), decl.clone());
@@ -234,9 +230,7 @@ impl TypeChecker {
                     self.resolved_global_names.insert(*id, mangled_name.clone());
                     self.global_spans.insert(mangled_name.clone(), *span);
                     if let Some(scope) = self.module_scopes.get_mut(module_name) {
-                        scope
-                            .visible_symbols
-                            .insert(name.to_string(), mangled_name);
+                        scope.visible_symbols.insert(name.to_string(), mangled_name);
                     }
                 }
                 Decl::Trait {
@@ -247,17 +241,13 @@ impl TypeChecker {
                 } => {
                     let mangled_name = format!("{}_{}", module_name, name);
                     self.trait_id_to_name.insert(*id, mangled_name.clone());
-                    if *is_private
-                        && let Some(scope) = self.module_scopes.get_mut(module_name)
-                    {
+                    if *is_private && let Some(scope) = self.module_scopes.get_mut(module_name) {
                         scope.private_symbols.insert(name.to_string());
                     }
                     self.trait_defs.insert(mangled_name.clone(), decl.clone());
                     self.trait_defs.insert(name.to_string(), decl.clone());
                     if let Some(scope) = self.module_scopes.get_mut(module_name) {
-                        scope
-                            .visible_symbols
-                            .insert(name.to_string(), mangled_name);
+                        scope.visible_symbols.insert(name.to_string(), mangled_name);
                     }
                 }
                 Decl::Enum {
@@ -269,11 +259,11 @@ impl TypeChecker {
                     ..
                 } => {
                     let mangled_name = format!("{}_{}", module_name, name);
-                    self.display_names.insert(mangled_name.clone(), name.to_string());
-                    if *is_private
-                        && let Some(scope) = self.module_scopes.get_mut(module_name) {
-                            scope.private_symbols.insert(name.to_string());
-                        }
+                    self.display_names
+                        .insert(mangled_name.clone(), name.to_string());
+                    if *is_private && let Some(scope) = self.module_scopes.get_mut(module_name) {
+                        scope.private_symbols.insert(name.to_string());
+                    }
                     if generic_params.is_some() {
                         self.generic_templates
                             .insert(mangled_name.clone(), decl.clone());
@@ -301,11 +291,11 @@ impl TypeChecker {
                     ..
                 } => {
                     let mangled_name = format!("{}_{}", module_name, name);
-                    self.display_names.insert(mangled_name.clone(), name.to_string());
-                    if *is_private
-                        && let Some(scope) = self.module_scopes.get_mut(module_name) {
-                            scope.private_symbols.insert(name.to_string());
-                        }
+                    self.display_names
+                        .insert(mangled_name.clone(), name.to_string());
+                    if *is_private && let Some(scope) = self.module_scopes.get_mut(module_name) {
+                        scope.private_symbols.insert(name.to_string());
+                    }
                     self.type_aliases.insert(
                         mangled_name.clone(),
                         (generic_params.clone(), ty.clone(), module_name.to_string()),
@@ -346,7 +336,8 @@ impl TypeChecker {
                     } in static_fields
                     {
                         let resolved_ty = self.resolve_type(sf_ty).map_err(|e| {
-                            self.reporter.report(pace_errors::Diagnostic::error(e).with_span(sf_ty.span()));
+                            self.reporter
+                                .report(pace_errors::Diagnostic::error(e).with_span(sf_ty.span()));
                             "Type resolution failed".to_string()
                         })?;
                         self.static_fields_env
@@ -359,7 +350,8 @@ impl TypeChecker {
                     } in const_fields
                     {
                         let resolved_ty = self.resolve_type(cf_ty).map_err(|e| {
-                            self.reporter.report(pace_errors::Diagnostic::error(e).with_span(cf_ty.span()));
+                            self.reporter
+                                .report(pace_errors::Diagnostic::error(e).with_span(cf_ty.span()));
                             "Type resolution failed".to_string()
                         })?;
                         self.const_env
@@ -380,7 +372,9 @@ impl TypeChecker {
                             let mut param_names = Vec::new();
                             for (_, p_name, pty) in params {
                                 let p_ty = self.resolve_type(pty).map_err(|e| {
-                                    self.reporter.report(pace_errors::Diagnostic::error(e).with_span(pty.span()));
+                                    self.reporter.report(
+                                        pace_errors::Diagnostic::error(e).with_span(pty.span()),
+                                    );
                                     "Type resolution failed".to_string()
                                 })?;
                                 param_tys.push(p_ty);
@@ -388,19 +382,23 @@ impl TypeChecker {
                             }
                             let ret_ty = if let Some(r) = return_type {
                                 self.resolve_type(r).map_err(|e| {
-                                    self.reporter.report(pace_errors::Diagnostic::error(e).with_span(r.span()));
+                                    self.reporter.report(
+                                        pace_errors::Diagnostic::error(e).with_span(r.span()),
+                                    );
                                     "Type resolution failed".to_string()
                                 })?
                             } else {
                                 Ty::Void
                             };
-                            let short_method_name =
-                                m_name.trim_prefix(&format!("{}_", name));
+                            let short_method_name = m_name.trim_prefix(&format!("{}_", name));
                             let method_mangled_name =
                                 format!("{}_{}", mangled_name, short_method_name);
-                            self.resolved_global_names.insert(*m_id, method_mangled_name.clone());
-                            self.fn_param_names.insert(method_mangled_name.clone(), param_names);
-                            self.fn_param_defaults.insert(method_mangled_name.clone(), param_defaults.clone());
+                            self.resolved_global_names
+                                .insert(*m_id, method_mangled_name.clone());
+                            self.fn_param_names
+                                .insert(method_mangled_name.clone(), param_names);
+                            self.fn_param_defaults
+                                .insert(method_mangled_name.clone(), param_defaults.clone());
                             self.env.insert(
                                 *m_id,
                                 Ty::Function(param_tys.clone(), Box::new(ret_ty.clone())),
@@ -432,7 +430,8 @@ impl TypeChecker {
                     } in static_fields
                     {
                         let resolved_ty = self.resolve_type(sf_ty).map_err(|e| {
-                            self.reporter.report(pace_errors::Diagnostic::error(e).with_span(sf_ty.span()));
+                            self.reporter
+                                .report(pace_errors::Diagnostic::error(e).with_span(sf_ty.span()));
                             "Type resolution failed".to_string()
                         })?;
                         self.static_fields_env
@@ -445,7 +444,8 @@ impl TypeChecker {
                     } in const_fields
                     {
                         let resolved_ty = self.resolve_type(cf_ty).map_err(|e| {
-                            self.reporter.report(pace_errors::Diagnostic::error(e).with_span(cf_ty.span()));
+                            self.reporter
+                                .report(pace_errors::Diagnostic::error(e).with_span(cf_ty.span()));
                             "Type resolution failed".to_string()
                         })?;
                         self.const_env
@@ -466,7 +466,9 @@ impl TypeChecker {
                             let mut param_names = Vec::new();
                             for (_, p_name, pty) in params {
                                 let p_ty = self.resolve_type(pty).map_err(|e| {
-                                    self.reporter.report(pace_errors::Diagnostic::error(e).with_span(pty.span()));
+                                    self.reporter.report(
+                                        pace_errors::Diagnostic::error(e).with_span(pty.span()),
+                                    );
                                     "Type resolution failed".to_string()
                                 })?;
                                 param_tys.push(p_ty);
@@ -474,19 +476,23 @@ impl TypeChecker {
                             }
                             let ret_ty = if let Some(r) = return_type {
                                 self.resolve_type(r).map_err(|e| {
-                                    self.reporter.report(pace_errors::Diagnostic::error(e).with_span(r.span()));
+                                    self.reporter.report(
+                                        pace_errors::Diagnostic::error(e).with_span(r.span()),
+                                    );
                                     "Type resolution failed".to_string()
                                 })?
                             } else {
                                 Ty::Void
                             };
-                            let short_method_name =
-                                m_name.trim_prefix(&format!("{}_", name));
+                            let short_method_name = m_name.trim_prefix(&format!("{}_", name));
                             let method_mangled_name =
                                 format!("{}_{}", mangled_name, short_method_name);
-                            self.resolved_global_names.insert(*m_id, method_mangled_name.clone());
-                            self.fn_param_names.insert(method_mangled_name.clone(), param_names);
-                            self.fn_param_defaults.insert(method_mangled_name.clone(), param_defaults.clone());
+                            self.resolved_global_names
+                                .insert(*m_id, method_mangled_name.clone());
+                            self.fn_param_names
+                                .insert(method_mangled_name.clone(), param_names);
+                            self.fn_param_defaults
+                                .insert(method_mangled_name.clone(), param_defaults.clone());
                             self.env.insert(
                                 *m_id,
                                 Ty::Function(param_tys.clone(), Box::new(ret_ty.clone())),
@@ -524,7 +530,9 @@ impl TypeChecker {
                             let mut param_names = Vec::new();
                             for (_, p_name, pty) in params {
                                 let p_ty = self.resolve_type(pty).map_err(|e| {
-                                    self.reporter.report(pace_errors::Diagnostic::error(e).with_span(pty.span()));
+                                    self.reporter.report(
+                                        pace_errors::Diagnostic::error(e).with_span(pty.span()),
+                                    );
                                     "Type resolution failed".to_string()
                                 })?;
                                 param_tys.push(p_ty);
@@ -532,19 +540,23 @@ impl TypeChecker {
                             }
                             let ret_ty = if let Some(r) = return_type {
                                 self.resolve_type(r).map_err(|e| {
-                                    self.reporter.report(pace_errors::Diagnostic::error(e).with_span(r.span()));
+                                    self.reporter.report(
+                                        pace_errors::Diagnostic::error(e).with_span(r.span()),
+                                    );
                                     "Type resolution failed".to_string()
                                 })?
                             } else {
                                 Ty::Void
                             };
-                            let short_method_name =
-                                m_name.trim_prefix(&format!("{}_", name));
+                            let short_method_name = m_name.trim_prefix(&format!("{}_", name));
                             let method_mangled_name =
                                 format!("{}_{}", mangled_name, short_method_name);
-                            self.resolved_global_names.insert(*m_id, method_mangled_name.clone());
-                            self.fn_param_names.insert(method_mangled_name.clone(), param_names);
-                            self.fn_param_defaults.insert(method_mangled_name.clone(), param_defaults.clone());
+                            self.resolved_global_names
+                                .insert(*m_id, method_mangled_name.clone());
+                            self.fn_param_names
+                                .insert(method_mangled_name.clone(), param_names);
+                            self.fn_param_defaults
+                                .insert(method_mangled_name.clone(), param_defaults.clone());
                             self.env.insert(
                                 *m_id,
                                 Ty::Function(param_tys.clone(), Box::new(ret_ty.clone())),
@@ -571,7 +583,9 @@ impl TypeChecker {
                             let mut param_tys = Vec::new();
                             for (_, fty) in fields {
                                 let f_ty = self.resolve_type(fty).map_err(|e| {
-                                    self.reporter.report(pace_errors::Diagnostic::error(e).with_span(fty.span()));
+                                    self.reporter.report(
+                                        pace_errors::Diagnostic::error(e).with_span(fty.span()),
+                                    );
                                     "Type resolution failed".to_string()
                                 })?;
                                 param_tys.push(f_ty);
@@ -699,13 +713,13 @@ impl TypeChecker {
                     self.unsafe_fn_ids.insert(*func_id);
                     self.unsafe_fn_names.insert(name.to_string());
                     if module_name != "__main__" {
-                        self.unsafe_fn_names.insert(format!("{}::{}", module_name, name));
+                        self.unsafe_fn_names
+                            .insert(format!("{}::{}", module_name, name));
                     }
                 }
-                if *is_private
-                    && let Some(scope) = self.module_scopes.get_mut(module_name) {
-                        scope.private_symbols.insert(name.to_string());
-                    }
+                if *is_private && let Some(scope) = self.module_scopes.get_mut(module_name) {
+                    scope.private_symbols.insert(name.to_string());
+                }
                 if generic_params.is_some() {
                     continue;
                 }
@@ -725,7 +739,8 @@ impl TypeChecker {
                 } else {
                     format!("{}_{}", module_name, name)
                 };
-                self.fn_param_names.insert(mangled_name.clone(), param_names);
+                self.fn_param_names
+                    .insert(mangled_name.clone(), param_names);
                 self.fn_param_defaults
                     .insert(mangled_name.clone(), param_defaults.clone());
                 self.global_functions.insert(
@@ -775,10 +790,9 @@ impl TypeChecker {
                 ..
             } = decl
             {
-                if *is_private
-                    && let Some(scope) = self.module_scopes.get_mut(module_name) {
-                        scope.private_symbols.insert(name.to_string());
-                    }
+                if *is_private && let Some(scope) = self.module_scopes.get_mut(module_name) {
+                    scope.private_symbols.insert(name.to_string());
+                }
                 let mangled_name = format!("{}_{}", module_name, name);
                 self.global_spans.insert(mangled_name.clone(), *span);
                 self.resolved_global_names.insert(*id, mangled_name.clone());
@@ -825,7 +839,9 @@ impl TypeChecker {
                                 name: base_name,
                                 ty: ty.clone(),
                                 mangled_name: method_mangled_name,
-                                is_override: annotations.iter().any(|a| a.name.as_str() == "override"),
+                                is_override: annotations
+                                    .iter()
+                                    .any(|a| a.name.as_str() == "override"),
                                 is_static: *is_static,
                                 is_private: *is_private,
                                 span: *span,
@@ -987,10 +1003,8 @@ impl TypeChecker {
                                 ..
                             } = t_method
                             {
-                                let actual_name =
-                                    t_m_name.trim_prefix(&format!("{}_", trait_name));
-                                let impl_mangled =
-                                    format!("{}_{}", mangled_type_name, actual_name);
+                                let actual_name = t_m_name.trim_prefix(&format!("{}_", trait_name));
+                                let impl_mangled = format!("{}_{}", mangled_type_name, actual_name);
                                 let Some(Ty::Function(impl_params, impl_ret)) =
                                     self.methods_env.get(&impl_mangled).cloned()
                                 else {
@@ -1038,9 +1052,8 @@ impl TypeChecker {
                         }
                     } else {
                         let msg = format!("Trait '{}' not found", trait_name);
-                        self.reporter.report(
-                            pace_errors::Diagnostic::error(msg.clone()).with_span(*span),
-                        );
+                        self.reporter
+                            .report(pace_errors::Diagnostic::error(msg.clone()).with_span(*span));
                         return Err(msg);
                     }
                 }
@@ -1174,21 +1187,13 @@ impl TypeChecker {
         };
         for decl in &module.declarations {
             match decl {
-                Decl::Function {
-                    id, is_private, ..
-                }
-                | Decl::Let {
-                    id, is_private, ..
-                }
-                | Decl::Var {
-                    id, is_private, ..
-                }
-                | Decl::Const {
-                    id, is_private, ..
-                }
-                | Decl::ExternConst {
-                    id, is_private, ..
-                } if !*is_private => {
+                Decl::Function { id, is_private, .. }
+                | Decl::Let { id, is_private, .. }
+                | Decl::Var { id, is_private, .. }
+                | Decl::Const { id, is_private, .. }
+                | Decl::ExternConst { id, is_private, .. }
+                    if !*is_private =>
+                {
                     self.exported_bindings.insert(*id);
                 }
                 Decl::Struct {
@@ -1318,7 +1323,10 @@ impl TypeChecker {
                     }
                 }
                 for (name, mangled) in to_export {
-                    scope.exported_symbols.entry(name.clone()).or_insert(mangled);
+                    scope
+                        .exported_symbols
+                        .entry(name.clone())
+                        .or_insert(mangled);
                     if self.is_lib {
                         self.used_bindings_by_name.insert(name);
                     }

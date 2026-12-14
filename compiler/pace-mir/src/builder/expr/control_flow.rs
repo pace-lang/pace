@@ -163,7 +163,8 @@ impl<'a> MirBuilder<'a> {
             pace_hir::Pattern::Or(pats, _) => {
                 let mut acc: Option<Local> = None;
                 for p in pats {
-                    let sub = self.build_match_pattern_cond(subject_local, subject_ty, p, tag_local)?;
+                    let sub =
+                        self.build_match_pattern_cond(subject_local, subject_ty, p, tag_local)?;
                     acc = Some(match acc {
                         None => sub,
                         Some(prev) => {
@@ -263,7 +264,9 @@ impl<'a> MirBuilder<'a> {
         value: &Expr,
     ) -> Local {
         match target {
-            Expr::Index { target: arr, index, .. } => {
+            Expr::Index {
+                target: arr, index, ..
+            } => {
                 let arr_local = self.build_expr(arr);
                 let arr_ty = self.locals[arr_local.0 as usize].clone();
                 let idx_local = self.build_expr(index);

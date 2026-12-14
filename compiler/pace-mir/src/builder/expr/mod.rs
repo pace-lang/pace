@@ -101,7 +101,9 @@ impl<'a> MirBuilder<'a> {
                         captured_mir_locals.push(cell_local);
                         capture_is_owned.push(true);
                         let fn_cell_local = fn_builder.new_local(Ty::Optional(Box::new(Ty::Void)));
-                        fn_builder.boxed_var_cells.insert(*cap_id, (fn_cell_local, var_ty));
+                        fn_builder
+                            .boxed_var_cells
+                            .insert(*cap_id, (fn_cell_local, var_ty));
                         fn_builder.closure_env_locals.insert(fn_cell_local);
                         env_layout.push((fn_cell_local, Ty::Optional(Box::new(Ty::Void))));
                     } else if let Some(local) = self.hir_to_local.get(cap_id) {
@@ -194,27 +196,30 @@ impl<'a> MirBuilder<'a> {
                     }
                 }
 
-                let resolved_local = if let Some((cell_local, var_ty)) = self.boxed_var_cells.get(id).cloned() {
-                    let temp = self.new_local(var_ty.clone());
-                    self.push_stmt(Statement::Assign(
-                        Lvalue::Local(temp),
-                        Rvalue::BoxGet(cell_local, var_ty),
-                    ));
-                    self.retain_if_rc(temp);
-                    temp
-                } else if let Some(l) = self.hir_to_local.get(id) {
-                    *l
-                } else if let Some(ty) = self.global_env.get(id).or_else(|| self.local_types.get(id)) {
-                    let g_name = self
-                        .resolved_global_names
-                        .get(id)
-                        .cloned()
-                        .unwrap_or_else(|| name.to_string());
-                    self.build_global_read(g_name, ty.clone())
-                } else {
-                    eprintln!("ICE: Local not found for id {:?} name {}", id, name);
-                    Local(0)
-                };
+                let resolved_local =
+                    if let Some((cell_local, var_ty)) = self.boxed_var_cells.get(id).cloned() {
+                        let temp = self.new_local(var_ty.clone());
+                        self.push_stmt(Statement::Assign(
+                            Lvalue::Local(temp),
+                            Rvalue::BoxGet(cell_local, var_ty),
+                        ));
+                        self.retain_if_rc(temp);
+                        temp
+                    } else if let Some(l) = self.hir_to_local.get(id) {
+                        *l
+                    } else if let Some(ty) =
+                        self.global_env.get(id).or_else(|| self.local_types.get(id))
+                    {
+                        let g_name = self
+                            .resolved_global_names
+                            .get(id)
+                            .cloned()
+                            .unwrap_or_else(|| name.to_string());
+                        self.build_global_read(g_name, ty.clone())
+                    } else {
+                        eprintln!("ICE: Local not found for id {:?} name {}", id, name);
+                        Local(0)
+                    };
 
                 if self.narrowed_ident_spans.contains(span)
                     && let Ty::Optional(inner) = self.locals[resolved_local.0 as usize].clone()
@@ -356,7 +361,8 @@ impl<'a> MirBuilder<'a> {
                         self.push_scope();
                         let rhs = self.build_expr(right);
                         let rhs_ty = self.locals[rhs.0 as usize].clone();
-                        if matches!(rhs_ty, Ty::Optional(_)) && !matches!(inner_ty, Ty::Optional(_)) {
+                        if matches!(rhs_ty, Ty::Optional(_)) && !matches!(inner_ty, Ty::Optional(_))
+                        {
                             let wrapped = Self::wrap_optional(&inner_ty);
                             self.locals[res.0 as usize] = wrapped.clone();
                             if self.has_rc_ownership(&wrapped) {
@@ -403,10 +409,7 @@ impl<'a> MirBuilder<'a> {
                             Some(Terminator::Goto(merge_bb));
                     } else {
                         self.current_block = then_bb;
-                        self.push_stmt(Statement::Assign(
-                            Lvalue::Local(res),
-                            Rvalue::Use(lhs),
-                        ));
+                        self.push_stmt(Statement::Assign(Lvalue::Local(res), Rvalue::Use(lhs)));
                         self.retain_if_rc(res);
                         self.blocks[self.current_block.0 as usize].terminator =
                             Some(Terminator::Goto(merge_bb));
@@ -415,7 +418,8 @@ impl<'a> MirBuilder<'a> {
                         self.push_scope();
                         let rhs = self.build_expr(right);
                         let rhs_ty = self.locals[rhs.0 as usize].clone();
-                        if matches!(rhs_ty, Ty::Optional(_)) && !matches!(inner_ty, Ty::Optional(_)) {
+                        if matches!(rhs_ty, Ty::Optional(_)) && !matches!(inner_ty, Ty::Optional(_))
+                        {
                             let wrapped = Self::wrap_optional(&inner_ty);
                             self.locals[res.0 as usize] = wrapped.clone();
                             if self.has_rc_ownership(&wrapped) {
@@ -625,45 +629,41 @@ impl<'a> MirBuilder<'a> {
                     else_block: else_bb,
                 });
 
-                let assign_if_branch =
-                    |this: &mut Self, temp_ty: &mut Ty, branch_local: Local| {
-                        let branch_ty = this.locals[branch_local.0 as usize].clone();
-                        if branch_ty == Ty::Never || branch_ty == Ty::Void {
-                            return;
+                let assign_if_branch = |this: &mut Self, temp_ty: &mut Ty, branch_local: Local| {
+                    let branch_ty = this.locals[branch_local.0 as usize].clone();
+                    if branch_ty == Ty::Never || branch_ty == Ty::Void {
+                        return;
+                    }
+                    if *temp_ty == Ty::Void {
+                        *temp_ty = branch_ty;
+                        this.locals[temp.0 as usize] = temp_ty.clone();
+                        if Self::is_rc_ty(temp_ty) {
+                            this.register_scope_managed_local_at(
+                                temp,
+                                this.scope_stack.len().saturating_sub(2),
+                            );
                         }
-                        if *temp_ty == Ty::Void {
-                            *temp_ty = branch_ty;
-                            this.locals[temp.0 as usize] = temp_ty.clone();
-                            if Self::is_rc_ty(temp_ty) {
-                                this.register_scope_managed_local_at(
-                                    temp,
-                                    this.scope_stack.len().saturating_sub(2),
-                                );
-                            }
-                        } else if matches!(branch_ty, Ty::Optional(ref inner) if **inner == Ty::Void)
-                            && !matches!(temp_ty, Ty::Optional(_))
-                        {
-                            *temp_ty = Ty::Optional(Box::new(temp_ty.clone()));
-                            this.locals[temp.0 as usize] = temp_ty.clone();
-                        } else if matches!(temp_ty, Ty::Optional(inner) if **inner == Ty::Void)
-                            && !matches!(branch_ty, Ty::Optional(_))
-                        {
-                            *temp_ty = Ty::Optional(Box::new(branch_ty));
-                            this.locals[temp.0 as usize] = temp_ty.clone();
-                            if Self::is_rc_ty(temp_ty) {
-                                this.register_scope_managed_local_at(
-                                    temp,
-                                    this.scope_stack.len().saturating_sub(2),
-                                );
-                            }
+                    } else if matches!(branch_ty, Ty::Optional(ref inner) if **inner == Ty::Void)
+                        && !matches!(temp_ty, Ty::Optional(_))
+                    {
+                        *temp_ty = Ty::Optional(Box::new(temp_ty.clone()));
+                        this.locals[temp.0 as usize] = temp_ty.clone();
+                    } else if matches!(temp_ty, Ty::Optional(inner) if **inner == Ty::Void)
+                        && !matches!(branch_ty, Ty::Optional(_))
+                    {
+                        *temp_ty = Ty::Optional(Box::new(branch_ty));
+                        this.locals[temp.0 as usize] = temp_ty.clone();
+                        if Self::is_rc_ty(temp_ty) {
+                            this.register_scope_managed_local_at(
+                                temp,
+                                this.scope_stack.len().saturating_sub(2),
+                            );
                         }
-                        let coerced = this.coerce_to_ty(branch_local, temp_ty);
-                        this.push_stmt(Statement::Assign(
-                            Lvalue::Local(temp),
-                            Rvalue::Use(coerced),
-                        ));
-                        this.retain_if_rc(temp);
-                    };
+                    }
+                    let coerced = this.coerce_to_ty(branch_local, temp_ty);
+                    this.push_stmt(Statement::Assign(Lvalue::Local(temp), Rvalue::Use(coerced)));
+                    this.retain_if_rc(temp);
+                };
 
                 self.current_block = then_bb;
                 let (then_tail, then_inner) =
@@ -714,10 +714,7 @@ impl<'a> MirBuilder<'a> {
                     self.retain_if_rc(tl);
                     self.pop_and_release_scope(inner);
                     let res = self.new_local(tl_ty);
-                    self.push_stmt(Statement::Assign(
-                        Lvalue::Local(res),
-                        Rvalue::Use(tl),
-                    ));
+                    self.push_stmt(Statement::Assign(Lvalue::Local(res), Rvalue::Use(tl)));
                     res
                 } else {
                     self.pop_and_release_scope(inner);
@@ -764,30 +761,26 @@ impl<'a> MirBuilder<'a> {
                 let mut temp_ty = self.current_expected_ty.clone().unwrap_or(Ty::Void);
                 let temp = self.new_local(temp_ty.clone());
 
-                let assign_match_arm =
-                    |this: &mut Self, temp_ty: &mut Ty, arm_local: Local| {
-                        let arm_ty = this.locals[arm_local.0 as usize].clone();
-                        if arm_ty == Ty::Never {
-                            return;
+                let assign_match_arm = |this: &mut Self, temp_ty: &mut Ty, arm_local: Local| {
+                    let arm_ty = this.locals[arm_local.0 as usize].clone();
+                    if arm_ty == Ty::Never {
+                        return;
+                    }
+                    if *temp_ty == Ty::Void {
+                        *temp_ty = arm_ty;
+                        this.locals[temp.0 as usize] = temp_ty.clone();
+                        if Self::is_rc_ty(temp_ty)
+                            && this.scope_stack.len() > 1
+                            && !this.scope_managed_locals.contains(&temp)
+                        {
+                            this.scope_stack.last_mut().unwrap().push(temp);
+                            this.scope_managed_locals.insert(temp);
                         }
-                        if *temp_ty == Ty::Void {
-                            *temp_ty = arm_ty;
-                            this.locals[temp.0 as usize] = temp_ty.clone();
-                            if Self::is_rc_ty(temp_ty)
-                                && this.scope_stack.len() > 1
-                                && !this.scope_managed_locals.contains(&temp)
-                            {
-                                this.scope_stack.last_mut().unwrap().push(temp);
-                                this.scope_managed_locals.insert(temp);
-                            }
-                        }
-                        let coerced = this.coerce_to_ty(arm_local, temp_ty);
-                        this.push_stmt(Statement::Assign(
-                            Lvalue::Local(temp),
-                            Rvalue::Use(coerced),
-                        ));
-                        this.retain_if_rc(temp);
-                    };
+                    }
+                    let coerced = this.coerce_to_ty(arm_local, temp_ty);
+                    this.push_stmt(Statement::Assign(Lvalue::Local(temp), Rvalue::Use(coerced)));
+                    this.retain_if_rc(temp);
+                };
 
                 let tag_local = if matches!(subject_ty, Ty::Enum(_)) {
                     let tl = self.new_local(Ty::Int);
@@ -809,9 +802,12 @@ impl<'a> MirBuilder<'a> {
                     let body_bb = self.new_block();
 
                     self.current_block = current_bb;
-                    if let Some(cond_local) =
-                        self.build_match_pattern_cond(subject_local, &subject_ty, &arm.pattern, tag_local)
-                    {
+                    if let Some(cond_local) = self.build_match_pattern_cond(
+                        subject_local,
+                        &subject_ty,
+                        &arm.pattern,
+                        tag_local,
+                    ) {
                         self.blocks[self.current_block.0 as usize].terminator =
                             Some(Terminator::Branch {
                                 cond: cond_local,
@@ -883,13 +879,16 @@ impl<'a> MirBuilder<'a> {
                                             .terminator
                                             .is_none()
                                         {
-                                            let tail_ty = self.locals[tail_local.0 as usize].clone();
+                                            let tail_ty =
+                                                self.locals[tail_local.0 as usize].clone();
                                             if tail_ty != Ty::Never && tail_ty != Ty::Void {
                                                 // Pop scope AFTER assigning temp so RC tail stays alive until retained into temp
                                                 let arm_locals = self.scope_stack.pop().unwrap();
                                                 assign_match_arm(self, &mut temp_ty, tail_local);
                                                 for l in arm_locals.into_iter().rev() {
-                                                    self.push_stmt(Statement::Release(Lvalue::Local(l)));
+                                                    self.push_stmt(Statement::Release(
+                                                        Lvalue::Local(l),
+                                                    ));
                                                 }
                                                 self.pop_and_release_scope(true);
                                                 self.blocks[self.current_block.0 as usize]
@@ -897,7 +896,9 @@ impl<'a> MirBuilder<'a> {
                                             } else {
                                                 let arm_locals = self.scope_stack.pop().unwrap();
                                                 for l in arm_locals.into_iter().rev() {
-                                                    self.push_stmt(Statement::Release(Lvalue::Local(l)));
+                                                    self.push_stmt(Statement::Release(
+                                                        Lvalue::Local(l),
+                                                    ));
                                                 }
                                                 self.pop_and_release_scope(true);
                                                 self.blocks[self.current_block.0 as usize]
@@ -967,7 +968,12 @@ impl<'a> MirBuilder<'a> {
                     self.push_stmt(Statement::BoxSet(cell_local, store_local));
                     return store_local;
                 }
-                if let Expr::Index { target: idx_target, index: idx_expr, span: _ } = &**target {
+                if let Expr::Index {
+                    target: idx_target,
+                    index: idx_expr,
+                    span: _,
+                } = &**target
+                {
                     let obj_local = self.build_expr(idx_target);
                     let obj_ty = self.locals[obj_local.0 as usize].clone();
                     let idx_local = self.build_expr(idx_expr);
@@ -1135,7 +1141,10 @@ impl<'a> MirBuilder<'a> {
                             }
                         }
                         if !found {
-                            eprintln!("ICE: Field not found: member={}, obj_ty={:?}", member, obj_ty);
+                            eprintln!(
+                                "ICE: Field not found: member={}, obj_ty={:?}",
+                                member, obj_ty
+                            );
                             field_ty = Ty::Int;
                         }
                         field_ty
@@ -1155,10 +1164,7 @@ impl<'a> MirBuilder<'a> {
                     && self.locals[rval.0 as usize] != lval_ty
                 {
                     let boxed = self.new_local(lval_ty.clone());
-                    self.push_stmt(Statement::Assign(
-                        Lvalue::Local(boxed),
-                        Rvalue::Use(rval),
-                    ));
+                    self.push_stmt(Statement::Assign(Lvalue::Local(boxed), Rvalue::Use(rval)));
                     if self.has_rc_ownership(&lval_ty) {
                         self.push_stmt(Statement::Retain(Lvalue::Local(boxed)));
                     }
@@ -1179,10 +1185,7 @@ impl<'a> MirBuilder<'a> {
                 rval
             }
             Expr::CompoundAssign {
-                target,
-                op,
-                value,
-                ..
+                target, op, value, ..
             } => self.build_compound_assign(target, *op, value),
             Expr::Await(inner, _) => {
                 let prev_expected = self.current_expected_ty.take();
@@ -1299,12 +1302,11 @@ impl<'a> MirBuilder<'a> {
                 let ok_bb = self.new_block();
                 let panic_bb = self.new_block();
                 let merge_bb = self.new_block();
-                self.blocks[self.current_block.0 as usize].terminator =
-                    Some(Terminator::Branch {
-                        cond,
-                        then_block: ok_bb,
-                        else_block: panic_bb,
-                    });
+                self.blocks[self.current_block.0 as usize].terminator = Some(Terminator::Branch {
+                    cond,
+                    then_block: ok_bb,
+                    else_block: panic_bb,
+                });
 
                 self.current_block = panic_bb;
                 let msg_local = self.new_local(Ty::String);
@@ -1383,7 +1385,9 @@ impl<'a> MirBuilder<'a> {
                 let lhs = self.build_expr(expr);
                 let lhs_ty = self.locals[lhs.0 as usize].clone();
                 let (inner_ty, err_ty_opt, is_result, cond_rval) = match lhs_ty {
-                    Ty::Result(ok_ty, err_ty) => (*ok_ty, Some(*err_ty), true, Rvalue::ResultIsOk(lhs)),
+                    Ty::Result(ok_ty, err_ty) => {
+                        (*ok_ty, Some(*err_ty), true, Rvalue::ResultIsOk(lhs))
+                    }
                     Ty::Optional(inner) => (*inner, None, false, Rvalue::OptionIsSome(lhs)),
                     _ => return lhs,
                 };
@@ -1394,12 +1398,11 @@ impl<'a> MirBuilder<'a> {
                 let catch_bb = self.new_block();
                 let merge_bb = self.new_block();
                 let res = self.new_local(inner_ty.clone());
-                self.blocks[self.current_block.0 as usize].terminator =
-                    Some(Terminator::Branch {
-                        cond,
-                        then_block: ok_bb,
-                        else_block: catch_bb,
-                    });
+                self.blocks[self.current_block.0 as usize].terminator = Some(Terminator::Branch {
+                    cond,
+                    then_block: ok_bb,
+                    else_block: catch_bb,
+                });
 
                 let outer_scope_idx = self.scope_stack.len().saturating_sub(1);
                 self.current_block = catch_bb;
@@ -1429,13 +1432,12 @@ impl<'a> MirBuilder<'a> {
                     let final_ty = this.locals[res.0 as usize].clone();
                     if val_ty != Ty::Never
                         && final_ty != Ty::Void
-                        && this.blocks[this.current_block.0 as usize].terminator.is_none()
+                        && this.blocks[this.current_block.0 as usize]
+                            .terminator
+                            .is_none()
                     {
                         let coerced = this.coerce_to_ty(val_local, &final_ty);
-                        this.push_stmt(Statement::Assign(
-                            Lvalue::Local(res),
-                            Rvalue::Use(coerced),
-                        ));
+                        this.push_stmt(Statement::Assign(Lvalue::Local(res), Rvalue::Use(coerced)));
                         this.retain_if_rc(res);
                     }
                 };
@@ -1497,10 +1499,7 @@ impl<'a> MirBuilder<'a> {
                         } else {
                             ok_val
                         };
-                        self.push_stmt(Statement::Assign(
-                            Lvalue::Local(res),
-                            Rvalue::Use(coerced),
-                        ));
+                        self.push_stmt(Statement::Assign(Lvalue::Local(res), Rvalue::Use(coerced)));
                         self.retain_if_rc(res);
                     } else if final_ty != inner_ty {
                         let unwrapped = self.new_local(inner_ty.clone());
@@ -1509,16 +1508,10 @@ impl<'a> MirBuilder<'a> {
                             Rvalue::Use(lhs),
                         ));
                         let coerced = self.coerce_to_ty(unwrapped, &final_ty);
-                        self.push_stmt(Statement::Assign(
-                            Lvalue::Local(res),
-                            Rvalue::Use(coerced),
-                        ));
+                        self.push_stmt(Statement::Assign(Lvalue::Local(res), Rvalue::Use(coerced)));
                         self.retain_if_rc(res);
                     } else {
-                        self.push_stmt(Statement::Assign(
-                            Lvalue::Local(res),
-                            Rvalue::Use(lhs),
-                        ));
+                        self.push_stmt(Statement::Assign(Lvalue::Local(res), Rvalue::Use(lhs)));
                         self.retain_if_rc(res);
                     }
                 }
@@ -1684,7 +1677,11 @@ impl<'a> MirBuilder<'a> {
                 }
                 set_local
             }
-            Expr::Index { target, index, span: _ } => {
+            Expr::Index {
+                target,
+                index,
+                span: _,
+            } => {
                 let obj_local = self.build_expr(target);
                 let obj_ty = self.locals[obj_local.0 as usize].clone();
                 if let Ty::Optional(inner_ty) = obj_ty {
@@ -1692,7 +1689,11 @@ impl<'a> MirBuilder<'a> {
                 }
                 self.build_index_on_local(obj_local, obj_ty, index)
             }
-            Expr::OptionalIndex { target, index, span: _ } => {
+            Expr::OptionalIndex {
+                target,
+                index,
+                span: _,
+            } => {
                 let obj_local = self.build_expr(target);
                 let obj_ty = self.locals[obj_local.0 as usize].clone();
                 if let Ty::Optional(inner_ty) = obj_ty {
@@ -1763,10 +1764,10 @@ impl<'a> MirBuilder<'a> {
         if &src_ty == target_ty {
             return local;
         }
-        let target_is_any = *target_ty == Ty::Any
-            || matches!(target_ty, Ty::Optional(inner) if **inner == Ty::Any);
-        let src_is_any = src_ty == Ty::Any
-            || matches!(&src_ty, Ty::Optional(inner) if **inner == Ty::Any);
+        let target_is_any =
+            *target_ty == Ty::Any || matches!(target_ty, Ty::Optional(inner) if **inner == Ty::Any);
+        let src_is_any =
+            src_ty == Ty::Any || matches!(&src_ty, Ty::Optional(inner) if **inner == Ty::Any);
         let src_is_null = matches!(&src_ty, Ty::Optional(inner) if **inner == Ty::Void);
 
         if target_is_any && !src_is_any && !src_is_null {
@@ -1825,8 +1826,7 @@ impl<'a> MirBuilder<'a> {
                 other => Ty::Optional(Box::new(other.clone())),
             };
         }
-        if matches!(b, Ty::Optional(inner) if **inner == Ty::Void)
-            && !matches!(&a, Ty::Optional(_))
+        if matches!(b, Ty::Optional(inner) if **inner == Ty::Void) && !matches!(&a, Ty::Optional(_))
         {
             return Ty::Optional(Box::new(a));
         }
@@ -1873,9 +1873,7 @@ impl<'a> MirBuilder<'a> {
                         Ty::Optional(_) => arm_ty,
                         other => Ty::Optional(Box::new(other)),
                     },
-                    Some(prev)
-                        if matches!(&arm_ty, Ty::Optional(inner) if **inner == Ty::Void) =>
-                    {
+                    Some(prev) if matches!(&arm_ty, Ty::Optional(inner) if **inner == Ty::Void) => {
                         match prev {
                             Ty::Optional(_) => prev,
                             other => Ty::Optional(Box::new(other)),
@@ -1887,5 +1885,4 @@ impl<'a> MirBuilder<'a> {
         }
         inferred.unwrap_or(Ty::Void)
     }
-
 }

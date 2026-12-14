@@ -66,10 +66,7 @@ fn resolve_c_compiler_with(
             let kind = compiler_kind_for(&found);
             return Ok((found, kind));
         }
-        return Err(format!(
-            "C compiler '{}' specified by CC was not found",
-            cc
-        ));
+        return Err(format!("C compiler '{}' specified by CC was not found", cc));
     }
 
     let candidates: &[&str] = if is_windows && is_msvc_env {
@@ -351,7 +348,12 @@ pub(crate) struct CLinkSpec<'a> {
     pub link_items: &'a [LinkItem],
 }
 
-fn append_msvc_link_args(cmd: &mut Command, runtime_dir: &Path, release: bool, link_items: &[LinkItem]) {
+fn append_msvc_link_args(
+    cmd: &mut Command,
+    runtime_dir: &Path,
+    release: bool,
+    link_items: &[LinkItem],
+) {
     cmd.arg("/link").arg("/STACK:8388608");
     if !release {
         cmd.arg("/DEBUG");
@@ -551,8 +553,7 @@ pub(crate) fn build_c_compile_command(spec: &CCompileSpec<'_>) -> Command {
                     cmd.arg(flag);
                 }
             }
-            cmd.arg(format!("-I{}", runtime_dir.display()))
-                .arg(c_file);
+            cmd.arg(format!("-I{}", runtime_dir.display())).arg(c_file);
             append_gnu_link_args(&mut cmd, runtime_dir, release, is_windows, link_items);
             cmd.arg("-o").arg(bin_file);
         }
@@ -623,8 +624,16 @@ mod tests {
         assert!(msvc_args.contains(&"/nologo".to_string()));
         assert!(msvc_args.contains(&"/MD".to_string()));
         assert!(msvc_args.contains(&"/O2".to_string()));
-        assert!(msvc_args.iter().any(|a| a.starts_with("/Fo:") && a.ends_with("app.obj")));
-        assert!(msvc_args.iter().any(|a| a.starts_with("/Fe:") && a.ends_with("app.exe")));
+        assert!(
+            msvc_args
+                .iter()
+                .any(|a| a.starts_with("/Fo:") && a.ends_with("app.obj"))
+        );
+        assert!(
+            msvc_args
+                .iter()
+                .any(|a| a.starts_with("/Fe:") && a.ends_with("app.exe"))
+        );
         assert!(msvc_args.contains(&"sqlite3.lib".to_string()));
         assert!(!msvc_args.contains(&"-lpthread".to_string()));
 
@@ -653,7 +662,10 @@ mod tests {
 
         // Verify CFLAGS and LDFLAGS forwarding (e.g. for sanitizer runs)
         unsafe {
-            std::env::set_var("CFLAGS", "-fsanitize=address,undefined -fno-omit-frame-pointer");
+            std::env::set_var(
+                "CFLAGS",
+                "-fsanitize=address,undefined -fno-omit-frame-pointer",
+            );
             std::env::set_var("LDFLAGS", "-fsanitize=address,undefined");
         }
         let san_cmd = build_c_compile_command(&CCompileSpec {
@@ -812,7 +824,11 @@ mod tests {
         assert!(gnu_args.contains(&"-L/opt/homebrew/lib".to_string()));
         assert!(gnu_args.contains(&"-L/usr/local/lib".to_string()));
         assert!(gnu_args.contains(&"/tmp/libfoo.a".to_string()));
-        assert!(gnu_args.windows(2).any(|w| w == ["-framework", "CoreFoundation"]));
+        assert!(
+            gnu_args
+                .windows(2)
+                .any(|w| w == ["-framework", "CoreFoundation"])
+        );
         assert!(gnu_args.contains(&"-Wl,-rpath,/opt/lib".to_string()));
 
         let msvc_cmd = build_c_compile_command(&CCompileSpec {

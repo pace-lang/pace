@@ -92,7 +92,12 @@ pub async fn search_packages(query: &str, limit: usize, json: bool) -> Result<()
             "{}@{}  {}{}  ({} | {} downloads | {} stars)",
             pkg.name, ver, verified, ffi, license, downloads, stars
         );
-        if let Some(desc) = pkg.description.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        if let Some(desc) = pkg
+            .description
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
             println!("  {}", desc);
         }
     }
@@ -109,8 +114,7 @@ pub async fn package_info(target: &str, json: bool) -> Result<(), String> {
             return Err(format!("Invalid package specifier '{}'", target));
         }
         validate_package_name(name)?;
-        semver::Version::parse(ver)
-            .map_err(|e| format!("Invalid version '{}': {}", ver, e))?;
+        semver::Version::parse(ver).map_err(|e| format!("Invalid version '{}': {}", ver, e))?;
         (name, Some(ver))
     } else {
         validate_package_name(target)?;
@@ -164,7 +168,11 @@ pub async fn package_info(target: &str, json: bool) -> Result<(), String> {
         if let Some(sha) = val.get("tarball_sha256").and_then(|v| v.as_str()) {
             println!("SHA-256:  {}", sha);
         }
-        if val.get("is_yanked").and_then(|v| v.as_bool()).unwrap_or(false) {
+        if val
+            .get("is_yanked")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false)
+        {
             println!("Status:   YANKED");
         }
         if let Some(deps) = val.get("dependencies").and_then(|v| v.as_object())
@@ -181,11 +189,19 @@ pub async fn package_info(target: &str, json: bool) -> Result<(), String> {
             .and_then(|v| v.as_str())
             .unwrap_or("none");
         println!("{} (latest: {})", pkg_name, latest);
-        if val.get("uses_ffi").and_then(|v| v.as_bool()).unwrap_or(false) {
+        if val
+            .get("uses_ffi")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false)
+        {
             println!("FFI:      yes");
         }
         if let Some(versions) = val.get("versions").and_then(|v| v.as_array()) {
-            let list: Vec<&str> = versions.iter().filter_map(|v| v.as_str()).take(10).collect();
+            let list: Vec<&str> = versions
+                .iter()
+                .filter_map(|v| v.as_str())
+                .take(10)
+                .collect();
             if !list.is_empty() {
                 println!("Versions: {}", list.join(", "));
             }
@@ -218,8 +234,7 @@ pub async fn yank_package(target: &str, undo: bool) -> Result<(), String> {
         return Err("Specify package and version as <name>@<version>".to_string());
     };
     validate_package_name(pkg_name)?;
-    semver::Version::parse(version)
-        .map_err(|e| format!("Invalid version '{}': {}", version, e))?;
+    semver::Version::parse(version).map_err(|e| format!("Invalid version '{}': {}", version, e))?;
 
     let token = resolve_auth_token()?;
     let action = if undo { "unyank" } else { "yank" };

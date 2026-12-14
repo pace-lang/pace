@@ -62,12 +62,9 @@ fn format_dir_recursively(
             };
             let path = entry.path();
             if path.is_dir() {
-                let skip = path
-                    .file_name()
-                    .and_then(|n| n.to_str())
-                    .is_some_and(|n| {
-                        matches!(n, "target" | ".git" | "node_modules" | "build" | ".cargo")
-                    });
+                let skip = path.file_name().and_then(|n| n.to_str()).is_some_and(|n| {
+                    matches!(n, "target" | ".git" | "node_modules" | "build" | ".cargo")
+                });
                 if !skip {
                     format_dir_recursively(&path, write, check, needs_fmt, errors);
                 }

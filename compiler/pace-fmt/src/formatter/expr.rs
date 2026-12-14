@@ -213,7 +213,12 @@ impl Formatter {
                 self.write_indent();
                 self.write("}");
             }
-            Expr::Closure { params, return_type, body, .. } => {
+            Expr::Closure {
+                params,
+                return_type,
+                body,
+                ..
+            } => {
                 self.write("(");
                 for (i, param) in params.iter().enumerate() {
                     if i > 0 {
