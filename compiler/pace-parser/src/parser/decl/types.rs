@@ -341,14 +341,6 @@ impl<'a> Parser<'a> {
 
         let generic_params = self.parse_generic_params()?;
 
-        if self.check(&TokenKind::Extends) {
-            return Err(Diagnostic::error(
-                "Class inheritance ('extends') is not supported in Pace; use composition with 'trait' and 'with'",
-            )
-            .with_span(self.current_span())
-            .with_hint("Replace 'extends Base' with 'with MyTrait' or composition fields"));
-        }
-
         let with = self.parse_with_clause()?;
 
         self.expect(TokenKind::LBrace)?;

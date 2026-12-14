@@ -177,21 +177,12 @@ pub enum TokenKind<'a> {
     With,
     #[token("dyn")]
     Dyn,
-    #[token("extends")]
-    Extends,
-    #[token("super")]
-    Super,
 
     // Modules
     #[token("import")]
     Import,
 
     // Errors: traditional exceptions are intentionally disallowed in Pace in favor of Result<T, E>.
-    // These keywords remain reserved to provide informative compiler diagnostics when encountered.
-    #[token("throw")]
-    Throw,
-    #[token("try")]
-    Try,
     #[token("catch")]
     Catch,
 
@@ -373,11 +364,7 @@ impl<'a> TokenKind<'a> {
             TokenKind::As => "'as'",
             TokenKind::With => "'with'",
             TokenKind::Dyn => "'dyn'",
-            TokenKind::Extends => "'extends'",
-            TokenKind::Super => "'super'",
             TokenKind::Import => "'import'",
-            TokenKind::Throw => "'throw'",
-            TokenKind::Try => "'try'",
             TokenKind::Catch => "'catch'",
             TokenKind::Async => "'async'",
             TokenKind::Await => "'await'",

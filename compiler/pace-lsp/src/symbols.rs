@@ -550,11 +550,7 @@ fn collect_semantic_tokens_for_slice(
             | pace_lexer::TokenKind::As
             | pace_lexer::TokenKind::With
             | pace_lexer::TokenKind::Dyn
-            | pace_lexer::TokenKind::Extends
-            | pace_lexer::TokenKind::Super
             | pace_lexer::TokenKind::Import
-            | pace_lexer::TokenKind::Throw
-            | pace_lexer::TokenKind::Try
             | pace_lexer::TokenKind::Catch
             | pace_lexer::TokenKind::Async
             | pace_lexer::TokenKind::Await
