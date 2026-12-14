@@ -4,6 +4,18 @@ on:
   push:
     tags:
       - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Exact semver tag (e.g. 0.1.0)"
+        required: true
+        default: "0.1.0"
+        type: string
+      minor_tag:
+        description: "Major.minor tag (e.g. 0.1)"
+        required: false
+        default: "0.1"
+        type: string
 
 jobs:
   push_to_registry:
@@ -32,6 +44,8 @@ jobs:
           tags: |
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
+            type=raw,value=${{ inputs.version }},enable=${{ github.event_name == 'workflow_dispatch' }}
+            type=raw,value=${{ inputs.minor_tag }},enable=${{ github.event_name == 'workflow_dispatch' && inputs.minor_tag != '' }}
             type=raw,value=latest,enable=${{ !startsWith(github.ref, 'refs/tags/v0.0.') }}
 
       - name: Build and push Docker image

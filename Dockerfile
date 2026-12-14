@@ -21,8 +21,8 @@ LABEL org.opencontainers.image.source=https://github.com/pace-lang/pace
 LABEL org.opencontainers.image.description="Pace Programming Language Compiler"
 LABEL org.opencontainers.image.licenses="MIT"
 
-# Install gcc and musl dev headers needed for linking Pace programs
-RUN apk add --no-cache gcc musl-dev openssl-dev
+# Install gcc, musl dev headers, and libucontext needed for linking Pace programs
+RUN apk add --no-cache gcc musl-dev libucontext-dev
 
 # Copy the compiled compiler binary from the builder stage
 COPY --from=builder /usr/src/pace/compiler/target/release/pace /usr/local/bin/pace

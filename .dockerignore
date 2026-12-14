@@ -7,6 +7,9 @@
 target/
 compiler/target/
 compiler/runtime_target/
+runtime/target/
+build/
+std/build/
 
 # Documentation & Others
 .agents/

@@ -407,6 +407,9 @@ fn append_gnu_link_args(
     cmd.arg("-L").arg(runtime_dir).arg("-lpace_rt");
     if !is_windows {
         cmd.arg("-lpthread").arg("-lm");
+        if cfg!(target_env = "musl") {
+            cmd.arg("-lucontext");
+        }
     }
     for item in link_items {
         match item {
