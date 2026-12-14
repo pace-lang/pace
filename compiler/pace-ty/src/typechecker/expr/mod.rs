@@ -414,9 +414,9 @@ impl TypeChecker {
                     | pace_ast::BinaryOp::Mul
                     | pace_ast::BinaryOp::Div
                     | pace_ast::BinaryOp::Mod => {
-                        if left_ty == right_ty && left_ty.is_numeric() {
-                            Ok(left_ty)
-                        } else if left_ty.is_int() && right_ty == Ty::Int {
+                        if (left_ty == right_ty && left_ty.is_numeric())
+                            || (left_ty.is_int() && right_ty == Ty::Int)
+                        {
                             Ok(left_ty)
                         } else if right_ty.is_int() && left_ty == Ty::Int {
                             Ok(right_ty)
@@ -438,9 +438,9 @@ impl TypeChecker {
                     | pace_ast::BinaryOp::BitXor
                     | pace_ast::BinaryOp::Shl
                     | pace_ast::BinaryOp::Shr => {
-                        if left_ty == right_ty && left_ty.is_int() {
-                            Ok(left_ty)
-                        } else if left_ty.is_int() && right_ty == Ty::Int {
+                        if (left_ty == right_ty && left_ty.is_int())
+                            || (left_ty.is_int() && right_ty == Ty::Int)
+                        {
                             Ok(left_ty)
                         } else if right_ty.is_int() && left_ty == Ty::Int {
                             Ok(right_ty)

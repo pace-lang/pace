@@ -394,14 +394,21 @@ pub extern "C" fn pace_tls_connect(
         closed: false,
     });
 
-    if let Err(e) = drive_until_traffic_or_write(&mut tls, deadline_ms, false) {
-        unsafe { pace_net_close(fd) };
-        let msg = if e.contains("timed out") {
-            "TLS handshake timed out".to_string()
-        } else {
-            format!("TLS connect failed: {}", e)
-        };
-        return pace_str_err(&msg);
+    match drive_until_traffic_or_write(&mut tls, deadline_ms, false) {
+        Ok(true) => {}
+        Ok(false) => {
+            unsafe { pace_net_close(fd) };
+            return pace_str_err("TLS handshake failed: connection closed by peer");
+        }
+        Err(e) => {
+            unsafe { pace_net_close(fd) };
+            let msg = if e.contains("timed out") {
+                "TLS handshake timed out".to_string()
+            } else {
+                format!("TLS connect failed: {}", e)
+            };
+            return pace_str_err(&msg);
+        }
     }
 
     pace_ok_ptr(Box::into_raw(tls) as *mut c_void)
