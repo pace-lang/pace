@@ -1,5 +1,6 @@
 export import cli
 export import datetime
+export import encoding
 export import env
 export import http
 export import io

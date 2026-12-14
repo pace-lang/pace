@@ -1,4 +1,5 @@
 import _internal as _internal
+import std.encoding as encoding
 import std.net
 import std.tls
 
@@ -94,16 +95,13 @@ private fn _wsEncodeFrame(opcode: int, payload: string, masked: bool) -> string 
 }
 
 private fn _wsRandomKey() -> string {
-    let chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
-    var sb = StringBuilder()
+    let raw = Bytes()
     var i = 0
-    while i < 22 {
-        let idx = _wsNextByte() % 64
-        sb.appendByte(chars.byteAt(idx))
+    while i < 16 {
+        raw.push(_wsNextByte())
         i = i + 1
     }
-    sb.append("==")
-    return sb.toString()
+    return encoding.base64Encode(raw)
 }
 
 class WebSocket {

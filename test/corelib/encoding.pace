@@ -1,0 +1,66 @@
+import std.encoding as encoding
+
+fn main() {
+    group("std.encoding", () => {
+        test("hex encode and decode roundtrip", () => {
+            let empty = Bytes()
+            assertEq<string>(encoding.hexEncode(empty), "")
+            assertEq<string>(encoding.hexEncodeUpper(empty), "")
+            assertOk<Bytes, string>(encoding.hexDecode(""))
+
+            let raw = Bytes.fromList([0, 15, 16, 171, 255])
+            assertEq<string>(encoding.hexEncode(raw), "000f10abff")
+            assertEq<string>(encoding.hexEncodeUpper(raw), "000F10ABFF")
+
+            let decoded = encoding.hexDecode("000F10abFF")
+            assertOk<Bytes, string>(decoded)
+            if decoded.isOk() {
+                assertEq<Bytes>(decoded!, raw)
+            }
+
+            assertErr<Bytes, string>(encoding.hexDecode("abc"))
+            assertErr<Bytes, string>(encoding.hexDecode("zz"))
+        })
+
+        test("base64 standard encode and decode RFC 4648 vectors", () => {
+            assertEq<string>(encoding.base64EncodeString(""), "")
+            assertEq<string>(encoding.base64EncodeString("f"), "Zg==")
+            assertEq<string>(encoding.base64EncodeString("fo"), "Zm8=")
+            assertEq<string>(encoding.base64EncodeString("foo"), "Zm9v")
+            assertEq<string>(encoding.base64EncodeString("foob"), "Zm9vYg==")
+            assertEq<string>(encoding.base64EncodeString("fooba"), "Zm9vYmE=")
+            assertEq<string>(encoding.base64EncodeString("foobar"), "Zm9vYmFy")
+
+            assertEq<string>(encoding.base64DecodeString("Zm9vYmFy") catch _ => "", "foobar")
+            assertEq<string>(encoding.base64DecodeString("Zm9vYmE=") catch _ => "", "fooba")
+            assertEq<string>(encoding.base64DecodeString("Zm8=") catch _ => "", "fo")
+            assertEq<string>(encoding.base64DecodeString("Zg==") catch _ => "", "f")
+
+            assertErr<Bytes, string>(encoding.base64Decode("abcde"))
+            assertErr<Bytes, string>(encoding.base64Decode("Zg==="))
+            assertErr<Bytes, string>(encoding.base64Decode("Z!=="))
+        })
+
+        test("base64Url encode and decode", () => {
+            let raw = Bytes.fromList([251, 255, 191, 63])
+            assertEq<string>(encoding.base64Encode(raw), "+/+/Pw==")
+            assertEq<string>(encoding.base64UrlEncode(raw), "-_-_Pw")
+            assertEq<string>(encoding.base64UrlEncode(raw, true), "-_-_Pw==")
+
+            let dec1 = encoding.base64UrlDecode("-_-_Pw")
+            assertOk<Bytes, string>(dec1)
+            if dec1.isOk() {
+                assertEq<Bytes>(dec1!, raw)
+            }
+
+            let dec2 = encoding.base64UrlDecode("-_-_Pw==")
+            assertOk<Bytes, string>(dec2)
+            if dec2.isOk() {
+                assertEq<Bytes>(dec2!, raw)
+            }
+
+            assertErr<Bytes, string>(encoding.base64UrlDecode("+/+/"))
+        })
+    })
+    finishTests()
+}

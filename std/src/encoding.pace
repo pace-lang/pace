@@ -1,0 +1,194 @@
+import _internal as _internal
+
+private let _B64_STD = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+private let _B64_URL = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+
+private fn _base64EncodeWith(data: Bytes, alphabet: string, pad: bool) -> string {
+    let n = data.len
+    if n == 0 {
+        return ""
+    }
+    let sb = StringBuilder()
+    var i = 0
+    while i < n {
+        let b0 = data.get(i)
+        let has1 = i + 1 < n
+        let has2 = i + 2 < n
+        let b1 = if has1 { data.get(i + 1) } else { 0 }
+        let b2 = if has2 { data.get(i + 2) } else { 0 }
+
+        let triple = b0 * 65536 + b1 * 256 + b2
+        let c0 = triple / 262144 % 64
+        let c1 = triple / 4096 % 64
+        let c2 = triple / 64 % 64
+        let c3 = triple % 64
+
+        sb.appendByte(alphabet.byteAt(c0))
+        sb.appendByte(alphabet.byteAt(c1))
+        if has1 {
+            sb.appendByte(alphabet.byteAt(c2))
+        } else if pad {
+            sb.appendByte(61)
+        }
+        if has2 {
+            sb.appendByte(alphabet.byteAt(c3))
+        } else if pad {
+            sb.appendByte(61)
+        }
+        i = i + 3
+    }
+    return sb.toString()
+}
+
+private fn _b64CharVal(b: int, urlSafe: bool) -> int {
+    if b >= 65 && b <= 90 {
+        return b - 65
+    }
+    if b >= 97 && b <= 122 {
+        return b - 97 + 26
+    }
+    if b >= 48 && b <= 57 {
+        return b - 48 + 52
+    }
+    if urlSafe {
+        if b == 45 {
+            return 62
+        }
+        if b == 95 {
+            return 63
+        }
+    } else {
+        if b == 43 {
+            return 62
+        }
+        if b == 47 {
+            return 63
+        }
+    }
+    return -1
+}
+
+private fn _base64DecodeWith(raw: string, urlSafe: bool) -> Result<Bytes, string> {
+    let s = raw.trim()
+    let n = s.byteLen
+    if n == 0 {
+        return ok(Bytes())
+    }
+    var unpaddedLen = n
+    while unpaddedLen > 0 && s.byteAt(unpaddedLen - 1) == 61 {
+        unpaddedLen = unpaddedLen - 1
+    }
+    let padCount = n - unpaddedLen
+    if padCount > 2 {
+        return error("Invalid Base64 padding")
+    }
+    if padCount > 0 && n % 4 != 0 {
+        return error("Invalid Base64 length with padding")
+    }
+    if unpaddedLen % 4 == 1 {
+        return error("Invalid Base64 length")
+    }
+
+    let out = Bytes()
+    var i = 0
+    while i < unpaddedLen {
+        let v0 = _b64CharVal(s.byteAt(i), urlSafe)
+        let v1 = _b64CharVal(s.byteAt(i + 1), urlSafe)
+        if v0 < 0 || v1 < 0 {
+            return error("Invalid Base64 character at offset ${i}")
+        }
+        let has2 = i + 2 < unpaddedLen
+        let has3 = i + 3 < unpaddedLen
+        let v2 = if has2 { _b64CharVal(s.byteAt(i + 2), urlSafe) } else { 0 }
+        let v3 = if has3 { _b64CharVal(s.byteAt(i + 3), urlSafe) } else { 0 }
+        if v2 < 0 || v3 < 0 {
+            return error("Invalid Base64 character at offset ${i + 2}")
+        }
+
+        out.push(v0 * 4 + v1 / 16)
+        if has2 {
+            out.push((v1 % 16) * 16 + v2 / 4)
+        }
+        if has3 {
+            out.push((v2 % 4) * 64 + v3)
+        }
+        i = i + 4
+    }
+    return ok(out)
+}
+
+/// Encodes `data` as a lowercase hexadecimal string.
+fn hexEncode(data: Bytes) -> string {
+    let sb = StringBuilder()
+    let n = data.len
+    var i = 0
+    while i < n {
+        _internal.appendHexLower(sb, data.get(i))
+        i = i + 1
+    }
+    return sb.toString()
+}
+
+/// Encodes `data` as an uppercase hexadecimal string.
+fn hexEncodeUpper(data: Bytes) -> string {
+    let sb = StringBuilder()
+    let n = data.len
+    var i = 0
+    while i < n {
+        _internal.appendHexUpper(sb, data.get(i))
+        i = i + 1
+    }
+    return sb.toString()
+}
+
+/// Decodes a hexadecimal string into `Bytes` (accepts uppercase or lowercase digits).
+fn hexDecode(raw: string) -> Result<Bytes, string> {
+    let s = raw.trim()
+    let n = s.byteLen
+    if n % 2 != 0 {
+        return error("Invalid hex string: odd length (${n})")
+    }
+    let out = Bytes()
+    var i = 0
+    while i < n {
+        let hi = _internal.hexDigitVal(s.byteAt(i))
+        let lo = _internal.hexDigitVal(s.byteAt(i + 1))
+        if hi < 0 || lo < 0 {
+            return error("Invalid hex character at offset ${i}")
+        }
+        out.push(hi * 16 + lo)
+        i = i + 2
+    }
+    return ok(out)
+}
+
+/// Encodes `data` using standard Base64 (`+`, `/`, and `=` padding).
+fn base64Encode(data: Bytes) -> string {
+    return _base64EncodeWith(data, _B64_STD, true)
+}
+
+/// Decodes a standard Base64 string into `Bytes`.
+fn base64Decode(raw: string) -> Result<Bytes, string> {
+    return _base64DecodeWith(raw, false)
+}
+
+/// Encodes `data` using URL-safe Base64 (`-`, `_`), with optional `=` padding (default `false`).
+fn base64UrlEncode(data: Bytes, padding: bool = false) -> string {
+    return _base64EncodeWith(data, _B64_URL, padding)
+}
+
+/// Decodes a URL-safe Base64 string (with or without `=` padding) into `Bytes`.
+fn base64UrlDecode(raw: string) -> Result<Bytes, string> {
+    return _base64DecodeWith(raw, true)
+}
+
+/// Encodes a UTF-8 `string` using standard Base64.
+fn base64EncodeString(s: string) -> string {
+    return base64Encode(Bytes.fromString(s))
+}
+
+/// Decodes a standard Base64 string into a UTF-8 `string`.
+fn base64DecodeString(raw: string) -> Result<string, string> {
+    let bytes = base64Decode(raw)?
+    return ok(bytes.toString())
+}
