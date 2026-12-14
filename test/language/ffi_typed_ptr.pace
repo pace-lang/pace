@@ -26,5 +26,9 @@ fn main() {
         assert(pt.x == 3.0)
         assert(pt.y == 4.0)
         ptPtr.free()
+        var stackVal = 7
+        let stackPtr: Ptr<int> = stackVal.addr()
+        stackPtr.write(99)
+        assert(stackVal == 99)
     }
 }

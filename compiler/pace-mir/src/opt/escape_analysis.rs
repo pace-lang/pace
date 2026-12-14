@@ -310,7 +310,8 @@ impl EscapeAnalyzer {
             | Rvalue::PtrAlloc(_, l)
             | Rvalue::PtrRead(l, _)
             | Rvalue::PtrCast(l, _)
-            | Rvalue::PtrFree(l) => set.contains(l),
+            | Rvalue::PtrFree(l)
+            | Rvalue::AddrOf(l) => set.contains(l),
             Rvalue::Constant(_) | Rvalue::GlobalRead(_) | Rvalue::MapNew(_, _) | Rvalue::SetNew(_) => false,
         }
     }

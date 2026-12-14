@@ -528,7 +528,7 @@ impl CGenerator {
         if !program.extern_consts.is_empty() {
             let mut emitted_consts = std::collections::HashSet::new();
             for ec in &program.extern_consts {
-                if !emitted_consts.insert(ec.c_name.clone()) {
+                if ec.header.is_some() || !emitted_consts.insert(ec.c_name.clone()) {
                     continue;
                 }
                 let c_ty = self.emit_ffi_c_type(&ec.ty);
@@ -645,6 +645,35 @@ impl CGenerator {
         self.class_defs = program.class_defs.clone();
         self.struct_defs = program.struct_defs.clone();
         self.collect_ffi_callbacks(program);
+    }
+
+    fn emit_extern_headers(&mut self, program: &MirProgram) {
+        let mut seen = std::collections::HashSet::new();
+        for ext in &program.extern_functions {
+            if let Some(h) = &ext.header
+                && seen.insert(h.clone())
+            {
+                Self::push_c_include(&mut self.output, h);
+            }
+        }
+        for ec in &program.extern_consts {
+            if let Some(h) = &ec.header
+                && seen.insert(h.clone())
+            {
+                Self::push_c_include(&mut self.output, h);
+            }
+        }
+    }
+
+    fn push_c_include(out: &mut String, header: &str) {
+        let h = header.trim();
+        if h.starts_with('<') && h.ends_with('>') {
+            let _ = writeln!(out, "#include {}", h);
+        } else if h.starts_with("./") || h.starts_with("../") {
+            let _ = writeln!(out, "#include \"{}\"", h);
+        } else {
+            let _ = writeln!(out, "#include <{}>", h);
+        }
     }
 
     fn emit_preamble_headers(&mut self) {
@@ -1032,7 +1061,10 @@ impl CGenerator {
         if !program.extern_functions.is_empty() {
             let mut emitted_externs = std::collections::HashSet::new();
             for ext in &program.extern_functions {
-                if Self::is_c_stdlib_symbol(&ext.c_name) || !emitted_externs.insert(ext.c_name.clone()) {
+                if ext.header.is_some()
+                    || Self::is_c_stdlib_symbol(&ext.c_name)
+                    || !emitted_externs.insert(ext.c_name.clone())
+                {
                     continue;
                 }
                 let ret_ty = self.emit_ffi_c_type(&ext.return_type);
@@ -1056,7 +1088,7 @@ impl CGenerator {
         if !program.extern_consts.is_empty() {
             let mut emitted_consts = std::collections::HashSet::new();
             for ec in &program.extern_consts {
-                if !emitted_consts.insert(ec.c_name.clone()) {
+                if ec.header.is_some() || !emitted_consts.insert(ec.c_name.clone()) {
                     continue;
                 }
                 let c_ty = self.emit_ffi_c_type(&ec.ty);
@@ -1313,6 +1345,7 @@ impl CGenerator {
     pub fn generate(&mut self, program: &MirProgram) -> String {
         self.init_program_state(program);
         self.emit_preamble_headers();
+        self.emit_extern_headers(program);
         self.collect_string_literals(program);
         self.emit_runtime_helpers_and_types(program);
         self.emit_global_var_decls(program, false);
@@ -1349,6 +1382,7 @@ impl CGenerator {
         // 1. Emit shared header `pace_program.h`
         self.output.push_str("#ifndef PACE_PROGRAM_H\n#define PACE_PROGRAM_H\n\n");
         self.emit_preamble_headers();
+        self.emit_extern_headers(program);
         self.output.push_str(
             "typedef struct PaceStaticString { PaceArcHeader hdr; struct PaceString str; } PaceStaticString;\n\n",
         );

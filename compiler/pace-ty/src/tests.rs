@@ -1486,6 +1486,18 @@ fn main() {
     assert!(check("@link(\"\")\nextern fn bad_link3()\nfn main() {}").is_err());
     assert!(check("@link(lib: \"m\")\nextern fn bad_link4()\nfn main() {}").is_err());
 
+    // @header validation
+    assert!(check("@header(\"math.h\")\nextern fn cos(x: float) -> float\nfn main() {}").is_ok());
+    assert!(check("@header\nextern fn bad_hdr1()\nfn main() {}").is_err());
+    assert!(check("@header(\"\")\nextern fn bad_hdr2()\nfn main() {}").is_err());
+    assert!(check("@header(\"foo.h\")\nfn not_extern() {}\nfn main() {}").is_err());
+
+    // unsafe-only addr() validation
+    assert!(check("fn main() { var x = 10\nlet _p = x.addr() }").is_err());
+    assert!(check("fn main() { let x = 10\nunsafe { let _p = x.addr() } }").is_err());
+    assert!(check("fn main() { unsafe { let _p = (1 + 2).addr() } }").is_err());
+    assert!(check("fn main() { var x = 10\nunsafe { let p: Ptr<int> = x.addr()\np.write(42) }\nassert(x == 42) }").is_ok());
+
     // Non-capturing C function-pointer callbacks
     assert_eq!(
         check(

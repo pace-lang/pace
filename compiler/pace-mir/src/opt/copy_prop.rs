@@ -212,7 +212,8 @@ impl CopyPropagator {
             Rvalue::PtrAlloc(_, l)
             | Rvalue::PtrRead(l, _)
             | Rvalue::PtrCast(l, _)
-            | Rvalue::PtrFree(l) => sub(l),
+            | Rvalue::PtrFree(l)
+            | Rvalue::AddrOf(l) => sub(l),
             Rvalue::PtrWrite(a, b, _) | Rvalue::PtrOffset(a, b, _) => {
                 sub(a);
                 sub(b);

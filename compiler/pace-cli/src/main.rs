@@ -5,6 +5,7 @@ use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use commands::bindgen::execute_bindgen;
 use commands::doc::execute_doc;
 use commands::fmt::execute_fmt;
 use commands::upgrade::execute_upgrade;
@@ -290,6 +291,23 @@ enum Commands {
         /// Open generated HTML documentation in the default browser
         #[arg(long)]
         open: bool,
+    },
+    /// Generate Pace FFI bindings from a C header file
+    Bindgen {
+        /// Path to the C header file (.h)
+        header: String,
+        /// Output .pace file (defaults to stdout)
+        #[arg(long, short = 'o')]
+        output: Option<String>,
+        /// Library spec for @link(...) (e.g. "pkg-config:sqlite3" or "m")
+        #[arg(long)]
+        link: Option<String>,
+        /// Only generate declarations whose name starts with this prefix
+        #[arg(long)]
+        prefix: Option<String>,
+        /// Override the @header("...") include name
+        #[arg(long)]
+        header_name: Option<String>,
     },
 }
 
@@ -1401,6 +1419,21 @@ async fn main() {
             if let Err(e) = execute_doc(file, json, markdown, output, open).await {
                 fatal_exit(e);
             }
+        }
+        Commands::Bindgen {
+            header,
+            output,
+            link,
+            prefix,
+            header_name,
+        } => {
+            execute_bindgen(
+                &header,
+                output.as_deref(),
+                link.as_deref(),
+                prefix.as_deref(),
+                header_name.as_deref(),
+            );
         }
     }
 }

@@ -85,6 +85,7 @@ pub enum Rvalue {
     PtrOffset(Local, Local, pace_ty::Ty),
     PtrCast(Local, pace_ty::Ty),
     PtrFree(Local),
+    AddrOf(Local),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -122,6 +123,7 @@ pub struct MirExternFunction {
     pub mangled_name: String,
     pub params: Vec<Ty>,
     pub return_type: Ty,
+    pub header: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -129,6 +131,7 @@ pub struct MirExternConst {
     pub c_name: String,
     pub mangled_name: String,
     pub ty: Ty,
+    pub header: Option<String>,
 }
 
 /// Represents the entire Middle Intermediate Representation (MIR) of the program, optimized for control-flow analysis and lowering.

@@ -293,7 +293,8 @@ impl Devirtualizer {
                                 Rvalue::PtrAlloc(_, l)
                                 | Rvalue::PtrRead(l, _)
                                 | Rvalue::PtrCast(l, _)
-                                | Rvalue::PtrFree(l) => mark_bad(*l, &local_to_fn, eligible),
+                                | Rvalue::PtrFree(l)
+                                | Rvalue::AddrOf(l) => mark_bad(*l, &local_to_fn, eligible),
                                 Rvalue::PtrWrite(a, b, _) | Rvalue::PtrOffset(a, b, _) => {
                                     mark_bad(*a, &local_to_fn, eligible);
                                     mark_bad(*b, &local_to_fn, eligible);
@@ -536,7 +537,8 @@ impl DceOptimizer {
             Rvalue::PtrAlloc(_, l)
             | Rvalue::PtrRead(l, _)
             | Rvalue::PtrCast(l, _)
-            | Rvalue::PtrFree(l) => {
+            | Rvalue::PtrFree(l)
+            | Rvalue::AddrOf(l) => {
                 used.insert(*l);
             }
             Rvalue::ListSet(a, b, c) | Rvalue::MapSet(a, b, c) => {

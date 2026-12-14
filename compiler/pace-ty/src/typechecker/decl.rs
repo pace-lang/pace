@@ -58,6 +58,49 @@ impl TypeChecker {
         Ok(())
     }
 
+    fn validate_header_annotations(&mut self, decl: &Decl) -> Result<(), String> {
+        for annot in decl.annotations() {
+            if annot.name.as_str() != "header" {
+                continue;
+            }
+            let is_extern_decl = matches!(
+                decl,
+                Decl::Function { is_extern: true, .. } | Decl::ExternConst { .. }
+            );
+            if !is_extern_decl {
+                let msg = "@header(...) is only supported on 'extern fn' or 'extern const' declarations".to_string();
+                self.reporter.report(Diagnostic::error(msg.clone()).with_span(annot.span));
+                return Err(msg);
+            }
+            let Some(args) = &annot.args else {
+                let msg = "@header requires at least one header path string (e.g., @header(\"sqlite3.h\"))".to_string();
+                self.reporter.report(Diagnostic::error(msg.clone()).with_span(annot.span));
+                return Err(msg);
+            };
+            if args.is_empty() {
+                let msg = "@header requires at least one header path string (e.g., @header(\"sqlite3.h\"))".to_string();
+                self.reporter.report(Diagnostic::error(msg.clone()).with_span(annot.span));
+                return Err(msg);
+            }
+            for arg in args {
+                if arg.label.is_some() {
+                    let msg = "@header arguments cannot be labeled".to_string();
+                    self.reporter.report(Diagnostic::error(msg.clone()).with_span(annot.span));
+                    return Err(msg);
+                }
+                match &arg.expr {
+                    Expr::StringLiteral(s, _) if !s.trim_matches('"').trim().is_empty() => {}
+                    _ => {
+                        let msg = "@header arguments must be non-empty string literals".to_string();
+                        self.reporter.report(Diagnostic::error(msg.clone()).with_span(arg.expr.span()));
+                        return Err(msg);
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
     fn validate_repr_annotations(&mut self, decl: &Decl) -> Result<(), String> {
         for annot in decl.annotations() {
             if annot.name.as_str() != "repr" {
@@ -198,6 +241,7 @@ impl TypeChecker {
 
     pub fn check_decl(&mut self, decl: &Decl) -> Result<(), String> {
         self.validate_link_annotations(decl)?;
+        self.validate_header_annotations(decl)?;
         self.validate_repr_annotations(decl)?;
         match decl {
             &pace_hir::Decl::Import { .. } => Ok(()),

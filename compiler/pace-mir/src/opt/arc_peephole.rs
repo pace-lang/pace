@@ -84,7 +84,8 @@ impl ArcPeephole {
             | Rvalue::PtrAlloc(_, l)
             | Rvalue::PtrRead(l, _)
             | Rvalue::PtrCast(l, _)
-            | Rvalue::PtrFree(l) => *l == target,
+            | Rvalue::PtrFree(l)
+            | Rvalue::AddrOf(l) => *l == target,
             Rvalue::BinaryOp(_, a, b)
             | Rvalue::ListGet(a, b)
             | Rvalue::MapGet(a, b)

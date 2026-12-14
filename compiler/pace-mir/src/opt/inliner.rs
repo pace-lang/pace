@@ -300,7 +300,8 @@ impl MirInliner {
             Rvalue::PtrAlloc(_, l)
             | Rvalue::PtrRead(l, _)
             | Rvalue::PtrCast(l, _)
-            | Rvalue::PtrFree(l) => s(l),
+            | Rvalue::PtrFree(l)
+            | Rvalue::AddrOf(l) => s(l),
             Rvalue::PtrWrite(a, b, _) | Rvalue::PtrOffset(a, b, _) => {
                 s(a);
                 s(b);

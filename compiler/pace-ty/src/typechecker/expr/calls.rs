@@ -300,6 +300,44 @@ impl TypeChecker {
                 self.local_types.insert(*obj_id, Ty::Bytes);
                 return Ok(Ty::Bytes);
             } else if let Expr::MemberAccess { object, member, .. } = callee
+                && member == "addr"
+            {
+                if !self.in_unsafe_context {
+                    let msg = "Raw pointer operation 'addr()' requires an 'unsafe' block or 'unsafe fn'".to_string();
+                    self.reporter.report(
+                        Diagnostic::error(msg.clone())
+                            .with_span(span)
+                            .with_hint("Wrap this operation in 'unsafe { ... }' or mark the enclosing function 'unsafe fn'"),
+                    );
+                    return Err(msg);
+                }
+                if !args.is_empty() {
+                    return Err(format!("addr() expects 0 arguments, got {}", args.len()));
+                }
+                let Expr::Ident(var_id, var_name, None, _) = object.as_ref() else {
+                    let msg = "addr() requires a mutable 'var' local variable".to_string();
+                    self.reporter.report(
+                        Diagnostic::error(msg.clone())
+                            .with_span(object.span())
+                            .with_hint("Bind the value to a 'var' local first, then call '.addr()'"),
+                    );
+                    return Err(msg);
+                };
+                if !self.mutability_env.get(var_id).copied().unwrap_or(false) {
+                    let msg = format!(
+                        "Cannot take address of immutable binding '{}'; declare it with 'var'",
+                        var_name
+                    );
+                    self.reporter.report(
+                        Diagnostic::error(msg.clone())
+                            .with_span(object.span())
+                            .with_hint(format!("Change 'let {}' to 'var {}'", var_name, var_name)),
+                    );
+                    return Err(msg);
+                }
+                let inner_ty = self.check_expr(object)?;
+                return Ok(Ty::Ptr(Box::new(inner_ty)));
+            } else if let Expr::MemberAccess { object, member, .. } = callee
                 && member == "withCapacity"
                 && let Expr::Ident(obj_id, obj_name, generic_args, _) = object.as_ref()
                 && (obj_name == "List" || obj_name == "Map")

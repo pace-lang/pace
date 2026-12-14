@@ -15,3 +15,4 @@ pace-lsp.workspace = true
 tokio = { workspace = true, features = ["full"] }
 mimalloc.workspace = true
 walkdir.workspace = true
+serde_json.workspace = true

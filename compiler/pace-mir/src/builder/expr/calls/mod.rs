@@ -306,6 +306,23 @@ impl<'a> MirBuilder<'a> {
                 ));
                 return temp;
             } else if let Expr::MemberAccess { object, member, .. } = callee
+                && member == "addr"
+                && args.is_empty()
+                && let Expr::Ident(var_id, ..) = object.as_ref()
+            {
+                let target_local = self
+                    .hir_to_local
+                    .get(var_id)
+                    .copied()
+                    .unwrap_or_else(|| self.build_expr(object));
+                let target_ty = self.locals[target_local.0 as usize].clone();
+                let temp = self.new_local(Ty::Ptr(Box::new(target_ty)));
+                self.push_stmt(Statement::Assign(
+                    Lvalue::Local(temp),
+                    Rvalue::AddrOf(target_local),
+                ));
+                return temp;
+            } else if let Expr::MemberAccess { object, member, .. } = callee
                 && member == "withCapacity"
                 && let Expr::Ident(obj_id, obj_name, _, _) = &**object
                 && (obj_name == "List" || obj_name == "Map")

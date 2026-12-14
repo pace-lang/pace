@@ -786,6 +786,9 @@ impl CGenerator {
             Rvalue::PtrFree(ptr) => {
                 let _ = write!(&mut self.output, "pace_raw_free((void*)_{})", ptr.0);
             }
+            Rvalue::AddrOf(local) => {
+                let _ = write!(&mut self.output, "&_{}", local.0);
+            }
             Rvalue::BoxAny(src) => {
                 let src_ty = &locals[src.0 as usize];
                 match src_ty {

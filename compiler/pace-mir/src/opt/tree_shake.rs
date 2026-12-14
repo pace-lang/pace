@@ -399,6 +399,7 @@ mod tests {
                 mangled_name: "c_take".to_string(),
                 params: vec![Ty::Struct(ext_struct)],
                 return_type: Ty::Void,
+                header: None,
             }],
             link_libs: vec![],
             extern_consts: vec![],

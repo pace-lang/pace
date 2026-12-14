@@ -85,6 +85,19 @@ impl<'a> MirBuilder<'a> {
                     }
                 }
             }
+            let decl_header = decl
+                .annotations()
+                .iter()
+                .find(|a| a.name.as_str() == "header")
+                .and_then(|a| a.args.as_ref())
+                .and_then(|args| args.first())
+                .and_then(|arg| match &arg.expr {
+                    pace_hir::Expr::StringLiteral(s, _) => {
+                        let h = s.trim_matches('"').trim().to_string();
+                        if h.is_empty() { None } else { Some(h) }
+                    }
+                    _ => None,
+                });
             if let pace_hir::Decl::Function {
                 id,
                 name,
@@ -112,6 +125,7 @@ impl<'a> MirBuilder<'a> {
                     mangled_name,
                     params: param_tys,
                     return_type: ret_ty,
+                    header: decl_header.clone(),
                 });
             }
             if let pace_hir::Decl::ExternConst { id, name, .. } = decl {
@@ -125,6 +139,7 @@ impl<'a> MirBuilder<'a> {
                     c_name: name.to_string(),
                     mangled_name,
                     ty,
+                    header: decl_header,
                 });
             }
         }
