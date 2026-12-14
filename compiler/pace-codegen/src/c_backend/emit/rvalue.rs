@@ -763,7 +763,7 @@ impl CGenerator {
                 };
                 let _ = write!(
                     &mut self.output,
-                    "({})mi_calloc((size_t)(_{} > 0 ? _{} : 1), sizeof({}))",
+                    "({})pace_raw_calloc((size_t)(_{} > 0 ? _{} : 1), sizeof({}))",
                     ptr_c, count.0, count.0, elem_c
                 );
             }
@@ -784,7 +784,7 @@ impl CGenerator {
                 let _ = write!(&mut self.output, "({})((void*)_{})", c_ty, ptr.0);
             }
             Rvalue::PtrFree(ptr) => {
-                let _ = write!(&mut self.output, "mi_free((void*)_{})", ptr.0);
+                let _ = write!(&mut self.output, "pace_raw_free((void*)_{})", ptr.0);
             }
             Rvalue::BoxAny(src) => {
                 let src_ty = &locals[src.0 as usize];

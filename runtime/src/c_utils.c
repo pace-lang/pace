@@ -37,6 +37,14 @@ int pace_rt_eprintf(const char* fmt, ...) {
     return res;
 }
 
+void* pace_raw_calloc(size_t count, size_t size) {
+    return mi_calloc(count, size);
+}
+
+void pace_raw_free(void* ptr) {
+    mi_free(ptr);
+}
+
 #ifdef _WIN32
 #include <windows.h>
 #else

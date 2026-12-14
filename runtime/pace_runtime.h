@@ -21,6 +21,8 @@ struct PaceString;
 void pace_panic(const char* msg);
 void pace_panic_str(struct PaceString* msg);
 void* pace_alloc(size_t size, void (*deinit)(void*));
+void* pace_raw_calloc(size_t count, size_t size);
+void pace_raw_free(void* ptr);
 void pace_retain(void* obj);
 void pace_release(void* obj);
 void pace_release_slow(void* obj);
