@@ -114,10 +114,10 @@ static void platform_wait_cond(volatile int* done_flag, long long timeout_ms) {
     pthread_once(&sched_cond_once, init_sched_cond);
 #endif
     pthread_mutex_lock(&sched_mutex);
-    if (!done_flag || !*done_flag) {
+    if (!done_flag || !fiber_is_done(done_flag)) {
         if (timeout_ms < 0) {
             if (done_flag) {
-                while (!*done_flag) {
+                while (!fiber_is_done(done_flag)) {
                     pthread_cond_wait(&sched_cond, &sched_mutex);
                 }
             } else {
@@ -275,10 +275,10 @@ static long long current_time_ms(void) {
 static void platform_wait_cond(volatile int* done_flag, long long timeout_ms) {
     ensure_fibers_cs();
     EnterCriticalSection(&sched_cs);
-    if (!done_flag || !*done_flag) {
+    if (!done_flag || !fiber_is_done(done_flag)) {
         if (timeout_ms < 0) {
             if (done_flag) {
-                while (!*done_flag) {
+                while (!fiber_is_done(done_flag)) {
                     SleepConditionVariableCS(&sched_cond, &sched_cs, INFINITE);
                 }
             } else {
@@ -317,7 +317,7 @@ static void platform_wait_cond_epoch(uint64_t expected_epoch, long long timeout_
 static inline void platform_notify_done(volatile int* done_flag) {
     ensure_fibers_cs();
     EnterCriticalSection(&sched_cs);
-    *done_flag = 1;
+    fiber_set_done(done_flag);
     sched_notify_epoch++;
     WakeAllConditionVariable(&sched_cond);
     LeaveCriticalSection(&sched_cs);
