@@ -101,7 +101,13 @@ impl<'a> MirBuilder<'a> {
                             Lvalue::Local(var_local),
                             Rvalue::Use(rval_local),
                         ));
-                        if self.has_rc_ownership(&var_ty) && !moved {
+                        let fresh_boxed_opt = matches!(
+                            (&var_ty, &self.locals[rval_local.0 as usize]),
+                            (Ty::Optional(inner), src_ty)
+                                if matches!(inner.as_ref(), Ty::Struct(_) | Ty::Enum(_) | Ty::Result(_, _))
+                                    && src_ty == inner.as_ref()
+                        );
+                        if self.has_rc_ownership(&var_ty) && !moved && !fresh_boxed_opt {
                             self.push_stmt(Statement::Retain(Lvalue::Local(var_local)));
                         }
                     } else {
@@ -199,12 +205,6 @@ impl<'a> MirBuilder<'a> {
                         }
                     };
                     let ret_local_ty = self.locals[local.0 as usize].clone();
-                    if self.has_rc_ownership(&ret_local_ty)
-                        && self.closure_env_locals.contains(&local)
-                    {
-                        self.push_stmt(Statement::Retain(Lvalue::Local(local)));
-                    }
-
                     let has_active_defers = self.defer_stack.iter().any(|f| !f.is_empty());
                     let ret_local = if has_active_defers && expr.is_some() {
                         let snap = self.new_local(ret_local_ty.clone());

@@ -262,7 +262,12 @@ impl<'a> MirBuilder<'a> {
             | Ty::Closure(_, _)
             | Ty::Future(_)
             | Ty::Weak(_) => true,
-            Ty::Optional(inner) => Self::is_rc_ty(inner),
+            Ty::Optional(inner) => {
+                matches!(
+                    inner.as_ref(),
+                    Ty::Struct(_) | Ty::Enum(_) | Ty::Result(_, _)
+                ) || Self::is_rc_ty(inner)
+            }
             _ => false,
         }
     }
