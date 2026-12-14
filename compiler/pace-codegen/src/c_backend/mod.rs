@@ -290,7 +290,15 @@ impl CGenerator {
             Ty::Bool => "bool".to_string(),
             Ty::Float => "double".to_string(),
             Ty::String | Ty::CStr => "const char*".to_string(),
+            Ty::Int8 => "int8_t".to_string(),
+            Ty::Int16 => "int16_t".to_string(),
+            Ty::Int32 => "int32_t".to_string(),
+            Ty::Int64 => "int64_t".to_string(),
             Ty::UInt8 => "uint8_t".to_string(),
+            Ty::UInt16 => "uint16_t".to_string(),
+            Ty::UInt32 => "uint32_t".to_string(),
+            Ty::UInt64 => "uint64_t".to_string(),
+            Ty::Float32 => "float".to_string(),
             Ty::Ptr(inner) => {
                 if **inner == Ty::Void {
                     "void*".to_string()

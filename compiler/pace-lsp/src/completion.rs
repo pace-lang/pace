@@ -655,11 +655,17 @@ fn collect_type_completions(
                 });
             }
         }
-        Ty::UInt8 => {
+        t if t.is_numeric() => {
             items.push(CompletionItem {
                 label: "toInt".to_string(),
                 kind: Some(CompletionItemKind::METHOD),
                 detail: Some("() -> int".to_string()),
+                ..Default::default()
+            });
+            items.push(CompletionItem {
+                label: "toFloat".to_string(),
+                kind: Some(CompletionItemKind::METHOD),
+                detail: Some("() -> float".to_string()),
                 ..Default::default()
             });
         }

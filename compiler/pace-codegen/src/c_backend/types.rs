@@ -210,7 +210,15 @@ impl CGenerator {
             Ty::StringBuilder => "struct PaceStringBuilder*".to_string(),
             Ty::Bytes => "struct PaceBytes*".to_string(),
             Ty::CStr => "const char*".to_string(),
+            Ty::Int8 => "int8_t".to_string(),
+            Ty::Int16 => "int16_t".to_string(),
+            Ty::Int32 => "int32_t".to_string(),
+            Ty::Int64 => "int64_t".to_string(),
             Ty::UInt8 => "uint8_t".to_string(),
+            Ty::UInt16 => "uint16_t".to_string(),
+            Ty::UInt32 => "uint32_t".to_string(),
+            Ty::UInt64 => "uint64_t".to_string(),
+            Ty::Float32 => "float".to_string(),
             Ty::Any => "struct PaceAny*".to_string(),
             Ty::Void | Ty::Never => "void".to_string(),
         }
@@ -225,7 +233,18 @@ impl CGenerator {
                 return "NULL".to_string();
             }
         match ty {
-            Ty::Int | Ty::Bool | Ty::Float | Ty::UInt8 => "0".to_string(),
+            Ty::Int
+            | Ty::Bool
+            | Ty::Float
+            | Ty::Float32
+            | Ty::Int8
+            | Ty::Int16
+            | Ty::Int32
+            | Ty::Int64
+            | Ty::UInt8
+            | Ty::UInt16
+            | Ty::UInt32
+            | Ty::UInt64 => "0".to_string(),
             Ty::String | Ty::CStr | Ty::Class(_) | Ty::Actor(_) | Ty::DynTrait(_) | Ty::Function(_, _) | Ty::Closure(_, _) | Ty::List(_) | Ty::Map(_, _) | Ty::Set(_) | Ty::StringBuilder | Ty::Bytes | Ty::Any | Ty::Weak(_) => "NULL".to_string(),
             Ty::Struct(_) | Ty::Enum(_) => "{0}".to_string(),
             Ty::Optional(inner) => {

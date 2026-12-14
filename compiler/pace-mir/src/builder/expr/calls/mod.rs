@@ -693,72 +693,80 @@ impl<'a> MirBuilder<'a> {
                             }
                             _ => {}
                         }
-                    } else if let Ty::UInt8 = &obj_ty {
-                        if member == "toInt" {
-                            let temp = self.new_local(Ty::Int);
+                    } else if obj_ty.is_numeric() {
+                        let target_conv = match member.as_str() {
+                            "toInt" if matches!(obj_ty, Ty::Int) => return obj_local,
+                            "toFloat" | "toF64" if matches!(obj_ty, Ty::Float) => return obj_local,
+                            "toI8" if matches!(obj_ty, Ty::Int8) => return obj_local,
+                            "toI16" if matches!(obj_ty, Ty::Int16) => return obj_local,
+                            "toI32" if matches!(obj_ty, Ty::Int32) => return obj_local,
+                            "toI64" if matches!(obj_ty, Ty::Int64) => return obj_local,
+                            "toU8" if matches!(obj_ty, Ty::UInt8) => return obj_local,
+                            "toU16" if matches!(obj_ty, Ty::UInt16) => return obj_local,
+                            "toU32" if matches!(obj_ty, Ty::UInt32) => return obj_local,
+                            "toU64" if matches!(obj_ty, Ty::UInt64) => return obj_local,
+                            "toF32" if matches!(obj_ty, Ty::Float32) => return obj_local,
+                            "toInt" => Some(Ty::Int),
+                            "toFloat" | "toF64" => Some(Ty::Float),
+                            "toF32" => Some(Ty::Float32),
+                            "toI8" => Some(Ty::Int8),
+                            "toI16" => Some(Ty::Int16),
+                            "toI32" => Some(Ty::Int32),
+                            "toI64" => Some(Ty::Int64),
+                            "toU8" => Some(Ty::UInt8),
+                            "toU16" => Some(Ty::UInt16),
+                            "toU32" => Some(Ty::UInt32),
+                            "toU64" => Some(Ty::UInt64),
+                            _ => None,
+                        };
+                        if let Some(dst_ty) = target_conv {
+                            let temp = self.new_local(dst_ty);
                             self.push_stmt(Statement::Assign(
                                 Lvalue::Local(temp),
                                 Rvalue::Use(obj_local),
                             ));
                             return temp;
                         }
-                    } else if let Ty::Int = &obj_ty {
-                        match member.as_str() {
-                            "toInt" => return obj_local,
-                            "toFloat" => {
-                                let temp = self.new_local(Ty::Float);
-                                self.push_stmt(Statement::Assign(
-                                    Lvalue::Local(temp),
-                                    Rvalue::BuiltinCall("pace_int_to_float".to_string(), vec![obj_local]),
-                                ));
-                                return temp;
+                        if matches!(obj_ty, Ty::Int) {
+                            match member.as_str() {
+                                "toString" => {
+                                    let temp = self.new_local(Ty::String);
+                                    self.push_stmt(Statement::Assign(
+                                        Lvalue::Local(temp),
+                                        Rvalue::BuiltinCall("pace_int_to_string".to_string(), vec![obj_local]),
+                                    ));
+                                    return temp;
+                                }
+                                "abs" => {
+                                    let temp = self.new_local(Ty::Int);
+                                    self.push_stmt(Statement::Assign(
+                                        Lvalue::Local(temp),
+                                        Rvalue::BuiltinCall("pace_int_abs".to_string(), vec![obj_local]),
+                                    ));
+                                    return temp;
+                                }
+                                _ => {}
                             }
-                            "toString" => {
-                                let temp = self.new_local(Ty::String);
-                                self.push_stmt(Statement::Assign(
-                                    Lvalue::Local(temp),
-                                    Rvalue::BuiltinCall("pace_int_to_string".to_string(), vec![obj_local]),
-                                ));
-                                return temp;
+                        } else if matches!(obj_ty, Ty::Float) {
+                            match member.as_str() {
+                                "toString" => {
+                                    let temp = self.new_local(Ty::String);
+                                    self.push_stmt(Statement::Assign(
+                                        Lvalue::Local(temp),
+                                        Rvalue::BuiltinCall("pace_float_to_string".to_string(), vec![obj_local]),
+                                    ));
+                                    return temp;
+                                }
+                                "abs" => {
+                                    let temp = self.new_local(Ty::Float);
+                                    self.push_stmt(Statement::Assign(
+                                        Lvalue::Local(temp),
+                                        Rvalue::BuiltinCall("pace_float_abs".to_string(), vec![obj_local]),
+                                    ));
+                                    return temp;
+                                }
+                                _ => {}
                             }
-                            "abs" => {
-                                let temp = self.new_local(Ty::Int);
-                                self.push_stmt(Statement::Assign(
-                                    Lvalue::Local(temp),
-                                    Rvalue::BuiltinCall("pace_int_abs".to_string(), vec![obj_local]),
-                                ));
-                                return temp;
-                            }
-                            _ => {}
-                        }
-                    } else if let Ty::Float = &obj_ty {
-                        match member.as_str() {
-                            "toFloat" => return obj_local,
-                            "toInt" => {
-                                let temp = self.new_local(Ty::Int);
-                                self.push_stmt(Statement::Assign(
-                                    Lvalue::Local(temp),
-                                    Rvalue::BuiltinCall("pace_float_to_int".to_string(), vec![obj_local]),
-                                ));
-                                return temp;
-                            }
-                            "toString" => {
-                                let temp = self.new_local(Ty::String);
-                                self.push_stmt(Statement::Assign(
-                                    Lvalue::Local(temp),
-                                    Rvalue::BuiltinCall("pace_float_to_string".to_string(), vec![obj_local]),
-                                ));
-                                return temp;
-                            }
-                            "abs" => {
-                                let temp = self.new_local(Ty::Float);
-                                self.push_stmt(Statement::Assign(
-                                    Lvalue::Local(temp),
-                                    Rvalue::BuiltinCall("pace_float_abs".to_string(), vec![obj_local]),
-                                ));
-                                return temp;
-                            }
-                            _ => {}
                         }
                     } else if let Ty::Bool = &obj_ty {
                         match member.as_str() {

@@ -26,7 +26,10 @@ impl TypeChecker {
         if *target == Ty::Any {
             return true;
         }
-        if matches!((target, source), (Ty::UInt8, Ty::Int) | (Ty::Int, Ty::UInt8)) {
+        if (target.is_int() && *source == Ty::Int) || (*target == Ty::Int && source.is_int()) {
+            return true;
+        }
+        if matches!((target, source), (Ty::Float32, Ty::Float) | (Ty::Float, Ty::Float32)) {
             return true;
         }
         if let (Ty::Weak(t_inner), Ty::Weak(s_inner)) = (target, source) {
@@ -177,12 +180,20 @@ impl TypeChecker {
                 }
                 match id.name.as_str() {
                     "Int" | "int" => Ok(Ty::Int),
-                    "Float" | "float" => Ok(Ty::Float),
+                    "Float" | "float" | "f64" | "float64" => Ok(Ty::Float),
+                    "f32" | "float32" => Ok(Ty::Float32),
                     "String" | "string" => Ok(Ty::String),
                     "StringBuilder" => Ok(Ty::StringBuilder),
                     "Bytes" => Ok(Ty::Bytes),
                     "CStr" => Ok(Ty::CStr),
+                    "i8" | "int8" => Ok(Ty::Int8),
+                    "i16" | "int16" => Ok(Ty::Int16),
+                    "i32" | "int32" => Ok(Ty::Int32),
+                    "i64" | "int64" => Ok(Ty::Int64),
                     "uint8" | "u8" => Ok(Ty::UInt8),
+                    "uint16" | "u16" => Ok(Ty::UInt16),
+                    "uint32" | "u32" => Ok(Ty::UInt32),
+                    "uint64" | "u64" => Ok(Ty::UInt64),
                     "Ptr" => Ok(Ty::Ptr(Box::new(Ty::Void))),
                     "Bool" | "bool" => Ok(Ty::Bool),
                     "Unit" | "Void" | "void" => Ok(Ty::Void),
@@ -569,6 +580,42 @@ impl TypeChecker {
                         self.hover_info.insert(id.span, "uint8".to_string());
                         Ok(Ty::UInt8)
                     }
+                    "i8" | "int8" => {
+                        self.hover_info.insert(id.span, "i8".to_string());
+                        Ok(Ty::Int8)
+                    }
+                    "i16" | "int16" => {
+                        self.hover_info.insert(id.span, "i16".to_string());
+                        Ok(Ty::Int16)
+                    }
+                    "i32" | "int32" => {
+                        self.hover_info.insert(id.span, "i32".to_string());
+                        Ok(Ty::Int32)
+                    }
+                    "i64" | "int64" => {
+                        self.hover_info.insert(id.span, "i64".to_string());
+                        Ok(Ty::Int64)
+                    }
+                    "u16" | "uint16" => {
+                        self.hover_info.insert(id.span, "u16".to_string());
+                        Ok(Ty::UInt16)
+                    }
+                    "u32" | "uint32" => {
+                        self.hover_info.insert(id.span, "u32".to_string());
+                        Ok(Ty::UInt32)
+                    }
+                    "u64" | "uint64" => {
+                        self.hover_info.insert(id.span, "u64".to_string());
+                        Ok(Ty::UInt64)
+                    }
+                    "f32" | "float32" => {
+                        self.hover_info.insert(id.span, "f32".to_string());
+                        Ok(Ty::Float32)
+                    }
+                    "f64" | "float64" => {
+                        self.hover_info.insert(id.span, "float".to_string());
+                        Ok(Ty::Float)
+                    }
                     "Ptr" => {
                         self.hover_info.insert(id.span, "Ptr<void>".to_string());
                         Ok(Ty::Ptr(Box::new(Ty::Void)))
@@ -812,7 +859,15 @@ impl TypeChecker {
                 | Ty::String
                 | Ty::Bool
                 | Ty::CStr
+                | Ty::Int8
+                | Ty::Int16
+                | Ty::Int32
+                | Ty::Int64
                 | Ty::UInt8
+                | Ty::UInt16
+                | Ty::UInt32
+                | Ty::UInt64
+                | Ty::Float32
                 | Ty::Void
                 | Ty::Never
                 | Ty::Actor(_)
@@ -899,7 +954,15 @@ impl TypeChecker {
             Ty::StringBuilder => "StringBuilder".to_string(),
             Ty::Bytes => "Bytes".to_string(),
             Ty::CStr => "CStr".to_string(),
+            Ty::Int8 => "i8".to_string(),
+            Ty::Int16 => "i16".to_string(),
+            Ty::Int32 => "i32".to_string(),
+            Ty::Int64 => "i64".to_string(),
             Ty::UInt8 => "uint8".to_string(),
+            Ty::UInt16 => "u16".to_string(),
+            Ty::UInt32 => "u32".to_string(),
+            Ty::UInt64 => "u64".to_string(),
+            Ty::Float32 => "f32".to_string(),
             Ty::Ptr(inner) => {
                 if **inner == Ty::Void {
                     "Ptr".to_string()

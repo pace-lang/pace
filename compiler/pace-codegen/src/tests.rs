@@ -1395,3 +1395,66 @@ fn test_thread_local_nonatomic_arc_emission() {
     assert!(code.contains("pace_retain_local(_0);"));
     assert!(code.contains("pace_release_local(_0);"));
 }
+
+#[test]
+fn test_exact_width_c_types_emission() {
+    let sid = pace_hir::HirId(1);
+    let mut struct_defs = std::collections::HashMap::new();
+    let rf = |name: &str, ty: Ty| pace_ty::ResolvedField {
+        name: name.to_string(),
+        ty,
+        is_mut: false,
+        is_private: false,
+    };
+    struct_defs.insert(
+        sid,
+        vec![
+            rf("magic", Ty::UInt32),
+            rf("version", Ty::UInt16),
+            rf("flags", Ty::Int8),
+            rf("scale", Ty::Float32),
+            rf("count", Ty::Int32),
+        ],
+    );
+    let program = MirProgram {
+        functions: vec![],
+        extern_functions: vec![pace_mir::mir::MirExternFunction {
+            c_name: "c_call".to_string(),
+            mangled_name: "c_call".to_string(),
+            params: vec![Ty::Int32, Ty::UInt64, Ty::Float32],
+            return_type: Ty::Int16,
+        }],
+        extern_consts: vec![],
+        link_libs: vec![],
+        main_body: MirBody {
+            locals: vec![Ty::Struct(sid), Ty::Int32],
+            blocks: vec![BasicBlock {
+                statements: vec![],
+                terminator: Some(Terminator::Return(Local(1))),
+            }],
+        },
+        struct_defs,
+        class_defs: Default::default(),
+        class_vtables: Default::default(),
+        trait_vtables: Default::default(),
+        trait_impls: Default::default(),
+        enum_defs: Default::default(),
+        actor_defs: Default::default(),
+        class_parents: Default::default(),
+        global_vars: vec![],
+        function_modules: std::collections::HashMap::new(),
+        function_spans: std::collections::HashMap::new(),
+        thread_local_locals: std::collections::HashMap::new(),
+    };
+
+    let code = CGenerator::new().generate(&program);
+    assert!(code.contains("uint32_t magic;"), "missing uint32_t field");
+    assert!(code.contains("uint16_t version;"), "missing uint16_t field");
+    assert!(code.contains("int8_t flags;"), "missing int8_t field");
+    assert!(code.contains("float scale;"), "missing float field");
+    assert!(code.contains("int32_t count;"), "missing int32_t field");
+    assert!(
+        code.contains("int16_t c_call(int32_t, uint64_t, float);"),
+        "missing exact-width extern fn prototype"
+    );
+}

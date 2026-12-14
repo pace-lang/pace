@@ -308,11 +308,11 @@ impl TypeChecker {
                 let inner_ty = self.check_expr(expr)?;
                 match op {
                     pace_ast::UnaryOp::Neg => {
-                        if inner_ty == Ty::Int || inner_ty == Ty::Float {
+                        if inner_ty.is_numeric() {
                             Ok(inner_ty)
                         } else {
                             Err(format!(
-                                "Unary '-' requires int or float, found {}",
+                                "Unary '-' requires numeric type, found {}",
                                 self.display_ty(&inner_ty)
                             ))
                         }
@@ -397,10 +397,17 @@ impl TypeChecker {
                     | pace_ast::BinaryOp::Mul
                     | pace_ast::BinaryOp::Div
                     | pace_ast::BinaryOp::Mod => {
-                        if left_ty == Ty::Int && right_ty == Ty::Int {
-                            Ok(Ty::Int)
-                        } else if left_ty == Ty::Float && right_ty == Ty::Float {
-                            Ok(Ty::Float)
+                        if left_ty == right_ty && left_ty.is_numeric() {
+                            Ok(left_ty)
+                        } else if left_ty.is_int() && right_ty == Ty::Int {
+                            Ok(left_ty)
+                        } else if right_ty.is_int() && left_ty == Ty::Int {
+                            Ok(right_ty)
+                        } else if matches!(
+                            (&left_ty, &right_ty),
+                            (Ty::Float32, Ty::Float) | (Ty::Float, Ty::Float32)
+                        ) {
+                            Ok(Ty::Float32)
                         } else {
                             Err(format!(
                                 "Type mismatch in binary operation: {} and {}",
@@ -414,11 +421,15 @@ impl TypeChecker {
                     | pace_ast::BinaryOp::BitXor
                     | pace_ast::BinaryOp::Shl
                     | pace_ast::BinaryOp::Shr => {
-                        if left_ty == Ty::Int && right_ty == Ty::Int {
-                            Ok(Ty::Int)
+                        if left_ty == right_ty && left_ty.is_int() {
+                            Ok(left_ty)
+                        } else if left_ty.is_int() && right_ty == Ty::Int {
+                            Ok(left_ty)
+                        } else if right_ty.is_int() && left_ty == Ty::Int {
+                            Ok(right_ty)
                         } else {
                             Err(format!(
-                                "Bitwise operation requires int operands, found {} and {}",
+                                "Bitwise operation requires integer operands, found {} and {}",
                                 self.display_ty(&left_ty),
                                 self.display_ty(&right_ty)
                             ))
@@ -441,8 +452,13 @@ impl TypeChecker {
                     | pace_ast::BinaryOp::Lt
                     | pace_ast::BinaryOp::GtEq
                     | pace_ast::BinaryOp::LtEq => {
-                        if left_ty == right_ty
-                            && matches!(left_ty, Ty::Int | Ty::Float | Ty::String)
+                        if (left_ty == right_ty && (left_ty.is_numeric() || left_ty == Ty::String))
+                            || (left_ty.is_int() && right_ty == Ty::Int)
+                            || (right_ty.is_int() && left_ty == Ty::Int)
+                            || matches!(
+                                (&left_ty, &right_ty),
+                                (Ty::Float32, Ty::Float) | (Ty::Float, Ty::Float32)
+                            )
                         {
                             Ok(Ty::Bool)
                         } else {

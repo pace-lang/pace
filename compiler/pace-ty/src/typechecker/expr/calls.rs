@@ -1663,7 +1663,15 @@ fn ty_to_ast_type(
         Ty::StringBuilder => Some(named("StringBuilder")),
         Ty::Bytes => Some(named("Bytes")),
         Ty::CStr => Some(named("CStr")),
+        Ty::Int8 => Some(named("i8")),
+        Ty::Int16 => Some(named("i16")),
+        Ty::Int32 => Some(named("i32")),
+        Ty::Int64 => Some(named("i64")),
         Ty::UInt8 => Some(named("uint8")),
+        Ty::UInt16 => Some(named("u16")),
+        Ty::UInt32 => Some(named("u32")),
+        Ty::UInt64 => Some(named("u64")),
+        Ty::Float32 => Some(named("f32")),
         Ty::Ptr(inner) => {
             if **inner == Ty::Void {
                 Some(named("Ptr"))

@@ -112,7 +112,7 @@ impl TypeChecker {
         visiting: &mut std::collections::HashSet<HirId>,
     ) -> Result<(), String> {
         match ty {
-            Ty::Int | Ty::Float | Ty::Bool | Ty::UInt8 | Ty::CStr | Ty::Ptr(_) => Ok(()),
+            t if t.is_numeric() || matches!(t, Ty::Bool | Ty::CStr | Ty::Ptr(_)) => Ok(()),
             Ty::String if !in_struct => Ok(()),
             Ty::String => {
                 let msg = "Type 'string' is not FFI-safe inside a struct used by extern fn (use Ptr or pass string directly as an extern fn parameter)".to_string();

@@ -624,17 +624,25 @@ impl TypeChecker {
                 "toString" => Ok(Ty::Function(vec![], Box::new(Ty::String))),
                 _ => Err(format!("string has no member '{}'", member)),
             },
-            Ty::Int => match member.as_str() {
-                "toInt" | "abs" => Ok(Ty::Function(vec![], Box::new(Ty::Int))),
-                "toFloat" => Ok(Ty::Function(vec![], Box::new(Ty::Float))),
-                "toString" => Ok(Ty::Function(vec![], Box::new(Ty::String))),
-                _ => Err(format!("int has no member '{}'", member)),
-            },
-            Ty::Float => match member.as_str() {
+            ref t if t.is_numeric() => match member.as_str() {
                 "toInt" => Ok(Ty::Function(vec![], Box::new(Ty::Int))),
-                "toFloat" | "abs" => Ok(Ty::Function(vec![], Box::new(Ty::Float))),
-                "toString" => Ok(Ty::Function(vec![], Box::new(Ty::String))),
-                _ => Err(format!("float has no member '{}'", member)),
+                "toFloat" | "toF64" => Ok(Ty::Function(vec![], Box::new(Ty::Float))),
+                "toF32" => Ok(Ty::Function(vec![], Box::new(Ty::Float32))),
+                "toI8" => Ok(Ty::Function(vec![], Box::new(Ty::Int8))),
+                "toI16" => Ok(Ty::Function(vec![], Box::new(Ty::Int16))),
+                "toI32" => Ok(Ty::Function(vec![], Box::new(Ty::Int32))),
+                "toI64" => Ok(Ty::Function(vec![], Box::new(Ty::Int64))),
+                "toU8" => Ok(Ty::Function(vec![], Box::new(Ty::UInt8))),
+                "toU16" => Ok(Ty::Function(vec![], Box::new(Ty::UInt16))),
+                "toU32" => Ok(Ty::Function(vec![], Box::new(Ty::UInt32))),
+                "toU64" => Ok(Ty::Function(vec![], Box::new(Ty::UInt64))),
+                "abs" if matches!(t, Ty::Int | Ty::Float) => {
+                    Ok(Ty::Function(vec![], Box::new(t.clone())))
+                }
+                "toString" if matches!(t, Ty::Int | Ty::Float) => {
+                    Ok(Ty::Function(vec![], Box::new(Ty::String)))
+                }
+                _ => Err(format!("{} has no member '{}'", self.display_ty(t), member)),
             },
             Ty::Bool => match member.as_str() {
                 "toInt" => Ok(Ty::Function(vec![], Box::new(Ty::Int))),
@@ -726,10 +734,7 @@ impl TypeChecker {
                 }
                 _ => Err(format!("CStr has no member '{}'", member)),
             },
-            Ty::UInt8 => match member.as_str() {
-                "toInt" => Ok(Ty::Function(vec![], Box::new(Ty::Int))),
-                _ => Err(format!("uint8 has no member '{}'", member)),
-            },
+
             Ty::Ptr(inner) => match member.as_str() {
                 "isNull" => Ok(Ty::Function(vec![], Box::new(Ty::Bool))),
                 "read" => {

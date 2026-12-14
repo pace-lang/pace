@@ -2024,3 +2024,70 @@ fn main() {}
     assert!(diags_field.iter().any(|d| d.message.contains("Actor field 'bag' has non-Sendable type")));
     assert!(diags_field.iter().any(|d| d.message.contains("Actor field 'items' has non-Sendable type")));
 }
+
+#[test]
+fn test_exact_width_types_ffi_and_conversions() {
+    let check_src = |src: &str| {
+        let mut sm = pace_span::SourceMap::new();
+        let fid = sm.add_file("test.pace".to_string(), src.to_string());
+        let mut p = Parser::new(Lexer::new(src, fid));
+        let (decls, pdiags, _) = p.parse_program();
+        assert!(pdiags.is_empty(), "parse error: {:?}", pdiags);
+        let mut modules = std::collections::HashMap::new();
+        modules.insert(
+            pace_span::intern("main"),
+            pace_ast::Module {
+                name: pace_span::intern("main"),
+                file_id: fid,
+                declarations: decls,
+                comments: vec![],
+            },
+        );
+        let prog = pace_ast::Program {
+            modules,
+            module_order: vec![pace_span::intern("main")],
+            span: pace_span::Span::DUMMY,
+        };
+        let hir = LoweringContext::new().lower_program(prog).unwrap();
+        let mut tc = TypeChecker::new();
+        let res = tc.check_program(&hir);
+        (res, tc.reporter.diagnostics)
+    };
+
+    let (res_ok, diags_ok) = check_src(
+        r#"
+@repr(C)
+struct Header {
+    var magic: u32
+    var version: u16
+    var flags: i8
+    var scale: f32
+    var offset: i64
+}
+
+extern fn c_open(path: CStr, flags: i32, out: Ptr<i32>) -> i32
+
+fn main() {
+    let a: i32 = 42
+    let b: u32 = a.toU32()
+    let c: f32 = 1.5
+    let d: f64 = c.toF64()
+    let sum: i32 = a + 1
+    let h = Header(magic: b, version: 1, flags: -1, scale: c, offset: 0)
+    println("${sum} ${h.magic} ${d}")
+}
+"#,
+    );
+    assert!(res_ok.is_ok(), "expected exact-width types to pass, got {:?}", diags_ok);
+
+    // Reject mixing distinct exact-width types without explicit conversion
+    let (res_bad, _) = check_src(
+        r#"
+fn main() {
+    let a: i32 = 10
+    let b: u32 = a
+}
+"#,
+    );
+    assert!(res_bad.is_err());
+}

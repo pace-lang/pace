@@ -21,9 +21,42 @@ pub enum Ty {
     StringBuilder,
     Bytes,
     CStr,
+    Int8,
+    Int16,
+    Int32,
+    Int64,
     UInt8,
+    UInt16,
+    UInt32,
+    UInt64,
+    Float32,
     Ptr(Box<Ty>),
     Any,
     Void,
     Never,
+}
+
+impl Ty {
+    pub fn is_int(&self) -> bool {
+        matches!(
+            self,
+            Ty::Int
+                | Ty::Int8
+                | Ty::Int16
+                | Ty::Int32
+                | Ty::Int64
+                | Ty::UInt8
+                | Ty::UInt16
+                | Ty::UInt32
+                | Ty::UInt64
+        )
+    }
+
+    pub fn is_float(&self) -> bool {
+        matches!(self, Ty::Float | Ty::Float32)
+    }
+
+    pub fn is_numeric(&self) -> bool {
+        self.is_int() || self.is_float()
+    }
 }

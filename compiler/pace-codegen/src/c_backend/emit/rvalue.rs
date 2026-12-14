@@ -790,8 +790,8 @@ impl CGenerator {
                 let src_ty = &locals[src.0 as usize];
                 match src_ty {
                     Ty::Void | Ty::Never => { let _ = write!(&mut self.output, "pace_any_from_unit()"); },
-                    Ty::Int | Ty::UInt8 => { let _ = write!(&mut self.output, "pace_any_from_int((long long)_{})", src.0); },
-                    Ty::Float => { let _ = write!(&mut self.output, "pace_any_from_float(_{})", src.0); },
+                    t if t.is_int() => { let _ = write!(&mut self.output, "pace_any_from_int((long long)_{})", src.0); },
+                    Ty::Float | Ty::Float32 => { let _ = write!(&mut self.output, "pace_any_from_float((double)_{})", src.0); },
                     Ty::Bool => { let _ = write!(&mut self.output, "pace_any_from_bool(_{})", src.0); },
                     Ty::Struct(id) => {
                         let _ = write!(
@@ -1013,7 +1013,15 @@ impl CGenerator {
             Ty::Actor(id) => ("PACE_ANY_ACTOR", id.0),
             Ty::DynTrait(id) => ("PACE_ANY_CLASS", id.0),
             Ty::Ptr(_) | Ty::CStr => ("PACE_ANY_PTR", 0),
-            Ty::UInt8 => ("PACE_ANY_INT", 0),
+            Ty::Int8
+            | Ty::Int16
+            | Ty::Int32
+            | Ty::Int64
+            | Ty::UInt8
+            | Ty::UInt16
+            | Ty::UInt32
+            | Ty::UInt64 => ("PACE_ANY_INT", 0),
+            Ty::Float32 => ("PACE_ANY_FLOAT", 0),
             Ty::Any | Ty::Optional(_) | Ty::Future(_) | Ty::Weak(_) | Ty::Result(_, _) => ("PACE_ANY_UNIT", 0),
         }
     }
@@ -1041,6 +1049,14 @@ impl CGenerator {
                 Ty::Ptr(_) => mix(h, 8),
                 Ty::CStr => mix(h, 17),
                 Ty::UInt8 => mix(h, 18),
+                Ty::Int8 => mix(h, 19),
+                Ty::Int16 => mix(h, 20),
+                Ty::Int32 => mix(h, 21),
+                Ty::Int64 => mix(h, 22),
+                Ty::UInt16 => mix(h, 23),
+                Ty::UInt32 => mix(h, 24),
+                Ty::UInt64 => mix(h, 25),
+                Ty::Float32 => mix(h, 26),
                 Ty::Any => mix(h, 9),
                 Ty::List(inner) => {
                     mix(h, 10);
@@ -1212,17 +1228,25 @@ impl CGenerator {
         }
 
         match raw_ty {
-            Ty::Int | Ty::UInt8 => {
+            Ty::Int
+            | Ty::Int8
+            | Ty::Int16
+            | Ty::Int32
+            | Ty::Int64
+            | Ty::UInt8
+            | Ty::UInt16
+            | Ty::UInt32
+            | Ty::UInt64 => {
                 let _ = writeln!(
                     &mut self.output,
                     "        pace_sb_append_int({}, (long long)({}));",
                     sb, expr
                 );
             }
-            Ty::Float => {
+            Ty::Float | Ty::Float32 => {
                 let _ = writeln!(
                     &mut self.output,
-                    "        pace_sb_append_float({}, {});",
+                    "        pace_sb_append_float({}, (double)({}));",
                     sb, expr
                 );
             }
