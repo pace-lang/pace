@@ -23,12 +23,12 @@ jobs:
             os_name: linux
             arch_name: aarch64
             cross_linux_arm64: true
-          - os: macos-latest
+          - os: macos-15-intel
             target: x86_64-apple-darwin
             artifact_name: pace
             os_name: macos
             arch_name: x86_64
-          - os: macos-latest
+          - os: macos-15-intel
             target: aarch64-apple-darwin
             artifact_name: pace
             os_name: macos
