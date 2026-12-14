@@ -581,22 +581,27 @@ mod tests {
     use super::*;
     use core::sync::atomic::AtomicUsize;
 
-    static DEINIT_COUNT: AtomicUsize = AtomicUsize::new(0);
+    static ARC_DEINIT_COUNT: AtomicUsize = AtomicUsize::new(0);
+    static WEAK_DEINIT_COUNT: AtomicUsize = AtomicUsize::new(0);
 
-    extern "C" fn test_deinit(_ptr: *mut c_void) {
-        DEINIT_COUNT.fetch_add(1, Ordering::SeqCst);
+    extern "C" fn test_arc_deinit(_ptr: *mut c_void) {
+        ARC_DEINIT_COUNT.fetch_add(1, Ordering::SeqCst);
+    }
+
+    extern "C" fn test_weak_deinit(_ptr: *mut c_void) {
+        WEAK_DEINIT_COUNT.fetch_add(1, Ordering::SeqCst);
     }
 
     #[test]
     fn test_arc_alloc_retain_release_and_deinit() {
-        let before = DEINIT_COUNT.load(Ordering::SeqCst);
-        let obj = pace_alloc(16, Some(test_deinit));
+        let before = ARC_DEINIT_COUNT.load(Ordering::SeqCst);
+        let obj = pace_alloc(16, Some(test_arc_deinit));
         assert!(!obj.is_null());
         pace_retain(obj);
         pace_release(obj);
-        assert_eq!(DEINIT_COUNT.load(Ordering::SeqCst), before);
+        assert_eq!(ARC_DEINIT_COUNT.load(Ordering::SeqCst), before);
         pace_release(obj);
-        assert_eq!(DEINIT_COUNT.load(Ordering::SeqCst), before + 1);
+        assert_eq!(ARC_DEINIT_COUNT.load(Ordering::SeqCst), before + 1);
     }
 
     #[test]
@@ -617,19 +622,19 @@ mod tests {
 
     #[test]
     fn test_weak_retain_upgrade_and_release() {
-        let before = DEINIT_COUNT.load(Ordering::SeqCst);
-        let obj = pace_alloc(16, Some(test_deinit));
+        let before = WEAK_DEINIT_COUNT.load(Ordering::SeqCst);
+        let obj = pace_alloc(16, Some(test_weak_deinit));
         let w = pace_weak_downgrade(obj);
         assert_eq!(w, obj);
 
         let up1 = pace_weak_upgrade(w);
         assert_eq!(up1, obj);
         pace_release(up1);
-        assert_eq!(DEINIT_COUNT.load(Ordering::SeqCst), before);
+        assert_eq!(WEAK_DEINIT_COUNT.load(Ordering::SeqCst), before);
 
         // Drop last strong ref -> deinit runs, weak upgrade now returns null
         pace_release(obj);
-        assert_eq!(DEINIT_COUNT.load(Ordering::SeqCst), before + 1);
+        assert_eq!(WEAK_DEINIT_COUNT.load(Ordering::SeqCst), before + 1);
         assert!(pace_weak_upgrade(w).is_null());
 
         pace_weak_release(w);
