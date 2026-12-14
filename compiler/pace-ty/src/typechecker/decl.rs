@@ -719,6 +719,7 @@ impl TypeChecker {
             Decl::Actor {
                 id,
                 generic_params,
+                fields,
                 methods,
                 ..
             } => {
@@ -727,6 +728,25 @@ impl TypeChecker {
                 }
                 self.env.insert(*id, Ty::Actor(*id));
                 let mut sendable_err: Option<String> = None;
+                for field in fields {
+                    if let Ok(field_ty) = self.resolve_type(&field.ty)
+                        && !self.is_sendable(&field_ty)
+                    {
+                        let msg = format!(
+                            "Actor field '{}' has non-Sendable type '{}'",
+                            field.name.as_str(),
+                            self.display_ty(&field_ty)
+                        );
+                        self.reporter.report(
+                            pace_errors::Diagnostic::error(msg.clone())
+                                .with_span(field.ty.span())
+                                .with_hint("Actor fields must be Sendable (primitives, string, actor, Sendable struct/enum, or Optional/Result/Future of Sendable)."),
+                        );
+                        if sendable_err.is_none() {
+                            sendable_err = Some(msg);
+                        }
+                    }
+                }
                 for method in methods {
                     if let Decl::Function {
                         name: mname,

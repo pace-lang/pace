@@ -2008,4 +2008,19 @@ fn main() {}
     );
     assert!(res_fn.is_err());
     assert!(diags_fn.iter().any(|d| d.message.contains("non-Sendable")));
+
+    // 6. Reject non-Sendable fields on actor (Class and List)
+    let (res_field, diags_field) = check_src(
+        r#"
+class Bag { let x: int = 1 }
+actor Worker {
+    var bag: Bag
+    var items: List<int> = []
+}
+fn main() {}
+"#,
+    );
+    assert!(res_field.is_err());
+    assert!(diags_field.iter().any(|d| d.message.contains("Actor field 'bag' has non-Sendable type")));
+    assert!(diags_field.iter().any(|d| d.message.contains("Actor field 'items' has non-Sendable type")));
 }
