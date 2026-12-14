@@ -741,86 +741,26 @@ fn _parseQuery(queryStr: string) -> Map<string, string> {
     return _internal.parseQueryMap(queryStr)
 }
 
-fn _decodeChunkedBody(raw: string) -> string {
-    var sb = StringBuilder()
-    var pos = 0
-    let n = raw.byteLen
-    while pos < n {
-        let crlfIdx = raw.indexOfFrom("\r\n", pos)
-        if crlfIdx < 0 {
-            break
-        }
-        var sizeHex = raw.sliceBytes(pos, crlfIdx).trim()
-        let semi = sizeHex.indexOf(";")
-        if semi >= 0 {
-            sizeHex = sizeHex.sliceBytes(0, semi).trim()
-        }
-        var chunkSize = 0
-        var hi = 0
-        while hi < sizeHex.byteLen {
-            let d = _internal.hexDigitVal(sizeHex.byteAt(hi))
-            if d < 0 {
-                break
-            }
-            chunkSize = chunkSize * 16 + d
-            hi = hi + 1
-        }
-        pos = crlfIdx + 2
-        if chunkSize == 0 {
-            break
-        }
-        let endPos = pos + chunkSize
-        if endPos <= n {
-            sb.append(raw.sliceBytes(pos, endPos))
-            pos = endPos + 2
-        } else {
-            sb.append(raw.sliceBytes(pos, n))
-            break
-        }
+fn _parseChunkSizeHex(line: string) -> int {
+    var sizeHex = line.trim()
+    let semi = sizeHex.indexOf(";")
+    if semi >= 0 {
+        sizeHex = sizeHex.sliceBytes(0, semi).trim()
     }
-    return sb.toString()
-}
-
-fn _isChunkedBodyComplete(raw: string) -> bool {
-    var pos = 0
-    let n = raw.byteLen
-    while pos < n {
-        let lineEnd = raw.sliceBytes(pos, n).indexOf("\r\n")
-        if lineEnd < 0 {
-            return false
-        }
-        var sizeHex = raw.sliceBytes(pos, pos + lineEnd).trim()
-        let semi = sizeHex.indexOf(";")
-        if semi >= 0 {
-            sizeHex = sizeHex.sliceBytes(0, semi).trim()
-        }
-        if sizeHex.isEmpty {
-            return false
-        }
-        var chunkSize = 0
-        var hi = 0
-        while hi < sizeHex.byteLen {
-            let d = _internal.hexDigitVal(sizeHex.byteAt(hi))
-            if d < 0 {
-                return false
-            }
-            chunkSize = chunkSize * 16 + d
-            hi = hi + 1
-        }
-        pos = pos + lineEnd + 2
-        if chunkSize == 0 {
-            if pos + 2 <= n && raw.sliceBytes(pos, pos + 2) == "\r\n" {
-                return true
-            }
-            return raw.sliceBytes(pos, n).contains("\r\n\r\n")
-        }
-        let endPos = pos + chunkSize
-        if endPos + 2 > n {
-            return false
-        }
-        pos = endPos + 2
+    if sizeHex.isEmpty {
+        return -1
     }
-    return false
+    var chunkSize = 0
+    var hi = 0
+    while hi < sizeHex.byteLen {
+        let d = _internal.hexDigitVal(sizeHex.byteAt(hi))
+        if d < 0 {
+            return -1
+        }
+        chunkSize = chunkSize * 16 + d
+        hi = hi + 1
+    }
+    return chunkSize
 }
 
 class _HttpClientConn {
@@ -844,6 +784,14 @@ class _HttpClientConn {
             return self.tls!.recv(maxBytes, timeoutMs)
         }
         return self.tcp!.recv(maxBytes, timeoutMs)
+    }
+
+    fn recvBytes(maxBytes: int, timeoutMs: int = 10000) -> Result<Bytes, string> {
+        if self.tls != null {
+            let chunk = self.tls!.recv(maxBytes, timeoutMs)?
+            return ok(Bytes.fromString(chunk))
+        }
+        return self.tcp!.recvBytes(maxBytes, timeoutMs)
     }
 
     fn close() -> Unit {
@@ -916,24 +864,10 @@ fn _readHttpMessage(stream: _HttpClientConn, timeoutMs: int, skipBody: bool = fa
                 if crlfIdx < 0 {
                     break
                 }
-                var sizeHex = pending.sliceBytes(pos, crlfIdx).trim()
-                let semi = sizeHex.indexOf(";")
-                if semi >= 0 {
-                    sizeHex = sizeHex.sliceBytes(0, semi).trim()
-                }
-                if sizeHex.isEmpty {
+                let chunkSize = _parseChunkSizeHex(pending.sliceBytes(pos, crlfIdx))
+                if chunkSize < 0 {
                     done = true
                     break
-                }
-                var chunkSize = 0
-                var hi = 0
-                while hi < sizeHex.byteLen {
-                    let d = _internal.hexDigitVal(sizeHex.byteAt(hi))
-                    if d < 0 {
-                        break
-                    }
-                    chunkSize = chunkSize * 16 + d
-                    hi = hi + 1
                 }
                 let dataStart = crlfIdx + 2
                 if chunkSize == 0 {
@@ -986,30 +920,27 @@ fn _readHttpMessage(stream: _HttpClientConn, timeoutMs: int, skipBody: bool = fa
         if cl > maxBodyBytes {
             return error("BODY_TOO_LARGE: Content-Length exceeds maximum body size: ${cl}")
         }
-        var bodyBuf = StringBuilder()
-        bodyBuf.append(leftover)
+        var bodyBuf = Bytes.fromString(leftover)
         while bodyBuf.len < cl {
-            let more = stream.recv(32768, timeoutMs)?
-            if more.byteLen == 0 {
+            let more = stream.recvBytes(32768, timeoutMs)?
+            if more.len == 0 {
                 break
             }
             bodyBuf.append(more)
         }
-        let fullBody = bodyBuf.toString()
-        if fullBody.byteLen > cl {
-            return ok([headStr, fullBody.sliceBytes(0, cl)])
+        if bodyBuf.len > cl {
+            return ok([headStr, bodyBuf.slice(0, cl).toString()])
         }
-        return ok([headStr, fullBody])
+        return ok([headStr, bodyBuf.toString()])
     }
     if drainEof {
-        var bodyBuf = StringBuilder()
-        bodyBuf.append(leftover)
+        var bodyBuf = Bytes.fromString(leftover)
         while true {
             if bodyBuf.len > maxBodyBytes {
                 return error("BODY_TOO_LARGE: HTTP body exceeds maximum size (${maxBodyBytes} bytes)")
             }
-            let more = stream.recv(32768, timeoutMs)?
-            if more.byteLen == 0 {
+            let more = stream.recvBytes(32768, timeoutMs)?
+            if more.len == 0 {
                 break
             }
             bodyBuf.append(more)

@@ -214,6 +214,16 @@ fn main() {
             }
             assertErr<List<Any>, string>(json.decodeArray("{\"a\":1}"))
         })
+        test("parseBytes parses raw UTF-8 Bytes", () => {
+            let raw = Bytes.fromString("{\"ok\":true,\"n\":42}")
+            let parsed = json.parseBytes(raw)
+            assertOk<JsonValue, string>(parsed)
+            if parsed.isOk() {
+                let doc = parsed!
+                assertEq<bool>(doc.getBool("ok") ?? false, true)
+                assertEq<int>(doc.getInt("n") ?? 0, 42)
+            }
+        })
     })
     finishTests()
 }

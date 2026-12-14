@@ -4,7 +4,7 @@ import std.tls
 
 var _wsRandState: int = 0
 
-fn _wsNextByte() -> int {
+private fn _wsNextByte() -> int {
     if _wsRandState == 0 {
         _wsRandState = pace_time_monotonic_ms() ^ 1357924681
     }
@@ -46,7 +46,7 @@ class WsMessage {
     }
 }
 
-fn _wsEncodeFrame(opcode: int, payload: string, masked: bool) -> string {
+private fn _wsEncodeFrame(opcode: int, payload: string, masked: bool) -> string {
     var sb = StringBuilder()
     sb.appendByte(128 | opcode & 15)
     let len = payload.byteLen
@@ -93,7 +93,7 @@ fn _wsEncodeFrame(opcode: int, payload: string, masked: bool) -> string {
     return sb.toString()
 }
 
-fn _wsRandomKey() -> string {
+private fn _wsRandomKey() -> string {
     let chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
     var sb = StringBuilder()
     var i = 0

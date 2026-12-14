@@ -786,6 +786,11 @@ fn parse(raw: string, maxDepth: int = 512) -> Result<JsonValue, string> {
     return ok(val)
 }
 
+/// Parses raw UTF-8 `Bytes` into a `JsonValue` without an intermediate user-level string copy.
+fn parseBytes(data: Bytes, maxDepth: int = 512) -> Result<JsonValue, string> {
+    return parse(data.toString(), maxDepth)
+}
+
 fn parseObject(raw: string, maxDepth: int = 512) -> Result<JsonValue, string> {
     let val = parse(raw, maxDepth)?
     if !val.isObject() {

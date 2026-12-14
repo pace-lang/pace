@@ -1,14 +1,14 @@
 export import std.time show Duration
 
-fn _pad2(n: int) -> string {
+private fn _pad2(n: int) -> string {
     return "${n}".padStart(2, "0")
 }
 
-fn _pad3(n: int) -> string {
+private fn _pad3(n: int) -> string {
     return "${n}".padStart(3, "0")
 }
 
-fn _pad4(n: int) -> string {
+private fn _pad4(n: int) -> string {
     if n < 0 {
         let absN = -n
         let s = "${absN}".padStart(4, "0")
@@ -17,7 +17,7 @@ fn _pad4(n: int) -> string {
     return "${n}".padStart(4, "0")
 }
 
-fn _parseDigits(s: string, start: int, count: int) -> Result<int, string> {
+private fn _parseDigits(s: string, start: int, count: int) -> Result<int, string> {
     if start + count > s.byteLen {
         return error("Unexpected end of ISO-8601 string")
     }

@@ -26,7 +26,7 @@ class ParsedArgs {
     }
 }
 
-fn _isNegativeNumber(s: string) -> bool {
+private fn _isNegativeNumber(s: string) -> bool {
     if s.byteLen < 2 || s.byteAt(0) != 45 {
         return false
     }
@@ -34,7 +34,7 @@ fn _isNegativeNumber(s: string) -> bool {
     return d >= 48 && d <= 57
 }
 
-fn _isOptionValue(s: string) -> bool {
+private fn _isOptionValue(s: string) -> bool {
     return !s.startsWith("-") || _isNegativeNumber(s)
 }
 

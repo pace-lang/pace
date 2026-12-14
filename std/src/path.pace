@@ -8,7 +8,7 @@ fn sep() -> string {
     return "/"
 }
 
-fn _toSlash(p: string) -> string {
+private fn _toSlash(p: string) -> string {
     return p.replace("\\", "/")
 }
 
