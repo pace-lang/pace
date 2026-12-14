@@ -1222,17 +1222,26 @@ pub fn compile_and_capture(opts: CompileOptions) -> Result<String, String> {
     fs::create_dir_all(&obj_cache_dir)
         .map_err(|e| format!("Failed to create object cache dir: {}", e))?;
 
-    let header_hash = {
+    let (header_hash, std_header_hash) = {
         use sha2::{Digest, Sha256};
-        let mut h = Sha256::new();
-        h.update(toolchain_cache_prefix().as_bytes());
-        h.update(compiler.to_string_lossy().as_bytes());
-        h.update([if opts.release { 1u8 } else { 0u8 }]);
+        let mut base = Sha256::new();
+        base.update(toolchain_cache_prefix().as_bytes());
+        base.update(compiler.to_string_lossy().as_bytes());
+        base.update([if opts.release { 1u8 } else { 0u8 }]);
         if let Ok(cflags) = std::env::var("CFLAGS") {
-            h.update(cflags.as_bytes());
+            base.update(cflags.as_bytes());
         }
-        h.update(generated.header.as_bytes());
-        hex_digest(h)
+        let mut full = base.clone();
+        full.update(generated.header.as_bytes());
+
+        let mut std_h = base;
+        for line in generated.header.lines() {
+            if is_std_relevant_header_line(line) {
+                std_h.update(line.as_bytes());
+                std_h.update(b"\n");
+            }
+        }
+        (hex_digest(full), hex_digest(std_h))
     };
 
     let obj_ext = if matches!(compiler_kind, CompilerKind::Msvc) {
@@ -1246,7 +1255,12 @@ pub fn compile_and_capture(opts: CompileOptions) -> Result<String, String> {
     for (idx, unit) in generated.units.iter().enumerate() {
         use sha2::{Digest, Sha256};
         let mut h = Sha256::new();
-        h.update(header_hash.as_bytes());
+        let unit_hdr_hash = if unit.name == "std" || unit.name.starts_with("std_") {
+            &std_header_hash
+        } else {
+            &header_hash
+        };
+        h.update(unit_hdr_hash.as_bytes());
         h.update(unit.c_source.as_bytes());
         let tu_hash = hex_digest(h);
         let obj_path = obj_cache_dir.join(format!("{}-{}.{}", unit.name, &tu_hash[..16], obj_ext));
@@ -1303,6 +1317,7 @@ pub fn compile_and_capture(opts: CompileOptions) -> Result<String, String> {
                             }
                         }
                     }
+                    let _cc_permit = acquire_cc_permit();
                     let res = if opts.capture_output {
                         match cmd.output() {
                             Ok(out) if out.status.success() => Ok(()),
@@ -1376,6 +1391,9 @@ pub fn compile_and_capture(opts: CompileOptions) -> Result<String, String> {
 
         if let Some(err) = first_err.into_inner().unwrap_or_else(|e| e.into_inner()) {
             return Err(err);
+        }
+        if opts.cache_dir.is_some() {
+            prune_obj_cache(&obj_cache_dir, 512, 256 * 1024 * 1024);
         }
     }
 
@@ -1519,6 +1537,101 @@ pub fn format_file(file_path: &Path, write: bool) -> Result<bool, String> {
     }
 
     Ok(changed)
+}
+
+fn is_std_relevant_header_line(line: &str) -> bool {
+    let t = line.trim();
+    if t.is_empty()
+        || t.starts_with('#')
+        || t.starts_with("typedef ")
+        || t.starts_with("struct ")
+        || t.starts_with("static ")
+        || t.starts_with("/*")
+        || t == "}"
+        || t == "};"
+    {
+        return true;
+    }
+    if t.contains("pace_main(") {
+        return false;
+    }
+    // Keep runtime/std symbols and vtable/trait plumbing; exclude user module prototypes/globals.
+    t.contains("std_")
+        || t.contains("pace_")
+        || t.contains("Pace")
+        || !t.ends_with(';')
+}
+
+struct CcPermit {
+    state: &'static (std::sync::Mutex<usize>, std::sync::Condvar),
+}
+
+impl Drop for CcPermit {
+    fn drop(&mut self) {
+        let (lock, cvar) = self.state;
+        let mut avail = lock.lock().unwrap_or_else(|e| e.into_inner());
+        *avail += 1;
+        cvar.notify_one();
+    }
+}
+
+fn acquire_cc_permit() -> CcPermit {
+    static CC_SEM: std::sync::OnceLock<(std::sync::Mutex<usize>, std::sync::Condvar)> =
+        std::sync::OnceLock::new();
+    let state = CC_SEM.get_or_init(|| {
+        let limit = std::thread::available_parallelism()
+            .map(|n| n.get())
+            .unwrap_or(4)
+            .clamp(1, 16);
+        (std::sync::Mutex::new(limit), std::sync::Condvar::new())
+    });
+    let (lock, cvar) = state;
+    let mut avail = lock.lock().unwrap_or_else(|e| e.into_inner());
+    while *avail == 0 {
+        avail = cvar.wait(avail).unwrap_or_else(|e| e.into_inner());
+    }
+    *avail -= 1;
+    CcPermit { state }
+}
+
+fn prune_obj_cache(dir: &Path, max_files: usize, max_bytes: u64) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    let mut files: Vec<(PathBuf, u64, std::time::SystemTime)> = Vec::new();
+    let mut total_bytes = 0u64;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let name = entry.file_name();
+        let name_str = name.to_string_lossy();
+        if name_str.starts_with(".tmp.") {
+            continue;
+        }
+        let Ok(meta) = entry.metadata() else {
+            continue;
+        };
+        if !meta.is_file() {
+            continue;
+        }
+        let len = meta.len();
+        let mtime = meta.modified().unwrap_or(std::time::SystemTime::UNIX_EPOCH);
+        total_bytes = total_bytes.saturating_add(len);
+        files.push((path, len, mtime));
+    }
+    if files.len() <= max_files && total_bytes <= max_bytes {
+        return;
+    }
+    files.sort_by_key(|(_, _, mtime)| *mtime);
+    let mut count = files.len();
+    for (path, len, _) in files {
+        if count <= max_files && total_bytes <= max_bytes {
+            break;
+        }
+        if fs::remove_file(&path).is_ok() {
+            count = count.saturating_sub(1);
+            total_bytes = total_bytes.saturating_sub(len);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -1888,6 +2001,32 @@ mod tests {
                 .as_deref()
                 .is_some_and(|h| h.contains("import std.io"))
         );
+    }
+
+    #[test]
+    fn test_std_header_filter_ignores_user_prototypes() {
+        assert!(is_std_relevant_header_line("#include \"pace_runtime.h\""));
+        assert!(is_std_relevant_header_line("struct pace_12 { long long x; };"));
+        assert!(is_std_relevant_header_line("long long std_io_print(struct PaceString* _0);"));
+        assert!(is_std_relevant_header_line("void pace_12_deinit(void* ptr);"));
+        assert!(!is_std_relevant_header_line("long long pace_main(void);"));
+        assert!(!is_std_relevant_header_line("long long main_helper(long long _0);"));
+        assert!(!is_std_relevant_header_line("extern long long main_counter;"));
+    }
+
+    #[test]
+    fn test_prune_obj_cache_bounds_count() {
+        let base = std::env::temp_dir().join(format!("pace-prune-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(&base).unwrap();
+        for i in 0..5 {
+            fs::write(base.join(format!("u_{}.o", i)), b"1234").unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        prune_obj_cache(&base, 2, 1024 * 1024);
+        let remaining = fs::read_dir(&base).unwrap().count();
+        let _ = fs::remove_dir_all(&base);
+        assert_eq!(remaining, 2);
     }
 }
 
