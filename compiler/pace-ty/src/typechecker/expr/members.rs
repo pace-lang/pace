@@ -738,6 +738,15 @@ impl TypeChecker {
             Ty::Ptr(inner) => match member.as_str() {
                 "isNull" => Ok(Ty::Function(vec![], Box::new(Ty::Bool))),
                 "read" => {
+                    if *inner == Ty::Void {
+                        let msg = "Cannot dereference 'Ptr<Unit>' (void*); cast to a concrete pointer type first (e.g. Ptr<int>.cast(ptr))".to_string();
+                        self.reporter.report(
+                            Diagnostic::error(msg.clone())
+                                .with_span(span)
+                                .with_hint("Use Ptr<T>.cast(ptr) before calling .read()"),
+                        );
+                        return Err(msg);
+                    }
                     if !self.in_unsafe_context {
                         let msg = "Raw pointer operation 'Ptr.read()' requires an 'unsafe' block or 'unsafe fn'".to_string();
                         self.reporter.report(
@@ -750,6 +759,15 @@ impl TypeChecker {
                     Ok(Ty::Function(vec![], inner))
                 }
                 "write" => {
+                    if *inner == Ty::Void {
+                        let msg = "Cannot write through 'Ptr<Unit>' (void*); cast to a concrete pointer type first (e.g. Ptr<int>.cast(ptr))".to_string();
+                        self.reporter.report(
+                            Diagnostic::error(msg.clone())
+                                .with_span(span)
+                                .with_hint("Use Ptr<T>.cast(ptr) before calling .write()"),
+                        );
+                        return Err(msg);
+                    }
                     if !self.in_unsafe_context {
                         let msg = "Raw pointer operation 'Ptr.write()' requires an 'unsafe' block or 'unsafe fn'".to_string();
                         self.reporter.report(
@@ -762,6 +780,15 @@ impl TypeChecker {
                     Ok(Ty::Function(vec![*inner], Box::new(Ty::Void)))
                 }
                 "offset" => {
+                    if *inner == Ty::Void {
+                        let msg = "Cannot perform pointer arithmetic on 'Ptr<Unit>' (void*); cast to a concrete pointer type first (e.g. Ptr<uint8>.cast(ptr))".to_string();
+                        self.reporter.report(
+                            Diagnostic::error(msg.clone())
+                                .with_span(span)
+                                .with_hint("Use Ptr<T>.cast(ptr) before calling .offset()"),
+                        );
+                        return Err(msg);
+                    }
                     if !self.in_unsafe_context {
                         let msg = "Raw pointer operation 'Ptr.offset()' requires an 'unsafe' block or 'unsafe fn'".to_string();
                         self.reporter.report(

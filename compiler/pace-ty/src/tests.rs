@@ -1396,6 +1396,7 @@ fn test_extern_fn_and_link_validation() {
     assert!(
         check(
             r#"
+@repr(C)
 struct Point {
 let x: float
 let y: float
@@ -1445,6 +1446,39 @@ c_log("hi", true)
     assert!(check("extern fn bad_void_param(v: Unit)\nfn main() {}").is_err());
     assert!(check("extern fn bad_generic<T>(x: T) -> T\nfn main() {}").is_err());
     assert!(check("struct Named { name: string }\nextern fn bad_struct_str(n: Named)\nfn main() {}").is_err());
+
+    // Reject structs without @repr(C) in extern fn or nested inside @repr(C)
+    assert!(check("struct Plain { x: int }\nextern fn bad_plain(p: Plain)\nfn main() {}").is_err());
+    assert!(check("struct Inner { x: int }\n@repr(C)\nstruct Outer { inner: Inner }\nfn main() {}").is_err());
+
+    // Reject Ptr<Unit> (void*) dereference/write/offset
+    assert!(check("fn main() { unsafe { let p = Ptr.zero()\nlet _ = p.read() } }").is_err());
+    assert!(check("fn main() { unsafe { let p: Ptr<Unit> = Ptr.zero()\np.write(unit) } }").is_err());
+    assert!(check("fn main() { unsafe { let p = Ptr.zero()\nlet _ = p.offset(1) } }").is_err());
+
+    // Reject FFI callbacks returning string (UAF), allow CStr return
+    assert!(check("extern fn bad_cb(cb: () -> string)\nfn main() {}").is_err());
+    assert!(check("extern fn ok_cb(cb: () -> CStr)\nfn main() {}").is_ok());
+
+    // C ABI scalar types
+    assert!(check(
+        r#"
+@repr(C)
+struct CSigs {
+    var a: c_int
+    var b: c_uint
+    var c: c_short
+    var d: c_ushort
+    var e: c_char
+    var f: c_size
+    var g: c_ssize
+}
+extern fn c_open(path: CStr, flags: c_int, mode: c_uint, sz: c_size) -> c_int
+fn main() {
+    let _rc: c_int = unsafe { c_open("test".asCStr(), 0, 0, 16) }
+}
+"#
+    ).is_ok());
 
     // Reject invalid @link annotations
     assert!(check("@link\nextern fn bad_link1()\nfn main() {}").is_err());

@@ -128,9 +128,26 @@ impl TypeChecker {
                     name,
                     is_private,
                     generic_params,
+                    annotations,
                     span,
                     ..
                 } => {
+                    if annotations.iter().any(|a| {
+                        a.name.as_str() == "repr"
+                            && a.args.as_ref().is_some_and(|args| {
+                                args.len() == 1
+                                    && args[0].label.is_none()
+                                    && (matches!(
+                                        &args[0].expr,
+                                        pace_hir::Expr::Ident(_, sym, None, _) if sym.as_str() == "C"
+                                    ) || matches!(
+                                        &args[0].expr,
+                                        pace_hir::Expr::StringLiteral(s, _) if s.trim_matches('"') == "C"
+                                    ))
+                            })
+                    }) {
+                        self.repr_c_structs.insert(*id);
+                    }
                     let mangled_name = format!("{}_{}", module_name, name);
                     self.display_names.insert(mangled_name.clone(), name.to_string());
                     if *is_private

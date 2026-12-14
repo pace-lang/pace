@@ -186,14 +186,14 @@ impl TypeChecker {
                     "StringBuilder" => Ok(Ty::StringBuilder),
                     "Bytes" => Ok(Ty::Bytes),
                     "CStr" => Ok(Ty::CStr),
-                    "i8" | "int8" => Ok(Ty::Int8),
-                    "i16" | "int16" => Ok(Ty::Int16),
-                    "i32" | "int32" => Ok(Ty::Int32),
-                    "i64" | "int64" => Ok(Ty::Int64),
+                    "i8" | "int8" | "c_char" => Ok(Ty::Int8),
+                    "i16" | "int16" | "c_short" => Ok(Ty::Int16),
+                    "i32" | "int32" | "c_int" => Ok(Ty::Int32),
+                    "i64" | "int64" | "c_ssize" => Ok(Ty::Int64),
                     "uint8" | "u8" => Ok(Ty::UInt8),
-                    "uint16" | "u16" => Ok(Ty::UInt16),
-                    "uint32" | "u32" => Ok(Ty::UInt32),
-                    "uint64" | "u64" => Ok(Ty::UInt64),
+                    "uint16" | "u16" | "c_ushort" => Ok(Ty::UInt16),
+                    "uint32" | "u32" | "c_uint" => Ok(Ty::UInt32),
+                    "uint64" | "u64" | "c_size" => Ok(Ty::UInt64),
                     "Ptr" => Ok(Ty::Ptr(Box::new(Ty::Void))),
                     "Bool" | "bool" => Ok(Ty::Bool),
                     "Unit" | "Void" | "void" => Ok(Ty::Void),
@@ -580,32 +580,32 @@ impl TypeChecker {
                         self.hover_info.insert(id.span, "uint8".to_string());
                         Ok(Ty::UInt8)
                     }
-                    "i8" | "int8" => {
-                        self.hover_info.insert(id.span, "i8".to_string());
+                    "i8" | "int8" | "c_char" => {
+                        self.hover_info.insert(id.span, id.name.to_string());
                         Ok(Ty::Int8)
                     }
-                    "i16" | "int16" => {
-                        self.hover_info.insert(id.span, "i16".to_string());
+                    "i16" | "int16" | "c_short" => {
+                        self.hover_info.insert(id.span, id.name.to_string());
                         Ok(Ty::Int16)
                     }
-                    "i32" | "int32" => {
-                        self.hover_info.insert(id.span, "i32".to_string());
+                    "i32" | "int32" | "c_int" => {
+                        self.hover_info.insert(id.span, id.name.to_string());
                         Ok(Ty::Int32)
                     }
-                    "i64" | "int64" => {
-                        self.hover_info.insert(id.span, "i64".to_string());
+                    "i64" | "int64" | "c_ssize" => {
+                        self.hover_info.insert(id.span, id.name.to_string());
                         Ok(Ty::Int64)
                     }
-                    "u16" | "uint16" => {
-                        self.hover_info.insert(id.span, "u16".to_string());
+                    "u16" | "uint16" | "c_ushort" => {
+                        self.hover_info.insert(id.span, id.name.to_string());
                         Ok(Ty::UInt16)
                     }
-                    "u32" | "uint32" => {
-                        self.hover_info.insert(id.span, "u32".to_string());
+                    "u32" | "uint32" | "c_uint" => {
+                        self.hover_info.insert(id.span, id.name.to_string());
                         Ok(Ty::UInt32)
                     }
-                    "u64" | "uint64" => {
-                        self.hover_info.insert(id.span, "u64".to_string());
+                    "u64" | "uint64" | "c_size" => {
+                        self.hover_info.insert(id.span, id.name.to_string());
                         Ok(Ty::UInt64)
                     }
                     "f32" | "float32" => {

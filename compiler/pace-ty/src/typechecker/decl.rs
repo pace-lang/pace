@@ -128,10 +128,39 @@ impl TypeChecker {
                 for p in params {
                     self.validate_ffi_type(p, false, false, span, visiting)?;
                 }
+                if matches!(ret.as_ref(), Ty::String) {
+                    let msg = "Type 'string' cannot be returned from an FFI callback because the Pace string may be freed after the callback returns".to_string();
+                    self.reporter.report(
+                        Diagnostic::error(msg.clone())
+                            .with_span(span)
+                            .with_code(ErrorCode::InvalidArguments)
+                            .with_hint("Return 'CStr' or 'Ptr<uint8>' with explicit lifetime/ownership instead"),
+                    );
+                    return Err(msg);
+                }
                 self.validate_ffi_type(ret, true, false, span, visiting)?;
                 Ok(())
             }
             Ty::Struct(id) => {
+                if !self.repr_c_structs.contains(id) {
+                    let struct_name = self
+                        .resolved_global_names
+                        .get(id)
+                        .and_then(|m| self.display_names.get(m))
+                        .cloned()
+                        .unwrap_or_else(|| "struct".to_string());
+                    let msg = format!(
+                        "Struct '{}' must be annotated with '@repr(C)' to be used in an FFI signature or nested inside a '@repr(C)' struct",
+                        struct_name
+                    );
+                    self.reporter.report(
+                        Diagnostic::error(msg.clone())
+                            .with_span(span)
+                            .with_code(ErrorCode::InvalidArguments)
+                            .with_hint(format!("Add '@repr(C)' above 'struct {}'", struct_name)),
+                    );
+                    return Err(msg);
+                }
                 if !visiting.insert(*id) {
                     return Ok(());
                 }
