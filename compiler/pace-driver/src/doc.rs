@@ -716,6 +716,113 @@ fn extract_decl_annotations(decl: &Decl) -> (Vec<String>, Option<String>) {
     (names, deprecated)
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DocExample {
+    pub item_name: String,
+    pub file: String,
+    pub line: usize,
+    pub code: String,
+}
+
+pub fn extract_doc_examples(pkg: &DocPackage) -> Vec<DocExample> {
+    fn collect_from_doc(
+        item_name: &str,
+        file: &str,
+        line: usize,
+        doc: Option<&str>,
+        pkg_name: &str,
+        out: &mut Vec<DocExample>,
+    ) {
+        let Some(doc_str) = doc else {
+            return;
+        };
+        let mut in_block = false;
+        let mut include_block = false;
+        let mut block_lines: Vec<String> = Vec::new();
+        for raw_line in doc_str.lines() {
+            let trimmed = raw_line.trim();
+            if !in_block {
+                if let Some(lang) = trimmed.strip_prefix("```") {
+                    let lang = lang.trim();
+                    in_block = true;
+                    include_block = lang.is_empty() || lang == "pace";
+                    block_lines.clear();
+                }
+            } else if trimmed.starts_with("```") {
+                if include_block && !block_lines.is_empty() {
+                    let code = wrap_doc_example(&block_lines, pkg_name);
+                    out.push(DocExample {
+                        item_name: item_name.to_string(),
+                        file: file.to_string(),
+                        line,
+                        code,
+                    });
+                }
+                in_block = false;
+                include_block = false;
+                block_lines.clear();
+            } else if include_block {
+                block_lines.push(raw_line.to_string());
+            }
+        }
+    }
+
+    fn wrap_doc_example(lines: &[String], pkg_name: &str) -> String {
+        let full = lines.join("\n");
+        if full.contains("fn main(") || full.contains("async fn main(") {
+            return full;
+        }
+        let mut imports = Vec::new();
+        let mut body = Vec::new();
+        let mut has_pkg_import = false;
+        for line in lines {
+            if line.trim_start().starts_with("import ") {
+                if line.contains(pkg_name) {
+                    has_pkg_import = true;
+                }
+                imports.push(line.clone());
+            } else {
+                body.push(format!("    {}", line));
+            }
+        }
+        if !has_pkg_import && !pkg_name.is_empty() && pkg_name != "main" && pkg_name != "module" {
+            imports.insert(0, format!("import {}", pkg_name));
+        }
+        let mut out = imports.join("\n");
+        if !out.is_empty() {
+            out.push_str("\n\n");
+        }
+        out.push_str("fn main() {\n");
+        out.push_str(&body.join("\n"));
+        out.push_str("\n}\n");
+        out
+    }
+
+    let mut examples = Vec::new();
+    for item in &pkg.items {
+        collect_from_doc(
+            &item.name,
+            &item.file,
+            item.line,
+            item.doc.as_deref(),
+            &pkg.name,
+            &mut examples,
+        );
+        for member in &item.members {
+            let full_name = format!("{}.{}", item.name, member.name);
+            collect_from_doc(
+                &full_name,
+                &item.file,
+                item.line,
+                member.doc.as_deref(),
+                &pkg.name,
+                &mut examples,
+            );
+        }
+    }
+    examples
+}
+
 pub fn render_docs_json(pkg: &DocPackage) -> Result<String, String> {
     serde_json::to_string_pretty(pkg).map_err(|e| format!("Failed to serialize docs JSON: {}", e))
 }
@@ -912,5 +1019,28 @@ fn add(a: int, b: int) -> int => a + b
         assert!(json.contains("\"http\": \"^1.0.0\""));
         assert!(json.contains("\"module\": \"main\""));
         assert!(json.contains("\"deprecated\": \"Use add2 instead\""));
+
+        let pkg_with_doc = DocPackage {
+            name: "math_pkg".to_string(),
+            version: None,
+            dependencies: BTreeMap::new(),
+            items: vec![DocItem {
+                kind: "function".to_string(),
+                name: "add".to_string(),
+                module: "lib".to_string(),
+                signature: "fn add(a: int, b: int) -> int".to_string(),
+                doc: Some("Adds two numbers.\n```pace\nlet s = add(1, 2)\nassert(s == 3)\n```".to_string()),
+                file: "src/lib.pace".to_string(),
+                line: 1,
+                annotations: Vec::new(),
+                deprecated: None,
+                members: Vec::new(),
+            }],
+        };
+        let examples = extract_doc_examples(&pkg_with_doc);
+        assert_eq!(examples.len(), 1);
+        assert!(examples[0].code.contains("import math_pkg"));
+        assert!(examples[0].code.contains("fn main()"));
+        assert!(examples[0].code.contains("let s = add(1, 2)"));
     }
 }

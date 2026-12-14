@@ -133,6 +133,9 @@ enum Commands {
         /// Watch for file changes and re-run tests automatically
         #[arg(long, short = 'w')]
         watch: bool,
+        /// Typecheck and run ```pace code blocks from /// doc comments
+        #[arg(long)]
+        doc: bool,
     },
     /// Print the toolchain version
     Version,
@@ -769,6 +772,147 @@ fn discover_test_files(current_dir: &Path, filter: Option<&str>) -> Vec<PathBuf>
     test_files
 }
 
+async fn execute_doc_tests(
+    filter: Option<String>,
+    fail_fast: bool,
+    verbose: bool,
+    release: bool,
+    lock_opts: LockOptions,
+) -> Result<(), String> {
+    let cwd = env::current_dir().map_err(|_| "Failed to get current directory")?;
+    let (entry_file, pkg_name, mut deps, ws_root) = if let Some(f) = &filter {
+        let p = PathBuf::from(f);
+        let abs_p = if p.is_absolute() { p } else { cwd.join(p) };
+        let name = abs_p
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("module")
+            .to_string();
+        let (ws_root, d) = if let Some(manifest_path) = pace_pkg::find_manifest(&abs_p)
+            && let Some(root) = manifest_path.parent()
+        {
+            let root = root.to_path_buf();
+            let deps = resolve_package_deps_for_root(&root, true, true, lock_opts).await?;
+            (Some(root), deps)
+        } else {
+            (None, std::collections::HashMap::new())
+        };
+        (abs_p, name, d, ws_root)
+    } else {
+        let (root, project_name) = get_project_info()?;
+        let manifest_path = root.join("pace.toml");
+        let toml = pace_pkg::parse_manifest(&manifest_path)?;
+        let d = resolve_package_deps_for_toml(&root, &toml, true, true, lock_opts).await?;
+        let lib_file = root.join("src/lib.pace");
+        let main_file = root.join("src/main.pace");
+        let entry = if lib_file.exists() {
+            lib_file
+        } else if main_file.exists() {
+            main_file
+        } else {
+            return Err("Neither src/lib.pace nor src/main.pace found".to_string());
+        };
+        (entry, project_name, d, Some(root))
+    };
+
+    if let Some(root) = &ws_root {
+        let lib_file = root.join("src/lib.pace");
+        if lib_file.exists() {
+            deps.entry(pkg_name.clone()).or_insert(lib_file);
+        }
+    }
+
+    let pkg = pace_driver::doc::generate_docs(&entry_file, &pkg_name, &deps, ws_root.as_deref())?;
+    let examples = pace_driver::doc::extract_doc_examples(&pkg);
+    if examples.is_empty() {
+        println!("No doc examples found.");
+        return Ok(());
+    }
+
+    println!("\x1b[1mpace test --doc\x1b[0m v{}", env!("CARGO_PKG_VERSION"));
+    println!("Running {} doc example(s)...\n", examples.len());
+
+    let tmp_root = std::env::temp_dir().join(format!("pace-doctest-{}", std::process::id()));
+    let _ = fs::create_dir_all(&tmp_root);
+    let mut passed = 0usize;
+    let mut failed = 0usize;
+
+    for (idx, ex) in examples.iter().enumerate() {
+        let ex_file = tmp_root.join(format!("doctest_{}.pace", idx));
+        let ex_out = tmp_root.join(format!("out_{}", idx));
+        let _ = fs::create_dir_all(&ex_out);
+        if let Err(e) = fs::write(&ex_file, &ex.code) {
+            failed += 1;
+            eprintln!("  \x1b[31m✗\x1b[0m {} ({}:{}): {}", ex.item_name, ex.file, ex.line, e);
+            if fail_fast {
+                break;
+            }
+            continue;
+        }
+        let start = std::time::Instant::now();
+        let res = pace_driver::compile_and_capture(pace_driver::CompileOptions {
+            file_path: &ex_file,
+            output_dir: &ex_out,
+            output_name: &format!("doctest_{}", idx),
+            run: true,
+            check_only: false,
+            release,
+            dependencies: &deps,
+            is_lib: false,
+            capture_output: true,
+            workspace_root: ws_root.as_deref(),
+            check_target_file: None,
+            allow_missing_main: false,
+            cache_dir: None,
+            run_args: &[],
+            emit_c: false,
+            json_diagnostics: false,
+        });
+        let elapsed = start.elapsed();
+        match res {
+            Ok(out) => {
+                passed += 1;
+                println!(
+                    "  \x1b[32m✓\x1b[0m {} ({}:{}) ({:.1}ms)",
+                    ex.item_name,
+                    ex.file,
+                    ex.line,
+                    elapsed.as_secs_f64() * 1000.0
+                );
+                if verbose && !out.trim().is_empty() {
+                    println!("{}", out.trim_end());
+                }
+            }
+            Err(e) => {
+                failed += 1;
+                println!(
+                    "  \x1b[31m✗\x1b[0m {} ({}:{}) ({:.1}ms)\n    {}",
+                    ex.item_name,
+                    ex.file,
+                    ex.line,
+                    elapsed.as_secs_f64() * 1000.0,
+                    e.replace('\n', "\n    ")
+                );
+                if fail_fast {
+                    break;
+                }
+            }
+        }
+    }
+
+    let _ = fs::remove_dir_all(&tmp_root);
+    println!();
+    if failed > 0 {
+        println!(
+            "\x1b[31m{} failed\x1b[0m, {} passed",
+            failed, passed
+        );
+        return Err(format!("{} doc test(s) failed", failed));
+    }
+    println!("\x1b[32m{} passed\x1b[0m", passed);
+    Ok(())
+}
+
 async fn execute_test(
     filter: Option<String>,
     name_filter: Option<String>,
@@ -1101,13 +1245,23 @@ async fn main() {
             frozen,
             offline,
             watch,
+            doc,
         } => {
             let lock_opts = LockOptions {
                 locked,
                 frozen,
                 offline,
             };
-            if watch {
+            if doc {
+                if let Err(e) =
+                    execute_doc_tests(filter, fail_fast, verbose, release, lock_opts).await
+                {
+                    if let Some(code) = pace_driver::parse_child_exit_code(&e) {
+                        std::process::exit(code);
+                    }
+                    fatal_exit(e);
+                }
+            } else if watch {
                 watch_loop(|| execute_test(filter.clone(), name.clone(), fail_fast, verbose, release, lock_opts)).await;
             } else if let Err(e) = execute_test(
                 filter,

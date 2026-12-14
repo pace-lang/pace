@@ -246,10 +246,10 @@ impl Reporter {
             (line, col)
         }
 
-        fn span_loc<'a>(
-            source_map: &'a pace_span::SourceMap,
+        fn span_loc(
+            source_map: &pace_span::SourceMap,
             span: Span,
-        ) -> Option<(&'a str, usize, usize, usize, usize)> {
+        ) -> Option<(&str, usize, usize, usize, usize)> {
             let (path, src) = source_map.get_file(span.file_id)?;
             let (start_line, start_col) = offset_to_line_col(src, span.start);
             let (end_line, end_col) = offset_to_line_col(src, span.end);
