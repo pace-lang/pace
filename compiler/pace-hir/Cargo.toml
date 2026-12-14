@@ -8,4 +8,6 @@ pace-ast.workspace = true
 pace-span.workspace = true
 pace-errors.workspace = true
 pace-lexer.workspace = true
+
+[dev-dependencies]
 pace-parser.workspace = true

@@ -5,7 +5,11 @@ use std::process::Command;
 
 fn main() {
     let out_dir = env::var("OUT_DIR").unwrap();
-    let runtime_dir = Path::new("../../runtime").canonicalize().unwrap();
+    let manifest_dir = env::var("CARGO_MANIFEST_DIR").unwrap();
+    let runtime_dir = Path::new(&manifest_dir)
+        .join("../../runtime")
+        .canonicalize()
+        .expect("Failed to locate pace/runtime directory");
 
     // Rebuild only if runtime source/header/manifest files change.
     let rt_src = runtime_dir.join("src");
@@ -29,11 +33,18 @@ fn main() {
     );
 
     let profile = env::var("PROFILE").unwrap_or_else(|_| "debug".to_string());
+    let target = env::var("TARGET").unwrap_or_default();
+    let host = env::var("HOST").unwrap_or_default();
+    let is_cross = !target.is_empty() && target != host;
 
     // Determine cargo arguments
     let mut args = vec!["build", "--manifest-path", "Cargo.toml"];
     if profile == "release" {
         args.push("--release");
+    }
+    if is_cross {
+        args.push("--target");
+        args.push(&target);
     }
     if env::var_os("CARGO_FEATURE_SYSTEM_ALLOC").is_some() {
         args.push("--features");
@@ -53,7 +64,14 @@ fn main() {
         panic!("pace-rt build failed");
     }
 
-    let target_dir = Path::new(&out_dir).join("runtime_target").join(&profile);
+    let target_dir = if is_cross {
+        Path::new(&out_dir)
+            .join("runtime_target")
+            .join(&target)
+            .join(&profile)
+    } else {
+        Path::new(&out_dir).join("runtime_target").join(&profile)
+    };
 
     // The staticlib name varies by platform.
     // On Linux/macOS it's libpace_rt.a, on Windows it's pace_rt.lib.

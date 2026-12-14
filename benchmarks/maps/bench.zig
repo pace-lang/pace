@@ -25,5 +25,5 @@ pub fn main() !void {
     const result = try map_test(arena.allocator());
     var buf: [64]u8 = undefined;
     const s = try std.fmt.bufPrint(&buf, "{d}\n", .{result});
-    _ = try std.posix.write(std.posix.STDOUT_FILENO, s);
+    try std.Io.File.stdout().writeStreamingAll(std.Io.Threaded.global_single_threaded.io(), s);
 }

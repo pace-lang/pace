@@ -1,0 +1,36 @@
+# Changelog
+
+All notable changes to the **Pace** programming language and toolchain are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+---
+
+## [0.1.0] - 2026-12-14
+
+Initial public preview release of the **Pace** programming language, compiler, runtime, standard library, package manager, and editor tooling.
+
+### Language
+- **Type & Memory Safety:** Static type checking with type inference, strict `T?` null safety (`?.`, `??`, `!`), and `Result<T, E>` error handling (`?`, `catch`).
+- **Types & Polymorphism:** Value `struct`s, reference `class`es, `trait`s and `dyn Trait` dynamic dispatch, tagged `enum`s with exhaustive `match`, monomorphized generics, and closures.
+- **Concurrency & Resource Management:** `actor`s with compile-time `Sendable` isolation, `async`/`await` fibers, and lexical `defer` / RAII scopes.
+
+### Compiler & Runtime
+- **Native Compilation:** C11 (`-O3`) backend with `mimalloc`, deterministic Automatic Reference Counting (ARC), `weak T?` cycle breaking, Escape Analysis stack promotion, and MIR optimization passes.
+- **Evented Runtime:** Cross-platform non-blocking I/O reactor (`epoll` on Linux, `kqueue` on macOS, IOCP on Windows).
+
+### C FFI & `unsafe`
+- **Native Interop:** Zero-overhead `extern fn`, `@link`, and `@header` C bindings with exact-width and C ABI scalar types (`i8`–`i64`, `u8`–`u64`, `f32`, `f64`, `c_int`, `c_uint`, `c_size`, etc.).
+- **Safety Guarantees:** `@repr(C)` struct layout enforcement, typed `Ptr<T>` operations inside `unsafe` blocks, and `pace bindgen` for generating bindings from C headers.
+
+### Standard Library (`std`)
+- **Collections:** `List<T>`, `Map<K, V>`, `Set<T>`, `Bytes`, `StringBuilder`.
+- **System & CLI:** `io`, `path`, `env`, `process`, `os`, `cli`, `log`, `math`, `time`, `datetime`.
+- **Networking & Data:** `net`, `tls`, `http`, `ws`, `url`, `json`, `encoding` (`Base64`, `Base64URL`, `Hex`).
+- **Testing:** Built-in `std.test` assertion and test runner module.
+
+### Toolchain, Package Manager & Editor Support
+- **All-in-One CLI (`pace`):** `new`, `init`, `run`, `build`, `check` (with `--json` machine-readable diagnostics), `test` (including `--doc`), `doc`, `fmt`, `bindgen`, and `lsp`.
+- **Package Management:** `pace.toml` / `pace.lock` workflow with `add`, `install`, `update`, and `publish`.
+- **IDE Support:** Built-in Language Server (`pace lsp`) and official VS Code extension with syntax highlighting, snippets, and formatting.
