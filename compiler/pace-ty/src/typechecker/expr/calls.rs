@@ -701,7 +701,11 @@ impl TypeChecker {
             let callee_ty = if let Some(ty) = generic_instantiation {
                 ty
             } else {
-                self.check_expr(callee)?
+                let prev_direct = self.checking_direct_callee;
+                self.checking_direct_callee = matches!(callee, Expr::Ident(..));
+                let res = self.check_expr(callee);
+                self.checking_direct_callee = prev_direct;
+                res?
             };
 
             if let Ty::Struct(id) = callee_ty {

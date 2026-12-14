@@ -2091,3 +2091,76 @@ fn main() {
     );
     assert!(res_bad.is_err());
 }
+
+#[test]
+fn test_rejects_unsafe_and_extern_fn_as_first_class_values() {
+    let check_src = |src: &str| {
+        let mut sm = pace_span::SourceMap::new();
+        let fid = sm.add_file("test.pace".to_string(), src.to_string());
+        let mut p = Parser::new(Lexer::new(src, fid));
+        let (decls, pdiags, _) = p.parse_program();
+        assert!(pdiags.is_empty(), "parse error: {:?}", pdiags);
+        let mut modules = std::collections::HashMap::new();
+        modules.insert(
+            pace_span::intern("main"),
+            pace_ast::Module {
+                name: pace_span::intern("main"),
+                file_id: fid,
+                declarations: decls,
+                comments: vec![],
+            },
+        );
+        let prog = pace_ast::Program {
+            modules,
+            module_order: vec![pace_span::intern("main")],
+            span: pace_span::Span::DUMMY,
+        };
+        let hir = LoweringContext::new().lower_program(prog).unwrap();
+        let mut tc = TypeChecker::new();
+        let res = tc.check_program(&hir);
+        (res, tc.reporter.diagnostics)
+    };
+
+    // 1. Reject assigning extern fn to a variable (even inside unsafe)
+    let (res_extern, diags_extern) = check_src(
+        r#"
+extern fn c_abs(x: i32) -> i32
+fn main() {
+    unsafe {
+        let f = c_abs
+        let _ = f(-1)
+    }
+}
+"#,
+    );
+    assert!(res_extern.is_err());
+    assert!(diags_extern.iter().any(|d| d.message.contains("first-class value")));
+
+    // 2. Reject passing unsafe fn as a callback
+    let (res_unsafe, diags_unsafe) = check_src(
+        r#"
+unsafe fn raw_op(x: int) -> int { return x }
+fn apply(f: (int) -> int) -> int { return f(1) }
+fn main() {
+    let _ = apply(raw_op)
+}
+"#,
+    );
+    assert!(res_unsafe.is_err());
+    assert!(diags_unsafe.iter().any(|d| d.message.contains("first-class value")));
+
+    // 3. Direct call inside unsafe still succeeds
+    let (res_ok, diags_ok) = check_src(
+        r#"
+extern fn c_abs(x: i32) -> i32
+unsafe fn raw_op(x: int) -> int { return x }
+fn main() {
+    unsafe {
+        let _ = c_abs(-1)
+        let _ = raw_op(1)
+    }
+}
+"#,
+    );
+    assert!(res_ok.is_ok(), "direct unsafe/extern calls should succeed: {:?}", diags_ok);
+}

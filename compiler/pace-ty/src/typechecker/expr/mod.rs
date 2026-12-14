@@ -171,6 +171,23 @@ impl TypeChecker {
                         .insert(*span, format!("{}: {}", name, self.display_ty(&ty)));
                     Ok(ty)
                 } else if let Some(ty) = self.global_functions.get(&mangled_name).cloned() {
+                    let is_extern = self.extern_fn_names.contains(&mangled_name)
+                        || self.extern_fn_ids.contains(id);
+                    let is_unsafe = self.unsafe_fn_names.contains(&mangled_name)
+                        || self.unsafe_fn_ids.contains(id);
+                    if !self.checking_direct_callee && (is_extern || is_unsafe) {
+                        let msg = format!(
+                            "Cannot use {} function '{}' as a first-class value; call it directly inside an 'unsafe' block or 'unsafe fn'",
+                            if is_extern { "extern" } else { "unsafe" },
+                            name
+                        );
+                        self.reporter.report(
+                            Diagnostic::error(msg.clone())
+                                .with_span(*span)
+                                .with_hint("Call this function directly inside 'unsafe { ... }' or wrap it in a helper function"),
+                        );
+                        return Err(msg);
+                    }
                     self.used_bindings_by_name.insert(name.to_string());
                     self.resolved_global_names.insert(*id, mangled_name.clone());
                     self.local_types.insert(*id, ty.clone());

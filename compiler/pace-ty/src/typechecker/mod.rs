@@ -131,6 +131,7 @@ pub struct TypeChecker {
     pub allow_missing_main: bool,
     pub in_async_context: bool,
     pub in_unsafe_context: bool,
+    pub checking_direct_callee: bool,
     env_undo: Vec<(HirId, Option<Ty>)>,
 }
 
@@ -212,6 +213,7 @@ impl TypeChecker {
             allow_missing_main: false,
             in_async_context: false,
             in_unsafe_context: false,
+            checking_direct_callee: false,
             env_undo: Vec::new(),
         }
     }
