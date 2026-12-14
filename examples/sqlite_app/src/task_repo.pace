@@ -1,0 +1,79 @@
+import sqlite
+import sqlite_app.models show Task
+
+/// SQLite-backed repository for `Task` records.
+class TaskRepository {
+    private var db: Database
+
+    /// Creates a repository wrapping an open `Database` connection.
+    fn init(db: Database) {
+        self.db = db
+    }
+
+    /// Creates the `tasks` table if it does not already exist.
+    fn createSchema() -> Result<Unit, string> {
+        return self.db.execute(
+            "CREATE TABLE IF NOT EXISTS tasks (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, priority INTEGER NOT NULL, done INTEGER NOT NULL, note TEXT)"
+        )
+    }
+
+    /// Drops and recreates the `tasks` table (useful for clean demo runs).
+    fn reset() -> Result<Unit, string> {
+        self.db.execute("DROP TABLE IF EXISTS tasks")?
+        return self.createSchema()
+    }
+
+    /// Inserts a new task and returns its generated row ID.
+    fn add(title: string, priority: int, note: string?) -> Result<int, string> {
+        let stmt = self.db.prepare(
+            "INSERT INTO tasks (title, priority, done, note) VALUES (?, ?, 0, ?)"
+        )?
+        stmt.bindText(1, title)?
+        stmt.bindInt(2, priority)?
+        if note != null {
+            stmt.bindText(3, note)?
+        } else {
+            stmt.bindNull(3)?
+        }
+        let _ = stmt.run()?
+        stmt.close()
+        return ok(self.db.lastInsertRowId())
+    }
+
+    /// Marks the task with `id` as completed and returns the number of updated rows.
+    fn markDone(id: int) -> Result<int, string> {
+        let stmt = self.db.prepare("UPDATE tasks SET done = 1 WHERE id = ?")?
+        stmt.bindInt(1, id)?
+        let changed = stmt.run()?
+        stmt.close()
+        return ok(changed)
+    }
+
+    /// Lists all tasks ordered by descending priority, then ascending ID.
+    fn listAll() -> Result<List<Task>, string> {
+        var tasks: List<Task> = []
+        self.db.each(
+            "SELECT id, title, priority, done, note FROM tasks ORDER BY priority DESC, id ASC",
+            (row) => {
+                tasks.push(Task(
+                    id: row.int(0),
+                    title: row.text(1),
+                    priority: row.int(2),
+                    done: row.bool(3),
+                    note: row.textOpt(4),
+                ))
+            },
+        )?
+        return ok(tasks)
+    }
+
+    /// Runs `body` inside a database transaction.
+    fn transaction(body: () -> Result<Unit, string>) -> Result<Unit, string> {
+        return self.db.transaction(body)
+    }
+
+    /// Closes the underlying database connection.
+    fn close() {
+        self.db.close()
+    }
+}

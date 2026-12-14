@@ -1,0 +1,13 @@
+/// A task record persisted in SQLite.
+struct Task {
+    /// Auto-incremented primary key.
+    let id: int
+    /// Short task title.
+    let title: string
+    /// Priority level (higher means more urgent).
+    let priority: int
+    /// Whether the task has been completed.
+    let done: bool
+    /// Optional notes attached to the task.
+    let note: string?
+}

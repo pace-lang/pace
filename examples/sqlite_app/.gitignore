@@ -1,0 +1,5 @@
+build/
+.pace/
+*.db
+*.db-wal
+*.db-shm

@@ -1,0 +1,13 @@
+[package]
+name = "sqlite_app"
+version = "0.1.0"
+description = "Safe SQLite3 application example powered by the Pace sqlite package (zero unsafe/extern)"
+license = "MIT"
+authors = ["Pace Contributors"]
+repository = "https://github.com/Pace-Lang/pace"
+
+[environment]
+sdk = ">=0.1.0"
+
+[dependencies]
+sqlite = "^0.1.0"
