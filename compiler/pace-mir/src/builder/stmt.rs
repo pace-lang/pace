@@ -101,12 +101,8 @@ impl<'a> MirBuilder<'a> {
                             Lvalue::Local(var_local),
                             Rvalue::Use(rval_local),
                         ));
-                        let fresh_boxed_opt = matches!(
-                            (&var_ty, &self.locals[rval_local.0 as usize]),
-                            (Ty::Optional(inner), src_ty)
-                                if matches!(inner.as_ref(), Ty::Struct(_) | Ty::Enum(_) | Ty::Result(_, _))
-                                    && src_ty == inner.as_ref()
-                        );
+                        let fresh_boxed_opt =
+                            Self::is_fresh_boxed_optional(&var_ty, &self.locals[rval_local.0 as usize]);
                         if self.has_rc_ownership(&var_ty) && !moved && !fresh_boxed_opt {
                             self.push_stmt(Statement::Retain(Lvalue::Local(var_local)));
                         }
@@ -130,12 +126,15 @@ impl<'a> MirBuilder<'a> {
                         let rval_local = self.coerce_if_any(rval_local, &var_ty);
                         if is_boxed {
                             let store_local = if self.locals[rval_local.0 as usize] != var_ty {
+                                let src_ty = self.locals[rval_local.0 as usize].clone();
                                 let coerced = self.new_local(var_ty.clone());
                                 self.push_stmt(Statement::Assign(
                                     Lvalue::Local(coerced),
                                     Rvalue::Use(rval_local),
                                 ));
-                                self.retain_if_rc(coerced);
+                                if !Self::is_fresh_boxed_optional(&var_ty, &src_ty) {
+                                    self.retain_if_rc(coerced);
+                                }
                                 coerced
                             } else {
                                 rval_local
@@ -158,7 +157,11 @@ impl<'a> MirBuilder<'a> {
                                 Lvalue::Local(var_local),
                                 Rvalue::Use(rval_local),
                             ));
-                            if self.has_rc_ownership(&var_ty) && !moved {
+                            let fresh_boxed_opt = Self::is_fresh_boxed_optional(
+                                &var_ty,
+                                &self.locals[rval_local.0 as usize],
+                            );
+                            if self.has_rc_ownership(&var_ty) && !moved && !fresh_boxed_opt {
                                 self.push_stmt(Statement::Retain(Lvalue::Local(var_local)));
                             }
                         }

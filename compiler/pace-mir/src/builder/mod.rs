@@ -337,6 +337,15 @@ impl<'a> MirBuilder<'a> {
         self.has_rc_ownership(ty)
     }
 
+    pub(super) fn is_fresh_boxed_optional(target_ty: &Ty, src_ty: &Ty) -> bool {
+        matches!(
+            (target_ty, src_ty),
+            (Ty::Optional(inner), s)
+                if matches!(inner.as_ref(), Ty::Struct(_) | Ty::Enum(_) | Ty::Result(_, _))
+                    && s == inner.as_ref()
+        )
+    }
+
     pub(super) fn retain_if_rc(&mut self, local: Local) {
         let ty = self.locals[local.0 as usize].clone();
         if self.has_rc_ownership(&ty) {

@@ -1807,13 +1807,7 @@ impl<'a> MirBuilder<'a> {
             Lvalue::Local(coerced),
             Rvalue::Use(local),
         ));
-        let fresh_boxed_opt = matches!(
-            (target_ty, &src_ty),
-            (Ty::Optional(inner), s)
-                if matches!(inner.as_ref(), Ty::Struct(_) | Ty::Enum(_) | Ty::Result(_, _))
-                    && s == inner.as_ref()
-        );
-        if !fresh_boxed_opt {
+        if !Self::is_fresh_boxed_optional(target_ty, &src_ty) {
             self.retain_if_rc(coerced);
         }
         coerced
