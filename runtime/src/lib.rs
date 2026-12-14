@@ -22,24 +22,87 @@ struct SystemAlloc;
 #[cfg(feature = "system-alloc")]
 unsafe impl core::alloc::GlobalAlloc for SystemAlloc {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        unsafe extern "C" {
-            fn malloc(size: usize) -> *mut c_void;
+        let align = layout.align().max(core::mem::size_of::<*mut c_void>());
+        let size = layout.size().max(1);
+        #[cfg(unix)]
+        {
+            unsafe extern "C" {
+                fn posix_memalign(
+                    memptr: *mut *mut c_void,
+                    alignment: usize,
+                    size: usize,
+                ) -> c_int;
+            }
+            let mut ptr: *mut c_void = core::ptr::null_mut();
+            let rc = unsafe { posix_memalign(&mut ptr, align, size) };
+            if rc == 0 {
+                ptr as *mut u8
+            } else {
+                core::ptr::null_mut()
+            }
         }
-        unsafe { malloc(layout.size()) as *mut u8 }
+        #[cfg(windows)]
+        {
+            unsafe extern "C" {
+                fn _aligned_malloc(size: usize, alignment: usize) -> *mut c_void;
+            }
+            unsafe { _aligned_malloc(size, align) as *mut u8 }
+        }
     }
 
     unsafe fn dealloc(&self, ptr: *mut u8, _layout: Layout) {
-        unsafe extern "C" {
-            fn free(ptr: *mut c_void);
+        if ptr.is_null() {
+            return;
         }
-        unsafe { free(ptr as *mut c_void) };
+        #[cfg(unix)]
+        {
+            unsafe extern "C" {
+                fn free(ptr: *mut c_void);
+            }
+            unsafe { free(ptr as *mut c_void) };
+        }
+        #[cfg(windows)]
+        {
+            unsafe extern "C" {
+                fn _aligned_free(memblock: *mut c_void);
+            }
+            unsafe { _aligned_free(ptr as *mut c_void) };
+        }
     }
 
-    unsafe fn realloc(&self, ptr: *mut u8, _layout: Layout, new_size: usize) -> *mut u8 {
-        unsafe extern "C" {
-            fn realloc(ptr: *mut c_void, size: usize) -> *mut c_void;
+    unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
+        let align = layout.align().max(core::mem::size_of::<*mut c_void>());
+        let size = new_size.max(1);
+        #[cfg(unix)]
+        {
+            if align <= core::mem::size_of::<usize>() * 2 {
+                unsafe extern "C" {
+                    fn realloc(ptr: *mut c_void, size: usize) -> *mut c_void;
+                }
+                unsafe { realloc(ptr as *mut c_void, size) as *mut u8 }
+            } else {
+                let new_layout = match Layout::from_size_align(size, align) {
+                    Ok(l) => l,
+                    Err(_) => return core::ptr::null_mut(),
+                };
+                let new_ptr = unsafe { self.alloc(new_layout) };
+                if !new_ptr.is_null() && !ptr.is_null() {
+                    let copy_len = layout.size().min(new_size);
+                    unsafe {
+                        core::ptr::copy_nonoverlapping(ptr, new_ptr, copy_len);
+                        self.dealloc(ptr, layout);
+                    }
+                }
+                new_ptr
+            }
         }
-        unsafe { realloc(ptr as *mut c_void, new_size) as *mut u8 }
+        #[cfg(windows)]
+        {
+            unsafe extern "C" {
+                fn _aligned_realloc(memblock: *mut c_void, size: usize, alignment: usize) -> *mut c_void;
+            }
+            unsafe { _aligned_realloc(ptr as *mut c_void, size, align) as *mut u8 }
+        }
     }
 }
 
@@ -136,7 +199,9 @@ pub extern "C" fn pace_alloc(
     deinit: Option<unsafe extern "C" fn(*mut c_void)>,
 ) -> *mut c_void {
     let header_size = core::mem::size_of::<ArcHeader>();
-    let total_size = header_size + size;
+    let total_size = header_size.checked_add(size).unwrap_or_else(|| {
+        pace_panic(c"Allocation size overflow".as_ptr());
+    });
 
     let layout = Layout::from_size_align(total_size, core::mem::align_of::<ArcHeader>())
         .unwrap_or_else(|_| {
