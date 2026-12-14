@@ -27,7 +27,7 @@ fn test_cli_new_lib_init_and_pkg_commands_e2e() {
     assert!(app_dir.join("test/main.pace").is_file());
     assert!(!app_dir.join("tests").exists());
     let app_toml = fs::read_to_string(app_dir.join("pace.toml")).unwrap();
-    let expected_sdk = format!("sdk = \">={}\"", env!("CARGO_PKG_VERSION"));
+    let expected_sdk = format!("sdk = \"{}\"", pace_pkg::resolve::default_sdk_constraint());
     assert!(
         app_toml.contains(&expected_sdk),
         "Expected {} in:\n{}",

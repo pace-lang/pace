@@ -326,10 +326,10 @@ fn get_project_info() -> Result<(PathBuf, String), String> {
 }
 
 fn ensure_sdk_compatible(sdk_req: &str) -> Result<(), String> {
-    let req = pace_pkg::semver_req::VersionConstraint::parse(sdk_req)
+    let _ = pace_pkg::semver_req::VersionConstraint::parse(sdk_req)
         .map_err(|_| format!("Invalid SDK version requirement: {}", sdk_req))?;
     let compiler_version = pace_pkg::resolve::current_sdk_version();
-    if !req.matches(&compiler_version) {
+    if !pace_pkg::resolve::is_sdk_compatible(Some(sdk_req), &compiler_version) {
         return Err(format!(
             "The current project requires Pace SDK version {}, but you are using {}",
             sdk_req, compiler_version
@@ -1484,7 +1484,9 @@ mod tests {
     fn test_sdk_compatibility_ranges() {
         assert!(ensure_sdk_compatible(">=0.1.0").is_ok());
         assert!(ensure_sdk_compatible(">=0.1.0 <1.0.0").is_ok());
-        assert!(ensure_sdk_compatible("^0.1.0 || ^0.7.0").is_ok());
+        let cur = pace_pkg::resolve::current_sdk_version();
+        let union = format!("^0.1.0 || ^{}.{}.0", cur.major, cur.minor);
+        assert!(ensure_sdk_compatible(&union).is_ok());
         assert!(ensure_sdk_compatible("any").is_ok());
         assert!(ensure_sdk_compatible(">=99.0.0").is_err());
         assert!(ensure_sdk_compatible("1.0.0").is_err());
