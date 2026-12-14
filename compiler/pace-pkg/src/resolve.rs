@@ -88,20 +88,22 @@ pub fn build_http_client() -> Client {
 
 /// Returns the installed Pace compiler/SDK SemVer version.
 pub fn current_sdk_version() -> Version {
-    Version::parse(env!("CARGO_PKG_VERSION")).unwrap_or_else(|_| Version::new(0, 6, 0))
+    Version::parse(env!("CARGO_PKG_VERSION")).unwrap_or_else(|_| Version::new(0, 2, 0))
 }
 
 /// Returns the default `[environment].sdk` constraint for newly created projects (`>=X.Y.Z`).
 pub fn default_sdk_constraint() -> String {
-    format!(">={}", current_sdk_version())
+    let v = current_sdk_version();
+    format!(">={}.{}.{}", v.major, v.minor, v.patch)
 }
 
 pub fn is_sdk_compatible(sdk_req: Option<&str>, sdk_version: &Version) -> bool {
     let Some(req_str) = sdk_req.map(str::trim).filter(|s| !s.is_empty()) else {
         return true;
     };
+    let effective = Version::new(sdk_version.major, sdk_version.minor, sdk_version.patch);
     match VersionConstraint::parse(req_str) {
-        Ok(req) => req.matches(sdk_version),
+        Ok(req) => req.matches(&effective),
         Err(_) => false,
     }
 }

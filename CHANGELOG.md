@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [Unreleased]
+
+_No unreleased changes yet._
+
+---
+
 ## [0.1.0] - 2026-12-14
 
 Initial public preview release of the **Pace** programming language, compiler, runtime, standard library, package manager, and editor tooling.
