@@ -19,7 +19,7 @@ _Built for developers. Designed for the AI era. A statically typed, natively com
 - **Effortless C FFI**: Bind native C libraries directly with `extern fn`, portable `@link(...)`, and `Ptr`.
 - **All-in-One, AI-Friendly Toolchain**: Built-in `std`, package manager, formatter, LSP, test runner, and structured `--json` outputs (`pace check --json`, `pace doc --json`, `pace build --json`).
 
-> **Pre-Public Status (`v0.1.0`)**: Pace is in active pre-public development. `weak T?` cycle breaking, `Future` ARC hardening, compile-time `Sendable` actor isolation, and the cross-platform evented I/O reactor (`epoll`/`kqueue`/IOCP) are in progress ahead of the `v0.1.0` public launch gates (`ASan` + `LSan` + `UBSan` + `TSan`).
+> **Pre-Public Status (`v0.1.0`)**: Pace is in active pre-public development with `weak T?` cycle breaking, `Future` ARC, compile-time `Sendable` actor isolation, exact-width C FFI primitives (`i8..i64`, `u8..u64`, `f32`, `f64`), and the cross-platform evented I/O reactor (`epoll`/`kqueue`/IOCP) verified under ASan/LSan/UBSan/TSan.
 
 ---
 
@@ -118,7 +118,7 @@ fn main() {
 | `pace run`                        | Fast cached execution with `.env`/`.env.local` auto-loading and `--watch`          |
 | `pace build`                      | Compile native binary (`--release`, `--emit-c`, `--json`, `--watch`)               |
 | `pace check`                      | Typecheck workspace (`--json`, `--watch`)                                          |
-| `pace test`                       | Parallel native test runner (`--name`, `--fail-fast`, `--verbose`, `--watch`)      |
+| `pace test`                       | Parallel native test runner (`--doc`, `--name`, `--fail-fast`, `--verbose`, `--watch`) |
 | `pace doc`                        | Generate static HTML, Markdown, or `--json` docs from `///` comments (`--open`)    |
 | `pace fmt`                        | Format Pace source files (`--check`, `--stdout`)                                   |
 | `pace add` / `install` / `update` | SemVer dependency management (`--locked`, `--frozen`, `--offline`)                 |
