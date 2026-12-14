@@ -96,7 +96,7 @@ jobs:
         run: cargo build --bin pace --features pace-driver/system-alloc
         working-directory: compiler
 
-      - name: Run Runtime & Corelib Tests under ASan/UBSan
+      - name: Run Runtime, Language & Corelib Tests under ASan/UBSan
         env:
           CC: clang
           CFLAGS: -fsanitize=address,undefined -fno-omit-frame-pointer -g
@@ -105,9 +105,8 @@ jobs:
         run: |
           command -v clang >/dev/null 2>&1 || (sudo apt-get update && sudo apt-get install -y clang)
           ./compiler/target/debug/pace test test/runtime
-          ./compiler/target/debug/pace test test/corelib/collections_extended.pace
-          ./compiler/target/debug/pace test test/corelib/json.pace
-          ./compiler/target/debug/pace test test/corelib/http.pace
+          ./compiler/target/debug/pace test test/language
+          ./compiler/target/debug/pace test test/corelib
 
   tsan:
     name: ThreadSanitizer (Linux)
