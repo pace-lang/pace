@@ -530,4 +530,234 @@ fn main() {
 
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    async fn setup_test_backend(
+        dir_name: &str,
+        src: &str,
+    ) -> (std::path::PathBuf, Url, LspService<Backend>) {
+        let dir = std::env::temp_dir().join(format!("{}_{}", dir_name, std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let file_path = dir.join("main.pace");
+        std::fs::write(&file_path, src).unwrap();
+        let uri = Url::from_file_path(&file_path).unwrap();
+        let (service, _socket) = LspService::new(|client| Backend {
+            client,
+            document_map: Arc::new(Mutex::new(HashMap::new())),
+            diag_versions: Arc::new(Mutex::new(HashMap::new())),
+            last_good_text: Arc::new(Mutex::new(HashMap::new())),
+            ide_cache: Arc::new(Mutex::new(HashMap::new())),
+        });
+        service
+            .inner()
+            .document_map
+            .lock()
+            .await
+            .insert(uri.to_string(), src.to_string());
+        (dir, uri, service)
+    }
+
+    #[tokio::test]
+    async fn test_lsp_completions_for_struct_string_list_and_numeric() {
+        let src = r#"struct User {
+    let name: string
+    fn greet() -> string => "hi"
+}
+
+fn main() {
+    let u = User(name: "aniket")
+    let s = "hello"
+    let xs = [1, 2, 3]
+    let n: i32 = 42
+    let _ = u.
+    let _ = s.
+    let _ = xs.
+    let _ = n.
+}
+"#;
+        let (dir, uri, service) = setup_test_backend("pace_lsp_comp_test", src).await;
+        let backend = service.inner();
+
+        let complete_at = |needle: &str| {
+            let off = src.find(needle).unwrap() + needle.len();
+            diagnostics::offset_to_position(src, off)
+        };
+
+        let labels = |resp: Option<CompletionResponse>| -> Vec<String> {
+            match resp {
+                Some(CompletionResponse::Array(items)) => {
+                    items.into_iter().map(|i| i.label).collect()
+                }
+                Some(CompletionResponse::List(list)) => {
+                    list.items.into_iter().map(|i| i.label).collect()
+                }
+                None => vec![],
+            }
+        };
+
+        let u_items = labels(
+            backend
+                .completion(CompletionParams {
+                    text_document_position: TextDocumentPositionParams {
+                        text_document: TextDocumentIdentifier { uri: uri.clone() },
+                        position: complete_at("let _ = u."),
+                    },
+                    work_done_progress_params: Default::default(),
+                    partial_result_params: Default::default(),
+                    context: None,
+                })
+                .await
+                .unwrap(),
+        );
+        assert!(u_items.iter().any(|l| l == "name"), "struct field missing: {:?}", u_items);
+        assert!(u_items.iter().any(|l| l == "greet"), "struct method missing: {:?}", u_items);
+
+        let s_items = labels(
+            backend
+                .completion(CompletionParams {
+                    text_document_position: TextDocumentPositionParams {
+                        text_document: TextDocumentIdentifier { uri: uri.clone() },
+                        position: complete_at("let _ = s."),
+                    },
+                    work_done_progress_params: Default::default(),
+                    partial_result_params: Default::default(),
+                    context: None,
+                })
+                .await
+                .unwrap(),
+        );
+        assert!(s_items.iter().any(|l| l == "trim"), "string method missing: {:?}", s_items);
+
+        let xs_items = labels(
+            backend
+                .completion(CompletionParams {
+                    text_document_position: TextDocumentPositionParams {
+                        text_document: TextDocumentIdentifier { uri: uri.clone() },
+                        position: complete_at("let _ = xs."),
+                    },
+                    work_done_progress_params: Default::default(),
+                    partial_result_params: Default::default(),
+                    context: None,
+                })
+                .await
+                .unwrap(),
+        );
+        assert!(xs_items.iter().any(|l| l == "push"), "List method missing: {:?}", xs_items);
+
+        let n_items = labels(
+            backend
+                .completion(CompletionParams {
+                    text_document_position: TextDocumentPositionParams {
+                        text_document: TextDocumentIdentifier { uri: uri.clone() },
+                        position: complete_at("let _ = n."),
+                    },
+                    work_done_progress_params: Default::default(),
+                    partial_result_params: Default::default(),
+                    context: None,
+                })
+                .await
+                .unwrap(),
+        );
+        assert!(n_items.iter().any(|l| l == "toInt"), "i32 toInt missing: {:?}", n_items);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn test_lsp_goto_definition_references_and_symbols() {
+        let src = r#"/// Adds two integers.
+fn add(a: int, b: int) -> int {
+    return a + b
+}
+
+enum Status {
+    Ok
+    Err(code: int)
+}
+
+fn main() {
+    let x = add(1, 2)
+    let y = add(x, 3)
+    println("${y}")
+}
+"#;
+        let (dir, uri, service) = setup_test_backend("pace_lsp_goto_refs_test", src).await;
+        let backend = service.inner();
+
+        // 1. Go-to-definition from `add(1, 2)`
+        let call_pos = diagnostics::offset_to_position(src, src.find("add(1, 2)").unwrap() + 1);
+        let goto = backend
+            .goto_definition(GotoDefinitionParams {
+                text_document_position_params: TextDocumentPositionParams {
+                    text_document: TextDocumentIdentifier { uri: uri.clone() },
+                    position: call_pos,
+                },
+                work_done_progress_params: Default::default(),
+                partial_result_params: Default::default(),
+            })
+            .await
+            .unwrap()
+            .expect("expected goto_definition result");
+        match goto {
+            GotoDefinitionResponse::Scalar(loc) => {
+                assert_eq!(loc.range.start.line, 1);
+            }
+            other => panic!("unexpected goto response: {:?}", other),
+        }
+
+        // 2. Find references for local variable `x`
+        let x_pos = diagnostics::offset_to_position(src, src.find("x = add").unwrap());
+        let refs = backend
+            .references(ReferenceParams {
+                text_document_position: TextDocumentPositionParams {
+                    text_document: TextDocumentIdentifier { uri: uri.clone() },
+                    position: x_pos,
+                },
+                work_done_progress_params: Default::default(),
+                partial_result_params: Default::default(),
+                context: ReferenceContext {
+                    include_declaration: true,
+                },
+            })
+            .await
+            .unwrap()
+            .unwrap_or_default();
+        assert!(refs.len() >= 2, "expected multiple references for x, got: {:?}", refs);
+
+        // 3. Hover includes doc comment for `add`
+        let hover = backend
+            .hover(HoverParams {
+                text_document_position_params: TextDocumentPositionParams {
+                    text_document: TextDocumentIdentifier { uri: uri.clone() },
+                    position: call_pos,
+                },
+                work_done_progress_params: Default::default(),
+            })
+            .await
+            .unwrap()
+            .expect("expected hover for add");
+        if let HoverContents::Markup(m) = hover.contents {
+            assert!(m.value.contains("fn add"), "got: {}", m.value);
+        }
+
+        // 4. Document symbols include `add`, `Status`, and `main`
+        let doc_syms = backend
+            .document_symbol(DocumentSymbolParams {
+                text_document: TextDocumentIdentifier { uri: uri.clone() },
+                work_done_progress_params: Default::default(),
+                partial_result_params: Default::default(),
+            })
+            .await
+            .unwrap()
+            .expect("expected document symbols");
+        if let DocumentSymbolResponse::Nested(syms) = doc_syms {
+            let names: Vec<_> = syms.iter().map(|s| s.name.as_str()).collect();
+            assert!(names.contains(&"add"));
+            assert!(names.contains(&"Status"));
+            assert!(names.contains(&"main"));
+        } else {
+            panic!("expected nested document symbols");
+        }
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
