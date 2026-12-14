@@ -1098,7 +1098,12 @@ impl TypeChecker {
                         .with_hint(format!(
                             "if this is intentional, prefix it with an underscore: `_{}`",
                             name
-                        )),
+                        ))
+                        .with_fix(
+                            format!("Prefix '{}' with '_'", name),
+                            *span,
+                            format!("_{}", name),
+                        ),
                 );
             }
         }
@@ -1124,7 +1129,12 @@ impl TypeChecker {
             self.reporter.report(
                 Diagnostic::warning(format!("unused import: `{}`", target_display))
                     .with_span(span)
-                    .with_code(ErrorCode::UnusedVariable),
+                    .with_code(ErrorCode::UnusedVariable)
+                    .with_fix(
+                        format!("Remove unused import '{}'", target_display),
+                        span,
+                        "",
+                    ),
             );
         }
 

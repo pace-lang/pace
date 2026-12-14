@@ -2164,3 +2164,37 @@ fn main() {
     );
     assert!(res_ok.is_ok(), "direct unsafe/extern calls should succeed: {:?}", diags_ok);
 }
+
+#[test]
+fn test_json_diagnostics_include_end_spans_and_fixes() {
+    let src = "fn my_helper() -> int {\n    let unusedVal = 42\n    return 1\n}\nfn main() {}\n";
+    let mut sm = pace_span::SourceMap::new();
+    let fid = sm.add_file("test.pace".to_string(), src.to_string());
+    let mut p = Parser::new(Lexer::new(src, fid));
+    let (decls, pdiags, _) = p.parse_program();
+    assert!(pdiags.is_empty(), "parse error: {:?}", pdiags);
+    let mut modules = std::collections::HashMap::new();
+    modules.insert(
+        pace_span::intern("main"),
+        pace_ast::Module {
+            name: pace_span::intern("main"),
+            file_id: fid,
+            declarations: decls,
+            comments: vec![],
+        },
+    );
+    let prog = pace_ast::Program {
+        modules,
+        module_order: vec![pace_span::intern("main")],
+        span: pace_span::Span::DUMMY,
+    };
+    let hir = LoweringContext::new().lower_program(prog).unwrap();
+    let mut tc = TypeChecker::new();
+    let _ = tc.check_program(&hir);
+    let json = tc.reporter.to_json(&sm);
+
+    assert!(json.contains("\"end_line\":"), "missing end_line in JSON: {}", json);
+    assert!(json.contains("\"end_column\":"), "missing end_column in JSON: {}", json);
+    assert!(json.contains("\"replacement\":\"myHelper\""), "missing camelCase fix in JSON: {}", json);
+    assert!(json.contains("\"replacement\":\"_unusedVal\""), "missing underscore fix in JSON: {}", json);
+}

@@ -567,6 +567,20 @@ impl TypeChecker {
                         && name != "main"
                         && !name.ends_with("_init")
                     {
+                        let leading: String = name.chars().take_while(|&c| c == '_').collect();
+                        let rest = &name[leading.len()..];
+                        let mut camel = leading;
+                        for (idx, part) in rest.split('_').filter(|p| !p.is_empty()).enumerate() {
+                            if idx == 0 {
+                                camel.push_str(part);
+                            } else {
+                                let mut chars = part.chars();
+                                if let Some(first) = chars.next() {
+                                    camel.extend(first.to_uppercase());
+                                    camel.push_str(chars.as_str());
+                                }
+                            }
+                        }
                         self.reporter.report(
                             Diagnostic::warning(format!(
                                 "Function '{}' should use camelCase, not snake_case",
@@ -574,7 +588,12 @@ impl TypeChecker {
                             ))
                             .with_span(name_span)
                             .with_code(ErrorCode::SnakeCaseName)
-                            .with_hint("Rename to camelCase"),
+                            .with_hint(format!("Rename to '{}'", camel))
+                            .with_fix(
+                                format!("Rename '{}' to '{}'", name, camel),
+                                name_span,
+                                camel,
+                            ),
                         );
                     }
 

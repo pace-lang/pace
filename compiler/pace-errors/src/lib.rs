@@ -55,6 +55,13 @@ impl fmt::Display for Severity {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FixSuggestion {
+    pub message: String,
+    pub span: Span,
+    pub replacement: String,
+}
+
 #[derive(Debug, Clone)]
 pub struct Diagnostic {
     pub severity: Severity,
@@ -62,6 +69,7 @@ pub struct Diagnostic {
     pub span: Option<Span>,
     pub hint: Option<String>,
     pub code: Option<ErrorCode>,
+    pub fixes: Vec<FixSuggestion>,
 }
 
 impl Diagnostic {
@@ -72,6 +80,7 @@ impl Diagnostic {
             span: None,
             hint: None,
             code: None,
+            fixes: Vec::new(),
         }
     }
 
@@ -82,6 +91,7 @@ impl Diagnostic {
             span: None,
             hint: None,
             code: None,
+            fixes: Vec::new(),
         }
     }
 
@@ -97,6 +107,20 @@ impl Diagnostic {
 
     pub fn with_code(mut self, code: ErrorCode) -> Self {
         self.code = Some(code);
+        self
+    }
+
+    pub fn with_fix(
+        mut self,
+        message: impl Into<String>,
+        span: Span,
+        replacement: impl Into<String>,
+    ) -> Self {
+        self.fixes.push(FixSuggestion {
+            message: message.into(),
+            span,
+            replacement: replacement.into(),
+        });
         self
     }
 }
@@ -208,6 +232,30 @@ impl Reporter {
             out
         }
 
+        fn offset_to_line_col(src: &str, byte_offset: u32) -> (usize, usize) {
+            let mut offset = (byte_offset as usize).min(src.len());
+            while offset > 0 && !src.is_char_boundary(offset) {
+                offset -= 1;
+            }
+            let prefix = &src[..offset];
+            let line = prefix.bytes().filter(|&b| b == b'\n').count() + 1;
+            let col = prefix
+                .rfind('\n')
+                .map(|nl| prefix.len() - nl)
+                .unwrap_or(prefix.len() + 1);
+            (line, col)
+        }
+
+        fn span_loc<'a>(
+            source_map: &'a pace_span::SourceMap,
+            span: Span,
+        ) -> Option<(&'a str, usize, usize, usize, usize)> {
+            let (path, src) = source_map.get_file(span.file_id)?;
+            let (start_line, start_col) = offset_to_line_col(src, span.start);
+            let (end_line, end_col) = offset_to_line_col(src, span.end);
+            Some((path.as_str(), start_line, start_col, end_line, end_col))
+        }
+
         let mut items = Vec::with_capacity(self.diagnostics.len());
         for diag in &self.diagnostics {
             let sev = match diag.severity {
@@ -223,39 +271,74 @@ impl Reporter {
                 Some(h) => format!("\"{}\"", escape_json(h)),
                 None => "null".to_string(),
             };
-            let (file_json, line_json, col_json) = if let Some(span) = diag.span {
-                if let Some((path, src)) = source_map.get_file(span.file_id) {
-                    let mut offset = (span.start as usize).min(src.len());
-                    while offset > 0 && !src.is_char_boundary(offset) {
-                        offset -= 1;
-                    }
-                    let prefix = &src[..offset];
-                    let line = prefix.bytes().filter(|&b| b == b'\n').count() + 1;
-                    let col = prefix
-                        .rfind('\n')
-                        .map(|nl| prefix.len() - nl)
-                        .unwrap_or(prefix.len() + 1);
+            let (file_json, line_json, col_json, end_line_json, end_col_json) =
+                if let Some(span) = diag.span
+                    && let Some((path, sl, sc, el, ec)) = span_loc(source_map, span)
+                {
                     (
                         format!("\"{}\"", escape_json(path)),
-                        line.to_string(),
-                        col.to_string(),
+                        sl.to_string(),
+                        sc.to_string(),
+                        el.to_string(),
+                        ec.to_string(),
                     )
                 } else {
-                    ("null".to_string(), "null".to_string(), "null".to_string())
-                }
-            } else {
-                ("null".to_string(), "null".to_string(), "null".to_string())
-            };
+                    (
+                        "null".to_string(),
+                        "null".to_string(),
+                        "null".to_string(),
+                        "null".to_string(),
+                        "null".to_string(),
+                    )
+                };
+
+            let fixes_json: Vec<String> = diag
+                .fixes
+                .iter()
+                .map(|fix| {
+                    let (f_file, f_sl, f_sc, f_el, f_ec) =
+                        if let Some((path, sl, sc, el, ec)) = span_loc(source_map, fix.span) {
+                            (
+                                format!("\"{}\"", escape_json(path)),
+                                sl.to_string(),
+                                sc.to_string(),
+                                el.to_string(),
+                                ec.to_string(),
+                            )
+                        } else {
+                            (
+                                "null".to_string(),
+                                "null".to_string(),
+                                "null".to_string(),
+                                "null".to_string(),
+                                "null".to_string(),
+                            )
+                        };
+                    format!(
+                        "{{\"message\":\"{}\",\"file\":{},\"start_line\":{},\"start_column\":{},\"end_line\":{},\"end_column\":{},\"replacement\":\"{}\"}}",
+                        escape_json(&fix.message),
+                        f_file,
+                        f_sl,
+                        f_sc,
+                        f_el,
+                        f_ec,
+                        escape_json(&fix.replacement)
+                    )
+                })
+                .collect();
 
             items.push(format!(
-                "{{\"severity\":\"{}\",\"code\":{},\"message\":\"{}\",\"file\":{},\"line\":{},\"column\":{},\"hint\":{}}}",
+                "{{\"severity\":\"{}\",\"code\":{},\"message\":\"{}\",\"file\":{},\"line\":{},\"column\":{},\"end_line\":{},\"end_column\":{},\"hint\":{},\"fixes\":[{}]}}",
                 sev,
                 code_json,
                 escape_json(&diag.message),
                 file_json,
                 line_json,
                 col_json,
-                hint_json
+                end_line_json,
+                end_col_json,
+                hint_json,
+                fixes_json.join(",")
             ));
         }
         format!("[{}]", items.join(","))
