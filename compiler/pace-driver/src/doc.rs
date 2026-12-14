@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 
 use pace_ast::{Decl, EnumVariant, FieldDef, GenericParam, StaticFieldDef, Type};
@@ -8,6 +8,10 @@ use serde::Serialize;
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 pub struct DocPackage {
     pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub dependencies: BTreeMap<String, String>,
     pub items: Vec<DocItem>,
 }
 
@@ -15,10 +19,15 @@ pub struct DocPackage {
 pub struct DocItem {
     pub kind: String,
     pub name: String,
+    pub module: String,
     pub signature: String,
     pub doc: Option<String>,
     pub file: String,
     pub line: usize,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub annotations: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub deprecated: Option<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub members: Vec<DocMember>,
 }
@@ -335,6 +344,8 @@ pub fn generate_docs(
                 module.file_id,
                 span.start as usize,
             );
+            let (annotations, deprecated) = extract_decl_annotations(decl);
+            let module_str = mod_name.as_str().to_string();
 
             match decl {
                 Decl::Function {
@@ -351,6 +362,7 @@ pub fn generate_docs(
                     items.push(DocItem {
                         kind: "function".to_string(),
                         name: name.name.to_string(),
+                        module: module_str,
                         signature: format_fn_signature(
                             name.name.as_str(),
                             generic_params,
@@ -363,6 +375,8 @@ pub fn generate_docs(
                         doc,
                         file: rel_file.clone(),
                         line,
+                        annotations,
+                        deprecated,
                         members: Vec::new(),
                     });
                 }
@@ -400,10 +414,13 @@ pub fn generate_docs(
                     items.push(DocItem {
                         kind: "class".to_string(),
                         name: name.name.to_string(),
+                        module: module_str,
                         signature: sig,
                         doc,
                         file: rel_file.clone(),
                         line,
+                        annotations,
+                        deprecated,
                         members,
                     });
                 }
@@ -441,10 +458,13 @@ pub fn generate_docs(
                     items.push(DocItem {
                         kind: "struct".to_string(),
                         name: name.name.to_string(),
+                        module: module_str,
                         signature: sig,
                         doc,
                         file: rel_file.clone(),
                         line,
+                        annotations,
+                        deprecated,
                         members,
                     });
                 }
@@ -481,10 +501,13 @@ pub fn generate_docs(
                     items.push(DocItem {
                         kind: "actor".to_string(),
                         name: name.name.to_string(),
+                        module: module_str,
                         signature: sig,
                         doc,
                         file: rel_file.clone(),
                         line,
+                        annotations,
+                        deprecated,
                         members,
                     });
                 }
@@ -507,10 +530,13 @@ pub fn generate_docs(
                     items.push(DocItem {
                         kind: "trait".to_string(),
                         name: name.name.to_string(),
+                        module: module_str,
                         signature: sig,
                         doc,
                         file: rel_file.clone(),
                         line,
+                        annotations,
+                        deprecated,
                         members,
                     });
                 }
@@ -551,10 +577,13 @@ pub fn generate_docs(
                     items.push(DocItem {
                         kind: "enum".to_string(),
                         name: name.name.to_string(),
+                        module: module_str,
                         signature: sig,
                         doc,
                         file: rel_file.clone(),
                         line,
+                        annotations,
+                        deprecated,
                         members,
                     });
                 }
@@ -568,6 +597,7 @@ pub fn generate_docs(
                     items.push(DocItem {
                         kind: "type".to_string(),
                         name: name.name.to_string(),
+                        module: module_str,
                         signature: format!(
                             "type {}{} = {}",
                             name.name,
@@ -577,6 +607,8 @@ pub fn generate_docs(
                         doc,
                         file: rel_file.clone(),
                         line,
+                        annotations,
+                        deprecated,
                         members: Vec::new(),
                     });
                 }
@@ -604,10 +636,13 @@ pub fn generate_docs(
                     items.push(DocItem {
                         kind: "value".to_string(),
                         name: name.name.to_string(),
+                        module: module_str,
                         signature: format!("{} {}{}", kw, name.name, ty_str),
                         doc,
                         file: rel_file.clone(),
                         line,
+                        annotations,
+                        deprecated,
                         members: Vec::new(),
                     });
                 }
@@ -624,10 +659,13 @@ pub fn generate_docs(
                     items.push(DocItem {
                         kind: "const".to_string(),
                         name: name.name.to_string(),
+                        module: module_str,
                         signature: format!("const {}{}", name.name, ty_str),
                         doc,
                         file: rel_file.clone(),
                         line,
+                        annotations,
+                        deprecated,
                         members: Vec::new(),
                     });
                 }
@@ -638,8 +676,44 @@ pub fn generate_docs(
 
     Ok(DocPackage {
         name: package_name.to_string(),
+        version: None,
+        dependencies: BTreeMap::new(),
         items,
     })
+}
+
+fn extract_decl_annotations(decl: &Decl) -> (Vec<String>, Option<String>) {
+    let annots: &[pace_ast::Annotation] = match decl {
+        Decl::Function { annotations, .. }
+        | Decl::Class { annotations, .. }
+        | Decl::Struct { annotations, .. }
+        | Decl::Actor { annotations, .. }
+        | Decl::Trait { annotations, .. }
+        | Decl::Enum { annotations, .. }
+        | Decl::TypeAlias { annotations, .. } => annotations,
+        _ => &[],
+    };
+    let mut names = Vec::with_capacity(annots.len());
+    let mut deprecated = None;
+    for a in annots {
+        let aname = a.name.name.as_str();
+        names.push(format!("@{}", aname));
+        if aname == "deprecated" {
+            let msg = a
+                .args
+                .as_ref()
+                .and_then(|args| args.first())
+                .and_then(|arg| match &arg.expr {
+                    pace_ast::Expr::StringLiteral(s, _) => {
+                        Some(s.trim_matches('"').to_string())
+                    }
+                    _ => None,
+                })
+                .unwrap_or_else(|| "deprecated".to_string());
+            deprecated = Some(msg);
+        }
+    }
+    (names, deprecated)
 }
 
 pub fn render_docs_json(pkg: &DocPackage) -> Result<String, String> {
@@ -800,5 +874,43 @@ fn add(a: int, b: int) -> int => a + b
             doc.as_deref(),
             Some("Adds two numbers.\nReturns their sum.")
         );
+    }
+
+    #[test]
+    fn test_extract_decl_annotations_and_deprecated_json() {
+        let src = r#"@deprecated("Use add2 instead")
+@inline
+fn add(a: int, b: int) -> int => a + b
+"#;
+        let lexer = pace_lexer::Lexer::new(src, FileId(0));
+        let mut parser = pace_parser::Parser::new(lexer);
+        let (decls, parse_diags, _) = parser.parse_program();
+        assert!(parse_diags.is_empty());
+        let (annots, deprecated) = extract_decl_annotations(&decls[0]);
+        assert_eq!(annots, vec!["@deprecated".to_string(), "@inline".to_string()]);
+        assert_eq!(deprecated.as_deref(), Some("Use add2 instead"));
+
+        let pkg = DocPackage {
+            name: "demo".to_string(),
+            version: Some("0.1.0".to_string()),
+            dependencies: BTreeMap::from([("http".to_string(), "^1.0.0".to_string())]),
+            items: vec![DocItem {
+                kind: "function".to_string(),
+                name: "add".to_string(),
+                module: "main".to_string(),
+                signature: "fn add(a: int, b: int) -> int".to_string(),
+                doc: None,
+                file: "src/main.pace".to_string(),
+                line: 3,
+                annotations: annots,
+                deprecated,
+                members: Vec::new(),
+            }],
+        };
+        let json = render_docs_json(&pkg).unwrap();
+        assert!(json.contains("\"version\": \"0.1.0\""));
+        assert!(json.contains("\"http\": \"^1.0.0\""));
+        assert!(json.contains("\"module\": \"main\""));
+        assert!(json.contains("\"deprecated\": \"Use add2 instead\""));
     }
 }

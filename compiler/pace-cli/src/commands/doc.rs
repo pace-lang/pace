@@ -57,7 +57,23 @@ pub(crate) async fn execute_doc(
         (entry, project_name, deps, Some(root), out_dir)
     };
 
-    let pkg = pace_driver::doc::generate_docs(&entry_file, &pkg_name, &deps, ws_root.as_deref())?;
+    let mut pkg = pace_driver::doc::generate_docs(&entry_file, &pkg_name, &deps, ws_root.as_deref())?;
+    if let Some(root) = &ws_root {
+        let manifest_path = root.join("pace.toml");
+        if manifest_path.exists()
+            && let Ok(toml) = pace_pkg::parse_manifest(&manifest_path)
+        {
+            pkg.version = Some(toml.package.version);
+            for (dep_name, dep) in toml.dependencies {
+                let ver = dep
+                    .version()
+                    .map(|v| v.to_string())
+                    .or_else(|| dep.path().map(|p| format!("path:{}", p)))
+                    .unwrap_or_else(|| "*".to_string());
+                pkg.dependencies.insert(dep_name, ver);
+            }
+        }
+    }
 
     if json {
         let rendered = pace_driver::doc::render_docs_json(&pkg)?;
