@@ -157,8 +157,8 @@ class TcpListener {
         self.close()
     }
 
-    static fn bind(host: string, port: int) -> Result<TcpListener, string> {
-        let fd = pace_net_tcp_listen(host, port, 128)?
+    static fn bind(host: string, port: int, backlog: int = 128) -> Result<TcpListener, string> {
+        let fd = pace_net_tcp_listen(host, port, backlog)?
         return ok(TcpListener(fd))
     }
 

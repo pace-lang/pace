@@ -237,6 +237,11 @@ class DateTime {
         return "${hh}:${mm}:${ss}"
     }
 
+    /// Returns `true` if `self` represents the same instant as `other`.
+    fn equals(other: DateTime) -> bool {
+        return self.epochMs == other.epochMs
+    }
+
     /// Returns `true` if `self` is strictly earlier than `other`.
     fn isBefore(other: DateTime) -> bool {
         return self.epochMs < other.epochMs

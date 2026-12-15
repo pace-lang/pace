@@ -250,14 +250,14 @@ fn escapeHtml(s: string) -> string {
         }
         if rep != "" {
             if i > last {
-                sb.append(s.slice(last, i))
+                sb.append(s.sliceBytes(last, i))
             }
             sb.append(rep)
             last = i + 1
         }
     }
     if last < n {
-        sb.append(s.slice(last, n))
+        sb.append(s.sliceBytes(last, n))
     }
     return sb.toString()
 }

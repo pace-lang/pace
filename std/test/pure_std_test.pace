@@ -1,4 +1,7 @@
 import std.cli as cli
+import std.datetime show DateTime
+import std.encoding as encoding
+import std.io show FileHandle
 import std.log as log
 import std.path as path
 import std.url as url
@@ -46,6 +49,16 @@ fn main() {
         logger.info("suppressed")
         logger.warn("suppressed")
         assertEq(logger.name, "test", "logger name")
+    })
+    test("std.encoding.escapeHtml UTF-8, std.datetime.equals, and FileHandle.readAllBytes", () => {
+        assertEq(encoding.escapeHtml("café <script>&\"'"), "café &lt;script&gt;&amp;&quot;&#39;", "escapeHtml utf8")
+        assertEq(encoding.escapeHtml("plain"), "plain", "escapeHtml fast path")
+        let dt1 = DateTime.fromEpochMs(1000)
+        let dt2 = DateTime.fromEpochSeconds(1)
+        assertTrue(dt1.equals(dt2), "DateTime.equals")
+        let fh = FileHandle(0)
+        assertTrue(fh.readAllBytes().isError(), "closed FileHandle readAllBytes")
+        assertTrue(fh.readAll().isError(), "closed FileHandle readAll")
     })
     finishTests()
 }
