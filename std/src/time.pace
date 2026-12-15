@@ -13,6 +13,11 @@ fn monotonicMs() -> int {
     return pace_time_monotonic_ms()
 }
 
+/// Returns a monotonic clock timestamp in nanoseconds (suitable for sub-millisecond benchmarks).
+fn monotonicNs() -> int {
+    return pace_time_monotonic_ns()
+}
+
 /// Pauses the current fiber/thread for `ms` milliseconds.
 fn sleep(ms: int) -> Unit {
     pace_time_sleep_ms(ms)
@@ -28,6 +33,11 @@ fn sleepDuration(d: Duration) -> Unit {
 /// Returns milliseconds elapsed since `startMs` (obtained from `monotonicMs()`).
 fn elapsed(startMs: int) -> int {
     return pace_time_monotonic_ms() - startMs
+}
+
+/// Returns nanoseconds elapsed since `startNs` (obtained from `monotonicNs()`).
+fn elapsedNs(startNs: int) -> int {
+    return pace_time_monotonic_ns() - startNs
 }
 
 /// Represents a signed span of time with millisecond precision.

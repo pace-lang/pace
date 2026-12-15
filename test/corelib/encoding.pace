@@ -51,6 +51,11 @@ fn main() {
             }
             assertErr<Bytes, string>(encoding.base64UrlDecode("+/+/"))
         })
+        test("escapeHtml escapes XSS characters and passes clean text through", () => {
+            assertEq<string>(encoding.escapeHtml("hello world"), "hello world")
+            assertEq<string>(encoding.escapeHtml(""), "")
+            assertEq<string>(encoding.escapeHtml("<script>alert(\"x\" & 'y')</script>"), "&lt;script&gt;alert(&quot;x&quot; &amp; &#39;y&#39;)&lt;/script&gt;")
+        })
     })
     finishTests()
 }

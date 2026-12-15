@@ -227,6 +227,14 @@ fn main() {
             let _ = Directory.remove(path.join([root, "sub1"]))
             let _ = Directory.remove(root)
         })
+        test("time.monotonicNs and process.which", () => {
+            let t0 = time.monotonicNs()
+            time.sleep(2)
+            let dt = time.elapsedNs(t0)
+            assert(dt > 0)
+            assert(process.which("") == null)
+            assert(process.which("pace_definitely_missing_bin_12345") == null)
+        })
     })
     finishTests()
 }

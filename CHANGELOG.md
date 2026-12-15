@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Stdlib Utilities (`std.time`, `std.process`, `std.encoding`):** Added `time.monotonicNs()` / `time.elapsedNs(startNs)` (nanosecond monotonic clock), `process.which(cmd)`, and `encoding.escapeHtml(s)`.
 - **UUID & OS CSPRNG (`std.uuid`, `std.os.randomBytes`):** Added `pace_os_random_bytes` in `pace-rt` (backed by `ring`'s OS CSPRNG), `os.randomBytes(len)`, and `std.uuid.Uuid` (`v4()`, `v7()`, `nil()`, `max()`, `parse()`, `fromBytes()`, `toString()`, `toBytes()`, `version()`, `isNil()`, `equals()`).
 
 ### Performance

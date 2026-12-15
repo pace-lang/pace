@@ -1,3 +1,8 @@
+import env as env
+import io as io
+import os as os
+import path as path
+
 /// Captured result of running an external command.
 class ProcessOutput {
     /// Exit status code (`0` typically indicates success).
@@ -57,4 +62,44 @@ fn runArgs(args: List<string>) -> Result<ProcessOutput, string> {
     }
     let code = parts[0].toInt()?
     return ok(ProcessOutput(code, parts[1], parts[2]))
+}
+
+/// Searches `PATH` for an executable named `cmd` and returns its full path, or `null`.
+fn which(cmd: string) -> string? {
+    if cmd == "" {
+        return null
+    }
+    if cmd.contains("/") || cmd.contains("\\") {
+        if io.File.exists(cmd) {
+            return cmd
+        }
+        return null
+    }
+    let pathEnv = env.get("PATH") ?? ""
+    if pathEnv == "" {
+        return null
+    }
+    let sep = if os.isWindows() {
+        ";"
+    } else {
+        ":"
+    }
+    let dirs = pathEnv.split(sep)
+    let isWin = os.isWindows()
+    for dir in dirs {
+        if dir == "" {
+            continue
+        }
+        let candidate = path.join([dir, cmd])
+        if io.File.exists(candidate) {
+            return candidate
+        }
+        if isWin && !cmd.endsWith(".exe") {
+            let exeCandidate = "${candidate}.exe"
+            if io.File.exists(exeCandidate) {
+                return exeCandidate
+            }
+        }
+    }
+    return null
 }

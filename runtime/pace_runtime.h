@@ -385,6 +385,7 @@ int64_t pace_os_pid(void);
 struct PaceString* pace_os_hostname(void);
 int64_t pace_time_now_ms(void);
 int64_t pace_time_monotonic_ms(void);
+int64_t pace_time_monotonic_ns(void);
 void pace_time_sleep_ms(int64_t ms);
 PaceList* pace_datetime_utc_parts(int64_t epoch_ms);
 PaceList* pace_datetime_local_parts(int64_t epoch_ms);

@@ -209,3 +209,55 @@ fn base64DecodeString(raw: string) -> Result<string, string> {
     let bytes = base64Decode(raw)?
     return ok(bytes.toString())
 }
+
+/// Escapes HTML special characters (`&`, `<`, `>`, `"`, `'`) to prevent XSS.
+fn escapeHtml(s: string) -> string {
+    let n = s.byteLen
+    var hasSpecial = false
+    for i in 0..n {
+        let b = s.byteAt(i)
+        if b == 38 || b == 60 || b == 62 || b == 34 || b == 39 {
+            hasSpecial = true
+            break
+        }
+    }
+    if !hasSpecial {
+        return s
+    }
+    let sb = StringBuilder()
+    var last = 0
+    for i in 0..n {
+        let b = s.byteAt(i)
+        var rep = ""
+        if b == 38 {
+            rep = "&amp;"
+        } else {
+            if b == 60 {
+                rep = "&lt;"
+            } else {
+                if b == 62 {
+                    rep = "&gt;"
+                } else {
+                    if b == 34 {
+                        rep = "&quot;"
+                    } else {
+                        if b == 39 {
+                            rep = "&#39;"
+                        }
+                    }
+                }
+            }
+        }
+        if rep != "" {
+            if i > last {
+                sb.append(s.slice(last, i))
+            }
+            sb.append(rep)
+            last = i + 1
+        }
+    }
+    if last < n {
+        sb.append(s.slice(last, n))
+    }
+    return sb.toString()
+}

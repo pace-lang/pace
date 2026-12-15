@@ -119,7 +119,7 @@ pub fn lookup_pace_builtin(name: &str) -> Option<(&'static [BuiltinTy], BuiltinT
         "pace_path_dirname" | "pace_path_basename" | "pace_path_ext" => Some((P_STR, String)),
 
         // Time & DateTime
-        "pace_time_now_ms" | "pace_time_monotonic_ms" => Some((P0, Int)),
+        "pace_time_now_ms" | "pace_time_monotonic_ms" | "pace_time_monotonic_ns" => Some((P0, Int)),
         "pace_time_sleep_ms" => Some((P_INT, Void)),
         "pace_datetime_utc_parts" | "pace_datetime_local_parts" => Some((P_INT, ListInt)),
         "pace_datetime_from_utc_parts" | "pace_datetime_from_local_parts" => {
