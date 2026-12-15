@@ -10,7 +10,6 @@ mod tests {
     use pace_lexer::Lexer;
     use pace_parser::Parser;
     use pace_span::SourceMap;
-    use std::collections::HashMap;
 
     fn parse_and_lower(source: &str) -> Result<Program, String> {
         let mut sm = SourceMap::new();
@@ -24,7 +23,7 @@ mod tests {
         }
 
         let module_name = pace_span::intern("test");
-        let mut modules = HashMap::new();
+        let mut modules = std::collections::BTreeMap::new();
         modules.insert(
             module_name,
             pace_ast::Module {

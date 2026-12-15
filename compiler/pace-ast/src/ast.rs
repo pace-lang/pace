@@ -39,12 +39,12 @@ pub struct CallArg {
     pub expr: Expr,
 }
 
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 /// Represents a complete parsed Pace program consisting of multiple modules.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Program {
-    pub modules: HashMap<Symbol, Module>,
+    pub modules: BTreeMap<Symbol, Module>,
     pub module_order: Vec<Symbol>,
     pub span: Span,
 }

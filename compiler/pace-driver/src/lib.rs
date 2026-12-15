@@ -302,7 +302,7 @@ pub fn is_test_entry_file(path: &Path) -> bool {
 
 struct ImportParseState<'a> {
     visited: &'a mut std::collections::HashMap<PathBuf, String>,
-    modules: &'a mut std::collections::HashMap<pace_span::Symbol, pace_ast::Module>,
+    modules: &'a mut std::collections::BTreeMap<pace_span::Symbol, pace_ast::Module>,
     deps: &'a mut DependencyGraph,
     dependencies: &'a std::collections::HashMap<String, PathBuf>,
     source_map: &'a mut pace_span::SourceMap,
@@ -659,7 +659,7 @@ pub fn analyze_workspace(
     }
 
     let mut visited = std::collections::HashMap::new();
-    let mut modules = std::collections::HashMap::<pace_span::Symbol, pace_ast::Module>::new();
+    let mut modules = std::collections::BTreeMap::<pace_span::Symbol, pace_ast::Module>::new();
     let mut source_map = pace_span::SourceMap::new();
     let mut deps = DependencyGraph::default();
     let mut all_diags = Vec::new();
@@ -1237,7 +1237,7 @@ pub fn compile_and_capture(opts: CompileOptions) -> Result<String, String> {
     let obj_cache_dir = opts
         .cache_dir
         .map(|d| d.join("tu_objs"))
-        .unwrap_or_else(|| opts.output_dir.join(".pace-cache"));
+        .unwrap_or_else(|| pace_cache_root().join("build").join("tu_objs"));
     fs::create_dir_all(&obj_cache_dir)
         .map_err(|e| format!("Failed to create object cache dir: {}", e))?;
 

@@ -96,7 +96,7 @@ impl LoweringContext {
     }
 
     pub fn lower_program(&mut self, ast: ast::Program) -> Result<Program, String> {
-        let mut modules = HashMap::new();
+        let mut modules = std::collections::BTreeMap::new();
 
         for (name, ast_module) in ast.modules {
             self.scope.clear(); // VERY IMPORTANT: Do not leak scope across modules!

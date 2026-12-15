@@ -11,7 +11,7 @@ fn test_typechecker_success() {
     let (ast, diags, _comments) = parser.parse_program();
     assert!(diags.is_empty(), "Parse errors");
 
-    let mut modules = std::collections::HashMap::new();
+    let mut modules = std::collections::BTreeMap::new();
     modules.insert(
         pace_span::intern("main"),
         pace_ast::Module {
@@ -42,7 +42,7 @@ fn test_typechecker_failure() {
     let (ast, diags, _comments) = parser.parse_program();
     assert!(diags.is_empty(), "Parse errors");
 
-    let mut modules = std::collections::HashMap::new();
+    let mut modules = std::collections::BTreeMap::new();
     modules.insert(
         pace_span::intern("main"),
         pace_ast::Module {
@@ -80,7 +80,7 @@ fn test_user_facing_type_diagnostics() {
     let (ast, diags, _) = parser.parse_program();
     assert!(diags.is_empty(), "Parse errors");
 
-    let mut modules = std::collections::HashMap::new();
+    let mut modules = std::collections::BTreeMap::new();
     modules.insert(
         pace_span::intern("main"),
         pace_ast::Module {
@@ -120,7 +120,7 @@ fn test_unknown_type_error() {
     let (ast, diags, _) = parser.parse_program();
     assert!(diags.is_empty(), "Parse errors");
 
-    let mut modules = std::collections::HashMap::new();
+    let mut modules = std::collections::BTreeMap::new();
     modules.insert(
         pace_span::intern("main"),
         pace_ast::Module {
@@ -160,7 +160,7 @@ fn test_loop_break_continue_success() {
     let (ast, diags, _) = parser.parse_program();
     assert!(diags.is_empty(), "Parse errors: {:?}", diags);
 
-    let mut modules = std::collections::HashMap::new();
+    let mut modules = std::collections::BTreeMap::new();
     modules.insert(
         pace_span::intern("main"),
         pace_ast::Module {
@@ -192,7 +192,7 @@ fn test_break_outside_loop_diagnostic() {
     let (ast, diags, _) = parser.parse_program();
     assert!(diags.is_empty(), "Parse errors: {:?}", diags);
 
-    let mut modules = std::collections::HashMap::new();
+    let mut modules = std::collections::BTreeMap::new();
     modules.insert(
         pace_span::intern("main"),
         pace_ast::Module {
@@ -236,7 +236,7 @@ fn test_continue_outside_loop_diagnostic() {
     let (ast, diags, _) = parser.parse_program();
     assert!(diags.is_empty(), "Parse errors: {:?}", diags);
 
-    let mut modules = std::collections::HashMap::new();
+    let mut modules = std::collections::BTreeMap::new();
     modules.insert(
         pace_span::intern("main"),
         pace_ast::Module {
@@ -280,7 +280,7 @@ fn test_trait_method_resolution() {
     let (ast, diags, _) = parser.parse_program();
     assert!(diags.is_empty(), "Parse errors: {:?}", diags);
 
-    let mut modules = std::collections::HashMap::new();
+    let mut modules = std::collections::BTreeMap::new();
     modules.insert(
         pace_span::intern("main"),
         pace_ast::Module {
@@ -322,7 +322,7 @@ fn test_trait_missing_method_diagnostic() {
     let (ast, diags, _) = parser.parse_program();
     assert!(diags.is_empty(), "Parse errors: {:?}", diags);
 
-    let mut modules = std::collections::HashMap::new();
+    let mut modules = std::collections::BTreeMap::new();
     modules.insert(
         pace_span::intern("main"),
         pace_ast::Module {
@@ -365,7 +365,7 @@ fn test_option_generic_type() {
     let (ast, diags, _) = parser.parse_program();
     assert!(diags.is_empty(), "Parse errors: {:?}", diags);
 
-    let mut modules = std::collections::HashMap::new();
+    let mut modules = std::collections::BTreeMap::new();
     modules.insert(
         pace_span::intern("main"),
         pace_ast::Module {
@@ -398,7 +398,7 @@ fn test_result_generic_and_try_operator_success() {
     let (ast, diags, _) = parser.parse_program();
     assert!(diags.is_empty(), "Parse errors: {:?}", diags);
 
-    let mut modules = std::collections::HashMap::new();
+    let mut modules = std::collections::BTreeMap::new();
     modules.insert(
         pace_span::intern("main"),
         pace_ast::Module {
@@ -430,7 +430,7 @@ fn test_try_operator_in_non_result_function_diagnostic() {
     let (ast, diags, _) = parser.parse_program();
     assert!(diags.is_empty(), "Parse errors: {:?}", diags);
 
-    let mut modules = std::collections::HashMap::new();
+    let mut modules = std::collections::BTreeMap::new();
     modules.insert(
         pace_span::intern("main"),
         pace_ast::Module {
@@ -476,7 +476,7 @@ fn test_try_operator_error_type_mismatch_diagnostic() {
     let (ast, diags, _) = parser.parse_program();
     assert!(diags.is_empty(), "Parse errors: {:?}", diags);
 
-    let mut modules = std::collections::HashMap::new();
+    let mut modules = std::collections::BTreeMap::new();
     modules.insert(
         pace_span::intern("main"),
         pace_ast::Module {
@@ -522,7 +522,7 @@ fn test_try_operator_optional_success() {
     let (ast, diags, _) = parser.parse_program();
     assert!(diags.is_empty(), "Parse errors: {:?}", diags);
 
-    let mut modules = std::collections::HashMap::new();
+    let mut modules = std::collections::BTreeMap::new();
     modules.insert(
         pace_span::intern("main"),
         pace_ast::Module {
@@ -547,7 +547,7 @@ fn test_try_operator_optional_success() {
 }
 
 fn check_two_modules(secret_src: &str, main_src: &str) -> Result<(), Vec<String>> {
-    let mut modules = std::collections::HashMap::new();
+    let mut modules = std::collections::BTreeMap::new();
     for (name, src) in [("secret", secret_src), ("main", main_src)] {
         let lexer = Lexer::new(src, pace_span::FileId::DUMMY);
         let mut parser = Parser::new(lexer);
@@ -634,7 +634,7 @@ fn test_enum_match_non_exhaustive_diagnostic() {
     let (ast, diags, _) = parser.parse_program();
     assert!(diags.is_empty(), "Parse errors: {:?}", diags);
 
-    let mut modules = std::collections::HashMap::new();
+    let mut modules = std::collections::BTreeMap::new();
     modules.insert(
         pace_span::intern("main"),
         pace_ast::Module {
@@ -691,7 +691,7 @@ fn test_enum_match_exhaustive_and_catchall_success() {
     let (ast, diags, _) = parser.parse_program();
     assert!(diags.is_empty(), "Parse errors: {:?}", diags);
 
-    let mut modules = std::collections::HashMap::new();
+    let mut modules = std::collections::BTreeMap::new();
     modules.insert(
         pace_span::intern("main"),
         pace_ast::Module {
@@ -731,7 +731,7 @@ fn test_unit_and_never_types() {
     let (ast, diags, _) = parser.parse_program();
     assert!(diags.is_empty(), "Parse errors: {:?}", diags);
 
-    let mut modules = std::collections::HashMap::new();
+    let mut modules = std::collections::BTreeMap::new();
     modules.insert(
         pace_span::intern("main"),
         pace_ast::Module {
@@ -772,7 +772,7 @@ fn test_closure_inferred_return_null_then_value() {
     let (ast, diags, _) = parser.parse_program();
     assert!(diags.is_empty(), "Parse errors: {:?}", diags);
 
-    let mut modules = std::collections::HashMap::new();
+    let mut modules = std::collections::BTreeMap::new();
     modules.insert(
         pace_span::intern("main"),
         pace_ast::Module {
@@ -809,7 +809,7 @@ fn test_optional_collection_literal_promotion() {
     let (ast, diags, _) = parser.parse_program();
     assert!(diags.is_empty(), "Parse errors: {:?}", diags);
 
-    let mut modules = std::collections::HashMap::new();
+    let mut modules = std::collections::BTreeMap::new();
     modules.insert(
         pace_span::intern("main"),
         pace_ast::Module {
@@ -838,7 +838,7 @@ fn test_init_definite_assignment_and_static_override_errors() {
         let mut parser = Parser::new(lexer);
         let (ast, diags, _) = parser.parse_program();
         assert!(diags.is_empty(), "Parse errors: {:?}", diags);
-        let mut modules = std::collections::HashMap::new();
+        let mut modules = std::collections::BTreeMap::new();
         modules.insert(
             pace_span::intern("main"),
             pace_ast::Module {
@@ -881,7 +881,7 @@ fn test_call_op_cond_and_wildcard_type_checks() {
         let mut parser = Parser::new(lexer);
         let (ast, diags, _) = parser.parse_program();
         assert!(diags.is_empty(), "Parse errors: {:?}", diags);
-        let mut modules = std::collections::HashMap::new();
+        let mut modules = std::collections::BTreeMap::new();
         modules.insert(
             pace_span::intern("main"),
             pace_ast::Module {
@@ -920,7 +920,7 @@ fn test_call_op_cond_and_wildcard_type_checks() {
         pace_span::FileId::DUMMY,
     );
     let (ast_a, _, _) = Parser::new(lexer_a).parse_program();
-    let mut modules = std::collections::HashMap::new();
+    let mut modules = std::collections::BTreeMap::new();
     modules.insert(
         pace_span::intern("mod_b"),
         pace_ast::Module {
@@ -962,7 +962,7 @@ fn test_unused_and_naming_diagnostic_exact_name_spans() {
     );
     let lexer = Lexer::new(src, pace_span::FileId::DUMMY);
     let (ast, _, _) = Parser::new(lexer).parse_program();
-    let mut modules = std::collections::HashMap::new();
+    let mut modules = std::collections::BTreeMap::new();
     modules.insert(
         pace_span::intern("main"),
         pace_ast::Module {
@@ -1049,7 +1049,7 @@ fn test_library_exports_exempt_but_private_and_locals_still_warn() {
     );
     let lexer = Lexer::new(src, pace_span::FileId::DUMMY);
     let (ast, _, _) = Parser::new(lexer).parse_program();
-    let mut modules = std::collections::HashMap::new();
+    let mut modules = std::collections::BTreeMap::new();
     modules.insert(
         pace_span::intern("lib"),
         pace_ast::Module {
@@ -1120,7 +1120,7 @@ fn test_cross_module_generic_and_normal_calls_not_unused() {
     let (ast_h, _, _) =
         Parser::new(Lexer::new(helpers_src, pace_span::FileId::DUMMY)).parse_program();
     let (ast_m, _, _) = Parser::new(Lexer::new(main_src, pace_span::FileId::DUMMY)).parse_program();
-    let mut modules = std::collections::HashMap::new();
+    let mut modules = std::collections::BTreeMap::new();
     modules.insert(
         pace_span::intern("helpers"),
         pace_ast::Module {
@@ -1176,7 +1176,7 @@ fn test_collection_abi_constructor_and_closure_checks() {
         let mut parser = Parser::new(lexer);
         let (ast, diags, _) = parser.parse_program();
         assert!(diags.is_empty(), "Parse errors: {:?}", diags);
-        let mut modules = std::collections::HashMap::new();
+        let mut modules = std::collections::BTreeMap::new();
         modules.insert(
             pace_span::intern("main"),
             pace_ast::Module {
@@ -1245,7 +1245,7 @@ fn test_catch_must_use_result_and_ok_error_inference() {
         let mut parser = Parser::new(lexer);
         let (ast, parse_diags, _) = parser.parse_program();
         assert!(parse_diags.is_empty(), "Parse errors: {:?}", parse_diags);
-        let mut modules = std::collections::HashMap::new();
+        let mut modules = std::collections::BTreeMap::new();
         modules.insert(
             pace_span::intern("main"),
             pace_ast::Module {
@@ -1344,7 +1344,7 @@ fn test_smart_flow_narrowing_and_match_exhaustiveness() {
         let mut parser = Parser::new(lexer);
         let (ast, parse_diags, _) = parser.parse_program();
         assert!(parse_diags.is_empty(), "Parse errors: {:?}", parse_diags);
-        let mut modules = std::collections::HashMap::new();
+        let mut modules = std::collections::BTreeMap::new();
         modules.insert(
             pace_span::intern("main"),
             pace_ast::Module {
@@ -1466,7 +1466,7 @@ fn test_extern_fn_and_link_validation() {
         let mut parser = Parser::new(lexer);
         let (ast, parse_diags, _) = parser.parse_program();
         assert!(parse_diags.is_empty(), "Parse errors: {:?}", parse_diags);
-        let mut modules = std::collections::HashMap::new();
+        let mut modules = std::collections::BTreeMap::new();
         modules.insert(
             pace_span::intern("main"),
             pace_ast::Module {
@@ -1662,7 +1662,7 @@ fn test_type_aliases() {
         if !diags.is_empty() {
             return Err("parse error".to_string());
         }
-        let mut modules = std::collections::HashMap::new();
+        let mut modules = std::collections::BTreeMap::new();
         let mod_name = pace_span::intern("main");
         modules.insert(
             mod_name,
@@ -1744,7 +1744,7 @@ let _x = u.usedFn()
         }
     };
 
-    let mut modules = std::collections::HashMap::new();
+    let mut modules = std::collections::BTreeMap::new();
     modules.insert(
         pace_span::intern("used_mod"),
         parse_mod("used_mod", used_src, f_used),
@@ -1793,7 +1793,7 @@ let _x = u.usedFn()
     let ok_main = "import bad_lib\nfn main() { let _x = helper() }";
     let f_bad = sm2.add_file("bad_lib.pace".to_string(), bad_lib.to_string());
     let f_ok = sm2.add_file("main.pace".to_string(), ok_main.to_string());
-    let mut modules2 = std::collections::HashMap::new();
+    let mut modules2 = std::collections::BTreeMap::new();
     modules2.insert(
         pace_span::intern("bad_lib"),
         parse_mod("bad_lib", bad_lib, f_bad),
@@ -1822,7 +1822,7 @@ fn test_error_codes_spans_and_smart_hints() {
         let mut p = pace_parser::Parser::new(pace_lexer::Lexer::new(src, fid));
         let (decls, diags, _) = p.parse_program();
         assert!(diags.is_empty(), "parse error: {:?}", diags);
-        let mut modules = std::collections::HashMap::new();
+        let mut modules = std::collections::BTreeMap::new();
         modules.insert(
             pace_span::intern("main"),
             pace_ast::Module {
@@ -2004,7 +2004,7 @@ fn main() {}
     let mut p = Parser::new(Lexer::new(src, fid));
     let (decls, pdiags, _) = p.parse_program();
     assert!(pdiags.is_empty(), "parse error: {:?}", pdiags);
-    let mut modules = std::collections::HashMap::new();
+    let mut modules = std::collections::BTreeMap::new();
     modules.insert(
         pace_span::intern("main"),
         pace_ast::Module {
@@ -2045,7 +2045,7 @@ fn test_rejects_mutating_immutable_struct_bindings_and_params() {
         let mut p = Parser::new(Lexer::new(src, fid));
         let (decls, pdiags, _) = p.parse_program();
         assert!(pdiags.is_empty(), "parse error: {:?}", pdiags);
-        let mut modules = std::collections::HashMap::new();
+        let mut modules = std::collections::BTreeMap::new();
         modules.insert(
             pace_span::intern("main"),
             pace_ast::Module {
@@ -2124,7 +2124,7 @@ fn test_actor_sendable_isolation() {
         let mut p = Parser::new(Lexer::new(src, fid));
         let (decls, pdiags, _) = p.parse_program();
         assert!(pdiags.is_empty(), "parse error: {:?}", pdiags);
-        let mut modules = std::collections::HashMap::new();
+        let mut modules = std::collections::BTreeMap::new();
         modules.insert(
             pace_span::intern("main"),
             pace_ast::Module {
@@ -2254,7 +2254,7 @@ fn test_exact_width_types_ffi_and_conversions() {
         let mut p = Parser::new(Lexer::new(src, fid));
         let (decls, pdiags, _) = p.parse_program();
         assert!(pdiags.is_empty(), "parse error: {:?}", pdiags);
-        let mut modules = std::collections::HashMap::new();
+        let mut modules = std::collections::BTreeMap::new();
         modules.insert(
             pace_span::intern("main"),
             pace_ast::Module {
@@ -2325,7 +2325,7 @@ fn test_rejects_unsafe_and_extern_fn_as_first_class_values() {
         let mut p = Parser::new(Lexer::new(src, fid));
         let (decls, pdiags, _) = p.parse_program();
         assert!(pdiags.is_empty(), "parse error: {:?}", pdiags);
-        let mut modules = std::collections::HashMap::new();
+        let mut modules = std::collections::BTreeMap::new();
         modules.insert(
             pace_span::intern("main"),
             pace_ast::Module {
@@ -2410,7 +2410,7 @@ fn test_json_diagnostics_include_end_spans_and_fixes() {
     let mut p = Parser::new(Lexer::new(src, fid));
     let (decls, pdiags, _) = p.parse_program();
     assert!(pdiags.is_empty(), "parse error: {:?}", pdiags);
-    let mut modules = std::collections::HashMap::new();
+    let mut modules = std::collections::BTreeMap::new();
     modules.insert(
         pace_span::intern("main"),
         pace_ast::Module {

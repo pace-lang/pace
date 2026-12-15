@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Performance
+- **Deterministic Module Ordering & Shared `tu_objs` Cache:** Changed `Program.modules` from `HashMap` to `BTreeMap` so `DefId`/C-type generation is deterministic across runs, and shared `pace build` TU object caches under `pace_cache_root()/build/tu_objs` — cutting warm `std.json` release compile times from `~1.2 s` to `192 ms` (~6.3× faster).
 - **Stack-Buffered String Interpolation & Fast Integer Formatting:** Replaced heap-allocated `PaceStringBuilder` + `snprintf` in string interpolation/`print` and `pace_int_to_string` with a 256-byte stack-buffered `PaceStringBuilder` (`pace_sb_init_stack`/`pace_sb_finish_stack`) and a direct `pace_format_i64` formatter, cutting `Object Churn Cache` (`200K Ops`) from `58.56 ms` to `41.10 ms` (~30% faster).
 
 ### Changed

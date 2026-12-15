@@ -357,7 +357,7 @@ mod tests {
                 .any(|c| c.name == "get")
         );
 
-        let mut mod_map = std::collections::HashMap::new();
+        let mut mod_map = std::collections::BTreeMap::new();
         mod_map.insert(
             pace_span::intern("counter"),
             pace_ast::Module {

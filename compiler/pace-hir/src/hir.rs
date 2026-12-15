@@ -74,11 +74,11 @@ pub enum Stmt {
 }
 
 use pace_span::FileId;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Program {
-    pub modules: HashMap<Symbol, Module>,
+    pub modules: BTreeMap<Symbol, Module>,
     pub module_order: Vec<Symbol>,
     pub name_spans: HashMap<HirId, pace_span::Span>,
 }
