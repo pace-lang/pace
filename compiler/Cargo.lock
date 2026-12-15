@@ -1314,6 +1314,7 @@ dependencies = [
 name = "pace-driver"
 version = "0.2.0-dev"
 dependencies = [
+ "dirs",
  "flate2",
  "pace-ast",
  "pace-codegen",
