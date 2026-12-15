@@ -438,7 +438,10 @@ PaceResult pace_net_udp_leave_multicast(int64_t fd, struct PaceString* group, st
 int pace_net_wait_fd(int64_t fd, int write_ready, int64_t timeout_ms);
 PaceResult pace_tls_connect(struct PaceString* host, int64_t port, int64_t timeout_ms);
 PaceResult pace_tls_send(int64_t handle, struct PaceString* data);
+PaceResult pace_tls_send_bytes(int64_t handle, PaceBytes* bytes);
 PaceResult pace_tls_recv(int64_t handle, int64_t max_bytes, int64_t timeout_ms);
+PaceResult pace_tls_recv_bytes(int64_t handle, int64_t max_bytes, int64_t timeout_ms);
+PaceResult pace_tls_set_nodelay(int64_t handle, int64_t enabled);
 void pace_tls_close(int64_t handle);
 struct PaceString* pace_ws_accept_key(struct PaceString* key);
 

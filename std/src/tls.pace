@@ -47,12 +47,63 @@ class TlsStream {
         return ok()
     }
 
+    /// Writes `bytes` to the TLS stream, returning the number of bytes written.
+    fn sendBytes(bytes: Bytes) -> Result<int, string> {
+        if self.closed {
+            return error("TlsStream is closed")
+        }
+        return pace_tls_send_bytes(self.handle, bytes)
+    }
+
+    /// Writes all bytes from `bytes` over the TLS stream, looping on partial writes.
+    fn sendAllBytes(bytes: Bytes) -> Result<Unit, string> {
+        if self.closed {
+            return error("TlsStream is closed")
+        }
+        var offset = 0
+        let total = bytes.len
+        while offset < total {
+            let chunk = if offset == 0 {
+                bytes
+            } else {
+                bytes.slice(offset, total)
+            }
+            let sent = pace_tls_send_bytes(self.handle, chunk)?
+            if sent <= 0 {
+                return error("TlsStream closed while sending")
+            }
+            offset = offset + sent
+        }
+        return ok()
+    }
+
     /// Reads up to `maxBytes` from the TLS stream.
     fn recv(maxBytes: int, timeoutMs: int = 10000) -> Result<string, string> {
         if self.closed {
             return error("TlsStream is closed")
         }
         return pace_tls_recv(self.handle, maxBytes, timeoutMs)
+    }
+
+    /// Reads up to `maxBytes` as `Bytes` from the TLS stream.
+    fn recvBytes(maxBytes: int, timeoutMs: int = 10000) -> Result<Bytes, string> {
+        if self.closed {
+            return error("TlsStream is closed")
+        }
+        return pace_tls_recv_bytes(self.handle, maxBytes, timeoutMs)
+    }
+
+    /// Enables or disables `TCP_NODELAY` on the underlying TLS socket.
+    fn setNoDelay(enabled: bool) -> Result<Unit, string> {
+        if self.closed {
+            return error("TlsStream is closed")
+        }
+        let flag = if enabled {
+            1
+        } else {
+            0
+        }
+        return pace_tls_set_nodelay(self.handle, flag)
     }
 
     fn close() -> Unit {

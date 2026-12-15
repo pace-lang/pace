@@ -164,10 +164,10 @@ pub fn lookup_pace_builtin(name: &str) -> Option<(&'static [BuiltinTy], BuiltinT
         "pace_net_local_port" => Some((P_INT, ResIntString)),
         "pace_net_peer_addr" => Some((P_INT, ResStringString)),
         "pace_net_send" | "pace_tls_send" => Some((P_INT_STR, ResIntString)),
-        "pace_net_send_bytes" => Some((P_INT_BYTES, ResIntString)),
+        "pace_net_send_bytes" | "pace_tls_send_bytes" => Some((P_INT_BYTES, ResIntString)),
         "pace_net_recv" | "pace_tls_recv" => Some((P_INT_INT_INT, ResStringString)),
-        "pace_net_recv_bytes" => Some((P_INT_INT_INT, ResBytesString)),
-        "pace_net_tcp_set_nodelay" | "pace_net_tcp_shutdown" | "pace_net_udp_set_broadcast" => {
+        "pace_net_recv_bytes" | "pace_tls_recv_bytes" => Some((P_INT_INT_INT, ResBytesString)),
+        "pace_net_tcp_set_nodelay" | "pace_tls_set_nodelay" | "pace_net_tcp_shutdown" | "pace_net_udp_set_broadcast" => {
             Some((P_INT_INT, ResVoidString))
         }
         "pace_net_udp_bind" => Some((P_STR_INT, ResIntString)),

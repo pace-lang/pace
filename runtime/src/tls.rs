@@ -6,6 +6,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use core::sync::atomic::{AtomicPtr, Ordering};
 
 use rustls::client::UnbufferedClientConnection;
 use rustls::time_provider::TimeProvider;
@@ -27,6 +28,7 @@ unsafe extern "C" {
     fn pace_string_new(c_str: *const c_char) -> *mut PaceString;
     fn pace_string_from_len(ptr: *const c_char, len: usize) -> *mut PaceString;
     fn pace_net_tcp_connect(host: *mut PaceString, port: i64, timeout_ms: i64) -> PaceResult;
+    fn pace_net_tcp_set_nodelay(fd: i64, enabled: i64) -> PaceResult;
     fn pace_net_wait_fd(fd: i64, write_ready: c_int, timeout_ms: i64) -> c_int;
     fn pace_net_close(fd: i64);
     fn pace_time_monotonic_ms() -> i64;
@@ -34,6 +36,8 @@ unsafe extern "C" {
     fn pace_sock_read_raw(fd: i64, buf: *mut u8, len: usize, out_wouldblock: *mut c_int) -> i64;
     fn pace_sock_write_raw(fd: i64, buf: *const u8, len: usize, out_wouldblock: *mut c_int) -> i64;
     fn pace_bytes_from_raw(data: *const u8, len: usize) -> *mut c_void;
+    fn pace_bytes_len(bytes: *const c_void) -> i64;
+    fn pace_bytes_data(bytes: *const c_void) -> *const u8;
 }
 
 fn pace_str_err(msg: &str) -> PaceResult {
@@ -113,8 +117,11 @@ struct PaceTlsConn {
     incoming_used: usize,
     outgoing: Vec<u8>,
     decrypted: Vec<u8>,
+    decrypted_used: usize,
     closed: bool,
 }
+
+static DEFAULT_TLS_CONFIG: AtomicPtr<Arc<ClientConfig>> = AtomicPtr::new(ptr::null_mut());
 
 #[derive(Debug)]
 struct PaceTimeProvider;
@@ -134,6 +141,10 @@ impl TimeProvider for PaceTimeProvider {
 
 #[allow(deprecated)]
 fn build_client_config() -> Result<Arc<ClientConfig>, String> {
+    let cached = DEFAULT_TLS_CONFIG.load(Ordering::Acquire);
+    if !cached.is_null() {
+        return Ok(unsafe { (&*cached).clone() });
+    }
     let mut root_store = RootCertStore::empty();
     root_store.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
     let provider = Arc::new(rustls::crypto::ring::default_provider());
@@ -142,7 +153,19 @@ fn build_client_config() -> Result<Arc<ClientConfig>, String> {
         .map_err(|e| format!("TLS protocol version error: {}", e))?
         .with_root_certificates(root_store)
         .with_no_client_auth();
-    Ok(Arc::new(cfg))
+    let boxed = Box::into_raw(Box::new(Arc::new(cfg)));
+    match DEFAULT_TLS_CONFIG.compare_exchange(
+        ptr::null_mut(),
+        boxed,
+        Ordering::AcqRel,
+        Ordering::Acquire,
+    ) {
+        Ok(_) => Ok(unsafe { (&*boxed).clone() }),
+        Err(existing) => {
+            unsafe { drop(Box::from_raw(boxed)) };
+            Ok(unsafe { (&*existing).clone() })
+        }
+    }
 }
 
 fn write_all_nonblocking(fd: i64, mut data: &[u8], deadline_ms: Option<i64>) -> Result<(), String> {
@@ -274,7 +297,7 @@ fn drive_until_traffic_or_write(
             },
             ConnectionState::TransmitTlsData(tx) => {
                 tx.done();
-                if want_read && !tls.decrypted.is_empty() {
+                if want_read && tls.decrypted_used < tls.decrypted.len() {
                     Action::DoneReady
                 } else {
                     Action::NeedRead
@@ -283,7 +306,7 @@ fn drive_until_traffic_or_write(
             ConnectionState::BlockedHandshake => Action::NeedRead,
             ConnectionState::WriteTraffic(_) => {
                 if want_read {
-                    if !tls.decrypted.is_empty() {
+                    if tls.decrypted_used < tls.decrypted.len() {
                         Action::DoneReady
                     } else {
                         Action::NeedRead
@@ -317,7 +340,7 @@ fn drive_until_traffic_or_write(
                     &mut tls.incoming_used,
                     deadline_ms,
                 )? {
-                    if tls.decrypted.is_empty() {
+                    if tls.decrypted_used >= tls.decrypted.len() {
                         tls.closed = true;
                         return Ok(false);
                     }
@@ -360,6 +383,7 @@ pub extern "C" fn pace_tls_connect(
         return tcp_res;
     }
     let fd = tcp_res.value as usize as i64;
+    let _ = unsafe { pace_net_tcp_set_nodelay(fd, 1) };
 
     let server_name = match ServerName::try_from(host_str) {
         Ok(sn) => sn,
@@ -392,6 +416,7 @@ pub extern "C" fn pace_tls_connect(
         incoming_used: 0,
         outgoing: vec![0u8; 4096],
         decrypted: Vec::new(),
+        decrypted_used: 0,
         closed: false,
     });
 
@@ -415,20 +440,7 @@ pub extern "C" fn pace_tls_connect(
     pace_ok_ptr(Box::into_raw(tls) as *mut c_void)
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn pace_tls_send(handle: i64, data: *mut PaceString) -> PaceResult {
-    if handle == 0 || data.is_null() {
-        return pace_str_err("Invalid TLS stream or data");
-    }
-    let tls = unsafe { &mut *(handle as usize as *mut PaceTlsConn) };
-    let payload: &[u8] = unsafe {
-        let d = &*data;
-        if d.data.is_null() || d.length == 0 {
-            &[]
-        } else {
-            core::slice::from_raw_parts(d.data as *const u8, d.length)
-        }
-    };
+fn tls_send_slice(tls: &mut PaceTlsConn, payload: &[u8]) -> PaceResult {
     if payload.is_empty() {
         return pace_ok_ptr(ptr::null_mut());
     }
@@ -494,14 +506,48 @@ pub extern "C" fn pace_tls_send(handle: i64, data: *mut PaceString) -> PaceResul
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn pace_tls_recv(handle: i64, max_bytes: i64, timeout_ms: i64) -> PaceResult {
+pub extern "C" fn pace_tls_send(handle: i64, data: *mut PaceString) -> PaceResult {
+    if handle == 0 || data.is_null() {
+        return pace_str_err("Invalid TLS stream or data");
+    }
+    let tls = unsafe { &mut *(handle as usize as *mut PaceTlsConn) };
+    let payload: &[u8] = unsafe {
+        let d = &*data;
+        if d.data.is_null() || d.length == 0 {
+            &[]
+        } else {
+            core::slice::from_raw_parts(d.data as *const u8, d.length)
+        }
+    };
+    tls_send_slice(tls, payload)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn pace_tls_send_bytes(handle: i64, bytes: *const c_void) -> PaceResult {
+    if handle == 0 {
+        return pace_str_err("Invalid TLS stream");
+    }
+    if bytes.is_null() {
+        return pace_ok_ptr(ptr::null_mut());
+    }
+    let tls = unsafe { &mut *(handle as usize as *mut PaceTlsConn) };
+    let len = unsafe { pace_bytes_len(bytes) };
+    let data = unsafe { pace_bytes_data(bytes) };
+    if len <= 0 || data.is_null() {
+        return pace_ok_ptr(ptr::null_mut());
+    }
+    let payload = unsafe { core::slice::from_raw_parts(data, len as usize) };
+    tls_send_slice(tls, payload)
+}
+
+fn tls_recv_slice(handle: i64, max_bytes: i64, timeout_ms: i64, as_bytes: bool) -> PaceResult {
     if handle == 0 {
         return pace_str_err("Invalid TLS stream");
     }
     let tls = unsafe { &mut *(handle as usize as *mut PaceTlsConn) };
     let cap = if max_bytes <= 0 { 4096 } else { max_bytes as usize };
 
-    if tls.decrypted.is_empty() && !tls.closed {
+    if tls.decrypted_used >= tls.decrypted.len() && !tls.closed {
         let deadline_ms = if timeout_ms >= 0 {
             Some(unsafe { pace_time_monotonic_ms() } + timeout_ms)
         } else {
@@ -512,15 +558,48 @@ pub extern "C" fn pace_tls_recv(handle: i64, max_bytes: i64, timeout_ms: i64) ->
         }
     }
 
-    if tls.decrypted.is_empty() {
+    let avail = tls.decrypted.len().saturating_sub(tls.decrypted_used);
+    if avail == 0 {
+        if as_bytes {
+            let empty = unsafe { pace_bytes_from_raw(ptr::null(), 0) };
+            return pace_ok_ptr(empty);
+        }
         let empty = unsafe { pace_string_new(c"".as_ptr()) };
         return pace_ok_ptr(empty as *mut c_void);
     }
 
-    let take = cap.min(tls.decrypted.len());
-    let out = unsafe { pace_string_from_len(tls.decrypted.as_ptr() as *const c_char, take) };
-    tls.decrypted.drain(..take);
-    pace_ok_ptr(out as *mut c_void)
+    let take = cap.min(avail);
+    let ptr_start = unsafe { tls.decrypted.as_ptr().add(tls.decrypted_used) };
+    let out = if as_bytes {
+        unsafe { pace_bytes_from_raw(ptr_start, take) }
+    } else {
+        unsafe { pace_string_from_len(ptr_start as *const c_char, take) as *mut c_void }
+    };
+    tls.decrypted_used += take;
+    if tls.decrypted_used >= tls.decrypted.len() {
+        tls.decrypted.clear();
+        tls.decrypted_used = 0;
+    }
+    pace_ok_ptr(out)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn pace_tls_recv(handle: i64, max_bytes: i64, timeout_ms: i64) -> PaceResult {
+    tls_recv_slice(handle, max_bytes, timeout_ms, false)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn pace_tls_recv_bytes(handle: i64, max_bytes: i64, timeout_ms: i64) -> PaceResult {
+    tls_recv_slice(handle, max_bytes, timeout_ms, true)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn pace_tls_set_nodelay(handle: i64, enabled: i64) -> PaceResult {
+    if handle == 0 {
+        return pace_str_err("Invalid TLS stream");
+    }
+    let tls = unsafe { &mut *(handle as usize as *mut PaceTlsConn) };
+    unsafe { pace_net_tcp_set_nodelay(tls.fd, enabled) }
 }
 
 #[unsafe(no_mangle)]
@@ -535,7 +614,8 @@ pub extern "C" fn pace_tls_close(handle: i64) {
         if let Ok(ConnectionState::WriteTraffic(mut wt)) = state
             && let Ok(n) = wt.queue_close_notify(&mut tls.outgoing)
         {
-            let _ = write_all_nonblocking(tls.fd, &tls.outgoing[..n], None);
+            let deadline = Some(unsafe { pace_time_monotonic_ms() } + 250);
+            let _ = write_all_nonblocking(tls.fd, &tls.outgoing[..n], deadline);
         }
         compact_incoming(&mut tls.incoming, &mut tls.incoming_used, discard);
     }

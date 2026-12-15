@@ -1,4 +1,5 @@
 import std.http show Cookie, HttpClientConfig, HttpHeaders, HttpRouter, HttpServerConfig, Request, Response, StaticDirConfig, StreamWriter
+import std.tls show TlsStream
 import std.ws show WsMessage, wsAcceptKey
 
 fn main() {
@@ -143,6 +144,14 @@ fn main() {
         let contMsg = WsMessage(0, "part", false)
         assertTrue(contMsg.isContinuation())
         assertFalse(contMsg.fin)
+    })
+    test("std.tls TlsStream Bytes and setNoDelay closed-stream guards", () => {
+        let s = TlsStream(0)
+        s.closed = true
+        assertTrue(s.sendBytes(Bytes.fromString("hi")).isError())
+        assertTrue(s.sendAllBytes(Bytes.fromString("hi")).isError())
+        assertTrue(s.recvBytes(16).isError())
+        assertTrue(s.setNoDelay(true).isError())
     })
     finishTests()
 }
