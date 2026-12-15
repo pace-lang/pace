@@ -137,6 +137,9 @@ enum Commands {
         /// Typecheck and run ```pace code blocks from /// doc comments
         #[arg(long)]
         doc: bool,
+        /// Recursively discover and run tests across all subdirectories (dev mode)
+        #[arg(long)]
+        all: bool,
     },
     /// Print the toolchain version
     Version,
@@ -722,7 +725,7 @@ fn should_descend_test_scan(entry: &walkdir::DirEntry) -> bool {
     )
 }
 
-fn discover_test_files(current_dir: &Path, filter: Option<&str>) -> Vec<PathBuf> {
+fn discover_test_files(current_dir: &Path, filter: Option<&str>, all: bool) -> Vec<PathBuf> {
     let mut test_files = Vec::new();
 
     if let Some(f) = filter {
@@ -756,12 +759,14 @@ fn discover_test_files(current_dir: &Path, filter: Option<&str>) -> Vec<PathBuf>
         }
     }
 
-    let search_roots = if let Some(manifest_path) = pace_pkg::find_manifest(current_dir)
+    let search_roots = if all {
+        vec![current_dir.to_path_buf()]
+    } else if let Some(manifest_path) = pace_pkg::find_manifest(current_dir)
         && let Some(root) = manifest_path.parent()
     {
         vec![root.join("test")]
     } else {
-        vec![current_dir.to_path_buf()]
+        vec![current_dir.join("test")]
     };
 
     for dir in search_roots {
@@ -941,6 +946,7 @@ async fn execute_test(
     fail_fast: bool,
     verbose: bool,
     release: bool,
+    all: bool,
     lock_opts: LockOptions,
 ) -> Result<(), String> {
     let current_dir = env::current_dir().map_err(|_| "Failed to get current directory")?;
@@ -962,7 +968,7 @@ async fn execute_test(
             ));
         }
     }
-    let test_files = discover_test_files(&current_dir, filter.as_deref());
+    let test_files = discover_test_files(&current_dir, filter.as_deref(), all);
 
     if test_files.is_empty() {
         if let Some(f) = &filter {
@@ -985,28 +991,25 @@ async fn execute_test(
     });
     let test_cache_dir = pace_driver::cache::pace_cache_root().join("test");
 
-    let mut package_deps_cache: std::collections::HashMap<
-        PathBuf,
-        std::collections::HashMap<String, PathBuf>,
-    > = std::collections::HashMap::new();
-
-    for test_file in &test_files {
-        let test_dir = test_file.parent().unwrap_or(&current_dir);
-        if let Some(manifest_path) = pace_pkg::find_manifest(test_dir)
-            && let Some(manifest_root) = manifest_path.parent()
-            && !package_deps_cache.contains_key(manifest_root)
-        {
-            let d = resolve_package_deps_for_root(manifest_root, true, true, lock_opts).await?;
-            package_deps_cache.insert(manifest_root.to_path_buf(), d);
-        }
-    }
+    let package_deps_cache: std::sync::Arc<
+        tokio::sync::Mutex<
+            std::collections::HashMap<
+                PathBuf,
+                std::sync::Arc<
+                    tokio::sync::OnceCell<
+                        Result<std::collections::HashMap<String, PathBuf>, String>,
+                    >,
+                >,
+            >,
+        >,
+    > = std::sync::Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new()));
 
     let concurrency = std::thread::available_parallelism()
         .map(|n| n.get())
         .unwrap_or(4);
     let semaphore = std::sync::Arc::new(tokio::sync::Semaphore::new(concurrency));
     let aborted = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let mut handles = Vec::with_capacity(test_files.len());
+    let mut join_set = tokio::task::JoinSet::new();
 
     for (idx, test_file) in test_files.iter().enumerate() {
         let rel_path = test_file
@@ -1021,10 +1024,7 @@ async fn execute_test(
         let test_dir = test_file.parent().unwrap_or(&current_dir);
         let test_root =
             pace_pkg::find_manifest(test_dir).and_then(|p| p.parent().map(|r| r.to_path_buf()));
-        let deps = test_root
-            .as_ref()
-            .and_then(|root| package_deps_cache.get(root).cloned())
-            .unwrap_or_default();
+        let deps_cache = package_deps_cache.clone();
         let test_out_dir = output_dir.join(format!("test_{}", idx));
         let test_cache = test_cache_dir.clone();
         let test_file = test_file.clone();
@@ -1035,7 +1035,7 @@ async fn execute_test(
             None => Vec::new(),
         };
 
-        handles.push(tokio::spawn(async move {
+        join_set.spawn(async move {
             let Ok(_permit) = sem.acquire_owned().await else {
                 return (
                     rel_path,
@@ -1048,6 +1048,28 @@ async fn execute_test(
             if fail_fast && aborted_flag.load(std::sync::atomic::Ordering::Relaxed) {
                 return (rel_path, None);
             }
+            let deps = if let Some(ref root) = test_root {
+                let cell = {
+                    let mut guard = deps_cache.lock().await;
+                    guard
+                        .entry(root.clone())
+                        .or_insert_with(|| std::sync::Arc::new(tokio::sync::OnceCell::new()))
+                        .clone()
+                };
+                let resolved = cell
+                    .get_or_init(|| async {
+                        resolve_package_deps_for_root(root, true, true, lock_opts).await
+                    })
+                    .await;
+                match resolved {
+                    Ok(map) => map.clone(),
+                    Err(e) => {
+                        return (rel_path, Some((Err(e.clone()), std::time::Duration::ZERO)));
+                    }
+                }
+            } else {
+                std::collections::HashMap::new()
+            };
             let _ = fs::create_dir_all(&test_out_dir);
             let start = std::time::Instant::now();
             let res = tokio::task::spawn_blocking(move || {
@@ -1078,14 +1100,13 @@ async fn execute_test(
                 aborted_flag.store(true, std::sync::atomic::Ordering::Relaxed);
             }
             (rel_path, Some((res, duration)))
-        }));
+        });
     }
 
     let mut failures: Vec<(PathBuf, String, String)> = Vec::new();
 
-    for handle in handles {
-        let (rel_path, outcome) = handle
-            .await
+    while let Some(joined) = join_set.join_next().await {
+        let (rel_path, outcome) = joined
             .map_err(|e| format!("Test runner join error: {}", e))?;
         let Some((res, duration)) = outcome else {
             continue;
@@ -1094,10 +1115,17 @@ async fn execute_test(
 
         match res {
             Ok(stdout) => {
+                let summary_tag = stdout
+                    .lines()
+                    .rev()
+                    .find_map(|l| l.trim().strip_prefix("Summary: "))
+                    .map(|s| format!(" \x1b[2m[{}]\x1b[0m", s))
+                    .unwrap_or_default();
                 println!(
-                    "  \x1b[32m✓\x1b[0m {} \x1b[2m({})\x1b[0m",
+                    "  \x1b[32m✓\x1b[0m {} \x1b[2m({})\x1b[0m{}",
                     rel_path.display(),
-                    duration_str
+                    duration_str,
+                    summary_tag
                 );
                 if verbose && !stdout.trim().is_empty() {
                     for line in stdout.lines() {
@@ -1301,6 +1329,7 @@ async fn main() {
             offline,
             watch,
             doc,
+            all,
         } => {
             let lock_opts = LockOptions {
                 locked,
@@ -1324,12 +1353,13 @@ async fn main() {
                         fail_fast,
                         verbose,
                         release,
+                        all,
                         lock_opts,
                     )
                 })
                 .await;
             } else if let Err(e) =
-                execute_test(filter, name, fail_fast, verbose, release, lock_opts).await
+                execute_test(filter, name, fail_fast, verbose, release, all, lock_opts).await
             {
                 if let Some(code) = pace_driver::parse_child_exit_code(&e) {
                     std::process::exit(code);
@@ -1718,7 +1748,7 @@ mod tests {
         .unwrap();
         fs::write(
             base.join("test/basic_test.pace"),
-            "fn main() {\n    test(\"basic\", () => {\n        assertEq(1 + 1, 2)\n    })\n    finishTests()\n}\n",
+            "fn main() {\n    test(\"basic\", () => {\n        assertEq(1 + 1, 2)\n    })\n}\n",
         )
         .unwrap();
 

@@ -295,12 +295,23 @@ double pace_math_random(void) {
 #endif
 
 static int g_pace_test_used = 0;
-static int g_pace_test_finished = 0;
+static int g_pace_test_failed = 0;
 static int g_pace_test_atexit_registered = 0;
+static void (*g_pace_test_finish_fn)(void*) = NULL;
+static void* g_pace_test_finish_env = NULL;
 
 static void pace_test_atexit_check(void) {
-    if (g_pace_test_used && !g_pace_test_finished) {
-        fprintf(stderr, "Error: std/test assertions or test() blocks ran without calling finishTests()\n");
+    if (!g_pace_test_used) {
+        return;
+    }
+    if (g_pace_test_finish_fn) {
+        void (*fn)(void*) = g_pace_test_finish_fn;
+        void* env = g_pace_test_finish_env;
+        g_pace_test_finish_fn = NULL;
+        g_pace_test_finish_env = NULL;
+        fn(env);
+    }
+    if (g_pace_test_failed) {
         _Exit(1);
     }
 }
@@ -311,6 +322,10 @@ void pace_test_mark_used(void) {
         g_pace_test_atexit_registered = 1;
         atexit(pace_test_atexit_check);
     }
+}
+
+void pace_test_mark_failed(void) {
+    g_pace_test_failed = 1;
 }
 
 #include <setjmp.h>
@@ -351,8 +366,12 @@ struct PaceString* pace_test_catch_panic(void* closure_ptr) {
     return pace_string_new(g_pace_panic_msg);
 }
 
-void pace_test_mark_finished(void) {
-    g_pace_test_finished = 1;
+void pace_test_register_finish(void* closure_ptr) {
+    if (!closure_ptr) return;
+    PaceTestClosure* c = (PaceTestClosure*)closure_ptr;
+    g_pace_test_finish_fn = c->func;
+    g_pace_test_finish_env = c->env;
+    pace_test_mark_used();
 }
 
 static inline PaceResult pace_fh_err(const char* msg) {

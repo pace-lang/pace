@@ -76,5 +76,4 @@ fn main() {
     assertEq(lb.indexOf(false), 2)
     assertTrue(lb.remove(false))
     assertFalse(lb.contains(false))
-    finishTests()
 }

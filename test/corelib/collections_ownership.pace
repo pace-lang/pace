@@ -80,5 +80,4 @@ fn main() {
     aliasSet.add(20)
     assertTrue(origSet.has(20))
     assertEq<int>(origSet.len(), 2)
-    finishTests()
 }

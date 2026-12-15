@@ -1,0 +1,296 @@
+var __paceTestCurrentFailed = false
+
+var __paceTestAnyFailed = false
+
+var __paceTestRegistered = false
+
+var __paceTestPassedCount = 0
+
+var __paceTestFailedCount = 0
+
+var __paceTestSkippedCount = 0
+
+var __paceTestTodoCount = 0
+
+var __paceTestBeforeEachStack: List<List<() -> Unit>> = List<List<() -> Unit>>()
+
+var __paceTestAfterEachStack: List<List<() -> Unit>> = List<List<() -> Unit>>()
+
+var __paceTestAfterAllStack: List<List<() -> Unit>> = List<List<() -> Unit>>()
+
+fn _paceTestInit() -> Unit {
+    if !__paceTestRegistered {
+        __paceTestRegistered = true
+        pace_test_register_finish(() -> Unit => {
+            _paceTestFinalize()
+        })
+    }
+    pace_test_mark_used()
+}
+
+/// Records a test failure message and marks the current test run as failed.
+fn recordPaceTestFailure(message: string) -> Unit {
+    _paceTestInit()
+    __paceTestCurrentFailed = true
+    __paceTestAnyFailed = true
+    pace_test_mark_failed()
+    pace_eprintln(message)
+}
+
+var __paceTestFilterLoaded: bool = false
+
+var __paceTestFilterHasValue: bool = false
+
+var __paceTestFilterValue: string = ""
+
+fn _paceTestNameFilter() -> string? {
+    if __paceTestFilterLoaded {
+        if __paceTestFilterHasValue {
+            return __paceTestFilterValue
+        }
+        return null
+    }
+    __paceTestFilterLoaded = true
+    let args = pace_process_args()
+    var i = 0
+    while i + 1 < args.len {
+        if args[i] == "--pace-test-name" {
+            __paceTestFilterHasValue = true
+            __paceTestFilterValue = args[i + 1]
+            return __paceTestFilterValue
+        }
+        i = i + 1
+    }
+    return null
+}
+
+fn _paceMatchesNameFilter(description: string) -> bool {
+    let f = _paceTestNameFilter()
+    if f == null {
+        return true
+    }
+    return description.contains(f)
+}
+
+fn _paceRunBeforeEachHooks() -> Unit {
+    var d = 0
+    while d < __paceTestBeforeEachStack.len {
+        let hooks = __paceTestBeforeEachStack[d]
+        var i = 0
+        while i < hooks.len {
+            let h = hooks[i]
+            h()
+            i = i + 1
+        }
+        d = d + 1
+    }
+}
+
+fn _paceRunAfterEachHooks() -> Unit {
+    var d = __paceTestAfterEachStack.len - 1
+    while d >= 0 {
+        let hooks = __paceTestAfterEachStack[d]
+        var i = hooks.len - 1
+        while i >= 0 {
+            let h = hooks[i]
+            h()
+            i = i - 1
+        }
+        d = d - 1
+    }
+}
+
+/// Runs `hook` once before any tests in the current scope.
+fn beforeAll(hook: () -> Unit) -> Unit {
+    _paceTestInit()
+    hook()
+}
+
+/// Registers `hook` to run after all tests in the current group or file finish.
+fn afterAll(hook: () -> Unit) -> Unit {
+    _paceTestInit()
+    if __paceTestAfterAllStack.len == 0 {
+        let frame: List<() -> Unit> = []
+        __paceTestAfterAllStack.push(frame)
+    }
+    let idx = __paceTestAfterAllStack.len - 1
+    __paceTestAfterAllStack[idx].push(hook)
+}
+
+/// Registers `hook` to run before each `test` in the current scope.
+fn beforeEach(hook: () -> Unit) -> Unit {
+    _paceTestInit()
+    if __paceTestBeforeEachStack.len == 0 {
+        let frame: List<() -> Unit> = []
+        __paceTestBeforeEachStack.push(frame)
+    }
+    let idx = __paceTestBeforeEachStack.len - 1
+    __paceTestBeforeEachStack[idx].push(hook)
+}
+
+/// Registers `hook` to run after each `test` in the current scope.
+fn afterEach(hook: () -> Unit) -> Unit {
+    _paceTestInit()
+    if __paceTestAfterEachStack.len == 0 {
+        let frame: List<() -> Unit> = []
+        __paceTestAfterEachStack.push(frame)
+    }
+    let idx = __paceTestAfterEachStack.len - 1
+    __paceTestAfterEachStack[idx].push(hook)
+}
+
+/// Groups related tests with scoped `beforeEach`, `afterEach`, and `afterAll` hooks.
+fn group(name: string, body: () -> Unit) -> Unit {
+    _paceTestInit()
+    println("  ${name}")
+    let beFrame: List<() -> Unit> = []
+    let aeFrame: List<() -> Unit> = []
+    let aaFrame: List<() -> Unit> = []
+    __paceTestBeforeEachStack.push(beFrame)
+    __paceTestAfterEachStack.push(aeFrame)
+    __paceTestAfterAllStack.push(aaFrame)
+    body()
+    let emptyHooks: List<() -> Unit> = []
+    let afterAllHooks = __paceTestAfterAllStack.pop() ?? emptyHooks
+    var i = afterAllHooks.len - 1
+    while i >= 0 {
+        let h = afterAllHooks[i]
+        h()
+        i = i - 1
+    }
+    let _ = __paceTestAfterEachStack.pop()
+    let _ = __paceTestBeforeEachStack.pop()
+}
+
+/// Marks a planned test as TODO without failing the suite.
+fn todo(description: string) -> Unit {
+    _paceTestInit()
+    if !_paceMatchesNameFilter(description) {
+        return
+    }
+    __paceTestTodoCount = __paceTestTodoCount + 1
+    println("    ○ ${description} (todo)")
+}
+
+/// Defines and runs a synchronous test case.
+fn test(description: string, body: () -> Unit, skip: bool = false) -> Unit {
+    _paceTestInit()
+    if skip {
+        __paceTestSkippedCount = __paceTestSkippedCount + 1
+        println("    ○ ${description} (skipped)")
+        return
+    }
+    if !_paceMatchesNameFilter(description) {
+        return
+    }
+    __paceTestCurrentFailed = false
+    let start = pace_time_now_ms()
+    _paceRunBeforeEachHooks()
+    body()
+    _paceRunAfterEachHooks()
+    let ms = pace_time_now_ms() - start
+    if __paceTestCurrentFailed {
+        __paceTestFailedCount = __paceTestFailedCount + 1
+        pace_eprintln("    ✗ ${description} (${ms}ms)")
+        __paceTestAnyFailed = true
+        pace_test_mark_failed()
+    } else {
+        __paceTestPassedCount = __paceTestPassedCount + 1
+        println("    ✓ ${description} (${ms}ms)")
+    }
+}
+
+/// Defines and awaits an asynchronous test case.
+async fn testAsync(description: string, body: () -> Future<Unit>, skip: bool = false) -> Future<Unit> {
+    _paceTestInit()
+    if skip {
+        __paceTestSkippedCount = __paceTestSkippedCount + 1
+        println("    ○ ${description} (skipped)")
+        return
+    }
+    if !_paceMatchesNameFilter(description) {
+        return
+    }
+    __paceTestCurrentFailed = false
+    let start = pace_time_now_ms()
+    _paceRunBeforeEachHooks()
+    await body()
+    _paceRunAfterEachHooks()
+    let ms = pace_time_now_ms() - start
+    if __paceTestCurrentFailed {
+        __paceTestFailedCount = __paceTestFailedCount + 1
+        pace_eprintln("    ✗ ${description} (${ms}ms)")
+        __paceTestAnyFailed = true
+        pace_test_mark_failed()
+    } else {
+        __paceTestPassedCount = __paceTestPassedCount + 1
+        println("    ✓ ${description} (${ms}ms)")
+    }
+}
+
+/// Immediately marks the current test as failed with `message`.
+fn fail(message: string) -> Unit {
+    recordPaceTestFailure("      FAIL: ${message}")
+}
+
+/// Summary counts for tests executed in the current file.
+class TestSummary {
+    var passed: int
+    var failed: int
+    var skipped: int
+    var todo: int
+
+    fn init(passed: int, failed: int, skipped: int, todo: int) {
+        self.passed = passed
+        self.failed = failed
+        self.skipped = skipped
+        self.todo = todo
+    }
+
+    /// Total number of test cases recorded (passed + failed + skipped + todo).
+    fn total() -> int {
+        return self.passed + self.failed + self.skipped + self.todo
+    }
+
+    /// Returns `true` if no test cases or standalone assertions failed.
+    fn allPassed() -> bool {
+        return !__paceTestAnyFailed && self.failed == 0
+    }
+}
+
+/// Returns the current test execution summary counts.
+fn testSummary() -> TestSummary {
+    return TestSummary(__paceTestPassedCount, __paceTestFailedCount, __paceTestSkippedCount, __paceTestTodoCount)
+}
+
+/// Returns the number of passed `test()` cases so far.
+fn passedCount() -> int {
+    return __paceTestPassedCount
+}
+
+/// Returns the number of failed `test()` cases so far.
+fn failedCount() -> int {
+    return __paceTestFailedCount
+}
+
+/// Returns the number of skipped `test()` cases so far.
+fn skippedCount() -> int {
+    return __paceTestSkippedCount
+}
+
+fn _paceTestFinalize() -> Unit {
+    while __paceTestAfterAllStack.len > 0 {
+        let emptyHooks: List<() -> Unit> = []
+        let hooks = __paceTestAfterAllStack.pop() ?? emptyHooks
+        var i = hooks.len - 1
+        while i >= 0 {
+            let h = hooks[i]
+            h()
+            i = i - 1
+        }
+    }
+    let total = __paceTestPassedCount + __paceTestFailedCount + __paceTestSkippedCount + __paceTestTodoCount
+    if total > 0 {
+        println("    Summary: ${__paceTestPassedCount} passed, ${__paceTestFailedCount} failed, ${__paceTestSkippedCount} skipped, ${__paceTestTodoCount} todo")
+    }
+}

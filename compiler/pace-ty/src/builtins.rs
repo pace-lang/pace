@@ -95,7 +95,8 @@ pub fn lookup_pace_builtin(name: &str) -> Option<(&'static [BuiltinTy], BuiltinT
         // Console & Test
         "pace_eprintln" => Some((P_STR, Void)),
         "pace_read_line" => Some((P0, ResStringString)),
-        "pace_test_mark_used" | "pace_test_mark_finished" => Some((P0, Void)),
+        "pace_test_mark_used" | "pace_test_mark_failed" => Some((P0, Void)),
+        "pace_test_register_finish" => Some((P_CLOSURE_VOID, Void)),
         "pace_test_catch_panic" => Some((P_CLOSURE_VOID, OptString)),
 
         // Process & Env

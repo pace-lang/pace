@@ -124,5 +124,4 @@ async fn main() -> Future<Unit> {
         assert(encoded.contains("\"age\":36"))
     })
     await runHttpHardeningTest()
-    finishTests()
 }

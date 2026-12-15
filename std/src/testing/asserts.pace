@@ -1,0 +1,269 @@
+import std.testing.runner
+
+fn _msgSuffix(message: string) -> string {
+    return if message != "" {
+        " — ${message}"
+    } else {
+        ""
+    }
+}
+
+/// Asserts that `cond` is `true`.
+fn assertTrue(cond: bool, message: string = "") -> Unit {
+    _paceTestInit()
+    if !cond {
+        let s = _msgSuffix(message)
+        recordPaceTestFailure("      Expected: true, Actual: false${s}")
+    }
+}
+
+/// Asserts that `cond` is `false`.
+fn assertFalse(cond: bool, message: string = "") -> Unit {
+    _paceTestInit()
+    if cond {
+        let s = _msgSuffix(message)
+        recordPaceTestFailure("      Expected: false, Actual: true${s}")
+    }
+}
+
+/// Asserts that `actual == expected`.
+fn assertEq<T>(actual: T, expected: T, message: string = "") -> Unit {
+    _paceTestInit()
+    if actual != expected {
+        let s = _msgSuffix(message)
+        recordPaceTestFailure("      Expected: ${expected}, Actual: ${actual}${s}")
+    }
+}
+
+/// Asserts that `actual != unexpected`.
+fn assertNotEq<T>(actual: T, unexpected: T, message: string = "") -> Unit {
+    _paceTestInit()
+    if actual == unexpected {
+        let s = _msgSuffix(message)
+        recordPaceTestFailure("      Expected value to differ from: ${unexpected}${s}")
+    }
+}
+
+/// Asserts that `val` is `null`.
+fn assertNull<T>(val: T?, message: string = "") -> Unit {
+    _paceTestInit()
+    if val != null {
+        let s = _msgSuffix(message)
+        recordPaceTestFailure("      Expected: null, Actual: non-null${s}")
+    }
+}
+
+/// Asserts that `val` is not `null`.
+fn assertNotNull<T>(val: T?, message: string = "") -> Unit {
+    _paceTestInit()
+    if val == null {
+        let s = _msgSuffix(message)
+        recordPaceTestFailure("      Expected: non-null, Actual: null${s}")
+    }
+}
+
+/// Asserts that `res` is `Result.Ok`.
+fn assertOk<T, E>(res: Result<T, E>, message: string = "") -> Unit {
+    _paceTestInit()
+    res catch err {
+        let s = _msgSuffix(message)
+        recordPaceTestFailure("      Expected: Result.Ok, Actual: Result.Err(${err})${s}")
+        return
+    }
+}
+
+/// Asserts that `res` is `Result.Err`.
+fn assertErr<T, E>(res: Result<T, E>, message: string = "") -> Unit {
+    _paceTestInit()
+    if res.isOk() {
+        let v = res!
+        let s = _msgSuffix(message)
+        recordPaceTestFailure("      Expected: Result.Err, Actual: Result.Ok(${v})${s}")
+    }
+}
+
+/// Asserts that calling `body` returns `Result.Err`.
+fn assertThrows<T, E>(body: () -> Result<T, E>, message: string = "") -> Unit {
+    _paceTestInit()
+    let res = body()
+    if res.isOk() {
+        let v = res!
+        let s = _msgSuffix(message)
+        recordPaceTestFailure("      Expected error Result.Err, got Result.Ok(${v})${s}")
+    }
+}
+
+/// Asserts that executing `body` triggers a panic.
+fn assertPanics(body: () -> Unit, message: string = "") -> Unit {
+    _paceTestInit()
+    let panicMsg = pace_test_catch_panic(body)
+    if panicMsg == null {
+        let s = _msgSuffix(message)
+        recordPaceTestFailure("      Expected panic, but block completed normally${s}")
+    }
+}
+
+/// Asserts that `haystack` contains `needle`.
+fn assertContains(haystack: string, needle: string, message: string = "") -> Unit {
+    _paceTestInit()
+    if !haystack.contains(needle) {
+        let s = _msgSuffix(message)
+        recordPaceTestFailure("      Expected \"${haystack}\" to contain \"${needle}\"${s}")
+    }
+}
+
+/// Asserts that `haystack` does not contain `needle`.
+fn assertNotContains(haystack: string, needle: string, message: string = "") -> Unit {
+    _paceTestInit()
+    if haystack.contains(needle) {
+        let suf = _msgSuffix(message)
+        recordPaceTestFailure("      Expected \"${haystack}\" not to contain \"${needle}\"${suf}")
+    }
+}
+
+/// Asserts that `s` starts with `prefix`.
+fn assertStartsWith(s: string, prefix: string, message: string = "") -> Unit {
+    _paceTestInit()
+    if !s.startsWith(prefix) {
+        let suf = _msgSuffix(message)
+        recordPaceTestFailure("      Expected \"${s}\" to start with \"${prefix}\"${suf}")
+    }
+}
+
+/// Asserts that `s` ends with `suffix`.
+fn assertEndsWith(s: string, suffix: string, message: string = "") -> Unit {
+    _paceTestInit()
+    if !s.endsWith(suffix) {
+        let suf = _msgSuffix(message)
+        recordPaceTestFailure("      Expected \"${s}\" to end with \"${suffix}\"${suf}")
+    }
+}
+
+/// Asserts that `actual` is within `tolerance` of `expected` (fails on `NaN`).
+///
+/// ```pace
+/// assertApproxEq(3.1415, math.PI, 0.001)
+/// ```
+fn assertApproxEq(actual: float, expected: float, tolerance: float, message: string = "") -> Unit {
+    _paceTestInit()
+    let diff = pace_math_abs(actual - expected)
+    if !(diff <= tolerance) {
+        let s = _msgSuffix(message)
+        recordPaceTestFailure("      Expected: ${expected} (±${tolerance}), Actual: ${actual}${s}")
+    }
+}
+
+/// Asserts that string `s` is empty.
+fn assertEmpty(s: string, message: string = "") -> Unit {
+    _paceTestInit()
+    if !s.isEmpty {
+        let suf = _msgSuffix(message)
+        recordPaceTestFailure("      Expected empty string, Actual: \"${s}\"${suf}")
+    }
+}
+
+/// Asserts that string `s` is not empty.
+fn assertNotEmpty(s: string, message: string = "") -> Unit {
+    _paceTestInit()
+    if s.isEmpty {
+        let suf = _msgSuffix(message)
+        recordPaceTestFailure("      Expected non-empty string${suf}")
+    }
+}
+
+/// Asserts that `list` has length `expected`.
+///
+/// ```pace
+/// assertLen([1, 2, 3], 3)
+/// ```
+fn assertLen<T>(list: List<T>, expected: int, message: string = "") -> Unit {
+    _paceTestInit()
+    if list.len != expected {
+        let suf = _msgSuffix(message)
+        recordPaceTestFailure("      Expected length ${expected}, Actual: ${list.len}${suf}")
+    }
+}
+
+/// Asserts that `actual < bound`.
+fn assertLt(actual: int, bound: int, message: string = "") -> Unit {
+    _paceTestInit()
+    if !(actual < bound) {
+        let suf = _msgSuffix(message)
+        recordPaceTestFailure("      Expected ${actual} < ${bound}${suf}")
+    }
+}
+
+/// Asserts that `actual <= bound`.
+fn assertLe(actual: int, bound: int, message: string = "") -> Unit {
+    _paceTestInit()
+    if !(actual <= bound) {
+        let suf = _msgSuffix(message)
+        recordPaceTestFailure("      Expected ${actual} <= ${bound}${suf}")
+    }
+}
+
+/// Asserts that `actual > bound`.
+fn assertGt(actual: int, bound: int, message: string = "") -> Unit {
+    _paceTestInit()
+    if !(actual > bound) {
+        let suf = _msgSuffix(message)
+        recordPaceTestFailure("      Expected ${actual} > ${bound}${suf}")
+    }
+}
+
+/// Asserts that `actual >= bound`.
+fn assertGe(actual: int, bound: int, message: string = "") -> Unit {
+    _paceTestInit()
+    if !(actual >= bound) {
+        let suf = _msgSuffix(message)
+        recordPaceTestFailure("      Expected ${actual} >= ${bound}${suf}")
+    }
+}
+
+/// Asserts that `min <= actual <= max`.
+fn assertInRange(actual: int, min: int, max: int, message: string = "") -> Unit {
+    _paceTestInit()
+    if actual < min || actual > max {
+        let suf = _msgSuffix(message)
+        recordPaceTestFailure("      Expected ${actual} in ${min}..=${max}${suf}")
+    }
+}
+
+/// Asserts that `list` contains `item`.
+fn assertListContains<T>(list: List<T>, item: T, message: string = "") -> Unit {
+    _paceTestInit()
+    if !list.contains(item) {
+        let suf = _msgSuffix(message)
+        recordPaceTestFailure("      Expected list to contain ${item}${suf}")
+    }
+}
+
+/// Asserts that `map` contains `key`.
+fn assertMapHasKey<V>(map: Map<string, V>, key: string, message: string = "") -> Unit {
+    _paceTestInit()
+    if !map.containsKey(key) {
+        let suf = _msgSuffix(message)
+        recordPaceTestFailure("      Expected map to contain key \"${key}\"${suf}")
+    }
+}
+
+/// Asserts that two `Bytes` buffers have identical lengths and contents.
+fn assertBytesEq(actual: Bytes, expected: Bytes, message: string = "") -> Unit {
+    _paceTestInit()
+    if actual.len != expected.len {
+        let suf = _msgSuffix(message)
+        recordPaceTestFailure("      Expected Bytes length ${expected.len}, Actual: ${actual.len}${suf}")
+        return
+    }
+    var i = 0
+    while i < actual.len {
+        let a = actual.get(i)
+        let e = expected.get(i)
+        if a != e {
+            let suf = _msgSuffix(message)
+            recordPaceTestFailure("      Bytes mismatch at byte ${i}: expected ${e}, actual ${a}${suf}")
+            return
+        }
+        i = i + 1
+    }
+}

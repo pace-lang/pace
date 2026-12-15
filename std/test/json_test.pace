@@ -149,5 +149,4 @@ fn main() {
         assertOk(json.write(tmpPath, {"compact": 1}))
         assertEq(json.readObject(tmpPath)!["compact"] as? int ?? 0, 1)
     })
-    finishTests()
 }

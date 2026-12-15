@@ -65,5 +65,4 @@ fn main() {
         println(st2)
         logVal(1)
     })
-    finishTests()
 }

@@ -44,5 +44,4 @@ fn main() {
             let _ = File.remove(dbPath)
         }
     })
-    finishTests()
 }

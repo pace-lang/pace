@@ -97,5 +97,4 @@ async fn main() -> Future<Unit> {
             assertEq<int>(missingResp.status, 404)
         })
     })
-    finishTests()
 }

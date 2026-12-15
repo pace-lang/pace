@@ -63,5 +63,4 @@ fn main() {
         assertTrue(toml.parse("bad_line_without_eq").isError())
         assertEq(TomlValue.str("x").kindType(), TomlKind.String)
     })
-    finishTests()
 }

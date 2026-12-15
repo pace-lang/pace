@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Test Framework & Runner Upgrades (`std.test`, `pace test`, `pace-rt`):** Added `TestSummary`, `testSummary()`, `passedCount()`, `failedCount()`, `skippedCount()`, `todo()`, `assertLe()`, `assertGe()`, `assertInRange()`, `assertStartsWith()`, `assertEndsWith()`, `assertNotContains()`, `assertListContains()`, `assertMapHasKey()`, `assertBytesEq()`, streaming `JoinSet` output with per-file summaries in `pace test`, and automatic `atexit` test finalization.
 - **Cryptography Primitives (`std.crypto`, `pace-rt`):** Added `std.crypto` (`sha256()`, `sha256Hex()`, `sha256Text()`, `hmacSha256()`, `hmacSha256Hex()`, `hmacSha256Verify()`, `pbkdf2Sha256()`, `constantTimeEq()`, `constantTimeEqStr()`, and `randomBytes()`) backed by `ring` in `pace-rt`.
 - **TOML Parser & Encoder (`std.toml`):** Added `std.toml` (`TomlValue`, `TomlKind`, `toml.parse()`, `toml.read()`, `toml.encode()`, `toml.write()`) supporting tables, dotted/quoted keys, `[[array_of_tables]]`, inline tables, multiline basic/literal strings, hex/oct/bin/underscored integers, floats, booleans, and `getPath()`/`setPath()` editing.
 - **JSON File & Bytes Helpers (`std.json`):** Added `json.read()`, `json.readObject()`, `json.decodeFile()`, `json.decodeBytes()`, `json.write()`, and `json.writePretty()`.
@@ -24,6 +25,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **HTTP Headers, Route Matching & Write Coalescing (`std.http`):** Replaced `HttpHeaders` linear list scans with `Map`-backed lookup/insertion order, pre-split route segments at registration (`_matchRouteSegments`), and coalesced headers + small response bodies ($\le 16\,\text{KB}$) into a single socket write.
 - **Deterministic Module Ordering & Shared `tu_objs` Cache:** Changed `Program.modules` from `HashMap` to `BTreeMap` so `DefId`/C-type generation is deterministic across runs, and shared `pace build` TU object caches under `pace_cache_root()/build/tu_objs` — cutting warm `std.json` release compile times from `~1.2 s` to `192 ms` (~6.3× faster).
 - **Stack-Buffered String Interpolation & Fast Integer Formatting:** Replaced heap-allocated `PaceStringBuilder` + `snprintf` in string interpolation/`print` and `pace_int_to_string` with a 256-byte stack-buffered `PaceStringBuilder` (`pace_sb_init_stack`/`pace_sb_finish_stack`) and a direct `pace_format_i64` formatter, cutting `Object Churn Cache` (`200K Ops`) from `58.56 ms` to `41.10 ms` (~30% faster).
+
+### Removed
+- **Removed `finishTests()` Boilerplate (`std.test`):** `std.test` now auto-finalizes via `atexit` (`pace_test_register_finish` / `pace_test_mark_failed`), so test files no longer need `finishTests()` at the end of `main()`.
 
 ### Fixed
 - **`std.path` & `std.test` Audit:** Fixed Windows drive-letter `isAbsolute` / `normalize` root-clamping (`C:/..` -> `C:/`) and added `///` doc comments across `std.path` and `std.test` public APIs.

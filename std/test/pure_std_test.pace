@@ -63,5 +63,4 @@ fn main() {
         assertTrue(fh.readAllBytes().isError(), "closed FileHandle readAllBytes")
         assertTrue(fh.readAll().isError(), "closed FileHandle readAll")
     })
-    finishTests()
 }

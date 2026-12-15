@@ -55,5 +55,4 @@ async fn main() -> Future<Unit> {
     test("http_json_client roundtrip", () => {
         assertOk(res)
     })
-    finishTests()
 }

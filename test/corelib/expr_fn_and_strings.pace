@@ -26,5 +26,4 @@ fn main() {
         assert(multi.contains("hello Pace\n"))
         assert(multi.contains("\"quoted\" line"))
     })
-    finishTests()
 }

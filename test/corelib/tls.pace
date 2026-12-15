@@ -54,5 +54,4 @@ async fn main() -> Future<Unit> {
             assertErr<HttpResponse, string>(fetch("ftp://example.com"))
         })
     })
-    finishTests()
 }

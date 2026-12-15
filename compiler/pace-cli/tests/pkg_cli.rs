@@ -132,7 +132,7 @@ fn test_cli_new_lib_init_and_pkg_commands_e2e() {
     .unwrap();
     fs::write(
         app_dir.join("test/math_check.pace"),
-        "import helper\nfn main() {\n    assertEq<int>(addTwo(2, 3), 5)\n    finishTests()\n}\n",
+        "import helper\nfn main() {\n    assertEq<int>(addTwo(2, 3), 5)\n}\n",
     )
     .unwrap();
     fs::create_dir_all(app_dir.join("test/negative")).unwrap();
@@ -275,7 +275,7 @@ fn test_fmt_check_stdout_and_test_runner_reliability_e2e() {
     let test_file = app_dir.join("test/basic.pace");
     fs::write(
         &test_file,
-        "fn main() {\nassertTrue(true)\nfinishTests()\n}\n",
+        "fn main() {\nassertTrue(true)\n}\n",
     )
     .unwrap();
     let check_fail = run_pace(&app_dir, &["fmt", "--check"]);
@@ -301,12 +301,18 @@ fn test_fmt_check_stdout_and_test_runner_reliability_e2e() {
     );
     let _ = fs::remove_file(app_dir.join("test/bad_syntax.pace"));
 
-    // 4. `pace test` fails if test() / assert* used without finishTests()
+    // 4. `pace test` auto-finalizes without finishTests() and fails on failing assertions
     fs::write(&test_file, "fn main() {\n    assertTrue(true)\n}\n").unwrap();
-    let forgot_finish = run_pace(&app_dir, &["test"]);
+    let auto_pass = run_pace(&app_dir, &["test"]);
     assert!(
-        !forgot_finish.status.success(),
-        "expected pace test to fail when finishTests() is omitted"
+        auto_pass.status.success(),
+        "expected pace test to pass without finishTests()"
+    );
+    fs::write(&test_file, "fn main() {\n    assertTrue(false)\n}\n").unwrap();
+    let auto_fail = run_pace(&app_dir, &["test"]);
+    assert!(
+        !auto_fail.status.success(),
+        "expected pace test to fail on failing assertion without finishTests()"
     );
 
     // 5. `pace test` fails on 0 tests (both unfiltered and filtered)

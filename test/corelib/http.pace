@@ -362,5 +362,4 @@ async fn main() -> Future<Unit> {
             assertErr<HttpResponse, string>(fetch("http://"))
         })
     })
-    finishTests()
 }

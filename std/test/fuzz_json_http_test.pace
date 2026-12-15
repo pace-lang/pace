@@ -258,5 +258,4 @@ fn main() {
         let resp = Response.text("ok").withCookie(Cookie(name: "c", value: "v"))
         assertEq(resp.status, 200)
     })
-    finishTests()
 }

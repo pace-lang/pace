@@ -65,5 +65,4 @@ async fn main() -> Future<Unit> {
             assertErr<WebSocket, string>(WebSocket.connect("http://127.0.0.1:1"))
         })
     })
-    finishTests()
 }

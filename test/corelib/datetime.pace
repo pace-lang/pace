@@ -85,5 +85,4 @@ fn main() {
             assertEq<int>(sw.elapsedMs(), 0)
         })
     })
-    finishTests()
 }

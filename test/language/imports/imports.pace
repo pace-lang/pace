@@ -16,5 +16,4 @@ fn main() {
     assert(cfg2.port == 9090, "alias.Type annotation on let")
     let optCfg: h.Config? = cfg2
     assert(optCfg?.port == 9090, "optional alias.Type annotation")
-    finishTests()
 }

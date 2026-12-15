@@ -137,5 +137,4 @@ async fn main() -> Future<Unit> {
             assertOk<Unit, string>(checkUdpOptions())
         })
     })
-    finishTests()
 }

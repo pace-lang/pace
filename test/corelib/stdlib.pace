@@ -236,5 +236,4 @@ fn main() {
             assert(process.which("pace_definitely_missing_bin_12345") == null)
         })
     })
-    finishTests()
 }

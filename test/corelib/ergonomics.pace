@@ -106,5 +106,4 @@ fn main() {
         assertEq(s3.len(), 5)
         assertEq(s1.len(), 3)
     })
-    finishTests()
 }

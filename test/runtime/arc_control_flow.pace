@@ -121,5 +121,4 @@ fn main() {
             assertEq<string>(initAcc, "start")
         })
     })
-    finishTests()
 }

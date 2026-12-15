@@ -20,5 +20,4 @@ fn main() {
         assertEq(scores["alice"] ?? 0, 100)
         assert(m.has("ok"))
     })
-    finishTests()
 }

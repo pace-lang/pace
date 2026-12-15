@@ -34,5 +34,4 @@ fn main() {
         assertOk(r)
         assertEq(r!.len, 16)
     })
-    finishTests()
 }

@@ -57,5 +57,4 @@ fn main() {
             assertEq<string>(encoding.escapeHtml("<script>alert(\"x\" & 'y')</script>"), "&lt;script&gt;alert(&quot;x&quot; &amp; &#39;y&#39;)&lt;/script&gt;")
         })
     })
-    finishTests()
 }

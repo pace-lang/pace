@@ -44,5 +44,4 @@ fn main() {
             assertOk<Unit, string>(exerciseStore())
         })
     })
-    finishTests()
 }
