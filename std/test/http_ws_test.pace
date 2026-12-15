@@ -1,4 +1,4 @@
-import std.http show Cookie, HttpClientConfig, HttpHeaders, HttpRouter, HttpServerConfig, Request, Response, StaticDirConfig
+import std.http show Cookie, HttpClientConfig, HttpHeaders, HttpRouter, HttpServerConfig, Request, Response, StaticDirConfig, StreamWriter
 import std.ws show wsAcceptKey
 
 fn main() {
@@ -61,6 +61,68 @@ fn main() {
         let headResp = router.handle(headReq)
         assertEq(headResp.status, 200)
         assertEq(headResp.body, "pong")
+    })
+    test("std.http HttpHeaders operations", () => {
+        let h = HttpHeaders({"Content-Type": "application/json", "X-One": "1"})
+        assertTrue(h.has("content-type"))
+        assertEq(h.displayName("content-type"), "Content-Type")
+        h.add("X-Tag", "a")
+        h.add("x-tag", "b")
+        assertEq(h.get("X-Tag") ?? "", "a")
+        assertEq(h.getAll("X-Tag").len, 2)
+        h.set("X-Tag", "c")
+        assertEq(h.getAll("x-tag").len, 1)
+        assertEq(h.get("x-tag") ?? "", "c")
+        h.remove("X-One")
+        assertFalse(h.has("x-one"))
+        let m = h.toMap()
+        assertEq(m.get("x-tag") ?? "", "c")
+        assertEq(h.keys().len, 2)
+    })
+    test("std.http HttpRouter params, wildcards, and custom 404/405 hooks", () => {
+        let router = HttpRouter()
+        router.get("/users/:id", (req) => Response.text(req.param("id") ?? ""))
+        router.get("/files/*", (req) => Response.text(req.param("*") ?? ""))
+        router.onNotFound((req) => Response.json({"error": "missing", "path": req.path}, 404))
+        router.onMethodNotAllowed((_req, allowed) => Response.text("Allowed: ${allowed.join(",")}", 405))
+        let uResp = router.handle(Request("GET", "/users/42", "/users/42", {}, {}, HttpHeaders(), ""))
+        assertEq(uResp.status, 200)
+        assertEq(uResp.body, "42")
+        let fResp = router.handle(Request("GET", "/files/a/b/c.txt", "/files/a/b/c.txt", {}, {}, HttpHeaders(), ""))
+        assertEq(fResp.status, 200)
+        assertEq(fResp.body, "a/b/c.txt")
+        let nfResp = router.handle(Request("GET", "/nope", "/nope", {}, {}, HttpHeaders(), ""))
+        assertEq(nfResp.status, 404)
+        assertTrue(nfResp.body.contains("missing"))
+        let mnaResp = router.handle(Request("DELETE", "/users/42", "/users/42", {}, {}, HttpHeaders(), ""))
+        assertEq(mnaResp.status, 405)
+        assertEq(mnaResp.body, "Allowed: GET")
+    })
+    test("std.http Response.stream, Response.sse, and StreamWriter", () => {
+        var chunks: List<string> = []
+        let writer = StreamWriter((chunk: string) -> Result<Unit, string> => {
+            chunks.push(chunk)
+            return ok()
+        })
+        let _ = writer.write("hello")
+        let _ = writer.writeSse("world", "msg", "1")
+        assertEq(chunks.len, 2)
+        assertEq(chunks[0], "5\r\nhello\r\n")
+        assertTrue(chunks[1].contains("event: msg\n"))
+        assertTrue(chunks[1].contains("id: 1\n"))
+        assertTrue(chunks[1].contains("data: world\n\n"))
+        let sResp = Response.stream((w) => {
+            let _ = w.write("ok")
+        }, "text/plain", 200)
+        assertEq(sResp.status, 200)
+        assertTrue(sResp._streamFn != null)
+        let sseResp = Response.sse((w) => {
+            let _ = w.writeSse("ping")
+        })
+        assertEq(sseResp.status, 200)
+        assertTrue((sseResp.headers.get("content-type") ?? "").contains("text/event-stream"))
+        let cfg = HttpServerConfig().withNoDelay(false)
+        assertFalse(cfg.noDelay)
     })
     test("std.ws RFC 6455 Sec-WebSocket-Accept", () => {
         let accept = wsAcceptKey("dGhlIHNhbXBsZSBub25jZQ==")

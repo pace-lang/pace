@@ -10,12 +10,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Streaming HTTP & Router Hooks (`std.http`):** Added `StreamWriter` (`write()`, `writeBytes()`, `writeSse()`), `Response.stream(...)` / `Response.sse(...)` with `Transfer-Encoding: chunked` server support, `HttpRouter.onNotFound(...)` / `onMethodNotAllowed(...)`, and `HttpServerConfig.noDelay` (default `true`, `.withNoDelay()`).
 - **Stdlib Utilities (`std.time`, `std.process`, `std.encoding`):** Added `time.monotonicNs()` / `time.elapsedNs(startNs)` (nanosecond monotonic clock), `process.which(cmd)`, and `encoding.escapeHtml(s)`.
 - **UUID & OS CSPRNG (`std.uuid`, `std.os.randomBytes`):** Added `pace_os_random_bytes` in `pace-rt` (backed by `ring`'s OS CSPRNG), `os.randomBytes(len)`, and `std.uuid.Uuid` (`v4()`, `v7()`, `nil()`, `max()`, `parse()`, `fromBytes()`, `toString()`, `toBytes()`, `version()`, `isNil()`, `equals()`).
 
 ### Performance
+- **HTTP Headers, Route Matching & Write Coalescing (`std.http`):** Replaced `HttpHeaders` linear list scans with `Map`-backed lookup/insertion order, pre-split route segments at registration (`_matchRouteSegments`), and coalesced headers + small response bodies ($\le 16\,\text{KB}$) into a single socket write.
 - **Deterministic Module Ordering & Shared `tu_objs` Cache:** Changed `Program.modules` from `HashMap` to `BTreeMap` so `DefId`/C-type generation is deterministic across runs, and shared `pace build` TU object caches under `pace_cache_root()/build/tu_objs` — cutting warm `std.json` release compile times from `~1.2 s` to `192 ms` (~6.3× faster).
 - **Stack-Buffered String Interpolation & Fast Integer Formatting:** Replaced heap-allocated `PaceStringBuilder` + `snprintf` in string interpolation/`print` and `pace_int_to_string` with a 256-byte stack-buffered `PaceStringBuilder` (`pace_sb_init_stack`/`pace_sb_finish_stack`) and a direct `pace_format_i64` formatter, cutting `Object Churn Cache` (`200K Ops`) from `58.56 ms` to `41.10 ms` (~30% faster).
+
+### Fixed
+- **`HEAD` `Content-Length` & Request-Line Validation (`std.http`):** Included `Content-Length` on `HEAD` responses while omitting the body, and tightened HTTP request-line validation.
 
 ### Changed
 - **Persistent Bounded Caching:** Moved compiler runtime, `pace run`, `pace test`, and ephemeral build/test temp directories from `/tmp` to `dirs::cache_dir()/pace` (`PACE_CACHE_DIR` override), added bounded LRU pruning (`256` entries / `512 MB`) for `run` and `test` binary caches, and wired `pace clean --cache` to clean the compiler cache as well.

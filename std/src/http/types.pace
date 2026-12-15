@@ -15,15 +15,15 @@ import std.tls
 /// headers.add("Set-Cookie", "b=2")
 /// ```
 class HttpHeaders {
-    var _lowerNames: List<string>
-    var _displayNames: List<string>
-    var _values: List<string>
+    var _order: List<string>
+    var _display: Map<string, string>
+    var _map: Map<string, List<string>>
 
     /// Creates an empty `HttpHeaders` collection, optionally initialized from a `Map<string, string>`.
     fn init(initial: Map<string, string> = {}) {
-        self._lowerNames = []
-        self._displayNames = []
-        self._values = []
+        self._order = []
+        self._display = {}
+        self._map = {}
         for k in initial.keys() {
             self.set(k, initial.get(k) ?? "")
         }
@@ -31,115 +31,102 @@ class HttpHeaders {
 
     /// Sets `name` to a single `value`, replacing any existing values (case-insensitive).
     fn set(name: string, value: string) -> Unit {
-        self.remove(name)
-        self._lowerNames.push(name.toLower())
-        self._displayNames.push(name)
-        self._values.push(value)
+        let lk = name.toLower()
+        if !self._map.containsKey(lk) {
+            self._order.push(lk)
+        }
+        self._display[lk] = name
+        self._map[lk] = [value]
     }
 
     /// Appends `value` under `name` without removing existing values (case-insensitive).
     fn add(name: string, value: string) -> Unit {
-        self._lowerNames.push(name.toLower())
-        self._displayNames.push(name)
-        self._values.push(value)
+        let lk = name.toLower()
+        let existing = self._map.get(lk)
+        if existing == null {
+            self._order.push(lk)
+            self._display[lk] = name
+            self._map[lk] = [value]
+        } else {
+            var list = existing!
+            list.push(value)
+            self._map[lk] = list
+        }
     }
 
     /// Returns the first value for `name` (case-insensitive), or `null` if absent.
     fn get(name: string) -> string? {
-        let lk = name.toLower()
-        var i = 0
-        while i < self._lowerNames.len {
-            if self._lowerNames[i] == lk {
-                return self._values[i]
-            }
-            i = i + 1
+        let listOpt = self._map.get(name.toLower())
+        if listOpt == null {
+            return null
         }
-        return null
+        let list = listOpt!
+        if list.len == 0 {
+            return null
+        }
+        return list[0]
     }
 
     /// Returns all values recorded for `name` (case-insensitive).
     fn getAll(name: string) -> List<string> {
-        let lk = name.toLower()
+        let listOpt = self._map.get(name.toLower())
+        if listOpt == null {
+            return []
+        }
         var out: List<string> = []
-        var i = 0
-        while i < self._lowerNames.len {
-            if self._lowerNames[i] == lk {
-                out.push(self._values[i])
-            }
-            i = i + 1
+        for v in listOpt! {
+            out.push(v)
         }
         return out
     }
 
     /// Returns `true` if `name` is present (case-insensitive).
     fn has(name: string) -> bool {
-        let lk = name.toLower()
-        var i = 0
-        while i < self._lowerNames.len {
-            if self._lowerNames[i] == lk {
-                return true
-            }
-            i = i + 1
-        }
-        return false
+        return self._map.containsKey(name.toLower())
     }
 
     /// Removes all values for `name` (case-insensitive).
     fn remove(name: string) -> Unit {
         let lk = name.toLower()
-        var newLower: List<string> = []
-        var newDisp: List<string> = []
-        var newVals: List<string> = []
-        var i = 0
-        while i < self._lowerNames.len {
-            if self._lowerNames[i] != lk {
-                newLower.push(self._lowerNames[i])
-                newDisp.push(self._displayNames[i])
-                newVals.push(self._values[i])
-            }
-            i = i + 1
+        if !self._map.containsKey(lk) {
+            return
         }
-        self._lowerNames = newLower
-        self._displayNames = newDisp
-        self._values = newVals
+        self._map.remove(lk)
+        self._display.remove(lk)
+        var newOrder: List<string> = []
+        for k in self._order {
+            if k != lk {
+                newOrder.push(k)
+            }
+        }
+        self._order = newOrder
     }
 
     /// Returns all unique lowercased header names in insertion order.
     fn keys() -> List<string> {
         var out: List<string> = []
-        var i = 0
-        while i < self._lowerNames.len {
-            let lk = self._lowerNames[i]
-            if !out.contains(lk) {
-                out.push(lk)
-            }
-            i = i + 1
+        for k in self._order {
+            out.push(k)
         }
         return out
     }
 
     /// Returns the display casing for a lowercased header key.
     fn displayName(lowerKey: string) -> string {
-        var i = 0
-        while i < self._lowerNames.len {
-            if self._lowerNames[i] == lowerKey {
-                return self._displayNames[i]
-            }
-            i = i + 1
-        }
-        return lowerKey
+        return self._display.get(lowerKey) ?? lowerKey
     }
 
     /// Returns a flattened `Map<string, string>` mapping each lowercased header name to its first value.
     fn toMap() -> Map<string, string> {
         var out: Map<string, string> = {}
-        var i = 0
-        while i < self._lowerNames.len {
-            let lk = self._lowerNames[i]
-            if !out.containsKey(lk) {
-                out[lk] = self._values[i]
+        for lk in self._order {
+            let listOpt = self._map.get(lk)
+            if listOpt != null {
+                let list = listOpt!
+                if list.len > 0 {
+                    out[lk] = list[0]
+                }
             }
-            i = i + 1
         }
         return out
     }
@@ -540,6 +527,71 @@ fn _guessMimeType(filePath: string) -> string {
     return "application/octet-stream"
 }
 
+fn _intToHex(n: int) -> string {
+    if n <= 0 {
+        return "0"
+    }
+    let digits = "0123456789abcdef"
+    var v = n
+    var rev: List<string> = []
+    while v > 0 {
+        let d = v % 16
+        rev.push(digits.sliceBytes(d, d + 1))
+        v = v / 16
+    }
+    var sb = StringBuilder()
+    var i = rev.len - 1
+    while i >= 0 {
+        sb.append(rev[i])
+        i = i - 1
+    }
+    return sb.toString()
+}
+
+/// Chunked HTTP/1.1 stream writer passed to `Response.stream(...)` and `Response.sse(...)` callbacks.
+class StreamWriter {
+    var _sendFn: (string) -> Result<Unit, string>
+    var _closed: bool
+
+    fn init(sendFn: (string) -> Result<Unit, string>) {
+        self._sendFn = sendFn
+        self._closed = false
+    }
+
+    /// Writes `data` as an HTTP/1.1 chunked frame.
+    fn write(data: string) -> Result<Unit, string> {
+        if self._closed {
+            return error("StreamWriter is closed")
+        }
+        if data.byteLen == 0 {
+            return ok()
+        }
+        let f = self._sendFn
+        return f("${_intToHex(data.byteLen)}\r\n${data}\r\n")
+    }
+
+    /// Writes `data` bytes as an HTTP/1.1 chunked frame.
+    fn writeBytes(data: Bytes) -> Result<Unit, string> {
+        return self.write(data.toString())
+    }
+
+    /// Writes a Server-Sent Event (`event:` and `id:` optional, `data:` lines).
+    fn writeSse(data: string, event: string = "", id: string = "") -> Result<Unit, string> {
+        var sb = StringBuilder()
+        if !event.isEmpty {
+            sb.append("event: ${event}\n")
+        }
+        if !id.isEmpty {
+            sb.append("id: ${id}\n")
+        }
+        for line in data.lines() {
+            sb.append("data: ${line}\n")
+        }
+        sb.append("\n")
+        return self.write(sb.toString())
+    }
+}
+
 /// Outgoing HTTP/1.1 server response returned by route handlers and middleware.
 ///
 /// ```pace
@@ -550,6 +602,7 @@ class Response {
     var headers: HttpHeaders
     var setCookies: List<string>
     var body: string
+    var _streamFn: ((StreamWriter) -> Unit)?
 
     /// Creates a `Response` with the given status code, headers, and body.
     fn init(status: int, headers: HttpHeaders, body: string) {
@@ -557,6 +610,26 @@ class Response {
         self.headers = headers
         self.setCookies = []
         self.body = body
+        self._streamFn = null
+    }
+
+    /// Returns a chunked streaming `Response` driven by `writerFn`.
+    static fn stream(writerFn: (StreamWriter) -> Unit, contentType: string = "application/octet-stream", status: int = 200) -> Response {
+        let h = HttpHeaders()
+        h.set("Content-Type", contentType)
+        let resp = Response(status, h, "")
+        resp._streamFn = writerFn
+        return resp
+    }
+
+    /// Returns a Server-Sent Events (`text/event-stream`) streaming `Response`.
+    static fn sse(writerFn: (StreamWriter) -> Unit, status: int = 200) -> Response {
+        let h = HttpHeaders()
+        h.set("Content-Type", "text/event-stream; charset=utf-8")
+        h.set("Cache-Control", "no-cache")
+        let resp = Response(status, h, "")
+        resp._streamFn = writerFn
+        return resp
     }
 
     /// Returns a `200 OK` plain-text response.

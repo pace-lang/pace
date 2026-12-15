@@ -48,9 +48,14 @@ fn buildApiRouter(store: TaskStore) -> HttpRouter {
 
 fn configureServer(server: HttpServer, store: TaskStore) -> Unit {
     let _ = server.use((req, next) => next(req).withHeader("X-Powered-By", "Pace"))
-    let _ = server.get("/", (_req) => Response.json({"name": "pace-rest-api", "endpoints": ["GET /health", "GET /test", "GET /large-json", "GET /api/tasks", "POST /api/tasks", "PATCH /api/tasks/:id", "DELETE /api/tasks/:id", "WS /ws"]}))
+    server.router.onNotFound((req) => Response.json({"error": "Not Found", "path": req.path}, status: 404))
+    let _ = server.get("/", (_req) => Response.json({"name": "pace-rest-api", "endpoints": ["GET /health", "GET /test", "GET /events", "GET /large-json", "GET /api/tasks", "POST /api/tasks", "PATCH /api/tasks/:id", "DELETE /api/tasks/:id", "WS /ws"]}))
     let _ = server.get("/health", (_req) => Response.json({"status": "ok"}))
     let _ = server.get("/test", (_req) => Response.text("test ok"))
+    let _ = server.get("/events", (_req) => Response.sse((w) => {
+        let _ = w.writeSse(json.encode({"tasks": store.items.len}), "snapshot", "1")
+        let _ = w.writeSse("ready", "status", "2")
+    }))
     let _ = server.get("/large-json", (_req) => {
         let start = time.monotonicMs()
         let res = fetch("https://microsoftedge.github.io/Demos/json-dummy-data/1MB.json", timeoutMs: 30000) catch err {

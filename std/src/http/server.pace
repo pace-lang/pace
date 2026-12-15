@@ -20,9 +20,10 @@ class HttpServerConfig {
     var keepAlive: bool
     var acceptPollMs: int
     var shutdownTimeoutMs: int
+    var noDelay: bool
 
     /// Creates an `HttpServerConfig` with sensible HTTP/1.1 defaults.
-    fn init(host: string = "127.0.0.1", port: int = 8080, readTimeoutMs: int = 5000, maxHeaderBytes: int = 65536, maxBodyBytes: int = 67108864, keepAlive: bool = true, acceptPollMs: int = 100, shutdownTimeoutMs: int = 1000) {
+    fn init(host: string = "127.0.0.1", port: int = 8080, readTimeoutMs: int = 5000, maxHeaderBytes: int = 65536, maxBodyBytes: int = 67108864, keepAlive: bool = true, acceptPollMs: int = 100, shutdownTimeoutMs: int = 1000, noDelay: bool = true) {
         self.host = host
         self.port = port
         self.readTimeoutMs = readTimeoutMs
@@ -31,6 +32,7 @@ class HttpServerConfig {
         self.keepAlive = keepAlive
         self.acceptPollMs = acceptPollMs
         self.shutdownTimeoutMs = shutdownTimeoutMs
+        self.noDelay = noDelay
     }
 
     /// Sets the bind host address.
@@ -80,6 +82,12 @@ class HttpServerConfig {
         self.shutdownTimeoutMs = ms
         return self
     }
+
+    /// Enables or disables `TCP_NODELAY` on accepted client sockets.
+    fn withNoDelay(enabled: bool = true) -> HttpServerConfig {
+        self.noDelay = enabled
+        return self
+    }
 }
 
 /// Configuration for `HttpRouter.staticDir`.
@@ -121,20 +129,18 @@ class StaticDirConfig {
 class _HttpRoute {
     var method: string
     var pattern: string
+    var segments: List<string>
     var handler: (Request) -> Response
 
     fn init(method: string, pattern: string, handler: (Request) -> Response) {
         self.method = method
         self.pattern = pattern
+        self.segments = pattern.split("/")
         self.handler = handler
     }
 }
 
-fn _matchRoutePath(pattern: string, reqPath: string) -> Map<string, string>? {
-    let np = _normalizePath(pattern)
-    let na = _normalizePath(reqPath)
-    let pSegs = np.split("/")
-    let aSegs = na.split("/")
+fn _matchRouteSegments(pSegs: List<string>, aSegs: List<string>) -> Map<string, string>? {
     var params: Map<string, string> = {}
     if pSegs.len > 0 && pSegs[pSegs.len - 1] == "*" {
         let prefixLen = pSegs.len - 1
@@ -184,6 +190,12 @@ fn _matchRoutePath(pattern: string, reqPath: string) -> Map<string, string>? {
     return params
 }
 
+fn _matchRoutePath(pattern: string, reqPath: string) -> Map<string, string>? {
+    let pSegs = _normalizePath(pattern).split("/")
+    let aSegs = _normalizePath(reqPath).split("/")
+    return _matchRouteSegments(pSegs, aSegs)
+}
+
 fn _runMiddlewares(mws: List<(Request, (Request) -> Response) -> Response>, idx: int, req: Request, finalHandler: (Request) -> Response) -> Response {
     if idx >= mws.len {
         return finalHandler(req)
@@ -196,10 +208,12 @@ fn _runMiddlewares(mws: List<(Request, (Request) -> Response) -> Response>, idx:
 
 class _WsRoute {
     var pattern: string
+    var segments: List<string>
     var handler: (Request, WebSocket) -> Unit
 
     fn init(pattern: string, handler: (Request, WebSocket) -> Unit) {
         self.pattern = pattern
+        self.segments = pattern.split("/")
         self.handler = handler
     }
 }
@@ -214,12 +228,26 @@ class HttpRouter {
     var routes: List<_HttpRoute>
     var wsRoutes: List<_WsRoute>
     var middlewares: List<(Request, (Request) -> Response) -> Response>
+    var notFoundHandler: ((Request) -> Response)?
+    var methodNotAllowedHandler: ((Request, List<string>) -> Response)?
 
     /// Creates an empty `HttpRouter`.
     fn init() {
         self.routes = []
         self.wsRoutes = []
         self.middlewares = []
+        self.notFoundHandler = null
+        self.methodNotAllowedHandler = null
+    }
+
+    /// Registers a custom 404 Not Found handler.
+    fn onNotFound(handler: (Request) -> Response) -> Unit {
+        self.notFoundHandler = handler
+    }
+
+    /// Registers a custom 405 Method Not Allowed handler receiving `(req, allowedMethods)`.
+    fn onMethodNotAllowed(handler: (Request, List<string>) -> Response) -> Unit {
+        self.methodNotAllowedHandler = handler
     }
 
     /// Registers a WebSocket route at `pattern`.
@@ -292,8 +320,9 @@ class HttpRouter {
     }
 
     fn _matchWs(req: Request) -> _WsRoute? {
+        let reqSegs = _normalizePath(req.path).split("/")
         for wr in self.wsRoutes {
-            let matched = _matchRoutePath(wr.pattern, req.path)
+            let matched = _matchRouteSegments(wr.segments, reqSegs)
             if matched != null {
                 req.params = matched ?? {}
                 return wr
@@ -306,12 +335,13 @@ class HttpRouter {
         var allowed: List<string> = []
         var headFallback: _HttpRoute? = null
         var headParams: Map<string, string> = {}
+        let reqSegs = _normalizePath(req.path).split("/")
         for r in self.routes {
             var methodOk = false
             if r.method == "*" || r.method == req.method {
                 methodOk = true
             }
-            let matched = _matchRoutePath(r.pattern, req.path)
+            let matched = _matchRouteSegments(r.segments, reqSegs)
             if matched != null {
                 if methodOk {
                     req.params = matched ?? {}
@@ -333,7 +363,15 @@ class HttpRouter {
             return h(req)
         }
         if allowed.len > 0 {
+            if self.methodNotAllowedHandler != null {
+                let h = self.methodNotAllowedHandler!
+                return h(req, allowed)
+            }
             return Response.text("Method Not Allowed", 405).withHeader("Allow", allowed.join(", "))
+        }
+        if self.notFoundHandler != null {
+            let h = self.notFoundHandler!
+            return h(req)
         }
         return Response.notFound()
     }
@@ -430,7 +468,7 @@ fn _handleSingleRequest(client: TcpStream, conn: _HttpClientConn, router: HttpRo
     let headLines = msg[0].split("\r\n")
     let reqLine = headLines[0]
     let parts = reqLine.split(" ")
-    if parts.len != 3 {
+    if parts.len != 3 || parts[0].isEmpty || parts[1].isEmpty || !parts[2].toUpper().startsWith("HTTP/") {
         _sendSimpleError(client, 400, "Bad Request")
         return false
     }
@@ -477,6 +515,7 @@ fn _handleSingleRequest(client: TcpStream, conn: _HttpClientConn, router: HttpRo
     var sb = StringBuilder()
     sb.append("HTTP/1.1 ${resp.status} ${_statusReason(resp.status)}\r\n")
     var hasContentLen = false
+    var hasTransferEnc = false
     for lk in resp.headers.keys() {
         let disp = resp.headers.displayName(lk)
         if !_internal.hasCrlfOrNul(disp) {
@@ -484,6 +523,9 @@ fn _handleSingleRequest(client: TcpStream, conn: _HttpClientConn, router: HttpRo
                 if !_internal.hasCrlfOrNul(v) {
                     if lk == "content-length" {
                         hasContentLen = true
+                    }
+                    if lk == "transfer-encoding" {
+                        hasTransferEnc = true
                     }
                     sb.append("${disp}: ${v}\r\n")
                 }
@@ -495,22 +537,52 @@ fn _handleSingleRequest(client: TcpStream, conn: _HttpClientConn, router: HttpRo
             sb.append("Set-Cookie: ${sc}\r\n")
         }
     }
-    if !hasContentLen && resp.status != 204 && resp.status != 304 && method != "HEAD" {
-        sb.append("Content-Length: ${resp.body.byteLen}\r\n")
+    let isStream = resp._streamFn != null
+    if isStream {
+        if !hasTransferEnc && resp.status != 204 && resp.status != 304 && method != "HEAD" {
+            sb.append("Transfer-Encoding: chunked\r\n")
+        }
+    } else {
+        if !hasContentLen && resp.status != 204 && resp.status != 304 {
+            sb.append("Content-Length: ${resp.body.byteLen}\r\n")
+        }
     }
     if keepAlive {
         sb.append("Connection: keep-alive\r\n\r\n")
     } else {
         sb.append("Connection: close\r\n\r\n")
     }
-    let hdrRes = client.sendAll(sb.toString())
-    if hdrRes.isError() {
-        return false
-    }
-    if method != "HEAD" && resp.status != 204 && resp.status != 304 && resp.body.byteLen > 0 {
-        let bodyRes = client.sendAll(resp.body)
-        if bodyRes.isError() {
+    if isStream {
+        if client.sendAll(sb.toString()).isError() {
             return false
+        }
+        if method != "HEAD" && resp.status != 204 && resp.status != 304 {
+            let writer = StreamWriter((chunk: string) -> Result<Unit, string> => {
+                return client.sendAll(chunk)
+            })
+            let sf = resp._streamFn!
+            sf(writer)
+            writer._closed = true
+            if client.sendAll("0\r\n\r\n").isError() {
+                return false
+            }
+        }
+    } else {
+        let hasBody = method != "HEAD" && resp.status != 204 && resp.status != 304 && resp.body.byteLen > 0
+        if hasBody && resp.body.byteLen <= 16384 {
+            sb.append(resp.body)
+            if client.sendAll(sb.toString()).isError() {
+                return false
+            }
+        } else {
+            if client.sendAll(sb.toString()).isError() {
+                return false
+            }
+            if hasBody {
+                if client.sendAll(resp.body).isError() {
+                    return false
+                }
+            }
         }
     }
     if !keepAlive {
@@ -522,6 +594,9 @@ fn _handleSingleRequest(client: TcpStream, conn: _HttpClientConn, router: HttpRo
 fn _handleClientConnection(client: TcpStream, router: HttpRouter, config: HttpServerConfig) -> Unit {
     defer {
         client.close()
+    }
+    if config.noDelay {
+        let _ = client.setNoDelay(true)
     }
     let remote = client.peerAddr() catch _ {
         ""
