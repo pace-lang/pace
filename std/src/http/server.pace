@@ -228,26 +228,32 @@ class HttpRouter {
     var routes: List<_HttpRoute>
     var wsRoutes: List<_WsRoute>
     var middlewares: List<(Request, (Request) -> Response) -> Response>
-    var notFoundHandler: ((Request) -> Response)?
-    var methodNotAllowedHandler: ((Request, List<string>) -> Response)?
+    var _hasNotFound: bool
+    var _notFoundHandler: (Request) -> Response
+    var _hasMethodNotAllowed: bool
+    var _methodNotAllowedHandler: (Request, List<string>) -> Response
 
     /// Creates an empty `HttpRouter`.
     fn init() {
         self.routes = []
         self.wsRoutes = []
         self.middlewares = []
-        self.notFoundHandler = null
-        self.methodNotAllowedHandler = null
+        self._hasNotFound = false
+        self._notFoundHandler = (_req: Request) -> Response => Response.notFound()
+        self._hasMethodNotAllowed = false
+        self._methodNotAllowedHandler = (_req: Request, allowed: List<string>) -> Response => Response.text("Method Not Allowed", 405).withHeader("Allow", allowed.join(", "))
     }
 
     /// Registers a custom 404 Not Found handler.
     fn onNotFound(handler: (Request) -> Response) -> Unit {
-        self.notFoundHandler = handler
+        self._hasNotFound = true
+        self._notFoundHandler = handler
     }
 
     /// Registers a custom 405 Method Not Allowed handler receiving `(req, allowedMethods)`.
     fn onMethodNotAllowed(handler: (Request, List<string>) -> Response) -> Unit {
-        self.methodNotAllowedHandler = handler
+        self._hasMethodNotAllowed = true
+        self._methodNotAllowedHandler = handler
     }
 
     /// Registers a WebSocket route at `pattern`.
@@ -363,14 +369,14 @@ class HttpRouter {
             return h(req)
         }
         if allowed.len > 0 {
-            if self.methodNotAllowedHandler != null {
-                let h = self.methodNotAllowedHandler!
+            if self._hasMethodNotAllowed {
+                let h = self._methodNotAllowedHandler
                 return h(req, allowed)
             }
             return Response.text("Method Not Allowed", 405).withHeader("Allow", allowed.join(", "))
         }
-        if self.notFoundHandler != null {
-            let h = self.notFoundHandler!
+        if self._hasNotFound {
+            let h = self._notFoundHandler
             return h(req)
         }
         return Response.notFound()
@@ -537,7 +543,7 @@ fn _handleSingleRequest(client: TcpStream, conn: _HttpClientConn, router: HttpRo
             sb.append("Set-Cookie: ${sc}\r\n")
         }
     }
-    let isStream = resp._streamFn != null
+    let isStream = resp._hasStream
     if isStream {
         if !hasTransferEnc && resp.status != 204 && resp.status != 304 && method != "HEAD" {
             sb.append("Transfer-Encoding: chunked\r\n")
@@ -560,7 +566,7 @@ fn _handleSingleRequest(client: TcpStream, conn: _HttpClientConn, router: HttpRo
             let writer = StreamWriter((chunk: string) -> Result<Unit, string> => {
                 return client.sendAll(chunk)
             })
-            let sf = resp._streamFn!
+            let sf = resp._streamFn
             sf(writer)
             writer._closed = true
             if client.sendAll("0\r\n\r\n").isError() {

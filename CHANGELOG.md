@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **JSON File & Bytes Helpers (`std.json`):** Added `json.read()`, `json.readObject()`, `json.decodeFile()`, `json.decodeBytes()`, `json.write()`, and `json.writePretty()`.
 - **TLS `Bytes` & `TCP_NODELAY` (`std.tls`, `pace-rt`):** Added `TlsStream.sendBytes()`, `sendAllBytes()`, `recvBytes()`, and `setNoDelay()` backed by native `pace_tls_send_bytes`, `pace_tls_recv_bytes`, and `pace_tls_set_nodelay` builtins (with `TCP_NODELAY` enabled by default on `TlsStream.connect`).
 - **WebSocket Improvements (`std.ws`):** Added `WebSocket.sendBytes(Bytes)`, `WsMessage.bytes()`, `WsMessage.closeCode()` / `closeReason()`, `WsMessage.isContinuation()`, configurable `maxFrameBytes`, `TCP_NODELAY` on `ws://` connections, and OS CSPRNG (`os.randomBytes`) for `Sec-WebSocket-Key` and frame masking.
 - **Streaming HTTP & Router Hooks (`std.http`):** Added `StreamWriter` (`write()`, `writeBytes()`, `writeSse()`), `Response.stream(...)` / `Response.sse(...)` with `Transfer-Encoding: chunked` server support, `HttpRouter.onNotFound(...)` / `onMethodNotAllowed(...)`, and `HttpServerConfig.noDelay` (default `true`, `.withNoDelay()`).

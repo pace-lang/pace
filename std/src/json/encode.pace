@@ -1,3 +1,4 @@
+import std.io
 import std.json.value
 
 let _MAX_ENCODE_DEPTH = 512
@@ -51,6 +52,18 @@ fn stringify(val: JsonValue) -> string {
 
 fn stringifyPretty(val: JsonValue, indent: int = 2) -> string {
     return val.stringifyPretty(indent)
+}
+
+/// Encodes `val` as compact JSON and writes it to `path`.
+fn write(path: string, val: Any) -> Result<Unit, string> {
+    let encoded = tryEncode(val, false, 2, _MAX_ENCODE_DEPTH)?
+    return File.writeText(path, encoded)
+}
+
+/// Encodes `val` as pretty-printed JSON and writes it to `path`.
+fn writePretty(path: string, val: Any, indent: int = 2) -> Result<Unit, string> {
+    let encoded = tryEncode(val, true, indent, _MAX_ENCODE_DEPTH)?
+    return File.writeText(path, "${encoded}\n")
 }
 
 fn _finishCollection(sb: StringBuilder, closeTok: string, pretty: bool, depth: int, indent: int) -> Unit {

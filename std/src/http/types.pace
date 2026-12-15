@@ -602,7 +602,8 @@ class Response {
     var headers: HttpHeaders
     var setCookies: List<string>
     var body: string
-    var _streamFn: ((StreamWriter) -> Unit)?
+    var _hasStream: bool
+    var _streamFn: (StreamWriter) -> Unit
 
     /// Creates a `Response` with the given status code, headers, and body.
     fn init(status: int, headers: HttpHeaders, body: string) {
@@ -610,7 +611,9 @@ class Response {
         self.headers = headers
         self.setCookies = []
         self.body = body
-        self._streamFn = null
+        self._hasStream = false
+        self._streamFn = (_w: StreamWriter) -> Unit => {
+        }
     }
 
     /// Returns a chunked streaming `Response` driven by `writerFn`.
@@ -618,6 +621,7 @@ class Response {
         let h = HttpHeaders()
         h.set("Content-Type", contentType)
         let resp = Response(status, h, "")
+        resp._hasStream = true
         resp._streamFn = writerFn
         return resp
     }
@@ -628,6 +632,7 @@ class Response {
         h.set("Content-Type", "text/event-stream; charset=utf-8")
         h.set("Cache-Control", "no-cache")
         let resp = Response(status, h, "")
+        resp._hasStream = true
         resp._streamFn = writerFn
         return resp
     }

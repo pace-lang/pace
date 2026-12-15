@@ -1,4 +1,5 @@
 import _internal as _internal
+import std.io
 import std.json.value
 
 fn _appendUtf8Codepoint(sb: StringBuilder, cp: int) -> Unit {
@@ -864,4 +865,27 @@ fn decodeArray(raw: string, maxDepth: int = 512) -> Result<List<Any>, string> {
         return error(parser.errAt(parser.pos, "Unexpected trailing content"))
     }
     return ok(arr)
+}
+
+/// Decodes raw UTF-8 `Bytes` into a dynamic Pace value (`Map`, `List`, primitives).
+fn decodeBytes(data: Bytes, maxDepth: int = 512) -> Result<Any, string> {
+    return decode(data.toString(), maxDepth)
+}
+
+/// Reads a JSON file from `path` and parses it into a `JsonValue`.
+fn read(path: string, maxDepth: int = 512) -> Result<JsonValue, string> {
+    let raw = File.readText(path)?
+    return parse(raw, maxDepth)
+}
+
+/// Reads a JSON object file from `path` into a `Map<string, Any>`.
+fn readObject(path: string, maxDepth: int = 512) -> Result<Map<string, Any>, string> {
+    let raw = File.readText(path)?
+    return decodeObject(raw, maxDepth)
+}
+
+/// Reads a JSON file from `path` and decodes it into a dynamic Pace value.
+fn decodeFile(path: string, maxDepth: int = 512) -> Result<Any, string> {
+    let raw = File.readText(path)?
+    return decode(raw, maxDepth)
 }

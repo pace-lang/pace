@@ -1,3 +1,4 @@
+import std.io show File
 import std.json as json
 import std.json show JsonKind, JsonSerializable, JsonValue
 
@@ -124,6 +125,29 @@ fn main() {
         // huge overflows 64-bit int and falls back to float
         let huge = m["huge"] as? float
         assert(huge != null, "huge int falls back to float")
+    })
+    test("std.json decodeBytes and read/write file helpers", () => {
+        let dec = json.decodeBytes(Bytes.fromString("{\"name\":\"pace\",\"n\":3}"))
+        assertOk(dec)
+        let dm = dec! as? Map<string, Any>
+        assert(dm != null, "decodeBytes returns Map")
+        assertEq(dm!["name"] as? string ?? "", "pace")
+        assertEq(dm!["n"] as? int ?? 0, 3)
+        let tmpPath = "/tmp/pace_std_json_test.json"
+        defer {
+            let _ = File.remove(tmpPath)
+        }
+        assertOk(json.writePretty(tmpPath, {"ok": true, "count": 7}))
+        let objRes = json.readObject(tmpPath)
+        assertOk(objRes)
+        assertEq(objRes!["count"] as? int ?? 0, 7)
+        let valRes = json.read(tmpPath)
+        assertOk(valRes)
+        assertTrue(valRes!.get("ok")?.asBool() ?? false)
+        let anyRes = json.decodeFile(tmpPath)
+        assertOk(anyRes)
+        assertOk(json.write(tmpPath, {"compact": 1}))
+        assertEq(json.readObject(tmpPath)!["compact"] as? int ?? 0, 1)
     })
     finishTests()
 }

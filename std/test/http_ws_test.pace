@@ -116,7 +116,7 @@ fn main() {
             let _ = w.write("ok")
         }, "text/plain", 200)
         assertEq(sResp.status, 200)
-        assertTrue(sResp._streamFn != null)
+        assertTrue(sResp._hasStream)
         let sseResp = Response.sse((w) => {
             let _ = w.writeSse("ping")
         })
