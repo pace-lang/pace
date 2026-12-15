@@ -30,6 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Removed `finishTests()` Boilerplate (`std.test`):** `std.test` now auto-finalizes via `atexit` (`pace_test_register_finish` / `pace_test_mark_failed`), so test files no longer need `finishTests()` at the end of `main()`.
 
 ### Fixed
+- **Statement-Temporary ARC Release (`pace-mir`):** Wrapped `ExprStmt` in a statement temporary scope and released unmoved coerced temporaries in boxed `Stmt::Var` initializers so overwritten fields, collections, and captured variables run `deinit()` immediately instead of waiting until block exit.
 - **`std.path` & `std.test` Audit:** Fixed Windows drive-letter `isAbsolute` / `normalize` root-clamping (`C:/..` -> `C:/`) and added `///` doc comments across `std.path` and `std.test` public APIs.
 - **Formatter Optional Closure Types (`pace fmt`):** Preserved parentheses around `((A) -> B)?` optional closure types in `pace-fmt` instead of stripping them into `(A) -> B?`.
 - **Stdlib Hardening (`std.encoding`, `std.io`, `std.net`, `std.datetime`):** Fixed `encoding.escapeHtml` UTF-8 byte-vs-char slicing (`sliceBytes`), made `FileHandle.readAll()` accumulate via `FileHandle.readAllBytes()` to avoid splitting multi-byte UTF-8 across chunks, added optional `backlog` to `TcpListener.bind()`, and added `DateTime.equals()`.

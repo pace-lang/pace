@@ -1,6 +1,8 @@
 import std.io show File
 import std.json as json
 import std.json show JsonKind, JsonSerializable, JsonValue
+import std.os as os
+import std.path as path
 
 class PointDto with JsonSerializable {
     var x: int
@@ -133,7 +135,7 @@ fn main() {
         assert(dm != null, "decodeBytes returns Map")
         assertEq(dm!["name"] as? string ?? "", "pace")
         assertEq(dm!["n"] as? int ?? 0, 3)
-        let tmpPath = "/tmp/pace_std_json_test.json"
+        let tmpPath = path.join([os.tempDir(), "pace_std_json_test.json"])
         defer {
             let _ = File.remove(tmpPath)
         }

@@ -1,0 +1,121 @@
+var nodeDeinitCount: int = 0
+
+class Node {
+    var name: string
+    var next: Node?
+    var prev: Weak<Node>
+
+    fn init(name: string) {
+        self.name = name
+        self.next = null
+        self.prev = null
+    }
+
+    fn deinit() {
+        nodeDeinitCount = nodeDeinitCount + 1
+    }
+}
+
+fn stepInLoop(i: int, _cur: Node) -> Result<Node, string> {
+    return ok(Node("n${i}"))
+}
+
+fn testLoopIfLetEarlyReturn() -> Result<Node, string> {
+    let root = Node("root")
+    var current = root
+    var i = 0
+    while i < 5 {
+        if i == 0 || i == 2 {
+            let nextCur = stepInLoop(i, current)?
+            current = nextCur
+        } else {
+            let tmp = Node("tmp${i}")
+            current.next = tmp
+        }
+        i = i + 1
+    }
+    return ok(root)
+}
+
+fn main() {
+    test("simple and deeply nested scopes with break/continue/defer", () => {
+        nodeDeinitCount = 0
+        var i = 0
+        while i < 4 {
+            let outer = Node("outer${i}")
+            defer {
+                let _ = outer.name
+            }
+            if i == 1 {
+                let _inner = Node("inner${i}")
+                i = i + 1
+                continue
+            }
+            if i == 3 {
+                let _brk = Node("brk")
+                break
+            }
+            i = i + 1
+        }
+        assertEq(nodeDeinitCount, 6)
+    })
+    test("reassignment, self-assignment, and collection element replacement", () => {
+        nodeDeinitCount = 0
+        if true {
+            var a = Node("a")
+            let b = Node("b")
+            a = b
+            assertEq(nodeDeinitCount, 1)
+            a = a
+            assertEq(nodeDeinitCount, 1)
+            a.next = Node("c")
+            a.next = a.next
+            assertEq(nodeDeinitCount, 1)
+            a.next = null
+            assertEq(nodeDeinitCount, 2)
+            var list: List<Node> = [Node("l0")]
+            list[0] = Node("l1")
+            var m: Map<string, Node> = {"k": Node("m0")}
+            m["k"] = Node("m1")
+        }
+        assertEq(nodeDeinitCount, 7)
+    })
+    test("captured var BoxSet reassignment and nulling", () => {
+        nodeDeinitCount = 0
+        if true {
+            var x: Node? = Node("x0")
+            let reader = () -> string => {
+                return x?.name ?? ""
+            }
+            assertEq(reader(), "x0")
+            x = Node("x1")
+            assertEq(nodeDeinitCount, 1)
+            assertEq(reader(), "x1")
+            x = null
+            assertEq(nodeDeinitCount, 2)
+            assertEq(reader(), "")
+        }
+        assertEq(nodeDeinitCount, 2)
+    })
+    test("weak cycle assignment and link replacement", () => {
+        nodeDeinitCount = 0
+        if true {
+            let a = Node("a")
+            let b = Node("b")
+            a.next = b
+            b.prev = Weak(a)
+            assertEq(b.prev.upgrade()?.name ?? "", "a")
+            a.next = Node("c")
+            // `b` is still held by `let b` until this block exits
+            assertEq(nodeDeinitCount, 0)
+        }
+        assertEq(nodeDeinitCount, 3)
+    })
+    test("loop with if-let Result? and reassignment", () => {
+        nodeDeinitCount = 0
+        let res = testLoopIfLetEarlyReturn()
+        assertOk(res)
+        // root + 2 nextCur + 3 tmp = 6 created; root is still held by res, 5 freed
+        assertEq(nodeDeinitCount, 5)
+    })
+}

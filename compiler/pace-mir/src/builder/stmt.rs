@@ -135,6 +135,9 @@ impl<'a> MirBuilder<'a> {
                             if !Self::is_fresh_boxed_optional(&var_ty, &src_ty) {
                                 self.retain_if_rc(coerced);
                             }
+                            if self.try_elide_move_retain(rval_local, &src_ty) {
+                                self.push_stmt(Statement::Release(Lvalue::Local(rval_local)));
+                            }
                             coerced
                         } else {
                             rval_local
@@ -179,7 +182,9 @@ impl<'a> MirBuilder<'a> {
                 }
             }
             pace_hir::Stmt::ExprStmt(expr, _) => {
+                self.push_scope();
                 self.build_expr(expr);
+                self.pop_and_release_scope(true);
             }
             pace_hir::Stmt::Return(expr, _) => {
                 let local = match expr {

@@ -1,4 +1,6 @@
 import std.io show File
+import std.os as os
+import std.path as path
 import std.toml as toml
 import std.toml show TomlKind, TomlValue
 
@@ -36,7 +38,7 @@ fn main() {
         assertEq(doc.get("lit")?.asString() ?? "", "raw\\path")
     })
     test("std.toml edit, encode, read, and write round-trip", () => {
-        let tmpPath = "/tmp/pace_std_toml_test.toml"
+        let tmpPath = path.join([os.tempDir(), "pace_std_toml_test.toml"])
         defer {
             let _ = File.remove(tmpPath)
         }
