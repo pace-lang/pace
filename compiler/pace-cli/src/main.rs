@@ -472,7 +472,7 @@ async fn execute_build_or_run(
         let output_dir = if check {
             PathBuf::from(".")
         } else if run {
-            let tmp = std::env::temp_dir().join(format!("pace-run-{}", std::process::id()));
+            let tmp = pace_driver::cache::pace_temp_dir(&format!("pace-run-{}", std::process::id()));
             let _ = fs::create_dir_all(&tmp);
             let tmp_clone = tmp.clone();
             _temp_run_guard = Some(std::mem::DropGuard::new(tmp_clone, |dir| {
@@ -546,7 +546,7 @@ async fn execute_build_or_run(
 
         let mut _temp_run_guard = None;
         let output_dir = if run {
-            let tmp = std::env::temp_dir().join(format!("pace-run-{}", std::process::id()));
+            let tmp = pace_driver::cache::pace_temp_dir(&format!("pace-run-{}", std::process::id()));
             let _ = fs::create_dir_all(&tmp);
             let tmp_clone = tmp.clone();
             _temp_run_guard = Some(std::mem::DropGuard::new(tmp_clone, |dir| {
@@ -854,7 +854,7 @@ async fn execute_doc_tests(
     );
     println!("Running {} doc example(s)...\n", examples.len());
 
-    let tmp_root = std::env::temp_dir().join(format!("pace-doctest-{}", std::process::id()));
+    let tmp_root = pace_driver::cache::pace_temp_dir(&format!("pace-doctest-{}", std::process::id()));
     let _ = fs::create_dir_all(&tmp_root);
     let mut passed = 0usize;
     let mut failed = 0usize;
@@ -978,7 +978,7 @@ async fn execute_test(
     let mut failed = 0;
     let suite_start = std::time::Instant::now();
 
-    let output_dir = std::env::temp_dir().join(format!("pace-test-{}", std::process::id()));
+    let output_dir = pace_driver::cache::pace_temp_dir(&format!("pace-test-{}", std::process::id()));
     let _ = fs::create_dir_all(&output_dir);
     let _guard = std::mem::DropGuard::new(output_dir.clone(), |dir| {
         let _ = fs::remove_dir_all(&dir);

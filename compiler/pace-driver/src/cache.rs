@@ -69,6 +69,12 @@ pub fn pace_cache_root() -> PathBuf {
         .unwrap_or_else(|| std::env::temp_dir().join("pace-cache"))
 }
 
+/// Returns a temporary working directory under `pace_cache_root()/tmp/<name>`,
+/// avoiding constrained `/tmp` `tmpfs` mounts during compilation and linking.
+pub fn pace_temp_dir(name: &str) -> PathBuf {
+    pace_cache_root().join("tmp").join(name)
+}
+
 pub(crate) fn shared_runtime_dir() -> Result<&'static PathBuf, String> {
     static RT_DIR: OnceLock<Result<PathBuf, String>> = OnceLock::new();
     let res = RT_DIR.get_or_init(|| {

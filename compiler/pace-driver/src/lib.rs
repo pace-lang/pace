@@ -1191,7 +1191,7 @@ pub fn compile_and_capture(opts: CompileOptions) -> Result<String, String> {
 
     static NEXT_BUILD_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
     let build_seq = NEXT_BUILD_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let build_tmp_dir = std::env::temp_dir().join(format!(
+    let build_tmp_dir = pace_temp_dir(&format!(
         "pace-build-{}-{}-{}",
         opts.output_name,
         std::process::id(),

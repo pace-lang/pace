@@ -10,7 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
-- **Persistent Bounded Caching:** Moved compiler runtime, `pace run`, and `pace test` caches from `/tmp` to `dirs::cache_dir()/pace` (`PACE_CACHE_DIR` override), added bounded LRU pruning (`256` entries / `512 MB`) for `run` and `test` binary caches, and wired `pace clean --cache` to clean the compiler cache as well.
+- **Persistent Bounded Caching:** Moved compiler runtime, `pace run`, `pace test`, and ephemeral build/test temp directories from `/tmp` to `dirs::cache_dir()/pace` (`PACE_CACHE_DIR` override), added bounded LRU pruning (`256` entries / `512 MB`) for `run` and `test` binary caches, and wired `pace clean --cache` to clean the compiler cache as well.
 - **Compiler Hygiene:** Removed `unused_dependencies` warnings in `pace-hir` and `pace-ty`.
 
 ---
