@@ -1,7 +1,10 @@
 use crate::{
     cache::CacheManager,
     find_manifest, pace_home_dir, parse_manifest,
-    resolve::{DependencyResolver, PaceLock, current_sdk_version, is_sdk_compatible},
+    resolve::{
+        DependencyResolver, PaceLock, current_sdk_version, ensure_dep_sdk_compatible,
+        is_sdk_compatible,
+    },
     semver_req::VersionConstraint,
     validate_package_name,
 };
@@ -355,6 +358,7 @@ pub async fn add_dependency_with_options(
         resolver.load_lock(old_lock);
     }
 
+    let project_sdk = parse_manifest(&manifest_path)?.environment.sdk;
     let sdk_version = current_sdk_version();
     let ver = if let Some(v) = version {
         VersionConstraint::parse(v)?;
@@ -366,6 +370,7 @@ pub async fn add_dependency_with_options(
         let info = resolver.get_package_info(name).await?;
         let mut best: Option<semver::Version> = None;
         let mut sdk_rejected: Option<(String, String)> = None;
+        let mut project_sdk_rejected: Option<String> = None;
         for v_info in &info.version_info {
             if v_info.yanked {
                 continue;
@@ -373,20 +378,35 @@ pub async fn add_dependency_with_options(
             if let Ok(parsed) = semver::Version::parse(&v_info.version)
                 && parsed.pre.is_empty()
             {
-                if is_sdk_compatible(v_info.sdk.as_deref(), &sdk_version) {
-                    if best.as_ref().is_none_or(|b| parsed > *b) {
-                        best = Some(parsed);
+                if !is_sdk_compatible(v_info.sdk.as_deref(), &sdk_version) {
+                    if sdk_rejected.is_none() {
+                        sdk_rejected = Some((
+                            v_info.version.clone(),
+                            v_info.sdk.clone().unwrap_or_default(),
+                        ));
                     }
-                } else if sdk_rejected.is_none() {
-                    sdk_rejected = Some((
-                        v_info.version.clone(),
-                        v_info.sdk.clone().unwrap_or_default(),
-                    ));
+                    continue;
+                }
+                if let Err(err) = ensure_dep_sdk_compatible(
+                    name,
+                    &v_info.version,
+                    v_info.sdk.as_deref(),
+                    &project_sdk,
+                ) {
+                    if project_sdk_rejected.is_none() {
+                        project_sdk_rejected = Some(err);
+                    }
+                    continue;
+                }
+                if best.as_ref().is_none_or(|b| parsed > *b) {
+                    best = Some(parsed);
                 }
             }
         }
         if let Some(b) = best {
             Some(format!("^{}", b))
+        } else if let Some(err) = project_sdk_rejected {
+            return Err(err);
         } else if let Some((ver_str, req_sdk)) = sdk_rejected {
             return Err(format!(
                 "No SDK-compatible release found for '{}': v{} requires Pace SDK {}, but current SDK is {}",

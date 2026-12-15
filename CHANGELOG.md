@@ -37,6 +37,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **TLS `close_notify` Hang Prevention (`pace-rt`):** Bounded `pace_tls_close` `close_notify` write with a `250 ms` deadline instead of the `10 s` fallback timeout.
 - **WebSocket RFC 6455 Compliance (`std.ws`):** Added fragmented message reassembly (`FIN == 0` / continuation frames), masking direction enforcement, 64-bit payload length MSB validation, and byte-accurate URL slicing (`sliceBytes`).
 - **`HEAD` `Content-Length` & Request-Line Validation (`std.http`):** Included `Content-Length` on `HEAD` responses while omitting the body, and tightened HTTP request-line validation.
+- **Strict Project SDK Constraint Enforcement (`pace-pkg`):** Replaced the advisory `warn_if_stricter_sdk` warning with `ensure_dep_sdk_compatible` in `pace add` and dependency resolution so packages requiring a newer Pace SDK than the project's `[environment].sdk` are filtered out or rejected with an explicit error instead of silently added.
 
 ### Changed
 - **Compiler Hygiene:** Moved `pace-lexer` to `[dev-dependencies]` in `pace-ty/Cargo.toml` (0 `cargo build` and `cargo clippy --workspace --all-targets` warnings).

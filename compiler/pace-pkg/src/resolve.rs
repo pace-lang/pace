@@ -116,31 +116,32 @@ fn minimum_constraint_version(req: &VersionConstraint) -> Version {
     req.minimum_version()
 }
 
-pub fn warn_if_stricter_sdk(
+pub fn ensure_dep_sdk_compatible(
     pkg_name: &str,
     version: &str,
     dep_sdk: Option<&str>,
     project_sdk: &str,
-) {
+) -> Result<(), String> {
     let Some(dep_sdk_str) = dep_sdk.map(str::trim).filter(|s| !s.is_empty()) else {
-        return;
+        return Ok(());
     };
     if dep_sdk_str == project_sdk.trim() {
-        return;
+        return Ok(());
     }
     let Ok(dep_req) = VersionConstraint::parse(dep_sdk_str) else {
-        return;
+        return Ok(());
     };
     let Ok(proj_req) = VersionConstraint::parse(project_sdk.trim()) else {
-        return;
+        return Ok(());
     };
     let proj_min = minimum_constraint_version(&proj_req);
     if !dep_req.matches(&proj_min) {
-        eprintln!(
-            "warning: {} v{} requires Pace SDK {}, which is stricter than this project's sdk constraint ({})",
+        return Err(format!(
+            "{} v{} requires Pace SDK {}, which is stricter than this project's [environment].sdk ({}). Update [environment].sdk in pace.toml to use it.",
             pkg_name, version, dep_sdk_str, project_sdk
-        );
+        ));
     }
+    Ok(())
 }
 
 fn relative_path_between(from: &Path, to: &Path) -> Option<PathBuf> {
@@ -256,6 +257,7 @@ struct SolveCtx<'a> {
     expected_sources: &'a HashMap<String, DepSource>,
     local_packages: &'a LocalResolvedMap,
     sdk_version: &'a Version,
+    project_sdk: &'a str,
     prefer_locked: bool,
     unlocked_pkgs: Option<&'a HashSet<String>>,
 }
@@ -569,12 +571,12 @@ impl DependencyResolver {
                     name, local_toml.package.version, local_toml.environment.sdk, sdk_version
                 ));
             }
-            warn_if_stricter_sdk(
+            ensure_dep_sdk_compatible(
                 &name,
                 &local_toml.package.version,
                 Some(&local_toml.environment.sdk),
                 &toml.environment.sdk,
-            );
+            )?;
 
             let mut sub_names: Vec<String> = local_toml.dependencies.keys().cloned().collect();
             sub_names.sort();
@@ -633,6 +635,7 @@ impl DependencyResolver {
             expected_sources: &expected_sources,
             local_packages: &local_packages,
             sdk_version: &sdk_version,
+            project_sdk: &toml.environment.sdk,
             prefer_locked,
             unlocked_pkgs,
         };
@@ -649,12 +652,12 @@ impl DependencyResolver {
             resolved.insert(name, pkg);
         }
         for (name, (v_info, _)) in registry_selected {
-            warn_if_stricter_sdk(
+            ensure_dep_sdk_compatible(
                 &name,
                 &v_info.version,
                 v_info.sdk.as_deref(),
                 &toml.environment.sdk,
-            );
+            )?;
             let mut dep_names: Vec<String> = v_info.dependencies.keys().cloned().collect();
             dep_names.sort();
             resolved.insert(
@@ -682,6 +685,7 @@ impl DependencyResolver {
         prefer_locked: bool,
         unlocked_pkgs: Option<&HashSet<String>>,
         sdk_version: &Version,
+        project_sdk: &str,
     ) -> Result<Vec<VersionInfo>, String> {
         let should_pin = prefer_locked && unlocked_pkgs.is_none_or(|s| !s.contains(name));
         let allow_prerelease = reqs.iter().any(|r| version_req_allows_prerelease(Some(r)));
@@ -689,6 +693,7 @@ impl DependencyResolver {
         let mut candidates = Vec::new();
         let mut seen_versions = HashSet::new();
         let mut sdk_incompatible: Option<(String, String)> = None;
+        let mut project_sdk_incompatible: Option<String> = None;
 
         let mut fetched_registry = self.info_cache.contains_key(name);
 
@@ -707,6 +712,13 @@ impl DependencyResolver {
                     &hint.version,
                     hint.checksum.clone(),
                 ) && is_sdk_compatible(cached.sdk.as_deref(), sdk_version)
+                    && ensure_dep_sdk_compatible(
+                        name,
+                        &cached.version,
+                        cached.sdk.as_deref(),
+                        project_sdk,
+                    )
+                    .is_ok()
                 {
                     seen_versions.insert(cached.version.clone());
                     candidates.push(cached);
@@ -720,6 +732,13 @@ impl DependencyResolver {
                     .iter()
                     .find(|v| !v.yanked && v.version == hint.version)
                     && is_sdk_compatible(matched.sdk.as_deref(), sdk_version)
+                    && ensure_dep_sdk_compatible(
+                        name,
+                        &matched.version,
+                        matched.sdk.as_deref(),
+                        project_sdk,
+                    )
+                    .is_ok()
                 {
                     seen_versions.insert(matched.version.clone());
                     candidates.push(matched.clone());
@@ -753,6 +772,17 @@ impl DependencyResolver {
                     }
                     continue;
                 }
+                if let Err(err) = ensure_dep_sdk_compatible(
+                    name,
+                    &v_info.version,
+                    v_info.sdk.as_deref(),
+                    project_sdk,
+                ) {
+                    if project_sdk_incompatible.is_none() {
+                        project_sdk_incompatible = Some(err);
+                    }
+                    continue;
+                }
                 extra.push((ver, v_info.clone()));
             }
             extra.sort_by(|a, b| b.0.cmp(&a.0));
@@ -763,6 +793,9 @@ impl DependencyResolver {
         }
 
         if candidates.is_empty() {
+            if let Some(err) = project_sdk_incompatible {
+                return Err(err);
+            }
             if let Some((ver, req_sdk)) = sdk_incompatible {
                 return Err(format!(
                     "No compatible versions found for '{}' satisfying [{}]: v{} requires Pace SDK {}, but current SDK is {}",
@@ -794,6 +827,7 @@ impl DependencyResolver {
             expected_sources,
             local_packages,
             sdk_version,
+            project_sdk,
             prefer_locked,
             unlocked_pkgs,
         } = *ctx;
@@ -818,7 +852,14 @@ impl DependencyResolver {
 
             let reqs = constraints.get(&name).cloned().unwrap_or_default();
             let mut candidates = self
-                .build_candidate_list(&name, &reqs, prefer_locked, unlocked_pkgs, sdk_version)
+                .build_candidate_list(
+                    &name,
+                    &reqs,
+                    prefer_locked,
+                    unlocked_pkgs,
+                    sdk_version,
+                    project_sdk,
+                )
                 .await?;
 
             // If only a fast-path locked candidate was tried initially and failed, allow fallback to full registry list
@@ -847,6 +888,13 @@ impl DependencyResolver {
                                     if (!ver.pre.is_empty() && !allow_pre)
                                         || !reqs.iter().all(|r| r.matches(&ver))
                                         || !is_sdk_compatible(v.sdk.as_deref(), sdk_version)
+                                        || ensure_dep_sdk_compatible(
+                                            &name,
+                                            &v.version,
+                                            v.sdk.as_deref(),
+                                            project_sdk,
+                                        )
+                                        .is_err()
                                     {
                                         return None;
                                     }
@@ -1176,6 +1224,15 @@ mod tests {
         let wildcard_req = VersionConstraint::parse("*").unwrap();
         let dep_req = VersionConstraint::parse(">=0.5.0").unwrap();
         assert!(!dep_req.matches(&minimum_constraint_version(&wildcard_req)));
+    }
+
+    #[test]
+    fn test_ensure_dep_sdk_compatible_rejects_stricter_dep() {
+        assert!(ensure_dep_sdk_compatible("semver", "0.1.0", Some(">=0.1.0"), ">=0.1.0").is_ok());
+        assert!(ensure_dep_sdk_compatible("semver", "0.1.0", Some(">=0.1.0"), ">=0.2.0").is_ok());
+        let err =
+            ensure_dep_sdk_compatible("semver", "0.1.0", Some(">=0.2.0"), ">=0.1.0").unwrap_err();
+        assert!(err.contains("stricter than this project's [environment].sdk"));
     }
 
     #[test]
