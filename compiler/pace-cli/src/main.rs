@@ -497,7 +497,7 @@ async fn execute_build_or_run(
             load_dotenv_files(pkg_root.as_deref().unwrap_or(&cwd));
         }
         let allow_missing_main = check && file_name.is_some_and(|n| n != "main.pace");
-        let run_cache_dir = run.then(|| std::env::temp_dir().join("pace-run-cache"));
+        let run_cache_dir = run.then(|| pace_driver::cache::pace_cache_root().join("run"));
 
         pace_driver::compile_file(pace_driver::CompileOptions {
             file_path: &abs_p,
@@ -559,7 +559,7 @@ async fn execute_build_or_run(
         if run {
             load_dotenv_files(&root);
         }
-        let run_cache_dir = run.then(|| std::env::temp_dir().join("pace-run-cache"));
+        let run_cache_dir = run.then(|| pace_driver::cache::pace_cache_root().join("run"));
         pace_driver::compile_file(pace_driver::CompileOptions {
             file_path: &target_file,
             output_dir: &output_dir,
@@ -983,7 +983,7 @@ async fn execute_test(
     let _guard = std::mem::DropGuard::new(output_dir.clone(), |dir| {
         let _ = fs::remove_dir_all(&dir);
     });
-    let test_cache_dir = std::env::temp_dir().join("pace-test-cache");
+    let test_cache_dir = pace_driver::cache::pace_cache_root().join("test");
 
     let mut package_deps_cache: std::collections::HashMap<
         PathBuf,
@@ -1445,6 +1445,20 @@ async fn main() {
             commands::pkg::unwrap_pkg_result(pace_pkg::commands::remove_dependencies(&names).await);
         }
         Commands::Clean { cache } => {
+            if cache {
+                let compiler_cache = pace_driver::cache::pace_cache_root();
+                if compiler_cache.exists() {
+                    if let Err(e) = std::fs::remove_dir_all(&compiler_cache) {
+                        eprintln!(
+                            "Warning: failed to clean compiler cache at {}: {}",
+                            compiler_cache.display(),
+                            e
+                        );
+                    } else {
+                        println!("Cleaned compiler cache at {}", compiler_cache.display());
+                    }
+                }
+            }
             commands::pkg::unwrap_pkg_result(pace_pkg::commands::clean(cache));
         }
         Commands::Doc {

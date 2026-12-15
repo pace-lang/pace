@@ -55,10 +55,26 @@ pub(crate) fn toolchain_cache_prefix() -> &'static str {
     })
 }
 
+/// Returns the persistent user cache directory for Pace compiler/run/test artifacts.
+/// Respects `PACE_CACHE_DIR` if set and non-empty; otherwise uses `dirs::cache_dir()/pace`,
+/// falling back to `std::env::temp_dir()/pace-cache`.
+pub fn pace_cache_root() -> PathBuf {
+    if let Some(dir) = std::env::var_os("PACE_CACHE_DIR")
+        && !dir.is_empty()
+    {
+        return PathBuf::from(dir);
+    }
+    dirs::cache_dir()
+        .map(|d| d.join("pace"))
+        .unwrap_or_else(|| std::env::temp_dir().join("pace-cache"))
+}
+
 pub(crate) fn shared_runtime_dir() -> Result<&'static PathBuf, String> {
     static RT_DIR: OnceLock<Result<PathBuf, String>> = OnceLock::new();
     let res = RT_DIR.get_or_init(|| {
-        let dir = std::env::temp_dir().join(format!("pace-rt-{}", &runtime_hash_prefix()[..16]));
+        let dir = pace_cache_root()
+            .join("rt")
+            .join(format!("pace-rt-{}", &runtime_hash_prefix()[..16]));
         fs::create_dir_all(&dir)
             .map_err(|e| format!("Failed to create shared runtime dir: {}", e))?;
         let pid = std::process::id();
