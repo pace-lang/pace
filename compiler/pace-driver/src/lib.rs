@@ -1420,7 +1420,7 @@ pub fn compile_and_capture(opts: CompileOptions) -> Result<String, String> {
             return Err(err);
         }
         if opts.cache_dir.is_some() {
-            prune_obj_cache(&obj_cache_dir, 512, 256 * 1024 * 1024);
+            prune_dir_lru(&obj_cache_dir, 512, 256 * 1024 * 1024, false);
         }
     }
 
@@ -1468,19 +1468,20 @@ pub fn compile_and_capture(opts: CompileOptions) -> Result<String, String> {
     let final_bin = if let Some((target_bin, ok_marker, _has_warn)) = cache_target {
         if fs::rename(&bin_file, &target_bin).is_ok() {
             let _ = fs::write(&ok_marker, b"");
-            if let (Some(cache_dir), Some(entry_id), Some(key)) = (
-                opts.cache_dir,
-                entry_cache_id.as_ref(),
-                cache_key_for_deps.as_ref(),
-            ) {
-                write_preparse_cache_deps(
-                    cache_dir,
-                    entry_id,
-                    key,
-                    &source_map,
-                    opts.release,
-                    cfg!(windows),
-                );
+            if let Some(cache_dir) = opts.cache_dir {
+                if let Some(entry_id) = entry_cache_id.as_ref()
+                    && let Some(key) = cache_key_for_deps.as_ref()
+                {
+                    write_preparse_cache_deps(
+                        cache_dir,
+                        entry_id,
+                        key,
+                        &source_map,
+                        opts.release,
+                        cfg!(windows),
+                    );
+                }
+                prune_dir_lru(cache_dir, 256, 512 * 1024 * 1024, true);
             }
             target_bin
         } else {
@@ -1622,46 +1623,6 @@ fn acquire_cc_permit() -> CcPermit {
     }
     *avail -= 1;
     CcPermit { state }
-}
-
-fn prune_obj_cache(dir: &Path, max_files: usize, max_bytes: u64) {
-    let Ok(entries) = fs::read_dir(dir) else {
-        return;
-    };
-    let mut files: Vec<(PathBuf, u64, std::time::SystemTime)> = Vec::new();
-    let mut total_bytes = 0u64;
-    for entry in entries.flatten() {
-        let path = entry.path();
-        let name = entry.file_name();
-        let name_str = name.to_string_lossy();
-        if name_str.starts_with(".tmp.") {
-            continue;
-        }
-        let Ok(meta) = entry.metadata() else {
-            continue;
-        };
-        if !meta.is_file() {
-            continue;
-        }
-        let len = meta.len();
-        let mtime = meta.modified().unwrap_or(std::time::SystemTime::UNIX_EPOCH);
-        total_bytes = total_bytes.saturating_add(len);
-        files.push((path, len, mtime));
-    }
-    if files.len() <= max_files && total_bytes <= max_bytes {
-        return;
-    }
-    files.sort_by_key(|(_, _, mtime)| *mtime);
-    let mut count = files.len();
-    for (path, len, _) in files {
-        if count <= max_files && total_bytes <= max_bytes {
-            break;
-        }
-        if fs::remove_file(&path).is_ok() {
-            count = count.saturating_sub(1);
-            total_bytes = total_bytes.saturating_sub(len);
-        }
-    }
 }
 
 #[cfg(test)]
@@ -2066,7 +2027,7 @@ mod tests {
             fs::write(base.join(format!("u_{}.o", i)), b"1234").unwrap();
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
-        prune_obj_cache(&base, 2, 1024 * 1024);
+        prune_dir_lru(&base, 2, 1024 * 1024, false);
         let remaining = fs::read_dir(&base).unwrap().count();
         let _ = fs::remove_dir_all(&base);
         assert_eq!(remaining, 2);

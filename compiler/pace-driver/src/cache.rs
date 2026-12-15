@@ -309,9 +309,69 @@ pub(crate) fn try_preparse_cache_hit(
     let cached_bin = cache_dir.join(format!("{}{}", compile_key, exe_suffix));
     let ok_marker = cache_dir.join(format!("{}.ok", compile_key));
     if cached_bin.is_file() && ok_marker.is_file() {
+        touch_mtime(&cached_bin);
         Some(cached_bin)
     } else {
         None
+    }
+}
+
+pub(crate) fn touch_mtime(path: &Path) {
+    if let Ok(file) = fs::OpenOptions::new().write(true).open(path) {
+        let _ = file.set_modified(std::time::SystemTime::now());
+    }
+}
+
+/// Evicts least-recently-used entries in `dir` once file count exceeds `max_files`
+/// or total size exceeds `max_bytes`.
+pub(crate) fn prune_dir_lru(
+    dir: &Path,
+    max_files: usize,
+    max_bytes: u64,
+    remove_ok_marker: bool,
+) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    let mut files: Vec<(PathBuf, u64, std::time::SystemTime)> = Vec::new();
+    let mut total_bytes = 0u64;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let name = entry.file_name();
+        let name_str = name.to_string_lossy();
+        if name_str.starts_with(".tmp.") || name_str.contains(".tmp.") {
+            continue;
+        }
+        if remove_ok_marker && (name_str.ends_with(".ok") || name_str.ends_with(".deps")) {
+            continue;
+        }
+        let Ok(meta) = entry.metadata() else {
+            continue;
+        };
+        if !meta.is_file() {
+            continue;
+        }
+        let len = meta.len();
+        let mtime = meta.modified().unwrap_or(std::time::SystemTime::UNIX_EPOCH);
+        total_bytes = total_bytes.saturating_add(len);
+        files.push((path, len, mtime));
+    }
+    if files.len() <= max_files && total_bytes <= max_bytes {
+        return;
+    }
+    files.sort_by_key(|(_, _, mtime)| *mtime);
+    let mut count = files.len();
+    for (path, len, _) in files {
+        if count <= max_files && total_bytes <= max_bytes {
+            break;
+        }
+        if fs::remove_file(&path).is_ok() {
+            count = count.saturating_sub(1);
+            total_bytes = total_bytes.saturating_sub(len);
+            if remove_ok_marker && let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
+                let _ = fs::remove_file(dir.join(format!("{}.ok", stem)));
+            }
+        }
     }
 }
 
@@ -363,4 +423,42 @@ pub(crate) fn compute_compile_cache_key(
         }
     }
     hex_digest(h)[..24].to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_prune_bin_cache_evicts_oldest_with_ok_marker() {
+        let base = std::env::temp_dir().join(format!("pace-bin-prune-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(&base).unwrap();
+
+        let old_bin = base.join("old_key");
+        let old_ok = base.join("old_key.ok");
+        fs::write(&old_bin, b"old").unwrap();
+        fs::write(&old_ok, b"").unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+
+        let mid_bin = base.join("mid_key");
+        let mid_ok = base.join("mid_key.ok");
+        fs::write(&mid_bin, b"mid").unwrap();
+        fs::write(&mid_ok, b"").unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+
+        let new_bin = base.join("new_key");
+        let new_ok = base.join("new_key.ok");
+        fs::write(&new_bin, b"new").unwrap();
+        fs::write(&new_ok, b"").unwrap();
+
+        // Touch old_bin so mid_bin becomes the least-recently-used entry.
+        touch_mtime(&old_bin);
+        prune_dir_lru(&base, 2, 1024 * 1024, true);
+
+        assert!(old_bin.is_file() && old_ok.is_file());
+        assert!(!mid_bin.is_file() && !mid_ok.is_file());
+        assert!(new_bin.is_file() && new_ok.is_file());
+        let _ = fs::remove_dir_all(&base);
+    }
 }
