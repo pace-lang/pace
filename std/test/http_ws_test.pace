@@ -1,5 +1,5 @@
 import std.http show Cookie, HttpClientConfig, HttpHeaders, HttpRouter, HttpServerConfig, Request, Response, StaticDirConfig, StreamWriter
-import std.ws show wsAcceptKey
+import std.ws show WsMessage, wsAcceptKey
 
 fn main() {
     test("std.http Response and Cookie builders", () => {
@@ -124,9 +124,25 @@ fn main() {
         let cfg = HttpServerConfig().withNoDelay(false)
         assertFalse(cfg.noDelay)
     })
-    test("std.ws RFC 6455 Sec-WebSocket-Accept", () => {
+    test("std.ws RFC 6455 Sec-WebSocket-Accept and WsMessage helpers", () => {
         let accept = wsAcceptKey("dGhlIHNhbXBsZSBub25jZQ==")
         assertEq(accept, "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=")
+        let binMsg = WsMessage(2, "abc")
+        assertTrue(binMsg.isBinary())
+        let b = binMsg.bytes()
+        assertEq(b.len, 3)
+        assertEq(b.get(0), 97)
+        var closeSb = StringBuilder()
+        closeSb.appendByte(1000 >> 8 & 255)
+        closeSb.appendByte(1000 & 255)
+        closeSb.append("bye")
+        let closeMsg = WsMessage(8, closeSb.toString())
+        assertTrue(closeMsg.isClose())
+        assertEq(closeMsg.closeCode() ?? -1, 1000)
+        assertEq(closeMsg.closeReason(), "bye")
+        let contMsg = WsMessage(0, "part", false)
+        assertTrue(contMsg.isContinuation())
+        assertFalse(contMsg.fin)
     })
     finishTests()
 }

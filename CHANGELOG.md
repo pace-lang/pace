@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **WebSocket Improvements (`std.ws`):** Added `WebSocket.sendBytes(Bytes)`, `WsMessage.bytes()`, `WsMessage.closeCode()` / `closeReason()`, `WsMessage.isContinuation()`, configurable `maxFrameBytes`, `TCP_NODELAY` on `ws://` connections, and OS CSPRNG (`os.randomBytes`) for `Sec-WebSocket-Key` and frame masking.
 - **Streaming HTTP & Router Hooks (`std.http`):** Added `StreamWriter` (`write()`, `writeBytes()`, `writeSse()`), `Response.stream(...)` / `Response.sse(...)` with `Transfer-Encoding: chunked` server support, `HttpRouter.onNotFound(...)` / `onMethodNotAllowed(...)`, and `HttpServerConfig.noDelay` (default `true`, `.withNoDelay()`).
 - **Stdlib Utilities (`std.time`, `std.process`, `std.encoding`):** Added `time.monotonicNs()` / `time.elapsedNs(startNs)` (nanosecond monotonic clock), `process.which(cmd)`, and `encoding.escapeHtml(s)`.
 - **UUID & OS CSPRNG (`std.uuid`, `std.os.randomBytes`):** Added `pace_os_random_bytes` in `pace-rt` (backed by `ring`'s OS CSPRNG), `os.randomBytes(len)`, and `std.uuid.Uuid` (`v4()`, `v7()`, `nil()`, `max()`, `parse()`, `fromBytes()`, `toString()`, `toBytes()`, `version()`, `isNil()`, `equals()`).
@@ -20,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Stack-Buffered String Interpolation & Fast Integer Formatting:** Replaced heap-allocated `PaceStringBuilder` + `snprintf` in string interpolation/`print` and `pace_int_to_string` with a 256-byte stack-buffered `PaceStringBuilder` (`pace_sb_init_stack`/`pace_sb_finish_stack`) and a direct `pace_format_i64` formatter, cutting `Object Churn Cache` (`200K Ops`) from `58.56 ms` to `41.10 ms` (~30% faster).
 
 ### Fixed
+- **WebSocket RFC 6455 Compliance (`std.ws`):** Added fragmented message reassembly (`FIN == 0` / continuation frames), masking direction enforcement, 64-bit payload length MSB validation, and byte-accurate URL slicing (`sliceBytes`).
 - **`HEAD` `Content-Length` & Request-Line Validation (`std.http`):** Included `Content-Length` on `HEAD` responses while omitting the body, and tightened HTTP request-line validation.
 
 ### Changed
