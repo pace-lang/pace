@@ -1,0 +1,53 @@
+import std.encoding as encoding
+import std.os as os
+
+/// Computes the 32-byte SHA-256 digest of `data`.
+fn sha256(data: Bytes) -> Bytes {
+    return pace_crypto_sha256(data)
+}
+
+/// Computes the lowercase hex-encoded SHA-256 digest of `data`.
+fn sha256Hex(data: Bytes) -> string {
+    return encoding.hexEncode(pace_crypto_sha256(data))
+}
+
+/// Computes the lowercase hex-encoded SHA-256 digest of UTF-8 string `text`.
+fn sha256Text(text: string) -> string {
+    return encoding.hexEncode(pace_crypto_sha256(Bytes.fromString(text)))
+}
+
+/// Computes the 32-byte HMAC-SHA256 authentication tag for `data` under `key`.
+fn hmacSha256(key: Bytes, data: Bytes) -> Bytes {
+    return pace_crypto_hmac_sha256(key, data)
+}
+
+/// Computes the lowercase hex-encoded HMAC-SHA256 tag for `data` under `key`.
+fn hmacSha256Hex(key: Bytes, data: Bytes) -> string {
+    return encoding.hexEncode(pace_crypto_hmac_sha256(key, data))
+}
+
+/// Verifies in constant time that `expectedMac` matches `hmacSha256(key, data)`.
+fn hmacSha256Verify(key: Bytes, data: Bytes, expectedMac: Bytes) -> bool {
+    let actual = pace_crypto_hmac_sha256(key, data)
+    return pace_crypto_constant_time_eq(actual, expectedMac)
+}
+
+/// Derives `outLen` bytes using PBKDF2-HMAC-SHA256.
+fn pbkdf2Sha256(password: Bytes, salt: Bytes, iterations: int, outLen: int = 32) -> Result<Bytes, string> {
+    return pace_crypto_pbkdf2_sha256(password, salt, iterations, outLen)
+}
+
+/// Compares two `Bytes` buffers in constant time to prevent timing side-channels.
+fn constantTimeEq(a: Bytes, b: Bytes) -> bool {
+    return pace_crypto_constant_time_eq(a, b)
+}
+
+/// Compares two strings in constant time to prevent timing side-channels.
+fn constantTimeEqStr(a: string, b: string) -> bool {
+    return pace_crypto_constant_time_eq(Bytes.fromString(a), Bytes.fromString(b))
+}
+
+/// Generates `len` cryptographically secure random bytes from the OS CSPRNG.
+fn randomBytes(len: int) -> Result<Bytes, string> {
+    return os.randomBytes(len)
+}

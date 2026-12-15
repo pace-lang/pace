@@ -4,6 +4,7 @@
 
 extern crate alloc;
 
+mod crypto;
 mod tls;
 
 use alloc::alloc::{Layout, alloc_zeroed, dealloc, handle_alloc_error};

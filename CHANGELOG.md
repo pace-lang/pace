@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Cryptography Primitives (`std.crypto`, `pace-rt`):** Added `std.crypto` (`sha256()`, `sha256Hex()`, `sha256Text()`, `hmacSha256()`, `hmacSha256Hex()`, `hmacSha256Verify()`, `pbkdf2Sha256()`, `constantTimeEq()`, `constantTimeEqStr()`, and `randomBytes()`) backed by `ring` in `pace-rt`.
 - **TOML Parser & Encoder (`std.toml`):** Added `std.toml` (`TomlValue`, `TomlKind`, `toml.parse()`, `toml.read()`, `toml.encode()`, `toml.write()`) supporting tables, dotted/quoted keys, `[[array_of_tables]]`, inline tables, multiline basic/literal strings, hex/oct/bin/underscored integers, floats, booleans, and `getPath()`/`setPath()` editing.
 - **JSON File & Bytes Helpers (`std.json`):** Added `json.read()`, `json.readObject()`, `json.decodeFile()`, `json.decodeBytes()`, `json.write()`, and `json.writePretty()`.
 - **TLS `Bytes` & `TCP_NODELAY` (`std.tls`, `pace-rt`):** Added `TlsStream.sendBytes()`, `sendAllBytes()`, `recvBytes()`, and `setNoDelay()` backed by native `pace_tls_send_bytes`, `pace_tls_recv_bytes`, and `pace_tls_set_nodelay` builtins (with `TCP_NODELAY` enabled by default on `TlsStream.connect`).

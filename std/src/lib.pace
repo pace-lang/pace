@@ -1,4 +1,5 @@
 export import cli
+export import crypto
 export import datetime
 export import encoding
 export import env

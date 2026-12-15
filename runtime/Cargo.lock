@@ -119,6 +119,7 @@ version = "0.2.0-dev"
 dependencies = [
  "cc",
  "mimalloc",
+ "ring",
  "rustls",
  "rustls-pki-types",
  "sha1",

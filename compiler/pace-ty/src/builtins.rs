@@ -84,6 +84,9 @@ pub fn lookup_pace_builtin(name: &str) -> Option<(&'static [BuiltinTy], BuiltinT
     const P_STR_INT: &[BuiltinTy] = &[String, Int];
     const P_STR_INT_INT: &[BuiltinTy] = &[String, Int, Int];
     const P_STR_BYTES: &[BuiltinTy] = &[String, Bytes];
+    const P_BYTES: &[BuiltinTy] = &[Bytes];
+    const P_BYTES_BYTES: &[BuiltinTy] = &[Bytes, Bytes];
+    const P_BYTES_BYTES_INT_INT: &[BuiltinTy] = &[Bytes, Bytes, Int, Int];
     const P_LIST_STR: &[BuiltinTy] = &[ListString];
     const P_7INT: &[BuiltinTy] = &[Int, Int, Int, Int, Int, Int, Int];
     const P_CLOSURE_VOID: &[BuiltinTy] = &[ClosureVoid];
@@ -178,6 +181,12 @@ pub fn lookup_pace_builtin(name: &str) -> Option<(&'static [BuiltinTy], BuiltinT
         }
         "pace_net_resolve" => Some((P_STR, ResListStringString)),
         "pace_ws_accept_key" => Some((P_STR, String)),
+
+        // Cryptography (`ring`)
+        "pace_crypto_sha256" => Some((P_BYTES, Bytes)),
+        "pace_crypto_hmac_sha256" => Some((P_BYTES_BYTES, Bytes)),
+        "pace_crypto_pbkdf2_sha256" => Some((P_BYTES_BYTES_INT_INT, ResBytesString)),
+        "pace_crypto_constant_time_eq" => Some((P_BYTES_BYTES, Bool)),
 
         _ => None,
     }
