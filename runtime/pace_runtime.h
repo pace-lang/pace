@@ -294,9 +294,15 @@ int64_t pace_float_to_int(double v);
 int64_t pace_int_abs(int64_t v);
 double pace_float_abs(double v);
 
-struct PaceStringBuilder;
-typedef struct PaceStringBuilder PaceStringBuilder;
+typedef struct PaceStringBuilder {
+    char* buf;
+    size_t length;
+    size_t capacity;
+    uint8_t owns_buf;
+} PaceStringBuilder;
 PaceStringBuilder* pace_sb_new(void);
+void pace_sb_init_stack(PaceStringBuilder* sb, char* stack_buf, size_t cap);
+struct PaceString* pace_sb_finish_stack(PaceStringBuilder* sb);
 void pace_sb_append(PaceStringBuilder* sb, struct PaceString* s);
 void pace_sb_append_cstr_len(PaceStringBuilder* sb, const char* data, size_t len);
 void pace_sb_append_line(PaceStringBuilder* sb, struct PaceString* s);

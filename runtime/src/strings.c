@@ -300,42 +300,68 @@ PaceList* pace_string_split(struct PaceString* s, struct PaceString* delim) {
 // PaceStringBuilder Implementation
 // ---------------------------------------------------------
 
-typedef struct PaceStringBuilder {
-    char* buf;
-    size_t length;
-    size_t capacity;
-} PaceStringBuilder;
+// PaceStringBuilder is defined in pace_runtime.h
 
 static void pace_sb_deinit(void* obj) {
     if (!obj) return;
     PaceStringBuilder* sb = (PaceStringBuilder*)obj;
-    if (sb->buf) {
+    if (sb->buf && sb->owns_buf) {
         mi_free(sb->buf);
         sb->buf = NULL;
     }
+}
+
+static inline void pace_sb_ensure(PaceStringBuilder* sb, size_t needed) {
+    if (needed <= sb->capacity) return;
+    size_t new_cap = sb->capacity > 0 ? sb->capacity * 2 : 64;
+    while (new_cap < needed) new_cap *= 2;
+    char* new_buf;
+    if (sb->owns_buf) {
+        new_buf = (char*)mi_realloc(sb->buf, new_cap);
+    } else {
+        new_buf = (char*)mi_malloc(new_cap);
+        if (new_buf && sb->length > 0) {
+            memcpy(new_buf, sb->buf, sb->length);
+        }
+        sb->owns_buf = 1;
+    }
+    if (!new_buf) pace_panic("Fatal error: out of memory in pace_sb_ensure");
+    sb->buf = new_buf;
+    sb->capacity = new_cap;
 }
 
 PaceStringBuilder* pace_sb_new(void) {
     PaceStringBuilder* sb = (PaceStringBuilder*)pace_alloc(sizeof(PaceStringBuilder), pace_sb_deinit);
     sb->capacity = 64;
     sb->length = 0;
+    sb->owns_buf = 1;
     sb->buf = (char*)mi_malloc(sb->capacity);
     if (!sb->buf) pace_panic("Fatal error: out of memory in pace_sb_new");
     sb->buf[0] = '\0';
     return sb;
 }
 
+void pace_sb_init_stack(PaceStringBuilder* sb, char* stack_buf, size_t cap) {
+    sb->buf = stack_buf;
+    sb->length = 0;
+    sb->capacity = cap;
+    sb->owns_buf = 0;
+    if (cap > 0) stack_buf[0] = '\0';
+}
+
+struct PaceString* pace_sb_finish_stack(PaceStringBuilder* sb) {
+    if (!sb) return pace_string_new("");
+    struct PaceString* out = pace_string_from_slice(sb->buf, sb->length);
+    if (sb->buf && sb->owns_buf) {
+        mi_free(sb->buf);
+        sb->buf = NULL;
+    }
+    return out;
+}
+
 void pace_sb_append(PaceStringBuilder* sb, struct PaceString* s) {
     if (!sb || !s || s->length == 0) return;
-    size_t needed = sb->length + s->length + 1;
-    if (needed > sb->capacity) {
-        size_t new_cap = sb->capacity * 2;
-        while (new_cap < needed) new_cap *= 2;
-        char* new_buf = (char*)mi_realloc(sb->buf, new_cap);
-        if (!new_buf) pace_panic("Fatal error: out of memory in pace_sb_append");
-        sb->buf = new_buf;
-        sb->capacity = new_cap;
-    }
+    pace_sb_ensure(sb, sb->length + s->length + 1);
     memcpy(sb->buf + sb->length, s->data, s->length);
     sb->length += s->length;
     sb->buf[sb->length] = '\0';
@@ -573,15 +599,7 @@ PaceList* pace_string_lines(struct PaceString* s) {
 
 void pace_sb_append_cstr_len(PaceStringBuilder* sb, const char* data, size_t len) {
     if (!sb || !data || len == 0) return;
-    size_t needed = sb->length + len + 1;
-    if (needed > sb->capacity) {
-        size_t new_cap = sb->capacity * 2;
-        while (new_cap < needed) new_cap *= 2;
-        char* new_buf = (char*)mi_realloc(sb->buf, new_cap);
-        if (!new_buf) pace_panic("Fatal error: out of memory in pace_sb_append");
-        sb->buf = new_buf;
-        sb->capacity = new_cap;
-    }
+    pace_sb_ensure(sb, sb->length + len + 1);
     memcpy(sb->buf + sb->length, data, len);
     sb->length += len;
     sb->buf[sb->length] = '\0';
@@ -595,12 +613,21 @@ void pace_sb_append_line(PaceStringBuilder* sb, struct PaceString* s) {
     pace_sb_append_cstr_len(sb, "\n", 1);
 }
 
+static inline size_t pace_format_i64(char* buf_end, int64_t v) {
+    char* p = buf_end;
+    uint64_t u = (v < 0) ? (uint64_t)(-(v + 1)) + 1ULL : (uint64_t)v;
+    do {
+        *--p = (char)('0' + (u % 10));
+        u /= 10;
+    } while (u != 0);
+    if (v < 0) *--p = '-';
+    return (size_t)(buf_end - p);
+}
+
 void pace_sb_append_int(PaceStringBuilder* sb, int64_t v) {
     char buf[32];
-    int n = snprintf(buf, sizeof(buf), "%lld", (long long)v);
-    if (n > 0) {
-        pace_sb_append_cstr_len(sb, buf, (size_t)n);
-    }
+    size_t len = pace_format_i64(buf + sizeof(buf), v);
+    pace_sb_append_cstr_len(sb, buf + sizeof(buf) - len, len);
 }
 
 void pace_sb_append_float(PaceStringBuilder* sb, double v) {
@@ -627,9 +654,8 @@ void pace_sb_append_byte(PaceStringBuilder* sb, int64_t b) {
 
 struct PaceString* pace_int_to_string(int64_t v) {
     char buf[32];
-    int n = snprintf(buf, sizeof(buf), "%lld", (long long)v);
-    if (n <= 0) return pace_string_from_len("", 0);
-    return pace_string_from_len(buf, (size_t)n);
+    size_t len = pace_format_i64(buf + sizeof(buf), v);
+    return pace_string_from_len(buf + sizeof(buf) - len, len);
 }
 
 struct PaceString* pace_float_to_string(double v) {

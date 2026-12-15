@@ -530,8 +530,10 @@ impl CGenerator {
                             "pace_print_string"
                         };
                         self.output.push_str("{\n");
-                        self.output
-                            .push_str("        PaceStringBuilder* __sb = pace_sb_new();\n");
+                        self.output.push_str("        PaceStringBuilder __sb_val;\n");
+                        self.output.push_str("        char __sb_buf[256];\n");
+                        self.output.push_str("        pace_sb_init_stack(&__sb_val, __sb_buf, sizeof(__sb_buf));\n");
+                        self.output.push_str("        PaceStringBuilder* __sb = &__sb_val;\n");
                         let mut fmt_counter = 0usize;
                         let arg_expr = format!("_{}", arg.0);
                         self.emit_append_value_to_sb(
@@ -542,11 +544,10 @@ impl CGenerator {
                             &mut fmt_counter,
                         );
                         self.output.push_str(
-                            "        struct PaceString* __pstr = pace_sb_to_string(__sb);\n",
+                            "        struct PaceString* __pstr = pace_sb_finish_stack(__sb);\n",
                         );
                         let _ = writeln!(&mut self.output, "        {}(__pstr);", print_fn);
                         self.output.push_str("        pace_release(__pstr);\n");
-                        self.output.push_str("        pace_release(__sb);\n");
                         self.output.push_str("    }\n");
                         continue;
                     }
@@ -555,8 +556,10 @@ impl CGenerator {
                         && name == "interpolate_string"
                     {
                         self.output.push_str("{\n");
-                        self.output
-                            .push_str("        PaceStringBuilder* __sb = pace_sb_new();\n");
+                        self.output.push_str("        PaceStringBuilder __sb_val;\n");
+                        self.output.push_str("        char __sb_buf[256];\n");
+                        self.output.push_str("        pace_sb_init_stack(&__sb_val, __sb_buf, sizeof(__sb_buf));\n");
+                        self.output.push_str("        PaceStringBuilder* __sb = &__sb_val;\n");
                         let mut fmt_counter = 0usize;
                         for arg in args {
                             let raw_ty = locals[arg.0 as usize].clone();
@@ -571,8 +574,7 @@ impl CGenerator {
                         }
                         self.output.push_str("        ");
                         self.generate_lvalue(lval, locals);
-                        self.output.push_str(" = pace_sb_to_string(__sb);\n");
-                        self.output.push_str("        pace_release(__sb);\n");
+                        self.output.push_str(" = pace_sb_finish_stack(__sb);\n");
                         self.output.push_str("    }\n");
                         continue;
                     }
