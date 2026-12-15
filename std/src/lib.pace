@@ -15,4 +15,5 @@ export import test
 export import time
 export import tls
 export import url
+export import uuid
 export import ws

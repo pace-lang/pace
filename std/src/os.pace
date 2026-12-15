@@ -57,3 +57,8 @@ fn eol() -> string {
     }
     return "\n"
 }
+
+/// Generates `len` cryptographically secure random bytes using the OS CSPRNG.
+fn randomBytes(len: int) -> Result<Bytes, string> {
+    return pace_os_random_bytes(len)
+}

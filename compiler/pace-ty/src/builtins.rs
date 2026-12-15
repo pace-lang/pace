@@ -114,6 +114,7 @@ pub fn lookup_pace_builtin(name: &str) -> Option<(&'static [BuiltinTy], BuiltinT
         }
         "pace_os_home_dir" => Some((P0, OptString)),
         "pace_os_cpus" | "pace_os_pid" => Some((P0, Int)),
+        "pace_os_random_bytes" => Some((P_INT, ResBytesString)),
         "pace_path_join" => Some((P_STR_STR, String)),
         "pace_path_dirname" | "pace_path_basename" | "pace_path_ext" => Some((P_STR, String)),
 

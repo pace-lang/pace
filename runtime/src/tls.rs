@@ -33,6 +33,7 @@ unsafe extern "C" {
     fn pace_time_now_ms() -> i64;
     fn pace_sock_read_raw(fd: i64, buf: *mut u8, len: usize, out_wouldblock: *mut c_int) -> i64;
     fn pace_sock_write_raw(fd: i64, buf: *const u8, len: usize, out_wouldblock: *mut c_int) -> i64;
+    fn pace_bytes_from_raw(data: *const u8, len: usize) -> *mut c_void;
 }
 
 fn pace_str_err(msg: &str) -> PaceResult {
@@ -539,4 +540,25 @@ pub extern "C" fn pace_tls_close(handle: i64) {
         compact_incoming(&mut tls.incoming, &mut tls.incoming_used, discard);
     }
     unsafe { pace_net_close(tls.fd) };
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn pace_os_random_bytes(len: i64) -> PaceResult {
+    if len < 0 {
+        return pace_str_err("randomBytes length must be non-negative");
+    }
+    let n = len as usize;
+    let mut buf = vec![0u8; n];
+    if n > 0 {
+        let provider = rustls::crypto::ring::default_provider();
+        if provider.secure_random.fill(&mut buf).is_err() {
+            return pace_str_err("OS CSPRNG failed to generate random bytes");
+        }
+    }
+    let bytes_ptr = unsafe { pace_bytes_from_raw(buf.as_ptr(), buf.len()) };
+    PaceResult {
+        is_ok: 1,
+        value: bytes_ptr,
+        error: ptr::null_mut(),
+    }
 }

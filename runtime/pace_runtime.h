@@ -422,6 +422,7 @@ PaceResult pace_net_send(int64_t fd, struct PaceString* data);
 PaceResult pace_net_send_bytes(int64_t fd, PaceBytes* bytes);
 PaceResult pace_net_recv(int64_t fd, int64_t max_bytes, int64_t timeout_ms);
 PaceResult pace_net_recv_bytes(int64_t fd, int64_t max_bytes, int64_t timeout_ms);
+PaceResult pace_os_random_bytes(int64_t len);
 void pace_net_close(int64_t fd);
 PaceResult pace_net_udp_bind(struct PaceString* host, int64_t port);
 PaceResult pace_net_udp_send_to(int64_t fd, struct PaceString* data, struct PaceString* host, int64_t port);

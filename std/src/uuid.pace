@@ -1,0 +1,142 @@
+import _internal as _internal
+import os as os
+
+/// An RFC 9562 / RFC 4122 128-bit Universally Unique Identifier (UUID).
+class Uuid {
+    private let _bytes: Bytes
+
+    fn init(bytes: Bytes) {
+        self._bytes = bytes
+    }
+
+    /// Generates a random UUIDv4 using the OS CSPRNG.
+    static fn v4() -> Result<Uuid, string> {
+        let b = os.randomBytes(16)?
+        b.set(6, b.get(6) & 15 | 64)
+        b.set(8, b.get(8) & 63 | 128)
+        return ok(Uuid(b))
+    }
+
+    /// Generates a time-ordered UUIDv7 (48-bit Unix millisecond timestamp + 74 random bits).
+    static fn v7() -> Result<Uuid, string> {
+        let ms = pace_time_now_ms()
+        let rand = os.randomBytes(10)?
+        let b = Bytes.ofSize(16)
+        b.set(0, ms / 1099511627776 % 256)
+        b.set(1, ms / 4294967296 % 256)
+        b.set(2, ms / 16777216 % 256)
+        b.set(3, ms / 65536 % 256)
+        b.set(4, ms / 256 % 256)
+        b.set(5, ms % 256)
+        for i in 0..10 {
+            b.set(6 + i, rand.get(i))
+        }
+        b.set(6, b.get(6) & 15 | 112)
+        b.set(8, b.get(8) & 63 | 128)
+        return ok(Uuid(b))
+    }
+
+    /// Returns the nil UUID (`00000000-0000-0000-0000-000000000000`).
+    static fn nil() -> Uuid {
+        return Uuid(Bytes.ofSize(16))
+    }
+
+    /// Returns the max UUID (`ffffffff-ffff-ffff-ffff-ffffffffffff`).
+    static fn max() -> Uuid {
+        let b = Bytes.ofSize(16)
+        for i in 0..16 {
+            b.set(i, 255)
+        }
+        return Uuid(b)
+    }
+
+    /// Creates a `Uuid` from a 16-byte `Bytes` buffer.
+    static fn fromBytes(bytes: Bytes) -> Result<Uuid, string> {
+        if bytes.len != 16 {
+            return error("Invalid UUID byte length: expected 16, got ${bytes.len}")
+        }
+        return ok(Uuid(bytes.slice(0, 16)))
+    }
+
+    /// Parses a UUID string in canonical `8-4-4-4-12` (or 32-char hex / `{...}`) format.
+    static fn parse(raw: string) -> Result<Uuid, string> {
+        var s = raw.trim()
+        let n = s.byteLen
+        if n >= 2 && s.byteAt(0) == 123 && s.byteAt(n - 1) == 125 {
+            s = s.slice(1, n - 1)
+        }
+        let len = s.byteLen
+        let b = Bytes.ofSize(16)
+        if len == 36 {
+            if s.byteAt(8) != 45 || s.byteAt(13) != 45 || s.byteAt(18) != 45 || s.byteAt(23) != 45 {
+                return error("Invalid UUID format: expected '-' separators")
+            }
+            var outIdx = 0
+            var i = 0
+            while i < 36 {
+                if i == 8 || i == 13 || i == 18 || i == 23 {
+                    i = i + 1
+                    continue
+                }
+                let hi = _internal.hexDigitVal(s.byteAt(i))
+                let lo = _internal.hexDigitVal(s.byteAt(i + 1))
+                if hi < 0 || lo < 0 {
+                    return error("Invalid hex character in UUID at offset ${i}")
+                }
+                b.set(outIdx, hi * 16 + lo)
+                outIdx = outIdx + 1
+                i = i + 2
+            }
+            return ok(Uuid(b))
+        }
+        if len == 32 {
+            for i in 0..16 {
+                let hi = _internal.hexDigitVal(s.byteAt(i * 2))
+                let lo = _internal.hexDigitVal(s.byteAt(i * 2 + 1))
+                if hi < 0 || lo < 0 {
+                    return error("Invalid hex character in UUID at offset ${i * 2}")
+                }
+                b.set(i, hi * 16 + lo)
+            }
+            return ok(Uuid(b))
+        }
+        return error("Invalid UUID length: expected 32 or 36 characters, got ${len}")
+    }
+
+    /// Formats the UUID as a lowercase canonical `8-4-4-4-12` string.
+    fn toString() -> string {
+        let sb = StringBuilder()
+        for i in 0..16 {
+            if i == 4 || i == 6 || i == 8 || i == 10 {
+                sb.append("-")
+            }
+            _internal.appendHexLower(sb, self._bytes.get(i))
+        }
+        return sb.toString()
+    }
+
+    /// Returns a 16-byte `Bytes` copy of this UUID.
+    fn toBytes() -> Bytes {
+        return self._bytes.slice(0, 16)
+    }
+
+    /// Returns the 4-bit UUID version nibble (e.g. `4`, `7`, or `0` for nil).
+    fn version() -> int {
+        return self._bytes.get(6) >> 4 & 15
+    }
+
+    /// Returns `true` if all 16 bytes are zero.
+    fn isNil() -> bool {
+        for i in 0..16 {
+            if self._bytes.get(i) != 0 {
+                return false
+            }
+        }
+        return true
+    }
+
+    /// Returns `true` if `other` has identical bytes.
+    fn equals(other: Uuid) -> bool {
+        return self._bytes == other._bytes
+    }
+}
