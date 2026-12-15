@@ -1,0 +1,67 @@
+import std.io show File
+import std.toml as toml
+import std.toml show TomlKind, TomlValue
+
+fn main() {
+    test("std.toml parse tables, dotted keys, arrays, inline tables, and array of tables", () => {
+        let src = "# Package manifest\n[package]\nname = \"pace_app\"\nversion = '0.2.0'\nedition = 2026\nactive = true\nratio = 1.5\n\n[dependencies]\nsqlite = { version = \"0.1.1\", optional = false }\n\"my.pkg\" = \"1.0.0\"\n\n[features]\nlist = [\n    \"http\",\n    \"ws\", # trailing comma\n]\n\n[[routes]]\nmethod = \"GET\"\npath = \"/health\"\n\n[[routes]]\nmethod = \"POST\"\npath = \"/items\"\n"
+        let res = toml.parse(src)
+        assertOk(res)
+        let doc = res!
+        assertTrue(doc.isTable())
+        assertEq(doc.getPath("package.name")?.asString() ?? "", "pace_app")
+        assertEq(doc.getPath("package.version")?.asString() ?? "", "0.2.0")
+        assertEq(doc.getPath("package.edition")?.asInt() ?? 0, 2026)
+        assertTrue(doc.getPath("package.active")?.asBool() ?? false)
+        assertEq(doc.getPath("dependencies.sqlite.version")?.asString() ?? "", "0.1.1")
+        assertEq(doc.get("dependencies")?.get("my.pkg")?.asString() ?? "", "1.0.0")
+        let emptyArr: List<TomlValue> = []
+        let feat = doc.getPath("features.list")?.asArray() ?? emptyArr
+        assertEq(feat.len, 2)
+        assertEq(feat[0].asString() ?? "", "http")
+        let routes = doc.get("routes")?.asArray() ?? emptyArr
+        assertEq(routes.len, 2)
+        assertEq(routes[1].get("method")?.asString() ?? "", "POST")
+        assertEq(routes[1].get("path")?.asString() ?? "", "/items")
+    })
+    test("std.toml multiline strings and numeric formats", () => {
+        let src = "hex = 0xff_00\noct = 0o755\nbin = 0b1010_0101\nbig = 1_000_000\nneg = -42\nmulti = \"\"\"\nline1\nline2\"\"\"\nlit = '''\nraw\\path'''\n"
+        let doc = toml.parse(src)!
+        assertEq(doc.get("hex")?.asInt() ?? 0, 65280)
+        assertEq(doc.get("oct")?.asInt() ?? 0, 493)
+        assertEq(doc.get("bin")?.asInt() ?? 0, 165)
+        assertEq(doc.get("big")?.asInt() ?? 0, 1000000)
+        assertEq(doc.get("neg")?.asInt() ?? 0, -42)
+        assertEq(doc.get("multi")?.asString() ?? "", "line1\nline2")
+        assertEq(doc.get("lit")?.asString() ?? "", "raw\\path")
+    })
+    test("std.toml edit, encode, read, and write round-trip", () => {
+        let tmpPath = "/tmp/pace_std_toml_test.toml"
+        defer {
+            let _ = File.remove(tmpPath)
+        }
+        let doc = TomlValue.table()
+        assertOk(doc.setPath("package.name", TomlValue.str("demo")))
+        assertOk(doc.setPath("package.version", TomlValue.str("0.1.0")))
+        assertOk(doc.setPath("server.port", TomlValue.integer(8080)))
+        assertOk(doc.setPath("server.tls", TomlValue.boolean(false)))
+        assertOk(toml.write(tmpPath, doc))
+        let loaded = toml.read(tmpPath)!
+        assertEq(loaded.getPath("package.name")?.asString() ?? "", "demo")
+        assertEq(loaded.getPath("server.port")?.asInt() ?? 0, 8080)
+        assertOk(loaded.setPath("package.version", TomlValue.str("0.2.0")))
+        assertTrue(loaded.get("server")?.remove("tls") ?? false)
+        assertFalse(loaded.get("server")?.has("tls") ?? true)
+        let encoded = toml.encode(loaded)
+        let reparsed = toml.parse(encoded)!
+        assertEq(reparsed.getPath("package.version")?.asString() ?? "", "0.2.0")
+        assertEq(reparsed.getPath("server.port")?.asInt() ?? 0, 8080)
+    })
+    test("std.toml error cases", () => {
+        assertTrue(toml.parse("a = 1\na = 2").isError())
+        assertTrue(toml.parse("a = \"unterminated").isError())
+        assertTrue(toml.parse("bad_line_without_eq").isError())
+        assertEq(TomlValue.str("x").kindType(), TomlKind.String)
+    })
+    finishTests()
+}

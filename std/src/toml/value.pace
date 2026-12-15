@@ -1,0 +1,299 @@
+/// Kind of a parsed or constructed `TomlValue`.
+enum TomlKind {
+    Table
+    Array
+    String
+    Int
+    Float
+    Bool
+}
+
+/// Dynamic TOML value supporting tables, arrays, strings, integers, floats, and booleans.
+///
+/// ```pace
+/// let doc = TomlValue.table()
+/// doc.setPath("package.name", TomlValue.str("my_app"))?
+/// ```
+class TomlValue {
+    var kind: TomlKind
+    var strVal: string
+    var intVal: int
+    var floatVal: float
+    var boolVal: bool
+    var arrVal: List<TomlValue>
+    var tableVal: Map<string, TomlValue>
+    var keyOrder: List<string>
+
+    fn init(kind: TomlKind, strVal: string, intVal: int, floatVal: float, boolVal: bool, arrVal: List<TomlValue>, tableVal: Map<string, TomlValue>, keyOrder: List<string>) {
+        self.kind = kind
+        self.strVal = strVal
+        self.intVal = intVal
+        self.floatVal = floatVal
+        self.boolVal = boolVal
+        self.arrVal = arrVal
+        self.tableVal = tableVal
+        self.keyOrder = keyOrder
+    }
+
+    /// Creates an empty TOML table.
+    static fn table() -> TomlValue {
+        let arr: List<TomlValue> = []
+        let tbl: Map<string, TomlValue> = {}
+        let ord: List<string> = []
+        return TomlValue(TomlKind.Table, "", 0, 0.0, false, arr, tbl, ord)
+    }
+
+    /// Creates a TOML array from `items`.
+    static fn array(items: List<TomlValue> = []) -> TomlValue {
+        let tbl: Map<string, TomlValue> = {}
+        let ord: List<string> = []
+        return TomlValue(TomlKind.Array, "", 0, 0.0, false, items, tbl, ord)
+    }
+
+    /// Creates a TOML string value.
+    static fn str(v: string) -> TomlValue {
+        let arr: List<TomlValue> = []
+        let tbl: Map<string, TomlValue> = {}
+        let ord: List<string> = []
+        return TomlValue(TomlKind.String, v, 0, 0.0, false, arr, tbl, ord)
+    }
+
+    /// Creates a TOML integer value.
+    static fn integer(v: int) -> TomlValue {
+        let arr: List<TomlValue> = []
+        let tbl: Map<string, TomlValue> = {}
+        let ord: List<string> = []
+        return TomlValue(TomlKind.Int, "", v, 0.0, false, arr, tbl, ord)
+    }
+
+    /// Creates a TOML floating-point value.
+    static fn flt(v: float) -> TomlValue {
+        let arr: List<TomlValue> = []
+        let tbl: Map<string, TomlValue> = {}
+        let ord: List<string> = []
+        return TomlValue(TomlKind.Float, "", 0, v, false, arr, tbl, ord)
+    }
+
+    /// Creates a TOML boolean value.
+    static fn boolean(v: bool) -> TomlValue {
+        let arr: List<TomlValue> = []
+        let tbl: Map<string, TomlValue> = {}
+        let ord: List<string> = []
+        return TomlValue(TomlKind.Bool, "", 0, 0.0, v, arr, tbl, ord)
+    }
+
+    /// Returns the `TomlKind` of this value.
+    fn kindType() -> TomlKind {
+        return self.kind
+    }
+
+    /// Returns `true` if this value is a TOML table.
+    fn isTable() -> bool {
+        return self.kind == TomlKind.Table
+    }
+
+    /// Returns `true` if this value is a TOML array.
+    fn isArray() -> bool {
+        return self.kind == TomlKind.Array
+    }
+
+    /// Returns `true` if this value is a TOML string.
+    fn isString() -> bool {
+        return self.kind == TomlKind.String
+    }
+
+    /// Returns `true` if this value is a TOML integer.
+    fn isInt() -> bool {
+        return self.kind == TomlKind.Int
+    }
+
+    /// Returns `true` if this value is a TOML float.
+    fn isFloat() -> bool {
+        return self.kind == TomlKind.Float
+    }
+
+    /// Returns `true` if this value is a TOML boolean.
+    fn isBool() -> bool {
+        return self.kind == TomlKind.Bool
+    }
+
+    /// Returns the underlying string if `isString()`, or `null`.
+    fn asString() -> string? {
+        if !self.isString() {
+            return null
+        }
+        return self.strVal
+    }
+
+    /// Returns the underlying integer if `isInt()`, or `null`.
+    fn asInt() -> int? {
+        if !self.isInt() {
+            return null
+        }
+        return self.intVal
+    }
+
+    /// Returns the underlying float (converting `Int` to `float` if needed), or `null`.
+    fn asFloat() -> float? {
+        if self.isFloat() {
+            return self.floatVal
+        }
+        if self.isInt() {
+            return self.intVal.toFloat()
+        }
+        return null
+    }
+
+    /// Returns the underlying boolean if `isBool()`, or `null`.
+    fn asBool() -> bool? {
+        if !self.isBool() {
+            return null
+        }
+        return self.boolVal
+    }
+
+    /// Returns the underlying array if `isArray()`, or `null`.
+    fn asArray() -> List<TomlValue>? {
+        if !self.isArray() {
+            return null
+        }
+        return self.arrVal
+    }
+
+    /// Returns the underlying table map if `isTable()`, or `null`.
+    fn asTable() -> Map<string, TomlValue>? {
+        if !self.isTable() {
+            return null
+        }
+        return self.tableVal
+    }
+
+    /// Returns the value for `key` if this is a table containing `key`, or `null`.
+    fn get(key: string) -> TomlValue? {
+        if !self.isTable() {
+            return null
+        }
+        return self.tableVal.get(key)
+    }
+
+    /// Returns `true` if this is a table containing `key`.
+    fn has(key: string) -> bool {
+        if !self.isTable() {
+            return false
+        }
+        return self.tableVal.containsKey(key)
+    }
+
+    /// Sets `key` to `val` on this table, preserving insertion order.
+    fn set(key: string, val: TomlValue) -> Result<Unit, string> {
+        if !self.isTable() {
+            return error("Cannot set key '${key}' on non-table TomlValue")
+        }
+        if !self.tableVal.containsKey(key) {
+            self.keyOrder.push(key)
+        }
+        self.tableVal[key] = val
+        return ok()
+    }
+
+    /// Removes `key` from this table if present.
+    fn remove(key: string) -> bool {
+        if !self.isTable() || !self.tableVal.containsKey(key) {
+            return false
+        }
+        self.tableVal.remove(key)
+        var nextOrder: List<string> = []
+        for k in self.keyOrder {
+            if k != key {
+                nextOrder.push(k)
+            }
+        }
+        self.keyOrder = nextOrder
+        return true
+    }
+
+    /// Returns the ordered keys of this table (or an empty list if not a table).
+    fn keys() -> List<string> {
+        if !self.isTable() {
+            return []
+        }
+        var out: List<string> = []
+        for k in self.keyOrder {
+            out.push(k)
+        }
+        return out
+    }
+
+    /// Looks up a dotted path such as `"package.version"`, returning `null` if any segment is missing.
+    fn getPath(path: string) -> TomlValue? {
+        if path.isEmpty {
+            return null
+        }
+        let parts = path.split(".")
+        var cur: TomlValue? = null
+        for p in parts {
+            let target = if cur == null {
+                self
+            } else {
+                cur!
+            }
+            if !target.isTable() {
+                return null
+            }
+            let next = target.tableVal.get(p)
+            if next == null {
+                return null
+            }
+            cur = next!
+        }
+        return cur
+    }
+
+    /// Sets a dotted path such as `"dependencies.hono"`, creating intermediate tables as needed.
+    fn setPath(path: string, val: TomlValue) -> Result<Unit, string> {
+        if path.isEmpty {
+            return error("TOML path cannot be empty")
+        }
+        let parts = path.split(".")
+        if parts.len == 1 {
+            let leaf = parts[0]
+            if leaf.isEmpty {
+                return error("Invalid empty leaf key in TOML path '${path}'")
+            }
+            return self.set(leaf, val)
+        }
+        var cur: TomlValue? = null
+        var i = 0
+        while i < parts.len - 1 {
+            let target = if cur == null {
+                self
+            } else {
+                cur!
+            }
+            let seg = parts[i]
+            if seg.isEmpty {
+                return error("Invalid empty segment in TOML path '${path}'")
+            }
+            if !target.isTable() {
+                return error("Cannot traverse non-table at '${seg}' in '${path}'")
+            }
+            let existing = target.tableVal.get(seg)
+            if existing == null {
+                let child = TomlValue.table()
+                target.set(seg, child)?
+                cur = child
+            } else {
+                if !existing!.isTable() {
+                    return error("Existing value at '${seg}' is not a table")
+                }
+                cur = existing!
+            }
+            i = i + 1
+        }
+        let leaf = parts[parts.len - 1]
+        if leaf.isEmpty {
+            return error("Invalid empty leaf key in TOML path '${path}'")
+        }
+        return cur!.set(leaf, val)
+    }
+}

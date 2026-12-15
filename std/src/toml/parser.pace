@@ -1,0 +1,562 @@
+import std.io
+import std.toml.value
+
+private fn _isBareKeyByte(b: int) -> bool {
+    if b >= 65 && b <= 90 {
+        return true
+    }
+    if b >= 97 && b <= 122 {
+        return true
+    }
+    if b >= 48 && b <= 57 {
+        return true
+    }
+    return b == 95 || b == 45
+}
+
+private fn _isWsByte(b: int) -> bool {
+    return b == 32 || b == 9
+}
+
+private fn _isNewlineByte(b: int) -> bool {
+    return b == 10 || b == 13
+}
+
+private fn _hexVal(b: int) -> int {
+    if b >= 48 && b <= 57 {
+        return b - 48
+    }
+    if b >= 65 && b <= 70 {
+        return b - 65 + 10
+    }
+    if b >= 97 && b <= 102 {
+        return b - 97 + 10
+    }
+    return -1
+}
+
+class _TomlParser {
+    var src: string
+    var len: int
+    var pos: int
+
+    fn init(src: string) {
+        self.src = src
+        self.len = src.byteLen
+        self.pos = 0
+    }
+
+    fn peek() -> int {
+        if self.pos >= self.len {
+            return -1
+        }
+        return self.src.byteAt(self.pos)
+    }
+
+    fn peekAt(offset: int) -> int {
+        let idx = self.pos + offset
+        if idx < 0 || idx >= self.len {
+            return -1
+        }
+        return self.src.byteAt(idx)
+    }
+
+    fn skipWs() -> Unit {
+        while self.pos < self.len && _isWsByte(self.src.byteAt(self.pos)) {
+            self.pos = self.pos + 1
+        }
+    }
+
+    fn skipWsAndNewlines() -> Unit {
+        while self.pos < self.len {
+            let b = self.src.byteAt(self.pos)
+            if _isWsByte(b) || _isNewlineByte(b) {
+                self.pos = self.pos + 1
+            } else {
+                if b == 35 {
+                    self.skipComment()
+                } else {
+                    break
+                }
+            }
+        }
+    }
+
+    fn skipComment() -> Unit {
+        while self.pos < self.len && !_isNewlineByte(self.src.byteAt(self.pos)) {
+            self.pos = self.pos + 1
+        }
+    }
+
+    fn skipLineEnd() -> Result<Unit, string> {
+        self.skipWs()
+        if self.peek() == 35 {
+            self.skipComment()
+        }
+        if self.pos >= self.len {
+            return ok()
+        }
+        let b = self.src.byteAt(self.pos)
+        if b == 13 {
+            self.pos = self.pos + 1
+            if self.pos < self.len && self.src.byteAt(self.pos) == 10 {
+                self.pos = self.pos + 1
+            }
+            return ok()
+        }
+        if b == 10 {
+            self.pos = self.pos + 1
+            return ok()
+        }
+        return error("Expected newline at byte ${self.pos}")
+    }
+
+    fn parseBasicString(multiline: bool) -> Result<string, string> {
+        if multiline {
+            self.pos = self.pos + 3
+            if self.peek() == 13 && self.peekAt(1) == 10 {
+                self.pos = self.pos + 2
+            } else {
+                if self.peek() == 10 {
+                    self.pos = self.pos + 1
+                }
+            }
+        } else {
+            self.pos = self.pos + 1
+        }
+        let sb = StringBuilder()
+        while self.pos < self.len {
+            let b = self.src.byteAt(self.pos)
+            if multiline {
+                if b == 34 && self.peekAt(1) == 34 && self.peekAt(2) == 34 {
+                    self.pos = self.pos + 3
+                    return ok(sb.toString())
+                }
+            } else {
+                if b == 34 {
+                    self.pos = self.pos + 1
+                    return ok(sb.toString())
+                }
+                if _isNewlineByte(b) {
+                    return error("Unterminated string literal at byte ${self.pos}")
+                }
+            }
+            if b == 92 {
+                self.pos = self.pos + 1
+                if self.pos >= self.len {
+                    return error("Unterminated escape sequence")
+                }
+                let esc = self.src.byteAt(self.pos)
+                self.pos = self.pos + 1
+                if esc == 110 {
+                    sb.appendByte(10)
+                } else {
+                    if esc == 114 {
+                        sb.appendByte(13)
+                    } else {
+                        if esc == 116 {
+                            sb.appendByte(9)
+                        } else {
+                            if esc == 34 {
+                                sb.appendByte(34)
+                            } else {
+                                if esc == 92 {
+                                    sb.appendByte(92)
+                                } else {
+                                    if esc == 98 {
+                                        sb.appendByte(8)
+                                    } else {
+                                        if esc == 102 {
+                                            sb.appendByte(12)
+                                        } else {
+                                            if multiline && (_isWsByte(esc) || _isNewlineByte(esc)) {
+                                                while self.pos < self.len && (_isWsByte(self.src.byteAt(self.pos)) || _isNewlineByte(self.src.byteAt(self.pos))) {
+                                                    self.pos = self.pos + 1
+                                                }
+                                            } else {
+                                                return error("Invalid escape sequence in TOML string at byte ${self.pos}")
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                sb.appendByte(b)
+                self.pos = self.pos + 1
+            }
+        }
+        return error("Unterminated TOML basic string")
+    }
+
+    fn parseLiteralString(multiline: bool) -> Result<string, string> {
+        if multiline {
+            self.pos = self.pos + 3
+            if self.peek() == 13 && self.peekAt(1) == 10 {
+                self.pos = self.pos + 2
+            } else {
+                if self.peek() == 10 {
+                    self.pos = self.pos + 1
+                }
+            }
+        } else {
+            self.pos = self.pos + 1
+        }
+        let start = self.pos
+        while self.pos < self.len {
+            let b = self.src.byteAt(self.pos)
+            if multiline {
+                if b == 39 && self.peekAt(1) == 39 && self.peekAt(2) == 39 {
+                    let out = self.src.sliceBytes(start, self.pos)
+                    self.pos = self.pos + 3
+                    return ok(out)
+                }
+            } else {
+                if b == 39 {
+                    let out = self.src.sliceBytes(start, self.pos)
+                    self.pos = self.pos + 1
+                    return ok(out)
+                }
+                if _isNewlineByte(b) {
+                    return error("Unterminated literal string at byte ${self.pos}")
+                }
+            }
+            self.pos = self.pos + 1
+        }
+        return error("Unterminated TOML literal string")
+    }
+
+    fn parseKeyPart() -> Result<string, string> {
+        self.skipWs()
+        let b = self.peek()
+        if b == 34 {
+            return self.parseBasicString(false)
+        }
+        if b == 39 {
+            return self.parseLiteralString(false)
+        }
+        let start = self.pos
+        while self.pos < self.len && _isBareKeyByte(self.src.byteAt(self.pos)) {
+            self.pos = self.pos + 1
+        }
+        if self.pos == start {
+            return error("Expected TOML key at byte ${self.pos}")
+        }
+        return ok(self.src.sliceBytes(start, self.pos))
+    }
+
+    fn parseDottedKey() -> Result<List<string>, string> {
+        var parts: List<string> = []
+        parts.push(self.parseKeyPart()?)
+        while true {
+            self.skipWs()
+            if self.peek() == 46 {
+                self.pos = self.pos + 1
+                parts.push(self.parseKeyPart()?)
+            } else {
+                break
+            }
+        }
+        return ok(parts)
+    }
+
+    fn parseArray() -> Result<TomlValue, string> {
+        self.pos = self.pos + 1
+        var items: List<TomlValue> = []
+        while true {
+            self.skipWsAndNewlines()
+            if self.pos >= self.len {
+                return error("Unterminated TOML array")
+            }
+            if self.peek() == 93 {
+                self.pos = self.pos + 1
+                return ok(TomlValue.array(items))
+            }
+            items.push(self.parseValue()?)
+            self.skipWsAndNewlines()
+            let next = self.peek()
+            if next == 44 {
+                self.pos = self.pos + 1
+            } else {
+                if next == 93 {
+                    self.pos = self.pos + 1
+                    return ok(TomlValue.array(items))
+                }
+                return error("Expected ',' or ']' in TOML array at byte ${self.pos}")
+            }
+        }
+        return error("Unreachable")
+    }
+
+    fn parseInlineTable() -> Result<TomlValue, string> {
+        self.pos = self.pos + 1
+        let tbl = TomlValue.table()
+        self.skipWs()
+        if self.peek() == 125 {
+            self.pos = self.pos + 1
+            return ok(tbl)
+        }
+        while true {
+            let keyParts = self.parseDottedKey()?
+            self.skipWs()
+            if self.peek() != 61 {
+                return error("Expected '=' in inline table at byte ${self.pos}")
+            }
+            self.pos = self.pos + 1
+            let val = self.parseValue()?
+            self.assignDotted(tbl, keyParts, val)?
+            self.skipWs()
+            let next = self.peek()
+            if next == 44 {
+                self.pos = self.pos + 1
+                self.skipWs()
+            } else {
+                if next == 125 {
+                    self.pos = self.pos + 1
+                    return ok(tbl)
+                }
+                return error("Expected ',' or '}' in inline table at byte ${self.pos}")
+            }
+        }
+        return error("Unreachable")
+    }
+
+    fn parseScalarToken() -> Result<TomlValue, string> {
+        let start = self.pos
+        while self.pos < self.len {
+            let b = self.src.byteAt(self.pos)
+            if _isWsByte(b) || _isNewlineByte(b) || b == 35 || b == 44 || b == 93 || b == 125 {
+                break
+            }
+            self.pos = self.pos + 1
+        }
+        if self.pos == start {
+            return error("Expected TOML value at byte ${self.pos}")
+        }
+        let raw = self.src.sliceBytes(start, self.pos)
+        if raw == "true" {
+            return ok(TomlValue.boolean(true))
+        }
+        if raw == "false" {
+            return ok(TomlValue.boolean(false))
+        }
+        let clean = raw.replace("_", "")
+        if clean == "inf" || clean == "+inf" {
+            return ok(TomlValue.flt(1.0 / 0.0))
+        }
+        if clean == "-inf" {
+            return ok(TomlValue.flt(-1.0 / 0.0))
+        }
+        if clean == "nan" || clean == "+nan" || clean == "-nan" {
+            return ok(TomlValue.flt(0.0 / 0.0))
+        }
+        if clean.startsWith("0x") {
+            return self.parseRadixInt(clean.sliceBytes(2, clean.byteLen), 16, raw)
+        }
+        if clean.startsWith("0o") {
+            return self.parseRadixInt(clean.sliceBytes(2, clean.byteLen), 8, raw)
+        }
+        if clean.startsWith("0b") {
+            return self.parseRadixInt(clean.sliceBytes(2, clean.byteLen), 2, raw)
+        }
+        if clean.contains(".") || clean.contains("e") || clean.contains("E") {
+            let fv = clean.toFloat() catch _ {
+                return error("Invalid TOML float '${raw}'")
+            }
+            return ok(TomlValue.flt(fv))
+        }
+        let iv = clean.toInt() catch _ {
+            return error("Invalid TOML value '${raw}'")
+        }
+        return ok(TomlValue.integer(iv))
+    }
+
+    fn parseRadixInt(digits: string, base: int, raw: string) -> Result<TomlValue, string> {
+        if digits.isEmpty {
+            return error("Invalid TOML integer '${raw}'")
+        }
+        var acc = 0
+        var i = 0
+        while i < digits.byteLen {
+            let d = _hexVal(digits.byteAt(i))
+            if d < 0 || d >= base {
+                return error("Invalid TOML integer '${raw}'")
+            }
+            acc = acc * base + d
+            i = i + 1
+        }
+        return ok(TomlValue.integer(acc))
+    }
+
+    fn parseValue() -> Result<TomlValue, string> {
+        self.skipWs()
+        let b = self.peek()
+        if b == 34 {
+            let isMulti = self.peekAt(1) == 34 && self.peekAt(2) == 34
+            let s = self.parseBasicString(isMulti)?
+            return ok(TomlValue.str(s))
+        }
+        if b == 39 {
+            let isMulti = self.peekAt(1) == 39 && self.peekAt(2) == 39
+            let s = self.parseLiteralString(isMulti)?
+            return ok(TomlValue.str(s))
+        }
+        if b == 91 {
+            return self.parseArray()
+        }
+        if b == 123 {
+            return self.parseInlineTable()
+        }
+        return self.parseScalarToken()
+    }
+
+    fn assignDotted(root: TomlValue, parts: List<string>, val: TomlValue) -> Result<Unit, string> {
+        if parts.len == 1 {
+            let leaf = parts[0]
+            if root.has(leaf) {
+                return error("Duplicate TOML key '${leaf}'")
+            }
+            return root.set(leaf, val)
+        }
+        var cur: TomlValue? = null
+        var i = 0
+        while i < parts.len - 1 {
+            let target = if cur == null {
+                root
+            } else {
+                cur!
+            }
+            let k = parts[i]
+            let existing = target.get(k)
+            if existing == null {
+                let child = TomlValue.table()
+                target.set(k, child)?
+                cur = child
+            } else {
+                if !existing!.isTable() {
+                    return error("Cannot redefine non-table key '${k}' as table")
+                }
+                cur = existing!
+            }
+            i = i + 1
+        }
+        let target = cur!
+        let leaf = parts[parts.len - 1]
+        if target.has(leaf) {
+            return error("Duplicate TOML key '${leaf}'")
+        }
+        return target.set(leaf, val)
+    }
+
+    fn navigateTable(root: TomlValue, parts: List<string>, isArrayTable: bool) -> Result<TomlValue, string> {
+        var cur: TomlValue? = null
+        var i = 0
+        while i < parts.len {
+            let target = if cur == null {
+                root
+            } else {
+                cur!
+            }
+            let k = parts[i]
+            let isLast = i == parts.len - 1
+            let existing = target.get(k)
+            if isLast && isArrayTable {
+                let item = TomlValue.table()
+                if existing == null {
+                    target.set(k, TomlValue.array([item]))?
+                } else {
+                    if !existing!.isArray() {
+                        return error("Key '${k}' is not an array of tables")
+                    }
+                    existing!.arrVal.push(item)
+                }
+                return ok(item)
+            }
+            if existing == null {
+                let child = TomlValue.table()
+                target.set(k, child)?
+                cur = child
+            } else {
+                if existing!.isArray() {
+                    let arr = existing!.arrVal
+                    if arr.len == 0 {
+                        return error("Empty array of tables at '${k}'")
+                    }
+                    cur = arr[arr.len - 1]
+                } else {
+                    if !existing!.isTable() {
+                        return error("Key '${k}' is not a table")
+                    }
+                    cur = existing!
+                }
+            }
+            i = i + 1
+        }
+        if cur == null {
+            return ok(root)
+        }
+        return ok(cur!)
+    }
+
+    fn parseStatement(root: TomlValue, current: TomlValue) -> Result<TomlValue, string> {
+        if self.peek() == 91 {
+            self.pos = self.pos + 1
+            var isArrTable = false
+            if self.peek() == 91 {
+                isArrTable = true
+                self.pos = self.pos + 1
+            }
+            let parts = self.parseDottedKey()?
+            self.skipWs()
+            if self.peek() != 93 {
+                return error("Expected ']' in table header at byte ${self.pos}")
+            }
+            self.pos = self.pos + 1
+            if isArrTable {
+                if self.peek() != 93 {
+                    return error("Expected ']]' in array-of-tables header at byte ${self.pos}")
+                }
+                self.pos = self.pos + 1
+            }
+            self.skipLineEnd()?
+            return self.navigateTable(root, parts, isArrTable)
+        }
+        let parts = self.parseDottedKey()?
+        self.skipWs()
+        if self.peek() != 61 {
+            return error("Expected '=' after key at byte ${self.pos}")
+        }
+        self.pos = self.pos + 1
+        let val = self.parseValue()?
+        self.skipLineEnd()?
+        self.assignDotted(current, parts, val)?
+        return ok(current)
+    }
+
+    fn parseDocument() -> Result<TomlValue, string> {
+        let root = TomlValue.table()
+        var current = root
+        while true {
+            self.skipWsAndNewlines()
+            if self.pos >= self.len {
+                break
+            }
+            current = self.parseStatement(root, current)?
+        }
+        return ok(root)
+    }
+}
+
+/// Parses a TOML string into a root `TomlValue` table.
+fn parse(raw: string) -> Result<TomlValue, string> {
+    let parser = _TomlParser(raw)
+    return parser.parseDocument()
+}
+
+/// Reads a TOML file from `path` and parses it into a root `TomlValue` table.
+fn read(path: string) -> Result<TomlValue, string> {
+    let raw = File.readText(path)?
+    return parse(raw)
+}

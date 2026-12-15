@@ -1,0 +1,198 @@
+import std.io
+import std.toml.value
+
+private fn _isBareEncodeKey(k: string) -> bool {
+    if k.isEmpty {
+        return false
+    }
+    var i = 0
+    while i < k.byteLen {
+        let b = k.byteAt(i)
+        let okChar = b >= 65 && b <= 90 || b >= 97 && b <= 122 || b >= 48 && b <= 57 || b == 95 || b == 45
+        if !okChar {
+            return false
+        }
+        i = i + 1
+    }
+    return true
+}
+
+private fn _appendTomlString(sb: StringBuilder, s: string) -> Unit {
+    sb.append("\"")
+    var i = 0
+    while i < s.byteLen {
+        let b = s.byteAt(i)
+        if b == 34 {
+            sb.append("\\\"")
+        } else {
+            if b == 92 {
+                sb.append("\\\\")
+            } else {
+                if b == 10 {
+                    sb.append("\\n")
+                } else {
+                    if b == 13 {
+                        sb.append("\\r")
+                    } else {
+                        if b == 9 {
+                            sb.append("\\t")
+                        } else {
+                            if b == 8 {
+                                sb.append("\\b")
+                            } else {
+                                if b == 12 {
+                                    sb.append("\\f")
+                                } else {
+                                    sb.appendByte(b)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        i = i + 1
+    }
+    sb.append("\"")
+}
+
+private fn _appendTomlKey(sb: StringBuilder, k: string) -> Unit {
+    if _isBareEncodeKey(k) {
+        sb.append(k)
+    } else {
+        _appendTomlString(sb, k)
+    }
+}
+
+private fn _isArrayOfTables(v: TomlValue) -> bool {
+    if !v.isArray() || v.arrVal.len == 0 {
+        return false
+    }
+    for item in v.arrVal {
+        if !item.isTable() {
+            return false
+        }
+    }
+    return true
+}
+
+private fn _appendInlineValue(sb: StringBuilder, v: TomlValue) -> Unit {
+    if v.isString() {
+        _appendTomlString(sb, v.strVal)
+        return
+    }
+    if v.isInt() {
+        sb.appendInt(v.intVal)
+        return
+    }
+    if v.isFloat() {
+        sb.append("${v.floatVal}")
+        return
+    }
+    if v.isBool() {
+        sb.appendBool(v.boolVal)
+        return
+    }
+    if v.isArray() {
+        sb.append("[")
+        var i = 0
+        while i < v.arrVal.len {
+            if i > 0 {
+                sb.append(", ")
+            }
+            _appendInlineValue(sb, v.arrVal[i])
+            i = i + 1
+        }
+        sb.append("]")
+        return
+    }
+    if v.isTable() {
+        sb.append("{ ")
+        var first = true
+        for k in v.keys() {
+            let child = v.get(k)
+            if child != null {
+                if !first {
+                    sb.append(", ")
+                }
+                first = false
+                _appendTomlKey(sb, k)
+                sb.append(" = ")
+                _appendInlineValue(sb, child!)
+            }
+        }
+        sb.append(" }")
+    }
+}
+
+private fn _appendTableSection(sb: StringBuilder, tbl: TomlValue, prefix: string) -> Unit {
+    var subTables: List<string> = []
+    var arrayTables: List<string> = []
+    for k in tbl.keys() {
+        let vOpt = tbl.get(k)
+        if vOpt != null {
+            let v = vOpt!
+            if v.isTable() {
+                subTables.push(k)
+            } else {
+                if _isArrayOfTables(v) {
+                    arrayTables.push(k)
+                } else {
+                    _appendTomlKey(sb, k)
+                    sb.append(" = ")
+                    _appendInlineValue(sb, v)
+                    sb.append("\n")
+                }
+            }
+        }
+    }
+    for k in subTables {
+        let sub = tbl.get(k)!
+        let keySb = StringBuilder()
+        _appendTomlKey(keySb, k)
+        let full = if prefix.isEmpty {
+            keySb.toString()
+        } else {
+            "${prefix}.${keySb.toString()}"
+        }
+        if sb.len > 0 {
+            sb.append("\n")
+        }
+        sb.append("[${full}]\n")
+        _appendTableSection(sb, sub, full)
+    }
+    for k in arrayTables {
+        let arr = tbl.get(k)!.arrVal
+        let keySb = StringBuilder()
+        _appendTomlKey(keySb, k)
+        let full = if prefix.isEmpty {
+            keySb.toString()
+        } else {
+            "${prefix}.${keySb.toString()}"
+        }
+        for item in arr {
+            if sb.len > 0 {
+                sb.append("\n")
+            }
+            sb.append("[[${full}]]\n")
+            _appendTableSection(sb, item, full)
+        }
+    }
+}
+
+/// Serializes a `TomlValue` (typically a root table) into a formatted TOML string.
+fn encode(val: TomlValue) -> string {
+    let sb = StringBuilder()
+    if val.isTable() {
+        _appendTableSection(sb, val, "")
+    } else {
+        _appendInlineValue(sb, val)
+        sb.append("\n")
+    }
+    return sb.toString()
+}
+
+/// Serializes `val` as TOML and writes it to `path`.
+fn write(path: string, val: TomlValue) -> Result<Unit, string> {
+    return File.writeText(path, encode(val))
+}
