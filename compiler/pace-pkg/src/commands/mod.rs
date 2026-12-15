@@ -12,7 +12,7 @@ pub use registry::*;
 
 pub(crate) fn registry_base_url() -> String {
     let url = std::env::var("PACE_REGISTRY_URL")
-        .unwrap_or_else(|_| "https://pace-registry.pace-lang.workers.dev/api/packages".to_string());
+        .unwrap_or_else(|_| "https://pkg.pacelang.dev/api/packages".to_string());
     let trimmed = url.trim_end_matches('/');
     trimmed
         .strip_suffix("/api/packages")

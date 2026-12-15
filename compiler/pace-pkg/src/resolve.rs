@@ -273,7 +273,7 @@ impl DependencyResolver {
         Self {
             client: build_http_client(),
             registry_url: env::var("PACE_REGISTRY_URL").unwrap_or_else(|_| {
-                "https://pace-registry.pace-lang.workers.dev/api/packages".to_string()
+                "https://pkg.pacelang.dev/api/packages".to_string()
             }),
             locked_hints: BTreeMap::new(),
             info_cache: HashMap::new(),
