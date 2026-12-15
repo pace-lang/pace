@@ -12,16 +12,22 @@ private fn _toSlash(p: string) -> string {
     return p.replace("\\", "/")
 }
 
+private fn _isDrivePrefix(s: string) -> bool {
+    if s.byteLen < 3 {
+        return false
+    }
+    let c0 = s.byteAt(0)
+    let isLetter = c0 >= 65 && c0 <= 90 || c0 >= 97 && c0 <= 122
+    return isLetter && s.byteAt(1) == 58 && s.byteAt(2) == 47
+}
+
 /// Returns `true` if `p` is an absolute path.
 fn isAbsolute(p: string) -> bool {
     let s = _toSlash(p)
     if s.startsWith("/") {
         return true
     }
-    if s.len >= 3 && s.slice(1, 2) == ":" && s.slice(2, 3) == "/" {
-        return true
-    }
-    return false
+    return _isDrivePrefix(s)
 }
 
 /// Joins and normalizes a list of path segments.
@@ -80,6 +86,7 @@ fn normalize(p: string) -> string {
     }
     let s = _toSlash(p)
     let abs = s.startsWith("/")
+    let hasDrive = _isDrivePrefix(s)
     let rawParts = s.split("/")
     var stack: List<string> = []
     for seg in rawParts {
@@ -87,10 +94,15 @@ fn normalize(p: string) -> string {
             continue
         }
         if seg == ".." {
-            if stack.len > 0 && stack[stack.len - 1] != ".." {
+            let minLen = if hasDrive {
+                1
+            } else {
+                0
+            }
+            if stack.len > minLen && stack[stack.len - 1] != ".." {
                 let _ = stack.pop()
             } else {
-                if !abs {
+                if !abs && !hasDrive {
                     stack.push("..")
                 }
             }
@@ -102,12 +114,16 @@ fn normalize(p: string) -> string {
     if abs {
         return "/${joined}"
     }
+    if hasDrive && stack.len == 1 {
+        return "${joined}/"
+    }
     if joined == "" {
         return "."
     }
     return joined
 }
 
+/// Returns the parent directory of `p` (or `"."` if `p` has no directory component).
 fn dirname(p: string) -> string {
     let s = _toSlash(p)
     if s == "" {
@@ -130,6 +146,7 @@ fn dirname(p: string) -> string {
     return trimmed.slice(0, idx)
 }
 
+/// Returns the final path component of `p`.
 fn basename(p: string) -> string {
     let s = _toSlash(p)
     if s == "" {
@@ -149,6 +166,7 @@ fn basename(p: string) -> string {
     return trimmed.slice(idx + 1, trimmed.len)
 }
 
+/// Returns the file extension of `p` including the leading `"."`, or `""` if none.
 fn extname(p: string) -> string {
     let base = basename(p)
     if base == "" || base == "/" || base == "." || base == ".." {
@@ -161,6 +179,7 @@ fn extname(p: string) -> string {
     return base.slice(dot, base.len)
 }
 
+/// Returns the final path component of `p` without its extension.
 fn stem(p: string) -> string {
     let base = basename(p)
     let ext = extname(base)

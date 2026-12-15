@@ -17,7 +17,10 @@ fn main() {
         assertEq(path.extname("/a/b/c.txt"), ".txt", "extname")
         assertEq(path.stem("/a/b/c.txt"), "c", "stem")
         assertTrue(path.isAbsolute("/tmp/foo"), "isAbsolute unix")
+        assertTrue(path.isAbsolute("C:\\foo\\bar"), "isAbsolute win")
+        assertFalse(path.isAbsolute("1:/foo"), "isAbsolute non-letter drive")
         assertFalse(path.isAbsolute("rel/foo"), "isAbsolute relative")
+        assertEq(path.normalize("C:/a/../.."), "C:/", "normalize drive root")
     })
     test("std.url parse, query, encode/decode, toString", () => {
         assertEq(url.urlEncode("hello world!"), "hello+world%21", "urlEncode")

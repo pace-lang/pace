@@ -78,11 +78,13 @@ fn _paceRunAfterEachHooks() -> Unit {
     }
 }
 
+/// Runs `hook` once before any tests in the current scope.
 fn beforeAll(hook: () -> Unit) -> Unit {
     pace_test_mark_used()
     hook()
 }
 
+/// Registers `hook` to run after all tests in the current group or file finish.
 fn afterAll(hook: () -> Unit) -> Unit {
     pace_test_mark_used()
     if __paceTestAfterAllStack.len == 0 {
@@ -93,6 +95,7 @@ fn afterAll(hook: () -> Unit) -> Unit {
     __paceTestAfterAllStack[idx].push(hook)
 }
 
+/// Registers `hook` to run before each `test` in the current scope.
 fn beforeEach(hook: () -> Unit) -> Unit {
     pace_test_mark_used()
     if __paceTestBeforeEachStack.len == 0 {
@@ -103,6 +106,7 @@ fn beforeEach(hook: () -> Unit) -> Unit {
     __paceTestBeforeEachStack[idx].push(hook)
 }
 
+/// Registers `hook` to run after each `test` in the current scope.
 fn afterEach(hook: () -> Unit) -> Unit {
     pace_test_mark_used()
     if __paceTestAfterEachStack.len == 0 {
@@ -113,6 +117,7 @@ fn afterEach(hook: () -> Unit) -> Unit {
     __paceTestAfterEachStack[idx].push(hook)
 }
 
+/// Groups related tests with scoped `beforeEach`, `afterEach`, and `afterAll` hooks.
 fn group(name: string, body: () -> Unit) -> Unit {
     pace_test_mark_used()
     println("  ${name}")
@@ -135,6 +140,7 @@ fn group(name: string, body: () -> Unit) -> Unit {
     let _ = __paceTestBeforeEachStack.pop()
 }
 
+/// Defines and runs a synchronous test case.
 fn test(description: string, body: () -> Unit, skip: bool = false) -> Unit {
     pace_test_mark_used()
     if skip {
@@ -158,6 +164,7 @@ fn test(description: string, body: () -> Unit, skip: bool = false) -> Unit {
     }
 }
 
+/// Defines and awaits an asynchronous test case.
 async fn testAsync(description: string, body: () -> Future<Unit>, skip: bool = false) -> Future<Unit> {
     pace_test_mark_used()
     if skip {
@@ -181,6 +188,7 @@ async fn testAsync(description: string, body: () -> Future<Unit>, skip: bool = f
     }
 }
 
+/// Immediately marks the current test as failed with `message`.
 fn fail(message: string) -> Unit {
     recordPaceTestFailure("      FAIL: ${message}")
 }
@@ -193,6 +201,7 @@ fn _msgSuffix(message: string) -> string {
     }
 }
 
+/// Asserts that `cond` is `true`.
 fn assertTrue(cond: bool, message: string = "") -> Unit {
     pace_test_mark_used()
     if !cond {
@@ -201,6 +210,7 @@ fn assertTrue(cond: bool, message: string = "") -> Unit {
     }
 }
 
+/// Asserts that `cond` is `false`.
 fn assertFalse(cond: bool, message: string = "") -> Unit {
     pace_test_mark_used()
     if cond {
@@ -209,6 +219,7 @@ fn assertFalse(cond: bool, message: string = "") -> Unit {
     }
 }
 
+/// Asserts that `actual == expected`.
 fn assertEq<T>(actual: T, expected: T, message: string = "") -> Unit {
     pace_test_mark_used()
     if actual != expected {
@@ -217,6 +228,7 @@ fn assertEq<T>(actual: T, expected: T, message: string = "") -> Unit {
     }
 }
 
+/// Asserts that `actual != unexpected`.
 fn assertNotEq<T>(actual: T, unexpected: T, message: string = "") -> Unit {
     pace_test_mark_used()
     if actual == unexpected {
@@ -225,6 +237,7 @@ fn assertNotEq<T>(actual: T, unexpected: T, message: string = "") -> Unit {
     }
 }
 
+/// Asserts that `val` is `null`.
 fn assertNull<T>(val: T?, message: string = "") -> Unit {
     pace_test_mark_used()
     if val != null {
@@ -233,6 +246,7 @@ fn assertNull<T>(val: T?, message: string = "") -> Unit {
     }
 }
 
+/// Asserts that `val` is not `null`.
 fn assertNotNull<T>(val: T?, message: string = "") -> Unit {
     pace_test_mark_used()
     if val == null {
@@ -241,6 +255,7 @@ fn assertNotNull<T>(val: T?, message: string = "") -> Unit {
     }
 }
 
+/// Asserts that `res` is `Result.Ok`.
 fn assertOk<T, E>(res: Result<T, E>, message: string = "") -> Unit {
     pace_test_mark_used()
     res catch err {
@@ -250,6 +265,7 @@ fn assertOk<T, E>(res: Result<T, E>, message: string = "") -> Unit {
     }
 }
 
+/// Asserts that `res` is `Result.Err`.
 fn assertErr<T, E>(res: Result<T, E>, message: string = "") -> Unit {
     pace_test_mark_used()
     if res.isOk() {
@@ -259,6 +275,7 @@ fn assertErr<T, E>(res: Result<T, E>, message: string = "") -> Unit {
     }
 }
 
+/// Asserts that calling `body` returns `Result.Err`.
 fn assertThrows<T, E>(body: () -> Result<T, E>, message: string = "") -> Unit {
     pace_test_mark_used()
     let res = body()
@@ -269,6 +286,7 @@ fn assertThrows<T, E>(body: () -> Result<T, E>, message: string = "") -> Unit {
     }
 }
 
+/// Asserts that executing `body` triggers a panic.
 fn assertPanics(body: () -> Unit, message: string = "") -> Unit {
     pace_test_mark_used()
     let panicMsg = pace_test_catch_panic(body)
@@ -278,6 +296,7 @@ fn assertPanics(body: () -> Unit, message: string = "") -> Unit {
     }
 }
 
+/// Asserts that `haystack` contains `needle`.
 fn assertContains(haystack: string, needle: string, message: string = "") -> Unit {
     pace_test_mark_used()
     if !haystack.contains(needle) {
