@@ -26,12 +26,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Stack-Buffered String Interpolation & Fast Integer Formatting:** Replaced heap-allocated `PaceStringBuilder` + `snprintf` in string interpolation/`print` and `pace_int_to_string` with a 256-byte stack-buffered `PaceStringBuilder` (`pace_sb_init_stack`/`pace_sb_finish_stack`) and a direct `pace_format_i64` formatter, cutting `Object Churn Cache` (`200K Ops`) from `58.56 ms` to `41.10 ms` (~30% faster).
 
 ### Fixed
+- **Formatter Optional Closure Types (`pace fmt`):** Preserved parentheses around `((A) -> B)?` optional closure types in `pace-fmt` instead of stripping them into `(A) -> B?`.
 - **Stdlib Hardening (`std.encoding`, `std.io`, `std.net`, `std.datetime`):** Fixed `encoding.escapeHtml` UTF-8 byte-vs-char slicing (`sliceBytes`), made `FileHandle.readAll()` accumulate via `FileHandle.readAllBytes()` to avoid splitting multi-byte UTF-8 across chunks, added optional `backlog` to `TcpListener.bind()`, and added `DateTime.equals()`.
 - **TLS `close_notify` Hang Prevention (`pace-rt`):** Bounded `pace_tls_close` `close_notify` write with a `250 ms` deadline instead of the `10 s` fallback timeout.
 - **WebSocket RFC 6455 Compliance (`std.ws`):** Added fragmented message reassembly (`FIN == 0` / continuation frames), masking direction enforcement, 64-bit payload length MSB validation, and byte-accurate URL slicing (`sliceBytes`).
 - **`HEAD` `Content-Length` & Request-Line Validation (`std.http`):** Included `Content-Length` on `HEAD` responses while omitting the body, and tightened HTTP request-line validation.
 
 ### Changed
+- **Compiler Hygiene:** Moved `pace-lexer` to `[dev-dependencies]` in `pace-ty/Cargo.toml` (0 `cargo build` and `cargo clippy --workspace --all-targets` warnings).
 - **Persistent Bounded Caching:** Moved compiler runtime, `pace run`, `pace test`, and ephemeral build/test temp directories from `/tmp` to `dirs::cache_dir()/pace` (`PACE_CACHE_DIR` override), added bounded LRU pruning (`256` entries / `512 MB`) for `run` and `test` binary caches, and wired `pace clean --cache` to clean the compiler cache as well.
 - **Compiler Hygiene:** Removed `unused_dependencies` warnings in `pace-hir` and `pace-ty`.
 

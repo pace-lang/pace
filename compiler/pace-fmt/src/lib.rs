@@ -136,4 +136,11 @@ return x
         let formatted = format_source(source);
         assert_eq!(formatted, source);
     }
+
+    #[test]
+    fn test_format_optional_closure_type() {
+        let source = "class Router {\n    var onMissing: ((int) -> string)?\n}\n";
+        let formatted = format_source(source);
+        assert_eq!(formatted, source);
+    }
 }

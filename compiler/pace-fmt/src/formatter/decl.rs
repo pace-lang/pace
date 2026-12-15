@@ -667,7 +667,14 @@ impl Formatter {
                 self.write(">");
             }
             Type::Optional(inner, _) => {
+                let needs_parens = matches!(inner.as_ref(), Type::Closure(..));
+                if needs_parens {
+                    self.write("(");
+                }
                 self.format_type(inner);
+                if needs_parens {
+                    self.write(")");
+                }
                 self.write("?");
             }
             Type::Closure(params, ret, _) => {
