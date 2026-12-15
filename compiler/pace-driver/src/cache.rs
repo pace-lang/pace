@@ -330,12 +330,7 @@ pub(crate) fn touch_mtime(path: &Path) {
 
 /// Evicts least-recently-used entries in `dir` once file count exceeds `max_files`
 /// or total size exceeds `max_bytes`.
-pub(crate) fn prune_dir_lru(
-    dir: &Path,
-    max_files: usize,
-    max_bytes: u64,
-    remove_ok_marker: bool,
-) {
+pub(crate) fn prune_dir_lru(dir: &Path, max_files: usize, max_bytes: u64, remove_ok_marker: bool) {
     let Ok(entries) = fs::read_dir(dir) else {
         return;
     };

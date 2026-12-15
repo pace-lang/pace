@@ -28,11 +28,8 @@ unsafe impl core::alloc::GlobalAlloc for SystemAlloc {
         #[cfg(unix)]
         {
             unsafe extern "C" {
-                fn posix_memalign(
-                    memptr: *mut *mut c_void,
-                    alignment: usize,
-                    size: usize,
-                ) -> c_int;
+                fn posix_memalign(memptr: *mut *mut c_void, alignment: usize, size: usize)
+                -> c_int;
             }
             let mut ptr: *mut c_void = core::ptr::null_mut();
             let rc = unsafe { posix_memalign(&mut ptr, align, size) };
@@ -100,7 +97,11 @@ unsafe impl core::alloc::GlobalAlloc for SystemAlloc {
         #[cfg(windows)]
         {
             unsafe extern "C" {
-                fn _aligned_realloc(memblock: *mut c_void, size: usize, alignment: usize) -> *mut c_void;
+                fn _aligned_realloc(
+                    memblock: *mut c_void,
+                    size: usize,
+                    alignment: usize,
+                ) -> *mut c_void;
             }
             unsafe { _aligned_realloc(ptr as *mut c_void, size, align) as *mut u8 }
         }
@@ -484,8 +485,7 @@ pub extern "C" fn pace_string_alloc(len: usize) -> *mut PaceString {
     unsafe {
         let total = core::mem::size_of::<PaceString>() + len + 1;
         let obj_ptr = pace_alloc(total, None) as *mut PaceString;
-        let data_ptr =
-            (obj_ptr as *mut u8).add(core::mem::size_of::<PaceString>()) as *mut c_char;
+        let data_ptr = (obj_ptr as *mut u8).add(core::mem::size_of::<PaceString>()) as *mut c_char;
         *data_ptr.add(len) = 0;
         (*obj_ptr).data = data_ptr;
         (*obj_ptr).length = len;

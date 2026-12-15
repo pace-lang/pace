@@ -211,7 +211,7 @@ impl LoweringContext {
             ast::Expr::Closure { params, return_type, body, span } => {
                 let mut lowered_params = Vec::new();
                 let inner_scope = self.push_scope();
-                
+
                 self.closure_stack.push(crate::lowering::ClosureContext::default());
 
                 for param in params {
@@ -224,12 +224,12 @@ impl LoweringContext {
                         span: param.name.span,
                     });
                 }
-                
+
                 let lowered_body = match body {
                     pace_ast::ClosureBody::Expr(e) => crate::hir::ClosureBody::Expr(Box::new(self.lower_expr(*e)?)),
                     pace_ast::ClosureBody::Block(b) => crate::hir::ClosureBody::Block(self.lower_block(b)?),
                 };
-                
+
                 let ctx = self.closure_stack.pop().unwrap();
                 let captured_vars: Vec<HirId> = ctx.captures.into_iter().collect();
 

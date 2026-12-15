@@ -273,11 +273,7 @@ fn test_fmt_check_stdout_and_test_runner_reliability_e2e() {
     // 2. Unformatted file in `test/` is caught by `pace fmt --check`, formatted by `pace fmt`, then passes `--check`
     fs::create_dir_all(app_dir.join("test")).unwrap();
     let test_file = app_dir.join("test/basic.pace");
-    fs::write(
-        &test_file,
-        "fn main() {\nassertTrue(true)\n}\n",
-    )
-    .unwrap();
+    fs::write(&test_file, "fn main() {\nassertTrue(true)\n}\n").unwrap();
     let check_fail = run_pace(&app_dir, &["fmt", "--check"]);
     assert!(
         !check_fail.status.success(),

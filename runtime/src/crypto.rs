@@ -3,7 +3,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::num::NonZeroU32;
 use core::ptr;
 
-use ring::{constant_time, digest, hmac, pbkdf2};
+use ring::{digest, hmac, pbkdf2};
 
 use crate::PaceString;
 
@@ -53,10 +53,7 @@ pub extern "C" fn pace_crypto_sha256(data: *const c_void) -> *mut c_void {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn pace_crypto_hmac_sha256(
-    key: *const c_void,
-    data: *const c_void,
-) -> *mut c_void {
+pub extern "C" fn pace_crypto_hmac_sha256(key: *const c_void, data: *const c_void) -> *mut c_void {
     let key_slice = unsafe { bytes_as_slice(key) };
     let data_slice = unsafe { bytes_as_slice(data) };
     let k = hmac::Key::new(hmac::HMAC_SHA256, key_slice);
@@ -95,7 +92,14 @@ pub extern "C" fn pace_crypto_pbkdf2_sha256(
 pub extern "C" fn pace_crypto_constant_time_eq(a: *const c_void, b: *const c_void) -> i64 {
     let sa = unsafe { bytes_as_slice(a) };
     let sb = unsafe { bytes_as_slice(b) };
-    if constant_time::verify_slices_are_equal(sa, sb).is_ok() {
+    if sa.len() != sb.len() {
+        return 0;
+    }
+    let mut diff: u8 = 0;
+    for (&x, &y) in sa.iter().zip(sb.iter()) {
+        diff |= x ^ y;
+    }
+    if core::hint::black_box(diff) == 0 {
         1
     } else {
         0

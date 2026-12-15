@@ -13,7 +13,7 @@ fn main() {
     println!("cargo:rerun-if-changed=src/net.c");
     println!("cargo:rerun-if-changed=src/any.c");
     println!("cargo:rerun-if-changed=pace_runtime.h");
-    
+
     let mut build = cc::Build::new();
     build
         .flag_if_supported("-fwrapv")
@@ -32,8 +32,7 @@ fn main() {
         .file("src/net.c")
         .file("src/any.c");
 
-    if std::env::var_os("CARGO_CFG_TARGET_OS").as_deref()
-        == Some(std::ffi::OsStr::new("macos"))
+    if std::env::var_os("CARGO_CFG_TARGET_OS").as_deref() == Some(std::ffi::OsStr::new("macos"))
         && std::env::var_os("MACOSX_DEPLOYMENT_TARGET").is_none()
     {
         let min_ver = if std::env::var_os("CARGO_CFG_TARGET_ARCH").as_deref()

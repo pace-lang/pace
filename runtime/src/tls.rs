@@ -10,7 +10,9 @@ use core::sync::atomic::{AtomicPtr, Ordering};
 
 use rustls::client::UnbufferedClientConnection;
 use rustls::time_provider::TimeProvider;
-use rustls::unbuffered::{ConnectionState, EncodeError, EncryptError, InsufficientSizeError, UnbufferedStatus};
+use rustls::unbuffered::{
+    ConnectionState, EncodeError, EncryptError, InsufficientSizeError, UnbufferedStatus,
+};
 use rustls::{ClientConfig, RootCertStore};
 use rustls_pki_types::{ServerName, UnixTime};
 use sha1::{Digest, Sha1};
@@ -130,9 +132,9 @@ impl TimeProvider for PaceTimeProvider {
     fn current_time(&self) -> Option<UnixTime> {
         let ms = unsafe { pace_time_now_ms() };
         if ms >= 0 {
-            Some(UnixTime::since_unix_epoch(core::time::Duration::from_millis(
-                ms as u64,
-            )))
+            Some(UnixTime::since_unix_epoch(
+                core::time::Duration::from_millis(ms as u64),
+            ))
         } else {
             None
         }
@@ -545,7 +547,11 @@ fn tls_recv_slice(handle: i64, max_bytes: i64, timeout_ms: i64, as_bytes: bool) 
         return pace_str_err("Invalid TLS stream");
     }
     let tls = unsafe { &mut *(handle as usize as *mut PaceTlsConn) };
-    let cap = if max_bytes <= 0 { 4096 } else { max_bytes as usize };
+    let cap = if max_bytes <= 0 {
+        4096
+    } else {
+        max_bytes as usize
+    };
 
     if tls.decrypted_used >= tls.decrypted.len() && !tls.closed {
         let deadline_ms = if timeout_ms >= 0 {
@@ -630,8 +636,9 @@ pub extern "C" fn pace_os_random_bytes(len: i64) -> PaceResult {
     let n = len as usize;
     let mut buf = vec![0u8; n];
     if n > 0 {
-        let provider = rustls::crypto::ring::default_provider();
-        if provider.secure_random.fill(&mut buf).is_err() {
+        use ring::rand::{SecureRandom, SystemRandom};
+        let rng = SystemRandom::new();
+        if rng.fill(&mut buf).is_err() {
             return pace_str_err("OS CSPRNG failed to generate random bytes");
         }
     }

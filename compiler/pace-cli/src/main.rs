@@ -475,7 +475,8 @@ async fn execute_build_or_run(
         let output_dir = if check {
             PathBuf::from(".")
         } else if run {
-            let tmp = pace_driver::cache::pace_temp_dir(&format!("pace-run-{}", std::process::id()));
+            let tmp =
+                pace_driver::cache::pace_temp_dir(&format!("pace-run-{}", std::process::id()));
             let _ = fs::create_dir_all(&tmp);
             let tmp_clone = tmp.clone();
             _temp_run_guard = Some(std::mem::DropGuard::new(tmp_clone, |dir| {
@@ -549,7 +550,8 @@ async fn execute_build_or_run(
 
         let mut _temp_run_guard = None;
         let output_dir = if run {
-            let tmp = pace_driver::cache::pace_temp_dir(&format!("pace-run-{}", std::process::id()));
+            let tmp =
+                pace_driver::cache::pace_temp_dir(&format!("pace-run-{}", std::process::id()));
             let _ = fs::create_dir_all(&tmp);
             let tmp_clone = tmp.clone();
             _temp_run_guard = Some(std::mem::DropGuard::new(tmp_clone, |dir| {
@@ -859,7 +861,8 @@ async fn execute_doc_tests(
     );
     println!("Running {} doc example(s)...\n", examples.len());
 
-    let tmp_root = pace_driver::cache::pace_temp_dir(&format!("pace-doctest-{}", std::process::id()));
+    let tmp_root =
+        pace_driver::cache::pace_temp_dir(&format!("pace-doctest-{}", std::process::id()));
     let _ = fs::create_dir_all(&tmp_root);
     let mut passed = 0usize;
     let mut failed = 0usize;
@@ -984,25 +987,25 @@ async fn execute_test(
     let mut failed = 0;
     let suite_start = std::time::Instant::now();
 
-    let output_dir = pace_driver::cache::pace_temp_dir(&format!("pace-test-{}", std::process::id()));
+    let output_dir =
+        pace_driver::cache::pace_temp_dir(&format!("pace-test-{}", std::process::id()));
     let _ = fs::create_dir_all(&output_dir);
     let _guard = std::mem::DropGuard::new(output_dir.clone(), |dir| {
         let _ = fs::remove_dir_all(&dir);
     });
     let test_cache_dir = pace_driver::cache::pace_cache_root().join("test");
 
-    let package_deps_cache: std::sync::Arc<
+    type DepsMap = std::collections::HashMap<String, PathBuf>;
+    type DepsCache = std::sync::Arc<
         tokio::sync::Mutex<
             std::collections::HashMap<
                 PathBuf,
-                std::sync::Arc<
-                    tokio::sync::OnceCell<
-                        Result<std::collections::HashMap<String, PathBuf>, String>,
-                    >,
-                >,
+                std::sync::Arc<tokio::sync::OnceCell<Result<DepsMap, String>>>,
             >,
         >,
-    > = std::sync::Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new()));
+    >;
+    let package_deps_cache: DepsCache =
+        std::sync::Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new()));
 
     let concurrency = std::thread::available_parallelism()
         .map(|n| n.get())
@@ -1106,8 +1109,7 @@ async fn execute_test(
     let mut failures: Vec<(PathBuf, String, String)> = Vec::new();
 
     while let Some(joined) = join_set.join_next().await {
-        let (rel_path, outcome) = joined
-            .map_err(|e| format!("Test runner join error: {}", e))?;
+        let (rel_path, outcome) = joined.map_err(|e| format!("Test runner join error: {}", e))?;
         let Some((res, duration)) = outcome else {
             continue;
         };
@@ -1644,16 +1646,19 @@ mod tests {
         fs::write(&example_src, "fn main() {}\n").unwrap();
         fs::write(&ignored_target, "fn main() {}\n").unwrap();
 
-        let all = discover_test_files(&base, None);
+        let all = discover_test_files(&base, None, true);
         assert_eq!(all, vec![example_suite.clone(), root_suite.clone()]);
 
-        let filtered = discover_test_files(&base, Some("nested"));
+        let local_only = discover_test_files(&base, None, false);
+        assert_eq!(local_only, vec![root_suite.clone()]);
+
+        let filtered = discover_test_files(&base, Some("nested"), false);
         assert_eq!(filtered, vec![root_suite.clone()]);
 
-        let by_dir = discover_test_files(&base, Some("examples/demo"));
+        let by_dir = discover_test_files(&base, Some("examples/demo"), false);
         assert_eq!(by_dir, vec![example_suite]);
 
-        let direct = discover_test_files(&base, Some("benchmarks/loops/bench.pace"));
+        let direct = discover_test_files(&base, Some("benchmarks/loops/bench.pace"), false);
         assert_eq!(direct, vec![bench]);
 
         let _ = fs::remove_dir_all(&base);
