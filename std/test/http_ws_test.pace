@@ -1,4 +1,4 @@
-import std.http show Cookie, HttpClientConfig, HttpHeaders, HttpRouter, HttpServerConfig, Request, Response, StaticDirConfig, StreamWriter
+import std.http show Cookie, CorsConfig, HttpClientConfig, HttpHeaders, HttpRouter, HttpServerConfig, Request, Response, StaticDirConfig, StreamWriter
 import std.tls show TlsStream
 import std.ws show WsMessage, wsAcceptKey
 
@@ -152,5 +152,65 @@ fn main() {
         assertTrue(s.sendAllBytes(Bytes.fromString("hi")).isError())
         assertTrue(s.recvBytes(16).isError())
         assertTrue(s.setNoDelay(true).isError())
+    })
+    test("std.http Request.bearerToken", () => {
+        let r1 = Request("GET", "/me", "/me", {}, {}, HttpHeaders({"Authorization": "Bearer abc.def.ghi"}), "")
+        assertEq(r1.bearerToken() ?? "", "abc.def.ghi")
+        let r2 = Request("GET", "/me", "/me", {}, {}, HttpHeaders({"authorization": "  bearer   tok123  "}), "")
+        assertEq(r2.bearerToken() ?? "", "tok123")
+        let rMissing = Request("GET", "/me", "/me", {}, {}, HttpHeaders(), "")
+        assertNull(rMissing.bearerToken())
+        let rBasic = Request("GET", "/me", "/me", {}, {}, HttpHeaders({"Authorization": "Basic dXNlcjpwYXNz"}), "")
+        assertNull(rBasic.bearerToken())
+        let rEmpty = Request("GET", "/me", "/me", {}, {}, HttpHeaders({"Authorization": "Bearer   "}), "")
+        assertNull(rEmpty.bearerToken())
+    })
+    test("std.http CorsConfig and HttpRouter.cors", () => {
+        let defaultRouter = HttpRouter()
+        defaultRouter.cors()
+        defaultRouter.get("/data", (_req) => Response.text("ok"))
+
+        // Non-CORS request passes through without CORS headers
+        let plainResp = defaultRouter.handle(Request("GET", "/data", "/data", {}, {}, HttpHeaders(), ""))
+        assertEq(plainResp.status, 200)
+        assertNull(plainResp.headers.get("access-control-allow-origin"))
+
+        // Wildcard CORS request
+        let wildResp = defaultRouter.handle(Request("GET", "/data", "/data", {}, {}, HttpHeaders({"Origin": "https://site.test"}), ""))
+        assertEq(wildResp.status, 200)
+        assertEq(wildResp.headers.get("access-control-allow-origin") ?? "", "*")
+        assertNull(wildResp.headers.get("vary"))
+
+        // Allowlist + credentials + exposed headers + preflight
+        let strictRouter = HttpRouter()
+        let cfg = CorsConfig()
+            .withOrigins(["https://app.example.com"])
+            .withMethods(["GET", "POST"])
+            .withHeaders(["Content-Type", "Authorization"])
+            .withExposedHeaders(["X-Request-Id"])
+            .withCredentials(true)
+            .withMaxAge(3600)
+        strictRouter.cors(cfg)
+        strictRouter.get("/me", (req) => Response.text(req.bearerToken() ?? "none"))
+
+        let allowedResp = strictRouter.handle(Request("GET", "/me", "/me", {}, {}, HttpHeaders({"Origin": "https://app.example.com", "Authorization": "Bearer jwt_1"}), ""))
+        assertEq(allowedResp.status, 200)
+        assertEq(allowedResp.body, "jwt_1")
+        assertEq(allowedResp.headers.get("access-control-allow-origin") ?? "", "https://app.example.com")
+        assertEq(allowedResp.headers.get("access-control-allow-credentials") ?? "", "true")
+        assertEq(allowedResp.headers.get("access-control-expose-headers") ?? "", "X-Request-Id")
+        assertEq(allowedResp.headers.get("vary") ?? "", "Origin")
+
+        // Disallowed origin omits Access-Control-Allow-Origin
+        let deniedResp = strictRouter.handle(Request("GET", "/me", "/me", {}, {}, HttpHeaders({"Origin": "https://evil.example.com"}), ""))
+        assertNull(deniedResp.headers.get("access-control-allow-origin"))
+
+        // Preflight OPTIONS returns 204
+        let preflightResp = strictRouter.handle(Request("OPTIONS", "/me", "/me", {}, {}, HttpHeaders({"Origin": "https://app.example.com", "Access-Control-Request-Method": "POST"}), ""))
+        assertEq(preflightResp.status, 204)
+        assertEq(preflightResp.headers.get("access-control-allow-origin") ?? "", "https://app.example.com")
+        assertEq(preflightResp.headers.get("access-control-allow-methods") ?? "", "GET, POST")
+        assertEq(preflightResp.headers.get("access-control-allow-headers") ?? "", "Content-Type, Authorization")
+        assertEq(preflightResp.headers.get("access-control-max-age") ?? "", "3600")
     })
 }

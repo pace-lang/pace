@@ -126,6 +126,149 @@ class StaticDirConfig {
     }
 }
 
+/// Configuration for Cross-Origin Resource Sharing (`corsMiddleware` / `HttpRouter.cors`).
+class CorsConfig {
+    var allowedOrigins: List<string>
+    var allowedMethods: List<string>
+    var allowedHeaders: List<string>
+    var exposedHeaders: List<string>
+    var allowCredentials: bool
+    var maxAgeSeconds: int
+
+    /// Creates a `CorsConfig` with permissive defaults (`*` origin, standard REST methods, 24h preflight cache).
+    fn init(
+        allowedOrigins: List<string> = ["*"],
+        allowedMethods: List<string> = ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+        allowedHeaders: List<string> = ["Content-Type", "Authorization"],
+        exposedHeaders: List<string> = [],
+        allowCredentials: bool = false,
+        maxAgeSeconds: int = 86400
+    ) {
+        self.allowedOrigins = allowedOrigins
+        self.allowedMethods = allowedMethods
+        self.allowedHeaders = allowedHeaders
+        self.exposedHeaders = exposedHeaders
+        self.allowCredentials = allowCredentials
+        self.maxAgeSeconds = maxAgeSeconds
+    }
+
+    /// Sets the allowed origins (e.g. `["https://app.example.com"]` or `["*"]`).
+    fn withOrigins(origins: List<string>) -> CorsConfig {
+        self.allowedOrigins = origins
+        return self
+    }
+
+    /// Sets the allowed HTTP methods for preflight responses.
+    fn withMethods(methods: List<string>) -> CorsConfig {
+        self.allowedMethods = methods
+        return self
+    }
+
+    /// Sets the allowed request headers for preflight responses.
+    fn withHeaders(headers: List<string>) -> CorsConfig {
+        self.allowedHeaders = headers
+        return self
+    }
+
+    /// Sets the response headers exposed to browser scripts.
+    fn withExposedHeaders(headers: List<string>) -> CorsConfig {
+        self.exposedHeaders = headers
+        return self
+    }
+
+    /// Enables or disables `Access-Control-Allow-Credentials: true`.
+    fn withCredentials(allow: bool = true) -> CorsConfig {
+        self.allowCredentials = allow
+        return self
+    }
+
+    /// Sets `Access-Control-Max-Age` in seconds for preflight caching.
+    fn withMaxAge(seconds: int) -> CorsConfig {
+        self.maxAgeSeconds = seconds
+        return self
+    }
+}
+
+private fn _appendVaryOrigin(resp: Response) -> Unit {
+    let existing = resp.headers.get("vary")
+    if existing == null || existing!.trim().isEmpty {
+        resp.headers.set("Vary", "Origin")
+        return
+    }
+    let lower = existing!.toLower()
+    if lower.contains("origin") {
+        return
+    }
+    resp.headers.set("Vary", "${existing!}, Origin")
+}
+
+private fn _resolveCorsOrigin(config: CorsConfig, origin: string) -> string? {
+    if config.allowedOrigins.contains("*") {
+        if config.allowCredentials {
+            return origin
+        }
+        return "*"
+    }
+    if config.allowedOrigins.contains(origin) {
+        return origin
+    }
+    return null
+}
+
+private fn _applyCommonCorsHeaders(resp: Response, config: CorsConfig, allowVal: string) -> Unit {
+    resp.headers.set("Access-Control-Allow-Origin", allowVal)
+    if allowVal != "*" {
+        _appendVaryOrigin(resp)
+    }
+    if config.allowCredentials {
+        resp.headers.set("Access-Control-Allow-Credentials", "true")
+    }
+}
+
+/// Returns a middleware that handles CORS preflight (`OPTIONS`) and response headers using `config`.
+fn corsMiddleware(config: CorsConfig = CorsConfig()) -> (Request, (Request) -> Response) -> Response {
+    return (req: Request, next: (Request) -> Response) -> Response => {
+        let originOpt = req.header("origin")
+        if originOpt == null || originOpt!.trim().isEmpty {
+            return next(req)
+        }
+        let origin = originOpt!.trim()
+        let allowedOrigin = _resolveCorsOrigin(config, origin)
+        let isPreflight = req.method == "OPTIONS" && req.header("access-control-request-method") != null
+        if isPreflight {
+            let preflight = Response.noContent()
+            if allowedOrigin == null {
+                return preflight
+            }
+            _applyCommonCorsHeaders(preflight, config, allowedOrigin!)
+            if config.allowedMethods.len > 0 {
+                preflight.headers.set("Access-Control-Allow-Methods", config.allowedMethods.join(", "))
+            }
+            if config.allowedHeaders.len == 1 && config.allowedHeaders[0] == "*" {
+                let reqHdrs = req.header("access-control-request-headers")
+                if reqHdrs != null && !reqHdrs!.trim().isEmpty {
+                    preflight.headers.set("Access-Control-Allow-Headers", reqHdrs!.trim())
+                }
+            } else if config.allowedHeaders.len > 0 {
+                preflight.headers.set("Access-Control-Allow-Headers", config.allowedHeaders.join(", "))
+            }
+            if config.maxAgeSeconds > 0 {
+                preflight.headers.set("Access-Control-Max-Age", "${config.maxAgeSeconds}")
+            }
+            return preflight
+        }
+        let resp = next(req)
+        if allowedOrigin == null {
+            return resp
+        }
+        _applyCommonCorsHeaders(resp, config, allowedOrigin!)
+        if config.exposedHeaders.len > 0 {
+            resp.headers.set("Access-Control-Expose-Headers", config.exposedHeaders.join(", "))
+        }
+        return resp
+    }
+}
+
 class _HttpRoute {
     var method: string
     var pattern: string
@@ -264,6 +407,11 @@ class HttpRouter {
     /// Registers a middleware function executed before route dispatch.
     fn use(mw: (Request, (Request) -> Response) -> Response) -> Unit {
         self.middlewares.push(mw)
+    }
+
+    /// Registers CORS middleware on this router using `config`.
+    fn cors(config: CorsConfig = CorsConfig()) -> Unit {
+        self.use(corsMiddleware(config))
     }
 
     /// Registers a route for an arbitrary HTTP `method` and `pattern`.

@@ -17,7 +17,7 @@ The standard library package (`pace_std`) for the [Pace](https://github.com/Pace
 - `std.net` — TCP/UDP networking (`TcpStream`, `TcpListener`, `UdpSocket`) and DNS resolution
 - `std.tls` — TLS client sockets (`TlsStream`)
 - `std.ws` — RFC 6455 WebSocket client and server upgrade helpers
-- `std.http` — Config-first HTTP/1.1 client (`fetch`, `HttpClient`, `HttpClientConfig`), `HttpRouter` (`405`/`HEAD` fallback, `StaticDirConfig`), `Request`/`Response`, and `HttpServer` (`HttpServerConfig`)
+- `std.http` — Config-first HTTP/1.1 client (`fetch`, `HttpClient`, `HttpClientConfig`), `HttpRouter` (`405`/`HEAD` fallback, `StaticDirConfig`, `CorsConfig` / `corsMiddleware`), `Request` (`bearerToken`, `json`, `form`, `multipart`), `Response`, and `HttpServer` (`HttpServerConfig`)
 - `std.path` — Cross-platform path joining (`path.join`), normalization, and inspection
 - `std.url` — URL parsing (`Url.parse` with IPv6 support), formatting, and query string encoding/decoding
 - `std.cli` — Command-line flag, option, and positional argument parsing

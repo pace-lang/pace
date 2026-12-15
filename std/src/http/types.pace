@@ -219,6 +219,26 @@ class Request {
         return self.headers.getAll(name)
     }
 
+    /// Extracts the token from an `Authorization: Bearer <token>` header, or `null` if absent/invalid.
+    fn bearerToken() -> string? {
+        let authOpt = self.header("authorization")
+        if authOpt == null {
+            return null
+        }
+        let trimmed = authOpt!.trim()
+        if trimmed.byteLen < 7 {
+            return null
+        }
+        if trimmed.sliceBytes(0, 7).toLower() != "bearer " {
+            return null
+        }
+        let token = trimmed.sliceBytes(7, trimmed.byteLen).trim()
+        if token.isEmpty {
+            return null
+        }
+        return token
+    }
+
     /// Returns the matched route path parameter `name` (e.g. `:id`), or `null` if absent.
     fn param(name: string) -> string? {
         return self.params.get(name)
