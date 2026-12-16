@@ -6,12 +6,15 @@ fn main() {
         println("Failed to open database: ${err}")
         return
     }
+
     let repo = TaskRepository(db)
+
     repo.reset() catch err {
         println("Schema error: ${err}")
         repo.close()
         return
     }
+
     let _ = repo.transaction(() => {
         let id1 = repo.add("Ship Pace v0.1.0", 3, "Finish package manager & std.toml")?
         let _id2 = repo.add("Write sqlite package", 2, null)?
@@ -23,19 +26,23 @@ fn main() {
         repo.close()
         return
     }
+
     let tasks = repo.listAll() catch err {
         println("Query failed: ${err}")
         repo.close()
         return
     }
+
     for t in tasks {
         let status = if t.done {
             "[x]"
         } else {
             "[ ]"
         }
+
         let noteText = t.note ?? "(no note)"
         println("${status} #${t.id} (p${t.priority}) ${t.title} - ${noteText}")
     }
+
     repo.close()
 }

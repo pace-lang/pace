@@ -33,6 +33,7 @@ class TaskStore {
                 return item
             }
         }
+
         return null
     }
 
@@ -45,9 +46,11 @@ class TaskStore {
 
     fn toggle(id: int) -> ApiTask? {
         var found = self.find(id)
+
         if found == null {
             return null
         }
+
         found.done = !found.done
         return found
     }

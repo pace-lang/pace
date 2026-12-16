@@ -10,34 +10,43 @@ async fn checkRestApi() -> Future<Result<Unit, string>> {
     var tasks: List<string> = ["first", "second"]
     var api = HttpRouter()
     api.get("/tasks", (_req) => Response.json({"tasks": tasks}))
+
     api.post("/tasks", (req) => {
         let body = json.decodeObject(req.body) catch _ {
             return Response.badRequest("bad json")
         }
+
         let title = body["title"] as? string ?? ""
         tasks.push(title)
         return Response.json({"title": title}, status: 201)
     })
+
     api.patch("/tasks/:id", (req) => {
         let id = req.param("id") ?? ""
         return Response.json({"toggled": id})
     })
+
     api.delete("/tasks/:id", (req) => {
         let id = req.param("id") ?? ""
         return Response.json({"deleted": id})
     })
+
     let server = HttpServer.listen("127.0.0.1", 0)?
+
     let _ = server.use((req, next) => next(req).withHeader("X-Powered-By", "Pace")).get("/health", (_req) => Response.json({"status": "ok"})).mount("/api", api).ws("/ws", (_req, ws) => {
         while true {
             let msg = ws.recv(5000) catch _ {
                 break
             }
+
             if msg.isClose() {
                 break
             }
+
             let _ = ws.send("ack:${msg.text}")
         }
     })
+
     let port = server.localPort()?
     let fut = runServer(server)
     let base = "http://127.0.0.1:${port}"
@@ -74,20 +83,25 @@ async fn checkRestApi() -> Future<Result<Unit, string>> {
 
 async fn main() -> Future<Unit> {
     let res = await checkRestApi()
+
     group("rest_api_server", () => {
         test("GET, POST, PATCH, DELETE, middleware, and WebSocket", () => {
             assertOk<Unit, string>(res)
         })
+
         test("simple router and Response.json unit check", () => {
             var router = HttpRouter()
             router.get("/health", (_req) => Response.json({"status": "ok"}))
+
             router.post("/tasks", (req) => {
                 let body = req.json() catch _ {
                     return Response.badRequest("invalid json")
                 }
+
                 let title = body.get("title")?.asString() ?? ""
                 return Response.json({"title": title}, status: 201)
             })
+
             let okResp = router.handle(Request("GET", "/health", "/health", {}, {}, HttpHeaders(), ""))
             assertEq<int>(okResp.status, 200)
             assertTrue(okResp.body.contains("ok"))

@@ -5,15 +5,19 @@ import std.io
 fn main() {
     test("TaskRepository persists tasks across file-backed reopen", () => {
         let dbPath = "/tmp/pace_sqlite_app_test.db"
+
         if File.exists(dbPath) {
             let _ = File.remove(dbPath)
         }
+
         let db = Database.open(dbPath) catch err {
             fail("open failed: ${err}")
             return
         }
+
         let repo = TaskRepository(db)
         assertOk(repo.createSchema())
+
         assertOk(repo.transaction(() => {
             let id1 = repo.add("Write tests", 2, "Verify persistence")?
             let _id2 = repo.add("Ship example", 1, null)?
@@ -21,17 +25,22 @@ fn main() {
             assertEq(changed, 1)
             return ok()
         }))
+
         repo.close()
+
         let reopenedDb = Database.open(dbPath) catch err {
             fail("reopen failed: ${err}")
             return
         }
+
         let reopenedRepo = TaskRepository(reopenedDb)
+
         let tasks = reopenedRepo.listAll() catch err {
             fail("listAll failed: ${err}")
             reopenedRepo.close()
             return
         }
+
         assertEq(tasks.len, 2)
         assertEq(tasks[0].title, "Write tests")
         assertTrue(tasks[0].done)
@@ -40,6 +49,7 @@ fn main() {
         assertFalse(tasks[1].done)
         assertTrue(tasks[1].note == null)
         reopenedRepo.close()
+
         if File.exists(dbPath) {
             let _ = File.remove(dbPath)
         }

@@ -25,9 +25,11 @@ class TodoItem {
         let title = data["title"] as? string ?? ""
         let priority = data["priority"] as? int ?? 0
         let done = data["done"] as? bool ?? false
+
         if id < 0 || title.isEmpty {
             return error("Invalid todo item in JSON")
         }
+
         return ok(TodoItem(id, title, priority, done))
     }
 }
@@ -50,14 +52,18 @@ class TodoStore {
 
     fn markDone(id: int) -> bool {
         var i = 0
+
         while i < self.items.len {
             var item = self.items[i]
+
             if item.id == id {
                 item.done = true
                 return true
             }
+
             i = i + 1
         }
+
         return false
     }
 
@@ -79,21 +85,28 @@ class TodoStore {
         let raw = File.readText(path)?
         let root = json.decodeObject(raw)?
         let arr = root["todos"] as? List<Any>
+
         if arr == null {
             return error("Missing 'todos' array")
         }
+
         self.items = []
+
         for entry in arr {
             let obj = entry as? Map<string, Any>
+
             if obj == null {
                 return error("Invalid todo item in JSON")
             }
+
             let item = TodoItem.fromJson(obj)?
             self.items.push(item)
+
             if item.id >= self.nextId {
                 self.nextId = item.id + 1
             }
         }
+
         return ok()
     }
 }
@@ -112,13 +125,17 @@ fn runApp() -> Result<Unit, string> {
     var reloaded = TodoStore()
     reloaded.loadJson(storePath)?
     println("Loaded ${reloaded.items.len} todo(s) from ${storePath}:")
+
     for item in reloaded.items {
         var mark = "[ ]"
+
         if item.done {
             mark = "[x]"
         }
+
         println("  ${mark} #${item.id} (p${item.priority}) ${item.title}")
     }
+
     reloaded.clearCompleted()
     println("Remaining open: ${reloaded.items.len}")
     let _ = File.remove(storePath)

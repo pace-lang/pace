@@ -21,20 +21,24 @@ async fn runServer(srv: HttpServer) -> Future<Result<Unit, string>> {
 
 async fn exerciseRoundtrip() -> Future<Result<Unit, string>> {
     var router = HttpRouter()
+
     router.get("/ping", (_req: Request) -> Response => {
         var out: Map<string, JsonValue> = {}
         out["pong"] = json.boolVal(true)
         return Response.json(json.objectVal(out))
     })
+
     router.post("/echo", (req: Request) -> Response => {
         let body = req.json() catch _ {
             return Response.badRequest("bad json")
         }
+
         let title = body.get("title")?.asString() ?? ""
         var out: Map<string, JsonValue> = {}
         out["title"] = json.stringVal(title)
         return Response.json(json.objectVal(out), status: 201)
     })
+
     let srv = HttpServer.listen("127.0.0.1", 0, router)?
     let port = srv.localPort()?
     let _f = runServer(srv)
@@ -52,6 +56,7 @@ async fn exerciseRoundtrip() -> Future<Result<Unit, string>> {
 
 async fn main() -> Future<Unit> {
     let res = await exerciseRoundtrip()
+
     test("http_json_client roundtrip", () => {
         assertOk(res)
     })

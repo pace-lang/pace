@@ -37,12 +37,14 @@ fn main() {
         let pretty4 = json.encodePretty({"a": 1}, indent: 4)
         assert(pretty4.contains("\n    \"a\": 1"), "encodePretty 4-space indent")
     })
+
     test("std.json JsonSerializable toJson hook", () => {
         let dto = PointDto(x: 10, y: 20)
         let encoded = json.encode(dto)
         assert(encoded.contains("\"x\":10"), "dto x")
         assert(encoded.contains("\"y\":20"), "dto y")
     })
+
     test("std.json utf8 strings, escaping, and trailing fields", () => {
         let parsed = json.parse("{\"name\":\"café\",\"lang\":\"日本語\",\"escaped\":\"café\\n\\u0041\",\"score\":4.25,\"active\":true}")
         assertOk(parsed)
@@ -52,6 +54,7 @@ fn main() {
         assertEq(root.get("escaped")?.asString() ?? "", "café\nA")
         assertEq(root.get("score")?.asFloat() ?? 0.0, 4.25)
         assert(root.get("active")?.asBool() ?? false, "active bool")
+
         // Verify UTF-8 string with quotes/control chars round-trips cleanly (byte-slice vs char-slice check)
         let tricky = "café \"quoted\" 日本語\nline2"
         let encoded = json.encode({"text": tricky})
@@ -59,6 +62,7 @@ fn main() {
         assertOk(reparsed)
         assertEq(reparsed!["text"] as? string ?? "", tricky)
     })
+
     test("std.json modern constructors, JsonKind, and ergonomic accessors", () => {
         let doc = json.object().set("name", "pace").set("port", 8080).set("ratio", 0.25).set("tls", true).set("tags", json.array().push("fast").push(7))
         assertEq(doc.getStringOr("name", ""), "pace")
@@ -85,12 +89,14 @@ fn main() {
         assert(cloned.isEmpty(), "cleared object is empty")
         assertEq(cloned.toString(), "{}")
     })
+
     test("std.json List<JsonValue> and Map<string, JsonValue> encoding", () => {
         let listOfVals: List<JsonValue> = [JsonValue.ofInt(1), JsonValue.ofString("two"), JsonValue.ofBool(true)]
         assertEq(json.encode(listOfVals), "[1,\"two\",true]")
         let mapOfVals: Map<string, JsonValue> = {"k": JsonValue.ofInt(99)}
         assertEq(json.encode(mapOfVals), "{\"k\":99}")
     })
+
     test("std.json parseObject, parseArray, isValid, tryEncode, and line/col errors", () => {
         assertOk(json.parseObject("{\"a\":1}"))
         assertErr(json.parseObject("[1,2]"))
@@ -102,21 +108,27 @@ fn main() {
         let errRes = json.parse("{\n  \"a\": 1,\n  \"b\": ]\n}")
         assertErr(errRes)
         var errMsg = ""
+
         let _ = errRes catch err {
             errMsg = err
             JsonValue.ofNull()
         }
+
         assert(errMsg.contains("line 3"), "error includes line number: ${errMsg}")
+
         // tryEncode depth limit
         var deep: Any = 1
         var i = 0
+
         while i < 10 {
             deep = [deep]
             i = i + 1
         }
+
         assertErr(json.tryEncode(deep, maxDepth: 5))
         assertOk(json.tryEncode(deep, maxDepth: 20))
     })
+
     test("std.json fast int parsing and large int fallback", () => {
         let parsed = json.decodeObject("{\"zero\":0,\"neg\":-42,\"big\":9007199254740993,\"huge\":999999999999999999999999}")
         assertOk(parsed)
@@ -124,10 +136,12 @@ fn main() {
         assertEq(m["zero"] as? int ?? -1, 0)
         assertEq(m["neg"] as? int ?? 0, -42)
         assertEq(m["big"] as? int ?? 0, 9007199254740993)
+
         // huge overflows 64-bit int and falls back to float
         let huge = m["huge"] as? float
         assert(huge != null, "huge int falls back to float")
     })
+
     test("std.json decodeBytes and read/write file helpers", () => {
         let dec = json.decodeBytes(Bytes.fromString("{\"name\":\"pace\",\"n\":3}"))
         assertOk(dec)
@@ -136,9 +150,11 @@ fn main() {
         assertEq(dm!["name"] as? string ?? "", "pace")
         assertEq(dm!["n"] as? int ?? 0, 3)
         let tmpPath = path.join([os.tempDir(), "pace_std_json_test.json"])
+
         defer {
             let _ = File.remove(tmpPath)
         }
+
         assertOk(json.writePretty(tmpPath, {"ok": true, "count": 7}))
         let objRes = json.readObject(tmpPath)
         assertOk(objRes)

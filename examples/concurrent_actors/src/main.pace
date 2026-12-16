@@ -19,10 +19,12 @@ actor MetricsAggregator {
 async fn runWorker(workerId: int, jobs: int) -> Future<int> {
     var i = 1
     var localSum = 0
+
     while i <= jobs {
         localSum = localSum + workerId * 10 + i
         i = i + 1
     }
+
     await sleep(2)
     return localSum
 }

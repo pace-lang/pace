@@ -22,6 +22,7 @@ fn main() {
         assertFalse(path.isAbsolute("rel/foo"), "isAbsolute relative")
         assertEq(path.normalize("C:/a/../.."), "C:/", "normalize drive root")
     })
+
     test("std.url parse, query, encode/decode, toString", () => {
         assertEq(url.urlEncode("hello world!"), "hello+world%21", "urlEncode")
         assertEq(url.urlDecode("hello+world%21"), "hello world!", "urlDecode")
@@ -37,6 +38,7 @@ fn main() {
         assertEq(u.fragment ?? "", "top", "fragment")
         assertTrue(u.toString().startsWith("https://api.pace.dev:8443/v1/items?"), "toString")
     })
+
     test("std.cli parseArgs", () => {
         let argv = ["build", "--release", "--out=dist/app", "-vf", "--", "--literal"]
         let parsed = cli.parseArgs(argv)
@@ -47,12 +49,14 @@ fn main() {
         assertEq(parsed.positional(0) ?? "", "build", "positional 0")
         assertEq(parsed.positional(1) ?? "", "--literal", "positional after --")
     })
+
     test("std.log Logger", () => {
         let logger = log.Logger("test", log.LEVEL_SILENT, false)
         logger.info("suppressed")
         logger.warn("suppressed")
         assertEq(logger.name, "test", "logger name")
     })
+
     test("std.encoding.escapeHtml UTF-8, std.datetime.equals, and FileHandle.readAllBytes", () => {
         assertEq(encoding.escapeHtml("café <script>&\"'"), "café &lt;script&gt;&amp;&quot;&#39;", "escapeHtml utf8")
         assertEq(encoding.escapeHtml("plain"), "plain", "escapeHtml fast path")

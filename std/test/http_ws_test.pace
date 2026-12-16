@@ -25,6 +25,7 @@ fn main() {
         assertEq(html.status, 200)
         assertTrue((html.headers.get("content-type") ?? "").contains("text/html"))
     })
+
     test("std.http config classes", () => {
         let clientCfg = HttpClientConfig(baseUrl: "https://api.example.com", timeoutMs: 3000).withHeader("X-Api-Key", "secret").withMaxBodyBytes(1024)
         assertEq(clientCfg.baseUrl, "https://api.example.com")
@@ -42,6 +43,7 @@ fn main() {
         assertEq(staticCfg.cacheControl, "max-age=60")
         assertTrue(staticCfg.spaFallback)
     })
+
     test("std.http HttpRouter registration and HEAD fallback", () => {
         let router = HttpRouter()
         router.get("/ping", (_req) => Response.text("pong"))
@@ -63,6 +65,7 @@ fn main() {
         assertEq(headResp.status, 200)
         assertEq(headResp.body, "pong")
     })
+
     test("std.http HttpHeaders operations", () => {
         let h = HttpHeaders({"Content-Type": "application/json", "X-One": "1"})
         assertTrue(h.has("content-type"))
@@ -80,6 +83,7 @@ fn main() {
         assertEq(m.get("x-tag") ?? "", "c")
         assertEq(h.keys().len, 2)
     })
+
     test("std.http HttpRouter params, wildcards, and custom 404/405 hooks", () => {
         let router = HttpRouter()
         router.get("/users/:id", (req) => Response.text(req.param("id") ?? ""))
@@ -99,12 +103,15 @@ fn main() {
         assertEq(mnaResp.status, 405)
         assertEq(mnaResp.body, "Allowed: GET")
     })
+
     test("std.http Response.stream, Response.sse, and StreamWriter", () => {
         var chunks: List<string> = []
+
         let writer = StreamWriter((chunk: string) -> Result<Unit, string> => {
             chunks.push(chunk)
             return ok()
         })
+
         let _ = writer.write("hello")
         let _ = writer.writeSse("world", "msg", "1")
         assertEq(chunks.len, 2)
@@ -112,19 +119,24 @@ fn main() {
         assertTrue(chunks[1].contains("event: msg\n"))
         assertTrue(chunks[1].contains("id: 1\n"))
         assertTrue(chunks[1].contains("data: world\n\n"))
+
         let sResp = Response.stream((w) => {
             let _ = w.write("ok")
         }, "text/plain", 200)
+
         assertEq(sResp.status, 200)
         assertTrue(sResp._hasStream)
+
         let sseResp = Response.sse((w) => {
             let _ = w.writeSse("ping")
         })
+
         assertEq(sseResp.status, 200)
         assertTrue((sseResp.headers.get("content-type") ?? "").contains("text/event-stream"))
         let cfg = HttpServerConfig().withNoDelay(false)
         assertFalse(cfg.noDelay)
     })
+
     test("std.ws RFC 6455 Sec-WebSocket-Accept and WsMessage helpers", () => {
         let accept = wsAcceptKey("dGhlIHNhbXBsZSBub25jZQ==")
         assertEq(accept, "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=")
@@ -145,6 +157,7 @@ fn main() {
         assertTrue(contMsg.isContinuation())
         assertFalse(contMsg.fin)
     })
+
     test("std.tls TlsStream Bytes and setNoDelay closed-stream guards", () => {
         let s = TlsStream(0)
         s.closed = true
@@ -153,6 +166,7 @@ fn main() {
         assertTrue(s.recvBytes(16).isError())
         assertTrue(s.setNoDelay(true).isError())
     })
+
     test("std.http Request.bearerToken", () => {
         let r1 = Request("GET", "/me", "/me", {}, {}, HttpHeaders({"Authorization": "Bearer abc.def.ghi"}), "")
         assertEq(r1.bearerToken() ?? "", "abc.def.ghi")
@@ -165,6 +179,7 @@ fn main() {
         let rEmpty = Request("GET", "/me", "/me", {}, {}, HttpHeaders({"Authorization": "Bearer   "}), "")
         assertNull(rEmpty.bearerToken())
     })
+
     test("std.http CorsConfig and HttpRouter.cors", () => {
         let defaultRouter = HttpRouter()
         defaultRouter.cors()
@@ -183,13 +198,7 @@ fn main() {
 
         // Allowlist + credentials + exposed headers + preflight
         let strictRouter = HttpRouter()
-        let cfg = CorsConfig()
-            .withOrigins(["https://app.example.com"])
-            .withMethods(["GET", "POST"])
-            .withHeaders(["Content-Type", "Authorization"])
-            .withExposedHeaders(["X-Request-Id"])
-            .withCredentials(true)
-            .withMaxAge(3600)
+        let cfg = CorsConfig().withOrigins(["https://app.example.com"]).withMethods(["GET", "POST"]).withHeaders(["Content-Type", "Authorization"]).withExposedHeaders(["X-Request-Id"]).withCredentials(true).withMaxAge(3600)
         strictRouter.cors(cfg)
         strictRouter.get("/me", (req) => Response.text(req.bearerToken() ?? "none"))
 

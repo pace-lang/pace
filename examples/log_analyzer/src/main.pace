@@ -18,12 +18,15 @@ fn parseLevel(tag: string) -> Result<LogLevel, string> {
     if tag == "INFO" {
         return ok(LogLevel.Info)
     }
+
     if tag == "WARN" {
         return ok(LogLevel.Warn)
     }
+
     if tag == "ERROR" {
         return ok(LogLevel.Error)
     }
+
     return error("unknown log level: ${tag}")
 }
 
@@ -34,16 +37,22 @@ fn analyzeLogText(raw: string) -> Result<LogSummary, string> {
     var warnCount = 0
     var errorCount = 0
     let routes = Set<string>()
+
     for line in lines {
         let trimmed = line.trim()
+
         if trimmed.isEmpty() {
             continue
         }
+
         let parts = trimmed.split(" ")
+
         if parts.len < 2 {
             return error("malformed log line: ${trimmed}")
         }
+
         let level = parseLevel(parts[0])?
+
         match level {
             Info => {
                 infoCount = infoCount + 1
@@ -55,9 +64,11 @@ fn analyzeLogText(raw: string) -> Result<LogSummary, string> {
                 errorCount = errorCount + 1
             }
         }
+
         routes.add(parts[1])
         total = total + 1
     }
+
     return ok(LogSummary(total: total, infoCount: infoCount, warnCount: warnCount, errorCount: errorCount, uniqueRoutes: routes.len))
 }
 
@@ -86,5 +97,6 @@ fn main() {
         println("Log analysis failed: ${err}")
         return
     }
+
     println(report)
 }

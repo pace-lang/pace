@@ -26,6 +26,7 @@ fn main() {
         assertEq(routes[1].get("method")?.asString() ?? "", "POST")
         assertEq(routes[1].get("path")?.asString() ?? "", "/items")
     })
+
     test("std.toml multiline strings and numeric formats", () => {
         let src = "hex = 0xff_00\noct = 0o755\nbin = 0b1010_0101\nbig = 1_000_000\nneg = -42\nmulti = \"\"\"\nline1\nline2\"\"\"\nlit = '''\nraw\\path'''\n"
         let doc = toml.parse(src)!
@@ -37,11 +38,14 @@ fn main() {
         assertEq(doc.get("multi")?.asString() ?? "", "line1\nline2")
         assertEq(doc.get("lit")?.asString() ?? "", "raw\\path")
     })
+
     test("std.toml edit, encode, read, and write round-trip", () => {
         let tmpPath = path.join([os.tempDir(), "pace_std_toml_test.toml"])
+
         defer {
             let _ = File.remove(tmpPath)
         }
+
         let doc = TomlValue.table()
         assertOk(doc.setPath("package.name", TomlValue.str("demo")))
         assertOk(doc.setPath("package.version", TomlValue.str("0.1.0")))
@@ -59,6 +63,7 @@ fn main() {
         assertEq(reparsed.getPath("package.version")?.asString() ?? "", "0.2.0")
         assertEq(reparsed.getPath("server.port")?.asInt() ?? 0, 8080)
     })
+
     test("std.toml error cases", () => {
         assertTrue(toml.parse("a = 1\na = 2").isError())
         assertTrue(toml.parse("a = \"unterminated").isError())

@@ -26,11 +26,13 @@ class TaskRepository {
         let stmt = self.db.prepare("INSERT INTO tasks (title, priority, done, note) VALUES (?, ?, 0, ?)")?
         stmt.bindText(1, title)?
         stmt.bindInt(2, priority)?
+
         if note != null {
             stmt.bindText(3, note)?
         } else {
             stmt.bindNull(3)?
         }
+
         let _ = stmt.run()?
         stmt.close()
         return ok(self.db.lastInsertRowId())
@@ -48,9 +50,11 @@ class TaskRepository {
     /// Lists all tasks ordered by descending priority, then ascending ID.
     fn listAll() -> Result<List<Task>, string> {
         var tasks: List<Task> = []
+
         self.db.each("SELECT id, title, priority, done, note FROM tasks ORDER BY priority DESC, id ASC", (row) => {
             tasks.push(Task(id: row.int(0), title: row.text(1), priority: row.int(2), done: row.bool(3), note: row.textOpt(4)))
         })?
+
         return ok(tasks)
     }
 
