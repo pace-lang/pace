@@ -142,5 +142,37 @@ fn main() {
             assertEq<string>(joined, "start-alpha-beta-gamma-alpha")
             assertEq<string>(initAcc, "start")
         })
+
+        test("nested if-else with RC assignment and Void else in loop", () => {
+            var a = ""
+            var b = ""
+            var c = ""
+            let items = ["a:one", "b:Two", "c:Three", "other:x"]
+
+            for item in items {
+                let col = item.indexOf(":")
+
+                if col > 0 {
+                    let k = item.sliceBytes(0, col)
+                    let v = item.sliceBytes(col + 1, item.byteLen)
+
+                    if k == "a" {
+                        a = v
+                    } else {
+                        if k == "b" {
+                            b = v.toLower()
+                        } else {
+                            if k == "c" {
+                                c = v.toLower()
+                            }
+                        }
+                    }
+                }
+            }
+
+            assertEq<string>(a, "one")
+            assertEq<string>(b, "two")
+            assertEq<string>(c, "three")
+        })
     })
 }

@@ -668,33 +668,75 @@ impl<'a> MirBuilder<'a> {
                 self.current_block = then_bb;
                 let (then_tail, then_inner) =
                     self.build_block_with_tail(then_block, else_block.is_some());
+                let mut then_assigned = false;
                 if let Some(tl) = then_tail
                     && self.blocks[self.current_block.0 as usize]
                         .terminator
                         .is_none()
                 {
-                    assign_if_branch(self, &mut temp_ty, tl);
+                    let tl_ty = &self.locals[tl.0 as usize];
+                    if *tl_ty != Ty::Never && *tl_ty != Ty::Void {
+                        assign_if_branch(self, &mut temp_ty, tl);
+                        then_assigned = true;
+                    }
                 }
                 self.pop_and_release_scope(then_inner);
-                if self.blocks[self.current_block.0 as usize]
+                let then_end_bb = self.current_block;
+                let then_reaches_merge = self.blocks[then_end_bb.0 as usize]
                     .terminator
-                    .is_none()
-                {
-                    self.blocks[self.current_block.0 as usize].terminator =
+                    .is_none();
+                if then_reaches_merge {
+                    self.blocks[then_end_bb.0 as usize].terminator =
                         Some(Terminator::Goto(merge_bb));
+                }
+
+                let mut void_result = false;
+                let void_from_then = then_reaches_merge && !then_assigned;
+                if void_from_then && temp_ty != Ty::Void {
+                    for scope in self.scope_stack.iter_mut().rev() {
+                        if let Some(pos) = scope.iter().rposition(|&l| l == temp) {
+                            scope.remove(pos);
+                            break;
+                        }
+                    }
+                    void_result = true;
                 }
 
                 self.current_block = else_bb;
                 if let Some(eb) = else_block {
-                    let (else_tail, else_inner) = self.build_block_with_tail(eb, true);
-                    if let Some(el) = else_tail
+                    let (else_tail, else_inner) =
+                        self.build_block_with_tail(eb, !void_from_then);
+                    let mut else_assigned = false;
+                    if !void_from_then
+                        && let Some(el) = else_tail
                         && self.blocks[self.current_block.0 as usize]
                             .terminator
                             .is_none()
                     {
-                        assign_if_branch(self, &mut temp_ty, el);
+                        let el_ty = &self.locals[el.0 as usize];
+                        if *el_ty != Ty::Never && *el_ty != Ty::Void {
+                            assign_if_branch(self, &mut temp_ty, el);
+                            else_assigned = true;
+                        }
                     }
                     self.pop_and_release_scope(else_inner);
+                    let else_reaches_merge = self.blocks[self.current_block.0 as usize]
+                        .terminator
+                        .is_none();
+                    if else_reaches_merge && !else_assigned && temp_ty != Ty::Void {
+                        if then_assigned && self.has_rc_ownership(&temp_ty) {
+                            self.blocks[then_end_bb.0 as usize]
+                                .statements
+                                .push(Statement::Release(Lvalue::Local(temp)));
+                        }
+                        for scope in self.scope_stack.iter_mut().rev() {
+                            if let Some(pos) = scope.iter().rposition(|&l| l == temp) {
+                                scope.remove(pos);
+                                break;
+                            }
+                        }
+                        void_result = true;
+                    }
                 }
                 if self.blocks[self.current_block.0 as usize]
                     .terminator
@@ -705,7 +747,11 @@ impl<'a> MirBuilder<'a> {
                 }
 
                 self.current_block = merge_bb;
-                temp
+                if void_result {
+                    self.new_local(Ty::Void)
+                } else {
+                    temp
+                }
             }
             Expr::Unsafe { block, .. } => {
                 let (tail, inner) = self.build_block_with_tail(block, true);

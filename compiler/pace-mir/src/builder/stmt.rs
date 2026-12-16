@@ -182,9 +182,11 @@ impl<'a> MirBuilder<'a> {
                 }
             }
             pace_hir::Stmt::ExprStmt(expr, _) => {
+                let prev = self.current_expected_ty.take();
                 self.push_scope();
                 self.build_expr(expr);
                 self.pop_and_release_scope(true);
+                self.current_expected_ty = prev;
             }
             pace_hir::Stmt::Return(expr, _) => {
                 let local = match expr {
