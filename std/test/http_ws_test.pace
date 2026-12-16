@@ -77,6 +77,12 @@ async fn _testWsLoopback() -> Future<Unit> {
             let _ = ws.sendBinary(m2!.text)
         }
 
+        let m3 = ws.recv(3000)
+
+        if m3.isOk() {
+            let _ = ws.send(m3!.text)
+        }
+
         ws.close()
     })
 
@@ -86,17 +92,24 @@ async fn _testWsLoopback() -> Future<Unit> {
 
     let ws = WebSocket.connect("ws://127.0.0.1:${port}/echo", {}, 3000)!
 
-    // TODO: Re-enable send/sendBinary/recv loopback once the runtime mimalloc
-    // corruption (`mi_block_nextx` / `pace_sb_to_string` in server fiber) is fixed (see ROADMAP.md).
-    // assertOk(ws.send("hello"))
-    // let r1 = ws.recv(3000)!
-    // assertTrue(r1.isText())
-    // assertEq(r1.text, "echo:hello")
+    assertOk(ws.send("hello"))
+    let r1 = ws.recv(3000)!
+    assertTrue(r1.isText())
+    assertEq(r1.text, "echo:hello")
 
-    // assertOk(ws.sendBinary("bin42"))
-    // let r2 = ws.recv(3000)!
-    // assertTrue(r2.isBinary())
-    // assertEq(r2.text, "bin42")
+    assertOk(ws.sendBinary("bin42"))
+    let r2 = ws.recv(3000)!
+    assertTrue(r2.isBinary())
+    assertEq(r2.text, "bin42")
+
+    assertOk(ws.ping("hb"))
+    assertOk(ws.send("after-ping"))
+    let pongFrame = ws.recvFrame(3000)!
+    assertTrue(pongFrame.isPong())
+    assertEq(pongFrame.text, "hb")
+    let r3 = ws.recv(3000)!
+    assertTrue(r3.isText())
+    assertEq(r3.text, "after-ping")
     ws.close()
     srv.close()
     await srvFut
@@ -383,7 +396,5 @@ async fn main() -> Future<Unit> {
     })
 
     await testAsync("std.http loopback HttpServer, HttpClient keep-alive, chunked, mount, and fetch", () => _testHttpLoopback())
+    await testAsync("std.ws loopback WebSocket connect and close", () => _testWsLoopback())
 }
-// TODO: Re-enable _testWsLoopback once the runtime mimalloc fiber/teardown
-// segfault (mi_block_nextx) is resolved (see ROADMAP.md).
-// await testAsync("std.ws loopback WebSocket connect and close", () => _testWsLoopback())
