@@ -6,7 +6,10 @@ class Uuid {
     private let _bytes: Bytes
 
     fn init(bytes: Bytes) {
-        self._bytes = bytes
+        if bytes.len != 16 {
+            panic("Invalid UUID byte length: expected 16, got ${bytes.len}")
+        }
+        self._bytes = bytes.slice(0, 16)
     }
 
     /// Generates a random UUIDv4 using the OS CSPRNG.
@@ -63,9 +66,12 @@ class Uuid {
         var s = raw.trim()
         let n = s.byteLen
         if n >= 2 && s.byteAt(0) == 123 && s.byteAt(n - 1) == 125 {
-            s = s.slice(1, n - 1)
+            s = s.sliceBytes(1, n - 1)
         }
         let len = s.byteLen
+        if len != 36 && len != 32 {
+            return error("Invalid UUID length: expected 32 or 36 characters, got ${len}")
+        }
         let b = Bytes.ofSize(16)
         if len == 36 {
             if s.byteAt(8) != 45 || s.byteAt(13) != 45 || s.byteAt(18) != 45 || s.byteAt(23) != 45 {

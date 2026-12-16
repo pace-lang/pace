@@ -1,0 +1,132 @@
+import std.net show TcpListener, TcpStream, UdpSocket, resolve
+import std.process as process
+import std.uuid show Uuid
+
+async fn _tcpEchoServer(listener: TcpListener) -> Future<Unit> {
+    let clientRes = listener.accept()
+
+    if clientRes.isError() {
+        return
+    }
+
+    let client = clientRes!
+
+    let msg = client.recv(1024, 3000) catch _ {
+        client.close()
+        return
+    }
+
+    let _ = client.sendAll(msg)
+    client.close()
+}
+
+async fn main() -> Future<Unit> {
+    test("std.net resolve, TcpListener, TcpStream loopback, and closed guards", () => {
+        let addrsRes = resolve("localhost")
+        assertOk(addrsRes)
+        assertTrue(addrsRes!.len > 0)
+
+        let listenerRes = TcpListener.bind("127.0.0.1", 0)
+        assertOk(listenerRes)
+        let listener = listenerRes!
+        let portRes = listener.localPort()
+        assertOk(portRes)
+        let port = portRes!
+        assertGt(port, 0)
+
+        let _srv = _tcpEchoServer(listener)
+        let clientRes = TcpStream.connect("127.0.0.1", port, 3000)
+        assertOk(clientRes)
+        let client = clientRes!
+        assertOk(client.setNoDelay(true))
+        assertOk(client.peerAddr())
+        assertOk(client.sendAll("hello net"))
+        let echoedRes = client.recv(64, 3000)
+        assertOk(echoedRes)
+        assertEq(echoedRes!, "hello net")
+        client.close()
+        listener.close()
+
+        assertTrue(client.send("x").isError())
+        assertTrue(client.sendAll("x").isError())
+        assertTrue(client.sendBytes(Bytes.fromString("x")).isError())
+        assertTrue(client.sendAllBytes(Bytes.fromString("x")).isError())
+        assertTrue(client.recv(16).isError())
+        assertTrue(client.recvBytes(16).isError())
+    })
+
+    test("std.net UdpSocket loopback sendTo and recvFrom", () => {
+        let receiver = UdpSocket.bind("127.0.0.1", 0)!
+        let port = receiver.localPort()!
+        assertGt(port, 0)
+
+        let sender = UdpSocket.bind("127.0.0.1", 0)!
+        let sent = sender.sendTo("udp ping", "127.0.0.1", port)!
+        assertEq(sent, 8)
+
+        let pkt = receiver.recvFrom(64, 3000)!
+        assertEq(pkt.data, "udp ping")
+        assertEq(pkt.host, "127.0.0.1")
+
+        sender.close()
+        receiver.close()
+        assertTrue(sender.sendTo("x", "127.0.0.1", port).isError())
+    })
+
+    test("std.process cwd, args, run, runArgs, exec, and which", () => {
+        assertTrue(process.cwd().byteLen > 0)
+        let argv = process.args()
+        assertTrue(argv.len >= 0)
+
+        let out = process.run("echo pace_proc")!
+        assertTrue(out.isSuccess())
+        assertEq(out.code, 0)
+        assertEq(out.stdout.trim(), "pace_proc")
+
+        let argsOut = process.runArgs(["echo", "hello_args"])!
+        assertTrue(argsOut.isSuccess())
+        assertEq(argsOut.stdout.trim(), "hello_args")
+
+        let failOut = process.run("exit 7")!
+        assertFalse(failOut.isSuccess())
+        assertEq(failOut.code, 7)
+
+        assertEq(process.exec("true")!, 0)
+        assertNull(process.which("definitely_missing_pace_cmd_99999"))
+        assertNotNull(process.which("sh"))
+    })
+
+    test("std.uuid v4, v7, nil, max, parse, fromBytes, and validation", () => {
+        let nilId = Uuid.nil()
+        assertTrue(nilId.isNil())
+        assertEq(nilId.toString(), "00000000-0000-0000-0000-000000000000")
+
+        let maxId = Uuid.max()
+        assertFalse(maxId.isNil())
+        assertEq(maxId.toString(), "ffffffff-ffff-ffff-ffff-ffffffffffff")
+
+        let id4 = Uuid.v4()!
+        assertEq(id4.version(), 4)
+        assertEq(id4.toString().byteLen, 36)
+        assertTrue(id4.equals(Uuid.parse(id4.toString())!))
+
+        let id7 = Uuid.v7()!
+        assertEq(id7.version(), 7)
+        assertEq(id7.toBytes().len, 16)
+
+        // 32-char hex and braced {...} parsing
+        let compact = Uuid.parse("550e8400e29b41d4a716446655440000")!
+        assertEq(compact.toString(), "550e8400-e29b-41d4-a716-446655440000")
+        let braced = Uuid.parse("{550E8400-E29B-41D4-A716-446655440000}")!
+        assertTrue(compact.equals(braced))
+
+        // fromBytes & error cases
+        let fb = Uuid.fromBytes(compact.toBytes())!
+        assertTrue(fb.equals(compact))
+        assertErr(Uuid.fromBytes(Bytes.ofSize(8)))
+        assertErr(Uuid.parse(""))
+        assertErr(Uuid.parse("not-a-uuid"))
+        assertErr(Uuid.parse("550e8400_e29b_41d4_a716_446655440000"))
+        assertErr(Uuid.parse("550e8400-e29b-41d4-a716-44665544000z"))
+    })
+}

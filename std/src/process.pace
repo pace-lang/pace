@@ -44,9 +44,7 @@ fn exec(cmd: string) -> Result<int, string> {
     return pace_process_exec(cmd)
 }
 
-/// Runs a shell command and captures its exit code, stdout, and stderr.
-fn run(cmd: string) -> Result<ProcessOutput, string> {
-    let parts = pace_process_run_raw(cmd)?
+private fn _parseProcessOutput(parts: List<string>) -> Result<ProcessOutput, string> {
     if parts.len < 3 {
         return error("Malformed process output")
     }
@@ -54,14 +52,16 @@ fn run(cmd: string) -> Result<ProcessOutput, string> {
     return ok(ProcessOutput(code, parts[1], parts[2]))
 }
 
+/// Runs a shell command and captures its exit code, stdout, and stderr.
+fn run(cmd: string) -> Result<ProcessOutput, string> {
+    let parts = pace_process_run_raw(cmd)?
+    return _parseProcessOutput(parts)
+}
+
 /// Runs an executable with explicit arguments (without shell interpolation) and captures its output.
 fn runArgs(args: List<string>) -> Result<ProcessOutput, string> {
     let parts = pace_process_run_args(args)?
-    if parts.len < 3 {
-        return error("Malformed process output")
-    }
-    let code = parts[0].toInt()?
-    return ok(ProcessOutput(code, parts[1], parts[2]))
+    return _parseProcessOutput(parts)
 }
 
 /// Searches `PATH` for an executable named `cmd` and returns its full path, or `null`.
@@ -79,13 +79,13 @@ fn which(cmd: string) -> string? {
     if pathEnv == "" {
         return null
     }
-    let sep = if os.isWindows() {
+    let isWin = os.isWindows()
+    let sep = if isWin {
         ";"
     } else {
         ":"
     }
     let dirs = pathEnv.split(sep)
-    let isWin = os.isWindows()
     for dir in dirs {
         if dir == "" {
             continue

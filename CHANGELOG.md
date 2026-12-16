@@ -19,12 +19,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Streaming HTTP & Router Hooks (`std.http`):** Added `StreamWriter` (`write()`, `writeBytes()`, `writeSse()`), `Response.stream(...)` / `Response.sse(...)` with `Transfer-Encoding: chunked` server support, `HttpRouter.onNotFound(...)` / `onMethodNotAllowed(...)`, `CorsConfig` / `corsMiddleware()` / `HttpRouter.cors()`, `Request.bearerToken()`, and `HttpServerConfig.noDelay` (default `true`, `.withNoDelay()`).
 - **Stdlib Utilities (`std.time`, `std.process`, `std.encoding`):** Added `time.monotonicNs()` / `time.elapsedNs(startNs)` (nanosecond monotonic clock), `process.which(cmd)`, and `encoding.escapeHtml(s)`.
 - **UUID & OS CSPRNG (`std.uuid`, `std.os.randomBytes`):** Added `pace_os_random_bytes` in `pace-rt` (backed by `ring`'s OS CSPRNG), `os.randomBytes(len)`, and `std.uuid.Uuid` (`v4()`, `v7()`, `nil()`, `max()`, `parse()`, `fromBytes()`, `toString()`, `toBytes()`, `version()`, `isNil()`, `equals()`).
+- **Auto `git init` on Project Creation (`pace new`, `pace init`):** Automatically initializes a Git repository (`git init -q`) when creating or initializing a project if `.git` does not already exist.
+- **Stdlib Net, Process & UUID Test Suite (`std.net`, `std.process`, `std.uuid`):** Added `std/test/net_process_uuid_test.pace` covering `resolve`, loopback `TcpListener`/`TcpStream`/`UdpSocket`, `process.run`/`runArgs`/`exec`/`which`/`cwd`, and `Uuid` generation/parsing/validation.
 
 ### Performance
 - **Cached TLS `ClientConfig` & Cursor-Based Read Buffer (`pace-rt`):** Cached the default `rustls::ClientConfig` (`RootCertStore` + `webpki_roots`) once across connections and replaced `Vec::drain` on `PaceTlsConn.decrypted` with a `decrypted_used` cursor.
 - **HTTP Headers, Route Matching & Write Coalescing (`std.http`):** Replaced `HttpHeaders` linear list scans with `Map`-backed lookup/insertion order, pre-split route segments at registration (`_matchRouteSegments`), and coalesced headers + small response bodies ($\le 16\,\text{KB}$) into a single socket write.
 - **Deterministic Module Ordering & Shared `tu_objs` Cache:** Changed `Program.modules` from `HashMap` to `BTreeMap` so `DefId`/C-type generation is deterministic across runs, and shared `pace build` TU object caches under `pace_cache_root()/build/tu_objs` — cutting warm `std.json` release compile times from `~1.2 s` to `192 ms` (~6.3× faster).
 - **Stack-Buffered String Interpolation & Fast Integer Formatting:** Replaced heap-allocated `PaceStringBuilder` + `snprintf` in string interpolation/`print` and `pace_int_to_string` with a 256-byte stack-buffered `PaceStringBuilder` (`pace_sb_init_stack`/`pace_sb_finish_stack`) and a direct `pace_format_i64` formatter, cutting `Object Churn Cache` (`200K Ops`) from `58.56 ms` to `41.10 ms` (~30% faster).
+- **Bounded-Chunk Socket Writes (`std.net`, `std.tls`):** Extracted shared `sendAllString` / `sendAllBytes` helpers in `_internal.pace` using 64 KB bounded slices to eliminate O(n²) tail-slicing on partial writes in `TcpStream` and `TlsStream`.
 
 ### Removed
 - **Removed `finishTests()` Boilerplate (`std.test`):** `std.test` now auto-finalizes via `atexit` (`pace_test_register_finish` / `pace_test_mark_failed`), so test files no longer need `finishTests()` at the end of `main()`.
@@ -38,6 +41,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **WebSocket RFC 6455 Compliance (`std.ws`):** Added fragmented message reassembly (`FIN == 0` / continuation frames), masking direction enforcement, 64-bit payload length MSB validation, and byte-accurate URL slicing (`sliceBytes`).
 - **`HEAD` `Content-Length` & Request-Line Validation (`std.http`):** Included `Content-Length` on `HEAD` responses while omitting the body, and tightened HTTP request-line validation.
 - **Strict Project SDK Constraint Enforcement (`pace-pkg`):** Replaced the advisory `warn_if_stricter_sdk` warning with `ensure_dep_sdk_compatible` in `pace add` and dependency resolution so packages requiring a newer Pace SDK than the project's `[environment].sdk` are filtered out or rejected with an explicit error instead of silently added.
+- **Formatter Blank-Line Preservation & Block Spacing (`pace fmt`):** Added `format_module_with_source` to preserve intentional blank lines, group consecutive top-level `let`/`var`/`const` declarations, and insert clean blank lines around multi-line block statements and section comments.
+- **UUID Validation & UTF-8 Brace Stripping (`std.uuid`):** Validated 16-byte length with defensive copy in `Uuid.init` and switched `{...}` stripping in `Uuid.parse` to `sliceBytes`.
 
 ### Changed
 - **Compiler Hygiene:** Moved `pace-lexer` to `[dev-dependencies]` in `pace-ty/Cargo.toml` (0 `cargo build` and `cargo clippy --workspace --all-targets` warnings).

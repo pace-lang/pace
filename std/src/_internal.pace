@@ -185,3 +185,51 @@ fn splitAuthorityHostPort(authority: string) -> Result<HostPort, string> {
     }
     return ok(HostPort(hostPort, null))
 }
+
+let _SEND_CHUNK_BYTES = 65536
+
+fn sendAllString(data: string, closeLabel: string, sendFn: (string) -> Result<int, string>) -> Result<Unit, string> {
+    var offset = 0
+    let total = data.byteLen
+    while offset < total {
+        let end = if offset + _SEND_CHUNK_BYTES < total {
+            offset + _SEND_CHUNK_BYTES
+        } else {
+            total
+        }
+        let chunk = if offset == 0 && end == total {
+            data
+        } else {
+            data.sliceBytes(offset, end)
+        }
+        let sent = sendFn(chunk)?
+        if sent <= 0 {
+            return error("${closeLabel} closed while sending")
+        }
+        offset = offset + sent
+    }
+    return ok()
+}
+
+fn sendAllBytes(bytes: Bytes, closeLabel: string, sendFn: (Bytes) -> Result<int, string>) -> Result<Unit, string> {
+    var offset = 0
+    let total = bytes.len
+    while offset < total {
+        let end = if offset + _SEND_CHUNK_BYTES < total {
+            offset + _SEND_CHUNK_BYTES
+        } else {
+            total
+        }
+        let chunk = if offset == 0 && end == total {
+            bytes
+        } else {
+            bytes.slice(offset, end)
+        }
+        let sent = sendFn(chunk)?
+        if sent <= 0 {
+            return error("${closeLabel} closed while sending")
+        }
+        offset = offset + sent
+    }
+    return ok()
+}

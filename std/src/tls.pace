@@ -1,3 +1,5 @@
+import _internal as _internal
+
 /// Fiber-aware TLS client stream.
 class TlsStream {
     var handle: int
@@ -30,21 +32,8 @@ class TlsStream {
         if self.closed {
             return error("TlsStream is closed")
         }
-        var offset = 0
-        let total = data.byteLen
-        while offset < total {
-            let chunk = if offset == 0 {
-                data
-            } else {
-                data.sliceBytes(offset, total)
-            }
-            let sent = pace_tls_send(self.handle, chunk)?
-            if sent <= 0 {
-                return error("TlsStream closed while sending")
-            }
-            offset = offset + sent
-        }
-        return ok()
+        let handle = self.handle
+        return _internal.sendAllString(data, "TlsStream", (chunk: string) -> Result<int, string> => pace_tls_send(handle, chunk))
     }
 
     /// Writes `bytes` to the TLS stream, returning the number of bytes written.
@@ -60,21 +49,8 @@ class TlsStream {
         if self.closed {
             return error("TlsStream is closed")
         }
-        var offset = 0
-        let total = bytes.len
-        while offset < total {
-            let chunk = if offset == 0 {
-                bytes
-            } else {
-                bytes.slice(offset, total)
-            }
-            let sent = pace_tls_send_bytes(self.handle, chunk)?
-            if sent <= 0 {
-                return error("TlsStream closed while sending")
-            }
-            offset = offset + sent
-        }
-        return ok()
+        let handle = self.handle
+        return _internal.sendAllBytes(bytes, "TlsStream", (chunk: Bytes) -> Result<int, string> => pace_tls_send_bytes(handle, chunk))
     }
 
     /// Reads up to `maxBytes` from the TLS stream.
