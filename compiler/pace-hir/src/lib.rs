@@ -157,17 +157,33 @@ fn always() {}
         let hir_linux = LoweringContext::with_target_os("linux")
             .lower_program(ast_prog.clone())
             .expect("linux lowering failed");
-        let linux_decls = &hir_linux.modules.get(&pace_span::intern("test")).unwrap().declarations;
+        let linux_decls = &hir_linux
+            .modules
+            .get(&pace_span::intern("test"))
+            .unwrap()
+            .declarations;
         assert_eq!(linux_decls.len(), 2);
-        assert!(matches!(&linux_decls[0], Decl::Function { name, .. } if name.as_str() == "linux_only"));
-        assert!(matches!(&linux_decls[1], Decl::Function { name, .. } if name.as_str() == "always"));
+        assert!(
+            matches!(&linux_decls[0], Decl::Function { name, .. } if name.as_str() == "linux_only")
+        );
+        assert!(
+            matches!(&linux_decls[1], Decl::Function { name, .. } if name.as_str() == "always")
+        );
 
         let hir_macos = LoweringContext::with_target_os("macos")
             .lower_program(ast_prog)
             .expect("macos lowering failed");
-        let macos_decls = &hir_macos.modules.get(&pace_span::intern("test")).unwrap().declarations;
+        let macos_decls = &hir_macos
+            .modules
+            .get(&pace_span::intern("test"))
+            .unwrap()
+            .declarations;
         assert_eq!(macos_decls.len(), 2);
-        assert!(matches!(&macos_decls[0], Decl::Function { name, .. } if name.as_str() == "mac_only"));
-        assert!(matches!(&macos_decls[1], Decl::Function { name, .. } if name.as_str() == "always"));
+        assert!(
+            matches!(&macos_decls[0], Decl::Function { name, .. } if name.as_str() == "mac_only")
+        );
+        assert!(
+            matches!(&macos_decls[1], Decl::Function { name, .. } if name.as_str() == "always")
+        );
     }
 }

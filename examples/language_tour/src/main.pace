@@ -1,5 +1,5 @@
-import language_tour.actors show runActorDemo
-import language_tour.generics show runGenericsDemo
+import language_tour.actors { runActorDemo }
+import language_tour.generics { runGenericsDemo }
 
 /// Runs the Pace language tour: generics/traits followed by concurrent actors.
 async fn main() -> Future<Unit> {

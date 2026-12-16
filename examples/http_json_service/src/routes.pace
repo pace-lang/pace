@@ -1,14 +1,14 @@
-import http_json_service.store show TaskStore
+import http_json_service.store { TaskStore }
 import std.http
 import std.json as json
 
 /// Builds a JSON error response with the given HTTP status code and message.
-fn jsonError(status: int, message: string) -> Response {
+export fn jsonError(status: int, message: string) -> Response {
     return Response.json({"error": message}, status: status)
 }
 
 /// Builds the `/api` sub-router for CRUD operations on tasks.
-fn buildApiRouter(store: TaskStore) -> HttpRouter {
+export fn buildApiRouter(store: TaskStore) -> HttpRouter {
     var router = HttpRouter()
 
     router.get("/tasks", (_req) => Response.json(store.listJson()))
@@ -63,7 +63,7 @@ fn buildApiRouter(store: TaskStore) -> HttpRouter {
 }
 
 /// Configures middleware, health/SSE routes, `/api` CRUD routes, and `/ws` on `router`.
-fn configureRouter(router: HttpRouter, store: TaskStore) -> Unit {
+export fn configureRouter(router: HttpRouter, store: TaskStore) -> Unit {
     let _ = router.use((req, next) => next(req).withHeader("X-Powered-By", "Pace"))
     router.onNotFound((req) => Response.json({"error": "Not Found", "path": req.path}, status: 404))
 

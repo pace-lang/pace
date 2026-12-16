@@ -1,7 +1,7 @@
 import std.io
 import std.toml.value
 
-private fn _isBareEncodeKey(k: string) -> bool {
+fn _isBareEncodeKey(k: string) -> bool {
     if k.isEmpty {
         return false
     }
@@ -22,7 +22,7 @@ private fn _isBareEncodeKey(k: string) -> bool {
     return true
 }
 
-private fn _appendTomlString(sb: StringBuilder, s: string) -> Unit {
+fn _appendTomlString(sb: StringBuilder, s: string) -> Unit {
     sb.append("\"")
     var i = 0
 
@@ -65,7 +65,7 @@ private fn _appendTomlString(sb: StringBuilder, s: string) -> Unit {
     sb.append("\"")
 }
 
-private fn _appendTomlKey(sb: StringBuilder, k: string) -> Unit {
+fn _appendTomlKey(sb: StringBuilder, k: string) -> Unit {
     if _isBareEncodeKey(k) {
         sb.append(k)
     } else {
@@ -73,7 +73,7 @@ private fn _appendTomlKey(sb: StringBuilder, k: string) -> Unit {
     }
 }
 
-private fn _isArrayOfTables(v: TomlValue) -> bool {
+fn _isArrayOfTables(v: TomlValue) -> bool {
     if !v.isArray() || v.arrVal.len == 0 {
         return false
     }
@@ -87,7 +87,7 @@ private fn _isArrayOfTables(v: TomlValue) -> bool {
     return true
 }
 
-private fn _appendInlineValue(sb: StringBuilder, v: TomlValue) -> Unit {
+fn _appendInlineValue(sb: StringBuilder, v: TomlValue) -> Unit {
     if v.isString() {
         _appendTomlString(sb, v.strVal)
         return
@@ -148,7 +148,7 @@ private fn _appendInlineValue(sb: StringBuilder, v: TomlValue) -> Unit {
     }
 }
 
-private fn _appendTableSection(sb: StringBuilder, tbl: TomlValue, prefix: string) -> Unit {
+fn _appendTableSection(sb: StringBuilder, tbl: TomlValue, prefix: string) -> Unit {
     var subTables: List<string> = []
     var arrayTables: List<string> = []
 
@@ -215,7 +215,7 @@ private fn _appendTableSection(sb: StringBuilder, tbl: TomlValue, prefix: string
 }
 
 /// Serializes a `TomlValue` (typically a root table) into a formatted TOML string.
-fn encode(val: TomlValue) -> string {
+export fn encode(val: TomlValue) -> string {
     let sb = StringBuilder()
 
     if val.isTable() {
@@ -229,6 +229,6 @@ fn encode(val: TomlValue) -> string {
 }
 
 /// Serializes `val` as TOML and writes it to `path`.
-fn write(path: string, val: TomlValue) -> Result<Unit, string> {
+export fn write(path: string, val: TomlValue) -> Result<Unit, string> {
     return File.writeText(path, encode(val))
 }

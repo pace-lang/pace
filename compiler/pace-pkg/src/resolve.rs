@@ -271,9 +271,8 @@ impl Default for DependencyResolver {
 
 impl DependencyResolver {
     pub fn new() -> Self {
-        let registry_url = env::var("PACE_REGISTRY_URL").unwrap_or_else(|_| {
-            "https://pkg.pacelang.dev/api/packages".to_string()
-        });
+        let registry_url = env::var("PACE_REGISTRY_URL")
+            .unwrap_or_else(|_| "https://pkg.pacelang.dev/api/packages".to_string());
         let static_index_url = env::var("PACE_INDEX_URL")
             .ok()
             .map(|v| v.trim().trim_end_matches('/').to_string())
@@ -1225,6 +1224,16 @@ pub fn try_fast_path_lock(
     Some(old_lock.clone())
 }
 
+fn static_index_key(name: &str) -> String {
+    let lower = name.trim().to_ascii_lowercase();
+    match lower.len() {
+        1 => format!("index/1/{}.json", lower),
+        2 => format!("index/2/{}.json", lower),
+        3 => format!("index/3/{}/{}.json", &lower[..1], lower),
+        _ => format!("index/{}/{}/{}.json", &lower[..2], &lower[2..4], lower),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1827,15 +1836,5 @@ mod tests {
         assert_eq!(static_index_key("jwt"), "index/3/j/jwt.json");
         assert_eq!(static_index_key("semver"), "index/se/mv/semver.json");
         assert_eq!(static_index_key("Pace_HTTP"), "index/pa/ce/pace_http.json");
-    }
-}
-
-fn static_index_key(name: &str) -> String {
-    let lower = name.trim().to_ascii_lowercase();
-    match lower.len() {
-        1 => format!("index/1/{}.json", lower),
-        2 => format!("index/2/{}.json", lower),
-        3 => format!("index/3/{}/{}.json", &lower[..1], lower),
-        _ => format!("index/{}/{}/{}.json", &lower[..2], &lower[2..4], lower),
     }
 }

@@ -1,5 +1,5 @@
 /// Result of parsing command-line arguments into positionals, flags, and key-value options.
-class ParsedArgs {
+export class ParsedArgs {
     var positionals: List<string>
     var flags: Map<string, bool>
     var options: Map<string, string>
@@ -27,7 +27,7 @@ class ParsedArgs {
     }
 }
 
-private fn _isNegativeNumber(s: string) -> bool {
+fn _isNegativeNumber(s: string) -> bool {
     if s.byteLen < 2 || s.byteAt(0) != 45 {
         return false
     }
@@ -36,7 +36,7 @@ private fn _isNegativeNumber(s: string) -> bool {
     return d >= 48 && d <= 57
 }
 
-private fn _isOptionValue(s: string) -> bool {
+fn _isOptionValue(s: string) -> bool {
     return !s.startsWith("-") || _isNegativeNumber(s)
 }
 
@@ -46,7 +46,7 @@ private fn _isOptionValue(s: string) -> bool {
 /// let parsed = cli.parseArgs(process.args())
 /// if parsed.hasFlag("verbose") { println("Verbose mode") }
 /// ```
-fn parseArgs(argv: List<string>) -> ParsedArgs {
+export fn parseArgs(argv: List<string>) -> ParsedArgs {
     var positionals: List<string> = []
     var flags: Map<string, bool> = {}
     var options: Map<string, string> = {}

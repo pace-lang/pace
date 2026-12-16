@@ -1,7 +1,7 @@
 import std.io
 import std.toml.value
 
-private fn _isBareKeyByte(b: int) -> bool {
+fn _isBareKeyByte(b: int) -> bool {
     if b >= 65 && b <= 90 {
         return true
     }
@@ -17,15 +17,15 @@ private fn _isBareKeyByte(b: int) -> bool {
     return b == 95 || b == 45
 }
 
-private fn _isWsByte(b: int) -> bool {
+fn _isWsByte(b: int) -> bool {
     return b == 32 || b == 9
 }
 
-private fn _isNewlineByte(b: int) -> bool {
+fn _isNewlineByte(b: int) -> bool {
     return b == 10 || b == 13
 }
 
-private fn _hexVal(b: int) -> int {
+fn _hexVal(b: int) -> int {
     if b >= 48 && b <= 57 {
         return b - 48
     }
@@ -41,7 +41,7 @@ private fn _hexVal(b: int) -> int {
     return -1
 }
 
-class _TomlParser {
+export class _TomlParser {
     var src: string
     var len: int
     var pos: int
@@ -674,13 +674,13 @@ class _TomlParser {
 }
 
 /// Parses a TOML string into a root `TomlValue` table.
-fn parse(raw: string) -> Result<TomlValue, string> {
+export fn parse(raw: string) -> Result<TomlValue, string> {
     let parser = _TomlParser(raw)
     return parser.parseDocument()
 }
 
 /// Reads a TOML file from `path` and parses it into a root `TomlValue` table.
-fn read(path: string) -> Result<TomlValue, string> {
+export fn read(path: string) -> Result<TomlValue, string> {
     let raw = File.readText(path)?
     return parse(raw)
 }

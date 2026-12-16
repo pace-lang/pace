@@ -71,9 +71,16 @@ pub struct GenericParam {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+pub struct ImportItem {
+    pub name: Ident,
+    pub alias: Option<Ident>,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub enum ImportFilter {
-    Show(Vec<Ident>),
-    Hide(Vec<Ident>),
+    Named(Vec<ImportItem>),
+    Wildcard(Span),
 }
 
 #[derive(Debug, Clone, PartialEq)]

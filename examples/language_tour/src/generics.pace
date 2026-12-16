@@ -1,7 +1,7 @@
 import std.math as math
 
 /// Marker/default-method trait for printable entities.
-trait Printable {
+export trait Printable {
 
     /// Returns a display prefix label.
     fn label() -> string {
@@ -10,7 +10,7 @@ trait Printable {
 }
 
 /// Geometric shape trait with required methods and a default `summary()` helper.
-trait Shape {
+export trait Shape {
 
     /// Returns the shape's name.
     fn name() -> string
@@ -30,7 +30,7 @@ trait Shape {
 }
 
 /// Circle implementation of `Shape` and `Printable`.
-class Circle with Shape, Printable {
+export class Circle with Shape, Printable {
     var radius: float
 
     /// Creates a circle with the given `radius`.
@@ -48,7 +48,7 @@ class Circle with Shape, Printable {
 }
 
 /// Rectangle implementation of `Shape` and `Printable`.
-class Rectangle with Shape, Printable {
+export class Rectangle with Shape, Printable {
     var width: float
     var height: float
 
@@ -68,7 +68,7 @@ class Rectangle with Shape, Printable {
 }
 
 /// Generic in-memory repository storing items of type `T`.
-class Repository<T> {
+export class Repository<T> {
     var items: List<T>
 
     /// Creates an empty `Repository`.
@@ -88,7 +88,7 @@ class Repository<T> {
 }
 
 /// Demonstrates generics, traits, and `dyn Shape` dynamic dispatch.
-fn runGenericsDemo() -> Unit {
+export fn runGenericsDemo() -> Unit {
     let shapes: List<dyn Shape> = [Circle(3.0), Rectangle(4.0, 5.0), Circle(1.5)]
 
     println("Traits & Generics:")

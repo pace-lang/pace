@@ -1,8 +1,8 @@
-import std.io show File
+import std.io { File }
 import std.os as os
 import std.path as path
 import std.toml as toml
-import std.toml show TomlKind, TomlValue
+import std.toml { TomlKind, TomlValue }
 
 fn main() {
     test("std.toml parse tables, dotted keys, arrays, inline tables, and array of tables", () => {

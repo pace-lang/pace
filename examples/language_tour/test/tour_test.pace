@@ -1,5 +1,5 @@
-import language_tour.actors show MetricsAggregator
-import language_tour.generics show Circle, Rectangle, Repository, Shape
+import language_tour.actors { MetricsAggregator }
+import language_tour.generics { Circle, Rectangle, Repository, Shape }
 
 async fn _testActorAggregation() -> Future<Unit> {
     let agg = MetricsAggregator()

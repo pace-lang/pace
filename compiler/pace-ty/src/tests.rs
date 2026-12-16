@@ -589,15 +589,15 @@ fn check_two_modules(secret_src: &str, main_src: &str) -> Result<(), Vec<String>
 #[test]
 fn test_top_level_private_wildcard_import_blocked() {
     let secret =
-        "private fn hiddenFn() -> int { return 1 }\nfn publicFn() -> int { return hiddenFn() }";
-    let main = "import secret\nfn main() { let x = hiddenFn() }";
+        "fn hiddenFn() -> int { return 1 }\nexport fn publicFn() -> int { return hiddenFn() }";
+    let main = "import secret { * }\nfn main() { let x = hiddenFn() }";
     let res = check_two_modules(secret, main);
     assert!(
         res.is_err(),
         "Expected private symbol to be inaccessible via wildcard import"
     );
 
-    let main_ok = "import secret\nfn main() { let x = publicFn() }";
+    let main_ok = "import secret { * }\nfn main() { let x = publicFn() }";
     assert!(
         check_two_modules(secret, main_ok).is_ok(),
         "Public symbol should be accessible"
@@ -606,7 +606,7 @@ fn test_top_level_private_wildcard_import_blocked() {
 
 #[test]
 fn test_top_level_private_alias_import_blocked() {
-    let secret = "private fn hiddenFn() -> int { return 1 }\nprivate struct HiddenData { x: int }";
+    let secret = "fn hiddenFn() -> int { return 1 }\nstruct HiddenData { x: int }";
     let main = "import secret as s\nfn main() { let x = s.hiddenFn() }";
     let err = check_two_modules(secret, main).expect_err("Expected private symbol error");
     assert!(
@@ -913,10 +913,10 @@ fn test_call_op_cond_and_wildcard_type_checks() {
     .expect("Map<string, int?> indexing should not double-wrap into int??");
 
     // Wildcard-imported type used in function signature
-    let lexer_b = Lexer::new("struct Foo { x: int }", pace_span::FileId::DUMMY);
+    let lexer_b = Lexer::new("export struct Foo { x: int }", pace_span::FileId::DUMMY);
     let (ast_b, _, _) = Parser::new(lexer_b).parse_program();
     let lexer_a = Lexer::new(
-        "import mod_b fn make(f: Foo) -> int { return f.x } fn main() {}",
+        "import mod_b { * } fn make(f: Foo) -> int { return f.x } fn main() {}",
         pace_span::FileId::DUMMY,
     );
     let (ast_a, _, _) = Parser::new(lexer_a).parse_program();
@@ -954,7 +954,7 @@ fn test_call_op_cond_and_wildcard_type_checks() {
 fn test_unused_and_naming_diagnostic_exact_name_spans() {
     let src = concat!(
         "async fn testActor() -> Unit {}\n",
-        "private async fn bad_name(UnusedParam: int) {}\n",
+        "async fn bad_name(UnusedParam: int) {}\n",
         "fn main() {\n",
         "    let Unused_Let = 1\n",
         "    var Unused_Var = 2\n",
@@ -1041,11 +1041,11 @@ fn test_unused_and_naming_diagnostic_exact_name_spans() {
 #[test]
 fn test_library_exports_exempt_but_private_and_locals_still_warn() {
     let src = concat!(
-        "fn add(a: int, b: int) -> int { return a + b }\n",
-        "fn greet(unused_param: int) {\n",
+        "export fn add(a: int, b: int) -> int { return a + b }\n",
+        "export fn greet(unused_param: int) {\n",
         "    let dead_local = 1\n",
         "}\n",
-        "private fn unused_priv() {}\n",
+        "fn unused_priv() {}\n",
     );
     let lexer = Lexer::new(src, pace_span::FileId::DUMMY);
     let (ast, _, _) = Parser::new(lexer).parse_program();
@@ -1104,8 +1104,8 @@ fn test_library_exports_exempt_but_private_and_locals_still_warn() {
 #[test]
 fn test_cross_module_generic_and_normal_calls_not_unused() {
     let helpers_src = concat!(
-        "fn identity<T>(x: T) -> T { return x }\n",
-        "fn greet() -> int { return 7 }\n",
+        "export fn identity<T>(x: T) -> T { return x }\n",
+        "export fn greet() -> int { return 7 }\n",
         "fn actually_unused() {}\n",
     );
     let main_src = concat!(
@@ -1718,14 +1718,16 @@ let _x = m["a"]
 #[test]
 fn test_module_and_import_hygiene() {
     let mut sm = pace_span::SourceMap::new();
-    let used_src = "fn usedFn() -> int => 7\nfn hiddenFn() -> int => 9";
+    let used_src = "export fn usedFn() -> int => 7\nfn hiddenFn() -> int => 9";
     let unused_src = "fn neverCalled() -> int => 1";
     let main_src = r#"
-import used_mod as u show usedFn
+import used_mod as u { usedFn }
+import used_mod { usedFn as aliasedUsedFn }
 import unused_mod
 
 fn main() {
 let _x = u.usedFn()
+let _y = aliasedUsedFn()
 }
 "#;
     let f_used = sm.add_file("used_mod.pace".to_string(), used_src.to_string());

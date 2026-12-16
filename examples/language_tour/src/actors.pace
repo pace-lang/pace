@@ -1,5 +1,5 @@
 /// Thread-safe isolated actor that aggregates worker scores.
-actor MetricsAggregator {
+export actor MetricsAggregator {
     var processed: int = 0
     var totalScore: int = 0
 
@@ -21,7 +21,7 @@ actor MetricsAggregator {
 }
 
 /// Runs a simulated async worker that computes a batch score.
-async fn runWorker(workerId: int, jobs: int) -> Future<int> {
+export async fn runWorker(workerId: int, jobs: int) -> Future<int> {
     var i = 1
     var localSum = 0
 
@@ -35,7 +35,7 @@ async fn runWorker(workerId: int, jobs: int) -> Future<int> {
 }
 
 /// Demonstrates concurrent `async`/`await` workers reporting to an isolated `actor`.
-async fn runActorDemo() -> Future<Unit> {
+export async fn runActorDemo() -> Future<Unit> {
     let f1 = runWorker(1, 5)
     let f2 = runWorker(2, 5)
     let f3 = runWorker(3, 5)

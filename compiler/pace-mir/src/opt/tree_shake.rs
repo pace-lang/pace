@@ -32,6 +32,7 @@ impl TreeShaker {
         let mut reachable_types: HashSet<HirId> = HashSet::new();
         let mut type_queue: VecDeque<HirId> = VecDeque::new();
         let mut reachable_globals: HashSet<String> = HashSet::new();
+        let mut reachable_externs: HashSet<String> = HashSet::new();
 
         let enqueue_fn = |name: &str, rf: &mut HashSet<String>, q: &mut VecDeque<String>| {
             if fn_map.contains_key(name) && rf.insert(name.to_string()) {
@@ -47,15 +48,10 @@ impl TreeShaker {
             &mut reachable_types,
             &mut type_queue,
             &mut reachable_globals,
+            &mut reachable_externs,
         );
         if fn_map.contains_key("main") {
             enqueue_fn("main", &mut reachable_fns, &mut fn_queue);
-        }
-        for ext in &program.extern_functions {
-            for param_ty in &ext.params {
-                Self::collect_ty_ids(param_ty, &mut reachable_types, &mut type_queue);
-            }
-            Self::collect_ty_ids(&ext.return_type, &mut reachable_types, &mut type_queue);
         }
 
         while !fn_queue.is_empty() || !type_queue.is_empty() {
@@ -70,6 +66,7 @@ impl TreeShaker {
                         &mut reachable_types,
                         &mut type_queue,
                         &mut reachable_globals,
+                        &mut reachable_externs,
                     );
                 }
             }
@@ -142,6 +139,8 @@ impl TreeShaker {
 
         let before = (
             program.functions.len(),
+            program.extern_functions.len(),
+            program.extern_consts.len(),
             program.class_vtables.len(),
             program.class_defs.len(),
             program.actor_defs.len(),
@@ -152,6 +151,39 @@ impl TreeShaker {
         program
             .functions
             .retain(|f| reachable_fns.contains(&f.name));
+        program.extern_functions.retain(|ext| {
+            reachable_externs.contains(&ext.mangled_name) || reachable_externs.contains(&ext.c_name)
+        });
+        program.extern_consts.retain(|ec| {
+            reachable_globals.contains(&ec.mangled_name) || reachable_globals.contains(&ec.c_name)
+        });
+        for ext in &program.extern_functions {
+            for param_ty in &ext.params {
+                Self::collect_ty_ids(param_ty, &mut reachable_types, &mut type_queue);
+            }
+            Self::collect_ty_ids(&ext.return_type, &mut reachable_types, &mut type_queue);
+        }
+        while let Some(tid) = type_queue.pop_front() {
+            if let Some(fields) = program.struct_defs.get(&tid) {
+                for f in fields {
+                    Self::collect_ty_ids(&f.ty, &mut reachable_types, &mut type_queue);
+                }
+            }
+            if let Some(fields) = program.class_defs.get(&tid) {
+                for f in fields {
+                    Self::collect_ty_ids(&f.ty, &mut reachable_types, &mut type_queue);
+                }
+            }
+            if let Some(variants) = program.enum_defs.get(&tid) {
+                for (_, vfields) in variants {
+                    if let Some(fs) = vfields {
+                        for (_, fty) in fs {
+                            Self::collect_ty_ids(fty, &mut reachable_types, &mut type_queue);
+                        }
+                    }
+                }
+            }
+        }
         program
             .class_vtables
             .retain(|id, _| reachable_types.contains(id));
@@ -170,6 +202,8 @@ impl TreeShaker {
             .retain(|(name, _)| reachable_globals.contains(name));
         let after = (
             program.functions.len(),
+            program.extern_functions.len(),
+            program.extern_consts.len(),
             program.class_vtables.len(),
             program.class_defs.len(),
             program.actor_defs.len(),
@@ -180,6 +214,7 @@ impl TreeShaker {
         before != after
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn scan_body(
         body: &MirBody,
         reachable_fns: &mut HashSet<String>,
@@ -188,6 +223,7 @@ impl TreeShaker {
         reachable_types: &mut HashSet<HirId>,
         type_queue: &mut VecDeque<HirId>,
         reachable_globals: &mut HashSet<String>,
+        reachable_externs: &mut HashSet<String>,
     ) {
         for ty in &body.locals {
             Self::collect_ty_ids(ty, reachable_types, type_queue);
@@ -200,6 +236,7 @@ impl TreeShaker {
                     }
                     Statement::Assign(_, rval) => match rval {
                         Rvalue::GlobalCall(name, _) | Rvalue::MakeClosure(name, _) => {
+                            reachable_externs.insert(name.clone());
                             if fn_map.contains_key(name.as_str())
                                 && reachable_fns.insert(name.clone())
                             {
@@ -411,13 +448,22 @@ mod tests {
         struct_defs.insert(unused_struct, vec![]);
 
         let mut prog = MirProgram {
-            extern_functions: vec![crate::mir::MirExternFunction {
-                c_name: "c_take".to_string(),
-                mangled_name: "c_take".to_string(),
-                params: vec![Ty::Struct(ext_struct)],
-                return_type: Ty::Void,
-                header: None,
-            }],
+            extern_functions: vec![
+                crate::mir::MirExternFunction {
+                    c_name: "c_take".to_string(),
+                    mangled_name: "c_take".to_string(),
+                    params: vec![Ty::Struct(ext_struct)],
+                    return_type: Ty::Void,
+                    header: None,
+                },
+                crate::mir::MirExternFunction {
+                    c_name: "c_unused".to_string(),
+                    mangled_name: "c_unused".to_string(),
+                    params: vec![Ty::Struct(unused_struct)],
+                    return_type: Ty::Void,
+                    header: None,
+                },
+            ],
             link_libs: vec![],
             extern_consts: vec![],
             functions: vec![MirFunction {
@@ -428,8 +474,14 @@ mod tests {
                 is_inline: false,
                 env_layout: None,
                 body: MirBody {
-                    blocks: vec![],
-                    locals: vec![],
+                    blocks: vec![BasicBlock {
+                        statements: vec![Statement::Assign(
+                            Lvalue::Local(Local(1)),
+                            Rvalue::GlobalCall("c_take".to_string(), vec![Local(0)]),
+                        )],
+                        terminator: None,
+                    }],
+                    locals: vec![Ty::Struct(ext_struct), Ty::Void],
                 },
             }],
             main_body: MirBody {
@@ -453,5 +505,7 @@ mod tests {
         assert!(TreeShaker::new().optimize_program(&mut prog));
         assert!(prog.struct_defs.contains_key(&ext_struct));
         assert!(!prog.struct_defs.contains_key(&unused_struct));
+        assert_eq!(prog.extern_functions.len(), 1);
+        assert_eq!(prog.extern_functions[0].c_name, "c_take");
     }
 }

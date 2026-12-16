@@ -1,15 +1,15 @@
-import cli_task_manager.models show Status, Task, TaskBoard, parseStatus
-import std.io show File
+import cli_task_manager.models { Status, Task, TaskBoard, parseStatus }
+import std.io { File }
 import std.json as json
 
 /// Saves `board` as pretty-printed JSON to `path`.
-fn saveBoard(board: TaskBoard, path: string) -> Result<Unit, string> {
+export fn saveBoard(board: TaskBoard, path: string) -> Result<Unit, string> {
     let payload: Map<string, Any> = {"nextId": board.nextId, "tasks": board.tasks.map((t) => t.toMap())}
     return File.writeText(path, json.encodePretty(payload))
 }
 
 /// Loads a `TaskBoard` from a JSON file at `path`, or returns an empty board if missing.
-fn loadBoard(path: string) -> Result<TaskBoard, string> {
+export fn loadBoard(path: string) -> Result<TaskBoard, string> {
     let board = TaskBoard()
 
     if !File.exists(path) {

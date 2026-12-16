@@ -1,12 +1,12 @@
 import _internal as _internal
 
-trait JsonSerializable {
+export trait JsonSerializable {
     fn toJson() -> Any {
         return null
     }
 }
 
-enum JsonKind {
+export enum JsonKind {
     Null
     Bool
     Number
@@ -15,9 +15,9 @@ enum JsonKind {
     Object
 }
 
-private let _DEFAULT_MAX_DEPTH = 512
+let _DEFAULT_MAX_DEPTH = 512
 
-class JsonValue {
+export class JsonValue {
     var _kind: int
     var _boolVal: bool
     var _floatVal: float
@@ -677,55 +677,55 @@ class JsonValue {
 }
 
 // --- Module-level constructors (preferred + legacy aliases) ---
-fn nullValue() -> JsonValue {
+export fn nullValue() -> JsonValue {
     return JsonValue.ofNull()
 }
 
-fn object() -> JsonValue {
+export fn object() -> JsonValue {
     return JsonValue.object()
 }
 
-fn array() -> JsonValue {
+export fn array() -> JsonValue {
     return JsonValue.array()
 }
 
-fn nullVal() -> JsonValue {
+export fn nullVal() -> JsonValue {
     return JsonValue.ofNull()
 }
 
-fn boolVal(v: bool) -> JsonValue {
+export fn boolVal(v: bool) -> JsonValue {
     return JsonValue.ofBool(v)
 }
 
-fn numberVal(v: float) -> JsonValue {
+export fn numberVal(v: float) -> JsonValue {
     return JsonValue.ofFloat(v)
 }
 
-fn intVal(v: int) -> JsonValue {
+export fn intVal(v: int) -> JsonValue {
     return JsonValue.ofInt(v)
 }
 
-fn stringVal(v: string) -> JsonValue {
+export fn stringVal(v: string) -> JsonValue {
     return JsonValue.ofString(v)
 }
 
-fn arrayVal(items: List<JsonValue>) -> JsonValue {
+export fn arrayVal(items: List<JsonValue>) -> JsonValue {
     return JsonValue.ofArray(items)
 }
 
-fn objectVal(fields: Map<string, JsonValue>) -> JsonValue {
+export fn objectVal(fields: Map<string, JsonValue>) -> JsonValue {
     return JsonValue.ofObject(fields)
 }
 
-fn obj() -> JsonValue {
+export fn obj() -> JsonValue {
     return JsonValue.object()
 }
 
-fn arr() -> JsonValue {
+export fn arr() -> JsonValue {
     return JsonValue.array()
 }
 
-private fn _fromAnyDepth(val: Any, depth: int) -> JsonValue {
+fn _fromAnyDepth(val: Any, depth: int) -> JsonValue {
     if depth > _DEFAULT_MAX_DEPTH {
         return JsonValue.ofNull()
     }
@@ -981,12 +981,12 @@ private fn _fromAnyDepth(val: Any, depth: int) -> JsonValue {
     return JsonValue.ofNull()
 }
 
-fn fromAny(val: Any) -> JsonValue {
+export fn fromAny(val: Any) -> JsonValue {
     return _fromAnyDepth(val, 0)
 }
 
 // --- Internal serialization helpers ---
-fn _appendJsonString(sb: StringBuilder, s: string) -> Unit {
+export fn _appendJsonString(sb: StringBuilder, s: string) -> Unit {
     sb.append("\"")
     let n = s.byteLen
     var chunkStart = 0
@@ -1044,7 +1044,7 @@ fn _appendJsonString(sb: StringBuilder, s: string) -> Unit {
     sb.append("\"")
 }
 
-fn _appendIndent(sb: StringBuilder, depth: int, indent: int) -> Unit {
+export fn _appendIndent(sb: StringBuilder, depth: int, indent: int) -> Unit {
     let total = depth * indent
 
     if total <= 0 {
@@ -1069,7 +1069,7 @@ fn _appendIndent(sb: StringBuilder, depth: int, indent: int) -> Unit {
     }
 }
 
-fn _appendJsonFloat(sb: StringBuilder, v: float) -> Unit {
+export fn _appendJsonFloat(sb: StringBuilder, v: float) -> Unit {
     if pace_math_is_nan(v) || pace_math_is_nan(v - v) {
         sb.append("null")
     } else {
@@ -1077,7 +1077,7 @@ fn _appendJsonFloat(sb: StringBuilder, v: float) -> Unit {
     }
 }
 
-fn _appendSepAndIndent(sb: StringBuilder, idx: int, pretty: bool, depth: int, indent: int) -> Unit {
+export fn _appendSepAndIndent(sb: StringBuilder, idx: int, pretty: bool, depth: int, indent: int) -> Unit {
     if idx > 0 {
         sb.append(",")
     }
@@ -1088,7 +1088,7 @@ fn _appendSepAndIndent(sb: StringBuilder, idx: int, pretty: bool, depth: int, in
     }
 }
 
-fn _appendObjKeyPrefix(sb: StringBuilder, key: string, idx: int, pretty: bool, depth: int, indent: int) -> Unit {
+export fn _appendObjKeyPrefix(sb: StringBuilder, key: string, idx: int, pretty: bool, depth: int, indent: int) -> Unit {
     _appendSepAndIndent(sb, idx, pretty, depth, indent)
     _appendJsonString(sb, key)
 
@@ -1099,7 +1099,7 @@ fn _appendObjKeyPrefix(sb: StringBuilder, key: string, idx: int, pretty: bool, d
     }
 }
 
-fn _appendJsonTo(val: JsonValue, sb: StringBuilder, pretty: bool, depth: int, indent: int, maxDepth: int) -> Result<Unit, string> {
+export fn _appendJsonTo(val: JsonValue, sb: StringBuilder, pretty: bool, depth: int, indent: int, maxDepth: int) -> Result<Unit, string> {
     if depth > maxDepth {
         return error("Maximum JSON encoding depth (${maxDepth}) exceeded")
     }

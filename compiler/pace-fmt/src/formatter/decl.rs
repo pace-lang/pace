@@ -30,23 +30,34 @@ impl Formatter {
                 }
                 if let Some(f) = filter {
                     match f {
-                        ImportFilter::Show(names) => {
-                            self.write(" show ");
-                            let s = names
-                                .iter()
-                                .map(|i| i.name.as_str())
-                                .collect::<Vec<_>>()
-                                .join(", ");
-                            self.write(&s);
+                        ImportFilter::Wildcard(_) => {
+                            self.write(" { * }");
                         }
-                        ImportFilter::Hide(names) => {
-                            self.write(" hide ");
-                            let s = names
+                        ImportFilter::Named(items) => {
+                            let formatted: Vec<String> = items
                                 .iter()
-                                .map(|i| i.name.as_str())
-                                .collect::<Vec<_>>()
-                                .join(", ");
-                            self.write(&s);
+                                .map(|item| match &item.alias {
+                                    Some(al) => format!("{} as {}", item.name.name, al.name),
+                                    None => item.name.name.to_string(),
+                                })
+                                .collect();
+                            let inline = formatted.join(", ");
+                            if items.len() <= 4 && path_str.len() + inline.len() <= 72 {
+                                self.write(" { ");
+                                self.write(&inline);
+                                self.write(" }");
+                            } else {
+                                self.write(" {\n");
+                                self.indent();
+                                for entry in &formatted {
+                                    self.write_indent();
+                                    self.write(entry);
+                                    self.write(",\n");
+                                }
+                                self.dedent();
+                                self.write_indent();
+                                self.write("}");
+                            }
                         }
                     }
                 }
@@ -59,8 +70,8 @@ impl Formatter {
                 is_private,
                 ..
             } => {
-                if *is_private {
-                    self.write("private ");
+                if !*is_private {
+                    self.write("export ");
                 }
                 self.write("let ");
                 self.write(&name.name);
@@ -81,8 +92,8 @@ impl Formatter {
                 is_private,
                 ..
             } => {
-                if *is_private {
-                    self.write("private ");
+                if !*is_private {
+                    self.write("export ");
                 }
                 self.write("var ");
                 self.write(&name.name);
@@ -103,8 +114,8 @@ impl Formatter {
                 is_private,
                 ..
             } => {
-                if *is_private {
-                    self.write("private ");
+                if !*is_private {
+                    self.write("export ");
                 }
                 self.write("const ");
                 self.write(&name.name);
@@ -124,8 +135,8 @@ impl Formatter {
                 ..
             } => {
                 self.format_annotations(annotations);
-                if *is_private {
-                    self.write("private ");
+                if !*is_private {
+                    self.write("export ");
                 }
                 self.write("extern const ");
                 self.write(&name.name);
@@ -141,8 +152,8 @@ impl Formatter {
                 ..
             } => {
                 self.format_annotations(annotations);
-                if *is_private {
-                    self.write("private ");
+                if !*is_private {
+                    self.write("export ");
                 }
                 self.write("extern ");
                 if let Some(abi) = abi {
@@ -163,8 +174,8 @@ impl Formatter {
                         } => {
                             self.write_indent();
                             self.format_annotations(item_annots);
-                            if *item_priv {
-                                self.write("private ");
+                            if !*item_priv {
+                                self.write("export ");
                             }
                             self.write("const ");
                             self.write(&name.name);
@@ -183,8 +194,8 @@ impl Formatter {
                         } => {
                             self.write_indent();
                             self.format_annotations(item_annots);
-                            if *item_priv {
-                                self.write("private ");
+                            if !*item_priv {
+                                self.write("export ");
                             }
                             self.write("fn ");
                             self.write(&name.name);
@@ -230,8 +241,12 @@ impl Formatter {
                 ..
             } => {
                 self.format_annotations(annotations);
-                if *is_private {
-                    self.write("private ");
+                if self.in_type_body {
+                    if *is_private {
+                        self.write("private ");
+                    }
+                } else if !*is_private {
+                    self.write("export ");
                 }
                 if *is_static {
                     self.write("static ");
@@ -290,8 +305,8 @@ impl Formatter {
                 ..
             } => {
                 self.format_annotations(annotations);
-                if *is_private {
-                    self.write("private ");
+                if !*is_private {
+                    self.write("export ");
                 }
                 self.write("struct ");
                 self.write(&name.name);
@@ -384,10 +399,12 @@ impl Formatter {
                     }
                     self.newline();
                 }
+                self.in_type_body = true;
                 for m in methods {
                     self.newline(); // extra space before methods
                     self.format_decl(m);
                 }
+                self.in_type_body = false;
 
                 self.dedent();
                 self.write_indent();
@@ -406,8 +423,8 @@ impl Formatter {
                 ..
             } => {
                 self.format_annotations(annotations);
-                if *is_private {
-                    self.write("private ");
+                if !*is_private {
+                    self.write("export ");
                 }
                 self.write("class ");
                 self.write(&name.name);
@@ -500,10 +517,12 @@ impl Formatter {
                     }
                     self.newline();
                 }
+                self.in_type_body = true;
                 for m in methods {
                     self.newline();
                     self.format_decl(m);
                 }
+                self.in_type_body = false;
 
                 self.dedent();
                 self.write_indent();
@@ -521,8 +540,8 @@ impl Formatter {
                 ..
             } => {
                 self.format_annotations(annotations);
-                if *is_private {
-                    self.write("private ");
+                if !*is_private {
+                    self.write("export ");
                 }
                 self.write("actor ");
                 self.write(&name.name);
@@ -580,12 +599,14 @@ impl Formatter {
                     self.newline();
                 }
 
+                self.in_type_body = true;
                 for (i, m) in methods.iter().enumerate() {
                     self.format_decl(m);
                     if i < methods.len() - 1 {
                         self.newline();
                     }
                 }
+                self.in_type_body = false;
 
                 self.dedent();
                 self.write_indent();
@@ -601,8 +622,8 @@ impl Formatter {
                 ..
             } => {
                 self.format_annotations(annotations);
-                if *is_private {
-                    self.write("private ");
+                if !*is_private {
+                    self.write("export ");
                 }
                 self.write("trait ");
                 self.write(&name.name);
@@ -611,9 +632,11 @@ impl Formatter {
                 }
                 self.write(" {\n");
                 self.indent();
+                self.in_type_body = true;
                 for m in methods {
                     self.format_decl(m);
                 }
+                self.in_type_body = false;
                 self.dedent();
                 self.write_indent();
                 self.write("}\n");
@@ -627,8 +650,8 @@ impl Formatter {
                 ..
             } => {
                 self.format_annotations(annotations);
-                if *is_private {
-                    self.write("private ");
+                if !*is_private {
+                    self.write("export ");
                 }
                 self.write("enum ");
                 self.write(&name.name);
@@ -667,8 +690,8 @@ impl Formatter {
                 ..
             } => {
                 self.format_annotations(annotations);
-                if *is_private {
-                    self.write("private ");
+                if !*is_private {
+                    self.write("export ");
                 }
                 self.write("type ");
                 self.write(&name.name);

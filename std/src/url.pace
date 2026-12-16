@@ -1,6 +1,6 @@
 import _internal as _internal
 
-private fn _isUnreserved(b: int) -> bool {
+fn _isUnreserved(b: int) -> bool {
     if b >= 65 && b <= 90 {
         return true
     }
@@ -21,7 +21,7 @@ private fn _isUnreserved(b: int) -> bool {
 }
 
 /// Percent-encodes `s` for use in query strings or form bodies (`application/x-www-form-urlencoded`).
-fn urlEncode(s: string) -> string {
+export fn urlEncode(s: string) -> string {
     var sb = StringBuilder()
     var i = 0
 
@@ -46,16 +46,16 @@ fn urlEncode(s: string) -> string {
 }
 
 /// Percent-decodes `s` (treating `+` as space).
-fn urlDecode(s: string) -> string {
+export fn urlDecode(s: string) -> string {
     return _internal.urlDecodeBytes(s, true)
 }
 
 /// Parses a query string (with or without leading `?`) into a key-value map.
-fn parseQuery(qs: string) -> Map<string, string> {
+export fn parseQuery(qs: string) -> Map<string, string> {
     return _internal.parseQueryMap(qs)
 }
 
-private fn _isPathSafe(b: int, keepSlash: bool) -> bool {
+fn _isPathSafe(b: int, keepSlash: bool) -> bool {
     if _isUnreserved(b) {
         return true
     }
@@ -72,7 +72,7 @@ private fn _isPathSafe(b: int, keepSlash: bool) -> bool {
     return false
 }
 
-private fn _appendPercentEncoded(sb: StringBuilder, s: string, keepSlash: bool) -> Unit {
+fn _appendPercentEncoded(sb: StringBuilder, s: string, keepSlash: bool) -> Unit {
     var i = 0
 
     while i < s.byteLen {
@@ -89,7 +89,7 @@ private fn _appendPercentEncoded(sb: StringBuilder, s: string, keepSlash: bool) 
     }
 }
 
-fn formatQuery(params: Map<string, string>) -> string {
+export fn formatQuery(params: Map<string, string>) -> string {
     var sb = StringBuilder()
     var first = true
 
@@ -113,7 +113,7 @@ fn formatQuery(params: Map<string, string>) -> string {
 /// ```pace
 /// let u = Url.parse("https://api.pace.dev:8443/v1/items?page=2")?
 /// ```
-class Url {
+export class Url {
     var scheme: string
     var host: string
     var port: int?

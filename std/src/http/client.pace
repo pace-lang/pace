@@ -5,7 +5,7 @@ import std.net
 import std.tls
 import std.url as url
 
-class _ParsedUrl {
+export class _ParsedUrl {
     var scheme: string
     var host: string
     var port: int
@@ -19,7 +19,7 @@ class _ParsedUrl {
     }
 }
 
-fn _parseHttpUrl(rawUrl: string) -> Result<_ParsedUrl, string> {
+export fn _parseHttpUrl(rawUrl: string) -> Result<_ParsedUrl, string> {
     var cleanUrl = rawUrl
     let hashIdx = cleanUrl.indexOf("#")
 
@@ -80,7 +80,7 @@ fn _parseHttpUrl(rawUrl: string) -> Result<_ParsedUrl, string> {
     return ok(_ParsedUrl(scheme, hp.host, port, path))
 }
 
-fn _resolveRedirectUrl(parsed: _ParsedUrl, location: string) -> string {
+export fn _resolveRedirectUrl(parsed: _ParsedUrl, location: string) -> string {
     var cleanLoc = location
     let hashIdx = cleanLoc.indexOf("#")
 
@@ -132,7 +132,7 @@ fn _resolveRedirectUrl(parsed: _ParsedUrl, location: string) -> string {
     return "${origin}${dir}${cleanLoc}"
 }
 
-fn _resolveClientUrl(baseUrl: string, urlOrPath: string) -> string {
+export fn _resolveClientUrl(baseUrl: string, urlOrPath: string) -> string {
     if urlOrPath.startsWith("http://") || urlOrPath.startsWith("https://") || baseUrl.isEmpty {
         return urlOrPath
     }
@@ -154,7 +154,7 @@ fn _resolveClientUrl(baseUrl: string, urlOrPath: string) -> string {
     return "${base}/${urlOrPath}"
 }
 
-fn _appendQuery(targetUrl: string, query: Map<string, string>) -> string {
+export fn _appendQuery(targetUrl: string, query: Map<string, string>) -> string {
     if query.len == 0 {
         return targetUrl
     }
@@ -187,7 +187,7 @@ fn _appendQuery(targetUrl: string, query: Map<string, string>) -> string {
     return "${mainPart}${sep}${qs}"
 }
 
-fn _encodeBody(body: Any, headers: HttpHeaders) -> string {
+export fn _encodeBody(body: Any, headers: HttpHeaders) -> string {
     if body is string {
         return body
     }
@@ -215,7 +215,7 @@ fn _encodeBody(body: Any, headers: HttpHeaders) -> string {
 ///     timeoutMs: 5000
 /// ).withHeader("Authorization", "Bearer token")
 /// ```
-class HttpClientConfig {
+export class HttpClientConfig {
     var baseUrl: string
     var defaultHeaders: Map<string, string>
     var timeoutMs: int
@@ -304,7 +304,7 @@ class HttpClientConfig {
     }
 }
 
-fn _openConn(parsed: _ParsedUrl, timeoutMs: int) -> Result<_HttpClientConn, string> {
+export fn _openConn(parsed: _ParsedUrl, timeoutMs: int) -> Result<_HttpClientConn, string> {
     if parsed.scheme == "https" {
         let tls = TlsStream.connect(parsed.host, parsed.port, timeoutMs)?
         return ok(_HttpClientConn(null, tls))
@@ -314,7 +314,7 @@ fn _openConn(parsed: _ParsedUrl, timeoutMs: int) -> Result<_HttpClientConn, stri
     return ok(_HttpClientConn(tcp, null))
 }
 
-fn _sendOnConn(stream: _HttpClientConn, method: string, parsed: _ParsedUrl, body: string, headers: HttpHeaders, timeoutMs: int, maxHeaderBytes: int, maxBodyBytes: int, useKeepAlive: bool) -> Result<HttpResponse, string> {
+export fn _sendOnConn(stream: _HttpClientConn, method: string, parsed: _ParsedUrl, body: string, headers: HttpHeaders, timeoutMs: int, maxHeaderBytes: int, maxBodyBytes: int, useKeepAlive: bool) -> Result<HttpResponse, string> {
     _internal.validateHeaderPart("HTTP method", method)?
     _internal.validateHeaderPart("HTTP request path", parsed.path)?
     var reqSb = StringBuilder()
@@ -389,7 +389,7 @@ fn _sendOnConn(stream: _HttpClientConn, method: string, parsed: _ParsedUrl, body
     return ok(HttpResponse(status, statusText, respHeaders, msg[1]))
 }
 
-fn _sendOnce(method: string, parsed: _ParsedUrl, body: string, headers: HttpHeaders, timeoutMs: int, maxHeaderBytes: int, maxBodyBytes: int, pool: Map<string, _HttpClientConn>, usePool: bool) -> Result<HttpResponse, string> {
+export fn _sendOnce(method: string, parsed: _ParsedUrl, body: string, headers: HttpHeaders, timeoutMs: int, maxHeaderBytes: int, maxBodyBytes: int, pool: Map<string, _HttpClientConn>, usePool: bool) -> Result<HttpResponse, string> {
     if !usePool {
         let stream = _openConn(parsed, timeoutMs)?
 
@@ -453,7 +453,7 @@ fn _sendOnce(method: string, parsed: _ParsedUrl, body: string, headers: HttpHead
     return ok(resp)
 }
 
-fn _executeRequest(method: string, targetUrl: string, body: Any, headersMap: Map<string, string>, timeoutMs: int, followRedirects: bool, maxRedirects: int, maxHeaderBytes: int, maxBodyBytes: int, userAgent: string, pool: Map<string, _HttpClientConn>, usePool: bool) -> Result<HttpResponse, string> {
+export fn _executeRequest(method: string, targetUrl: string, body: Any, headersMap: Map<string, string>, timeoutMs: int, followRedirects: bool, maxRedirects: int, maxHeaderBytes: int, maxBodyBytes: int, userAgent: string, pool: Map<string, _HttpClientConn>, usePool: bool) -> Result<HttpResponse, string> {
     var curMethod = method.toUpper()
     var curUrl = targetUrl
     var curHeaders = HttpHeaders(headersMap)
@@ -530,7 +530,7 @@ fn _executeRequest(method: string, targetUrl: string, body: Any, headersMap: Map
 /// let api = HttpClient(HttpClientConfig(baseUrl: "https://api.example.com", timeoutMs: 5000))
 /// let res = api.post("/users", {"name": "Ada"})?
 /// ```
-class HttpClient {
+export class HttpClient {
     var config: HttpClientConfig
     private var _pool: Map<string, _HttpClientConn>
 
@@ -632,7 +632,7 @@ class HttpClient {
 /// ```pace
 /// let res = fetch("https://api.example.com/users", method: "POST", body: {"name": "Ada"})?
 /// ```
-fn fetch(url: string, method: string = "GET", body: Any = "", headers: Map<string, string> = {}, query: Map<string, string> = {}, timeoutMs: int = 10000, followRedirects: bool = true, maxRedirects: int = 10, maxHeaderBytes: int = 65536, maxBodyBytes: int = 67108864) -> Result<HttpResponse, string> {
+export fn fetch(url: string, method: string = "GET", body: Any = "", headers: Map<string, string> = {}, query: Map<string, string> = {}, timeoutMs: int = 10000, followRedirects: bool = true, maxRedirects: int = 10, maxHeaderBytes: int = 65536, maxBodyBytes: int = 67108864) -> Result<HttpResponse, string> {
     let fullUrl = _appendQuery(url, query)
     let noPool: Map<string, _HttpClientConn> = {}
     return _executeRequest(method, fullUrl, body, headers, timeoutMs, followRedirects, maxRedirects, maxHeaderBytes, maxBodyBytes, "pace-http/0.1", noPool, false)

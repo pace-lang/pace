@@ -1,6 +1,6 @@
 import std.env as env
-import std.http show fetch, HttpServer, Request, Response
-import std.io show Directory, File, FileHandle
+import std.http { fetch, HttpServer, Request, Response }
+import std.io { Directory, File, FileHandle }
 import std.json as json
 import std.os as os
 import std.path as path

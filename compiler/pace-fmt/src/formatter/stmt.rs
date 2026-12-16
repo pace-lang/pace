@@ -30,8 +30,7 @@ impl Formatter {
         prev_was_multiline: bool,
     ) -> bool {
         let stmt_span = stmt.span();
-        let printed_comment =
-            self.print_pending_comments_before_in_block(stmt_span, has_prev_stmt);
+        let printed_comment = self.print_pending_comments_before_in_block(stmt_span, has_prev_stmt);
         if !printed_comment && has_prev_stmt {
             if prev_was_multiline {
                 self.emit_blank_line();

@@ -1,5 +1,5 @@
 /// A task record persisted in SQLite.
-struct Task {
+export struct Task {
 
     /// Auto-incremented primary key.
     let id: int

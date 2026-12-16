@@ -1,42 +1,42 @@
 /// Returns the current wall-clock Unix timestamp in milliseconds.
-fn now() -> int {
+export fn now() -> int {
     return pace_time_now_ms()
 }
 
 /// Returns the current wall-clock Unix timestamp in seconds.
-fn nowSeconds() -> int {
+export fn nowSeconds() -> int {
     return pace_time_now_ms() / 1000
 }
 
 /// Returns a monotonic clock timestamp in milliseconds (suitable for elapsed durations).
-fn monotonicMs() -> int {
+export fn monotonicMs() -> int {
     return pace_time_monotonic_ms()
 }
 
 /// Returns a monotonic clock timestamp in nanoseconds (suitable for sub-millisecond benchmarks).
-fn monotonicNs() -> int {
+export fn monotonicNs() -> int {
     return pace_time_monotonic_ns()
 }
 
 /// Pauses the current fiber/thread for `ms` milliseconds.
-fn sleep(ms: int) -> Unit {
+export fn sleep(ms: int) -> Unit {
     pace_time_sleep_ms(ms)
 }
 
 /// Pauses the current fiber/thread for `d`.
-fn sleepDuration(d: Duration) -> Unit {
+export fn sleepDuration(d: Duration) -> Unit {
     if d.ms > 0 {
         pace_time_sleep_ms(d.ms)
     }
 }
 
 /// Returns milliseconds elapsed since `startMs` (obtained from `monotonicMs()`).
-fn elapsed(startMs: int) -> int {
+export fn elapsed(startMs: int) -> int {
     return pace_time_monotonic_ms() - startMs
 }
 
 /// Returns nanoseconds elapsed since `startNs` (obtained from `monotonicNs()`).
-fn elapsedNs(startNs: int) -> int {
+export fn elapsedNs(startNs: int) -> int {
     return pace_time_monotonic_ns() - startNs
 }
 
@@ -46,7 +46,7 @@ fn elapsedNs(startNs: int) -> int {
 /// let timeout = Duration.fromSeconds(5)
 /// time.sleepDuration(timeout)
 /// ```
-class Duration {
+export class Duration {
     var ms: int
 
     fn init(ms: int) {
@@ -157,7 +157,7 @@ class Duration {
 /// // ... work ...
 /// println("Took ${sw.elapsedMs()}ms")
 /// ```
-class Stopwatch {
+export class Stopwatch {
     var startMs: int
     var accumulatedMs: int
     var running: bool

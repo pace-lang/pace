@@ -1,11 +1,11 @@
 import _internal as _internal
 
-fn resolve(host: string) -> Result<List<string>, string> {
+export fn resolve(host: string) -> Result<List<string>, string> {
     return pace_net_resolve(host)
 }
 
 /// Non-blocking / fiber-aware TCP client stream.
-class TcpStream {
+export class TcpStream {
     var fd: int
     var closed: bool
 
@@ -133,7 +133,7 @@ class TcpStream {
 }
 
 /// Non-blocking / fiber-aware TCP server listener.
-class TcpListener {
+export class TcpListener {
     var fd: int
     var closed: bool
 
@@ -177,7 +177,7 @@ class TcpListener {
 }
 
 /// Received UDP datagram with sender address and port.
-class UdpPacket {
+export class UdpPacket {
     var data: string
     var host: string
     var port: int
@@ -190,7 +190,7 @@ class UdpPacket {
 }
 
 /// Non-blocking / fiber-aware UDP socket.
-class UdpSocket {
+export class UdpSocket {
     var fd: int
     var closed: bool
 

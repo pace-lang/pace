@@ -1,24 +1,24 @@
-var __paceTestCurrentFailed = false
+export var __paceTestCurrentFailed = false
 
-var __paceTestAnyFailed = false
+export var __paceTestAnyFailed = false
 
-var __paceTestRegistered = false
+export var __paceTestRegistered = false
 
-var __paceTestPassedCount = 0
+export var __paceTestPassedCount = 0
 
-var __paceTestFailedCount = 0
+export var __paceTestFailedCount = 0
 
-var __paceTestSkippedCount = 0
+export var __paceTestSkippedCount = 0
 
-var __paceTestTodoCount = 0
+export var __paceTestTodoCount = 0
 
-var __paceTestBeforeEachStack: List<List<() -> Unit>> = List<List<() -> Unit>>()
+export var __paceTestBeforeEachStack: List<List<() -> Unit>> = List<List<() -> Unit>>()
 
-var __paceTestAfterEachStack: List<List<() -> Unit>> = List<List<() -> Unit>>()
+export var __paceTestAfterEachStack: List<List<() -> Unit>> = List<List<() -> Unit>>()
 
-var __paceTestAfterAllStack: List<List<() -> Unit>> = List<List<() -> Unit>>()
+export var __paceTestAfterAllStack: List<List<() -> Unit>> = List<List<() -> Unit>>()
 
-fn _paceTestInit() -> Unit {
+export fn _paceTestInit() -> Unit {
     if !__paceTestRegistered {
         __paceTestRegistered = true
 
@@ -31,7 +31,7 @@ fn _paceTestInit() -> Unit {
 }
 
 /// Records a test failure message and marks the current test run as failed.
-fn recordPaceTestFailure(message: string) -> Unit {
+export fn recordPaceTestFailure(message: string) -> Unit {
     _paceTestInit()
     __paceTestCurrentFailed = true
     __paceTestAnyFailed = true
@@ -39,13 +39,13 @@ fn recordPaceTestFailure(message: string) -> Unit {
     pace_eprintln(message)
 }
 
-var __paceTestFilterLoaded: bool = false
+export var __paceTestFilterLoaded: bool = false
 
-var __paceTestFilterHasValue: bool = false
+export var __paceTestFilterHasValue: bool = false
 
-var __paceTestFilterValue: string = ""
+export var __paceTestFilterValue: string = ""
 
-fn _paceTestNameFilter() -> string? {
+export fn _paceTestNameFilter() -> string? {
     if __paceTestFilterLoaded {
         if __paceTestFilterHasValue {
             return __paceTestFilterValue
@@ -71,7 +71,7 @@ fn _paceTestNameFilter() -> string? {
     return null
 }
 
-fn _paceMatchesNameFilter(description: string) -> bool {
+export fn _paceMatchesNameFilter(description: string) -> bool {
     let f = _paceTestNameFilter()
 
     if f == null {
@@ -81,7 +81,7 @@ fn _paceMatchesNameFilter(description: string) -> bool {
     return description.contains(f)
 }
 
-fn _paceRunBeforeEachHooks() -> Unit {
+export fn _paceRunBeforeEachHooks() -> Unit {
     var d = 0
 
     while d < __paceTestBeforeEachStack.len {
@@ -98,7 +98,7 @@ fn _paceRunBeforeEachHooks() -> Unit {
     }
 }
 
-fn _paceRunAfterEachHooks() -> Unit {
+export fn _paceRunAfterEachHooks() -> Unit {
     var d = __paceTestAfterEachStack.len - 1
 
     while d >= 0 {
@@ -116,13 +116,13 @@ fn _paceRunAfterEachHooks() -> Unit {
 }
 
 /// Runs `hook` once before any tests in the current scope.
-fn beforeAll(hook: () -> Unit) -> Unit {
+export fn beforeAll(hook: () -> Unit) -> Unit {
     _paceTestInit()
     hook()
 }
 
 /// Registers `hook` to run after all tests in the current group or file finish.
-fn afterAll(hook: () -> Unit) -> Unit {
+export fn afterAll(hook: () -> Unit) -> Unit {
     _paceTestInit()
 
     if __paceTestAfterAllStack.len == 0 {
@@ -135,7 +135,7 @@ fn afterAll(hook: () -> Unit) -> Unit {
 }
 
 /// Registers `hook` to run before each `test` in the current scope.
-fn beforeEach(hook: () -> Unit) -> Unit {
+export fn beforeEach(hook: () -> Unit) -> Unit {
     _paceTestInit()
 
     if __paceTestBeforeEachStack.len == 0 {
@@ -148,7 +148,7 @@ fn beforeEach(hook: () -> Unit) -> Unit {
 }
 
 /// Registers `hook` to run after each `test` in the current scope.
-fn afterEach(hook: () -> Unit) -> Unit {
+export fn afterEach(hook: () -> Unit) -> Unit {
     _paceTestInit()
 
     if __paceTestAfterEachStack.len == 0 {
@@ -161,7 +161,7 @@ fn afterEach(hook: () -> Unit) -> Unit {
 }
 
 /// Groups related tests with scoped `beforeEach`, `afterEach`, and `afterAll` hooks.
-fn group(name: string, body: () -> Unit) -> Unit {
+export fn group(name: string, body: () -> Unit) -> Unit {
     _paceTestInit()
     println("  ${name}")
     let beFrame: List<() -> Unit> = []
@@ -186,7 +186,7 @@ fn group(name: string, body: () -> Unit) -> Unit {
 }
 
 /// Marks a planned test as TODO without failing the suite.
-fn todo(description: string) -> Unit {
+export fn todo(description: string) -> Unit {
     _paceTestInit()
 
     if !_paceMatchesNameFilter(description) {
@@ -197,7 +197,7 @@ fn todo(description: string) -> Unit {
     println("    ○ ${description} (todo)")
 }
 
-private fn _paceBeginTest(description: string, skip: bool) -> int {
+fn _paceBeginTest(description: string, skip: bool) -> int {
     _paceTestInit()
 
     if !_paceMatchesNameFilter(description) {
@@ -216,7 +216,7 @@ private fn _paceBeginTest(description: string, skip: bool) -> int {
     return start
 }
 
-private fn _paceFinishTest(description: string, start: int) -> Unit {
+fn _paceFinishTest(description: string, start: int) -> Unit {
     _paceRunAfterEachHooks()
     let ms = pace_time_now_ms() - start
 
@@ -232,7 +232,7 @@ private fn _paceFinishTest(description: string, start: int) -> Unit {
 }
 
 /// Defines and runs a synchronous test case.
-fn test(description: string, body: () -> Unit, skip: bool = false) -> Unit {
+export fn test(description: string, body: () -> Unit, skip: bool = false) -> Unit {
     let start = _paceBeginTest(description, skip)
 
     if start < 0 {
@@ -244,7 +244,7 @@ fn test(description: string, body: () -> Unit, skip: bool = false) -> Unit {
 }
 
 /// Defines and awaits an asynchronous test case.
-async fn testAsync(description: string, body: () -> Future<Unit>, skip: bool = false) -> Future<Unit> {
+export async fn testAsync(description: string, body: () -> Future<Unit>, skip: bool = false) -> Future<Unit> {
     let start = _paceBeginTest(description, skip)
 
     if start < 0 {
@@ -256,12 +256,12 @@ async fn testAsync(description: string, body: () -> Future<Unit>, skip: bool = f
 }
 
 /// Immediately marks the current test as failed with `message`.
-fn fail(message: string) -> Unit {
+export fn fail(message: string) -> Unit {
     recordPaceTestFailure("      FAIL: ${message}")
 }
 
 /// Summary counts for tests executed in the current file.
-class TestSummary {
+export class TestSummary {
     var passed: int
     var failed: int
     var skipped: int
@@ -286,31 +286,31 @@ class TestSummary {
 }
 
 /// Returns the current test execution summary counts.
-fn testSummary() -> TestSummary {
+export fn testSummary() -> TestSummary {
     return TestSummary(__paceTestPassedCount, __paceTestFailedCount, __paceTestSkippedCount, __paceTestTodoCount)
 }
 
 /// Returns the number of passed `test()` cases so far.
-fn passedCount() -> int {
+export fn passedCount() -> int {
     return __paceTestPassedCount
 }
 
 /// Returns the number of failed `test()` cases so far.
-fn failedCount() -> int {
+export fn failedCount() -> int {
     return __paceTestFailedCount
 }
 
 /// Returns the number of skipped `test()` cases so far.
-fn skippedCount() -> int {
+export fn skippedCount() -> int {
     return __paceTestSkippedCount
 }
 
 /// Returns the number of `todo()` items recorded so far.
-fn todoCount() -> int {
+export fn todoCount() -> int {
     return __paceTestTodoCount
 }
 
-fn _paceTestFinalize() -> Unit {
+export fn _paceTestFinalize() -> Unit {
     while __paceTestAfterAllStack.len > 0 {
         let emptyHooks: List<() -> Unit> = []
         let hooks = __paceTestAfterAllStack.pop() ?? emptyHooks

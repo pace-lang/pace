@@ -1,5 +1,5 @@
 import sqlite
-import sqlite_app.task_repo show TaskRepository
+import sqlite_app.task_repo { TaskRepository }
 
 fn main() {
     let db = Database.open("tasks.db") catch err {

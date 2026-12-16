@@ -1,5 +1,5 @@
 import std.json as json
-import std.json show JsonValue
+import std.json { JsonValue }
 
 fn checkPrimitives() -> Result<Unit, string> {
     let n = json.parse("null")?

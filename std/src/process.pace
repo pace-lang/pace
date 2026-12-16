@@ -4,7 +4,7 @@ import os as os
 import path as path
 
 /// Captured result of running an external command.
-class ProcessOutput {
+export class ProcessOutput {
 
     /// Exit status code (`0` typically indicates success).
     var code: int
@@ -28,26 +28,26 @@ class ProcessOutput {
 }
 
 /// Returns the command-line arguments passed to the current process.
-fn args() -> List<string> {
+export fn args() -> List<string> {
     return pace_process_args()
 }
 
 /// Returns the current working directory.
-fn cwd() -> string {
+export fn cwd() -> string {
     return pace_process_cwd()
 }
 
 /// Terminates the current process immediately with exit `code`.
-fn exit(code: int) -> Never {
+export fn exit(code: int) -> Never {
     pace_process_exit(code)
 }
 
 /// Executes a shell command and returns its exit code.
-fn exec(cmd: string) -> Result<int, string> {
+export fn exec(cmd: string) -> Result<int, string> {
     return pace_process_exec(cmd)
 }
 
-private fn _parseProcessOutput(parts: List<string>) -> Result<ProcessOutput, string> {
+fn _parseProcessOutput(parts: List<string>) -> Result<ProcessOutput, string> {
     if parts.len < 3 {
         return error("Malformed process output")
     }
@@ -57,19 +57,19 @@ private fn _parseProcessOutput(parts: List<string>) -> Result<ProcessOutput, str
 }
 
 /// Runs a shell command and captures its exit code, stdout, and stderr.
-fn run(cmd: string) -> Result<ProcessOutput, string> {
+export fn run(cmd: string) -> Result<ProcessOutput, string> {
     let parts = pace_process_run_raw(cmd)?
     return _parseProcessOutput(parts)
 }
 
 /// Runs an executable with explicit arguments (without shell interpolation) and captures its output.
-fn runArgs(args: List<string>) -> Result<ProcessOutput, string> {
+export fn runArgs(args: List<string>) -> Result<ProcessOutput, string> {
     let parts = pace_process_run_args(args)?
     return _parseProcessOutput(parts)
 }
 
 /// Searches `PATH` for an executable named `cmd` and returns its full path, or `null`.
-fn which(cmd: string) -> string? {
+export fn which(cmd: string) -> string? {
     if cmd == "" {
         return null
     }

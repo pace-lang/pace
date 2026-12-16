@@ -1,6 +1,6 @@
-import http_json_service.routes show configureRouter
-import http_json_service.store show TaskStore
-import std.http show HttpHeaders, HttpRouter, Request
+import http_json_service.routes { configureRouter }
+import http_json_service.store { TaskStore }
+import std.http { HttpHeaders, HttpRouter, Request }
 
 fn main() {
     test("http_json_service TaskStore and router CRUD", () => {

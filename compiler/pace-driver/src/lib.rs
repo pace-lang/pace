@@ -1559,7 +1559,7 @@ pub fn format_source(source: &str, file_path: &Path) -> Result<String, String> {
         comments,
     };
 
-    Ok(pace_fmt::format_module_with_source(&module, &source))
+    Ok(pace_fmt::format_module_with_source(&module, source))
 }
 
 pub fn format_file(file_path: &Path, write: bool) -> Result<bool, String> {
@@ -1806,7 +1806,7 @@ mod tests {
         fs::create_dir_all(&dir).unwrap();
         fs::write(
             dir.join("mod_a.pace"),
-            "fn alpha() -> int { return 1 }\nfn beta() -> int { return 2 }\n",
+            "export fn alpha() -> int { return 1 }\nexport fn beta() -> int { return 2 }\n",
         )
         .unwrap();
 
@@ -1821,9 +1821,9 @@ mod tests {
             tc.check_program(&hir).unwrap_err()
         };
 
-        // 1. show non-existent symbol
+        // 1. import non-existent symbol
         let show_missing = dir.join("show_missing.pace");
-        fs::write(&show_missing, "import mod_a show nope\nfn main() {}\n").unwrap();
+        fs::write(&show_missing, "import mod_a { nope }\nfn main() {}\n").unwrap();
         let err1 = check_err(&show_missing);
         assert!(
             err1.contains("does not export symbol 'nope'"),
@@ -1831,16 +1831,16 @@ mod tests {
             err1
         );
 
-        // 2. hide on alias blocks access
+        // 2. selective import on alias blocks excluded access
         let alias_hidden = dir.join("alias_hidden.pace");
         fs::write(
             &alias_hidden,
-            "import mod_a as m hide beta\nfn main() { let _ = m.beta() }\n",
+            "import mod_a as m { alpha }\nfn main() { let _ = m.beta() }\n",
         )
         .unwrap();
         let err2 = check_err(&alias_hidden);
         assert!(
-            err2.contains("type errors") || err2.contains("hidden"),
+            err2.contains("type errors") || err2.contains("not included in import filter"),
             "unexpected error: {}",
             err2
         );
@@ -1868,7 +1868,7 @@ mod tests {
 
         fs::write(&helper, "fn helperFn() -> int { return 1 }\n").unwrap();
         fs::write(&entry, "fn main() {\n    assertEq<int>(1, 1)\n}\n").unwrap();
-        fs::write(&pkg_lib, "fn pkgVal() -> int { return 7 }\n").unwrap();
+        fs::write(&pkg_lib, "export fn pkgVal() -> int { return 7 }\n").unwrap();
         fs::write(
             &pkg_named_entry,
             "import my_pkg\nfn main() {\n    assertEq<int>(pkgVal(), 7)\n}\n",
@@ -1941,7 +1941,11 @@ mod tests {
         );
 
         // Local `io.pace` coexists with `import std.io`
-        fs::write(base.join("io.pace"), "fn localIo() -> int { return 99 }\n").unwrap();
+        fs::write(
+            base.join("io.pace"),
+            "export fn localIo() -> int { return 99 }\n",
+        )
+        .unwrap();
         let main_both = base.join("main_both.pace");
         fs::write(
             &main_both,

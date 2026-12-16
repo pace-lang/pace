@@ -1,6 +1,6 @@
-import cli_task_manager.models show Status, TaskBoard
-import cli_task_manager.storage show loadBoard, saveBoard
-import std.io show File
+import cli_task_manager.models { Status, TaskBoard }
+import cli_task_manager.storage { loadBoard, saveBoard }
+import std.io { File }
 import std.process as process
 
 /// Runs an end-to-end demo creating, updating, persisting, and reloading tasks.

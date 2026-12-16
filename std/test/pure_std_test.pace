@@ -1,12 +1,12 @@
 import std.cli as cli
-import std.datetime show DateTime
+import std.datetime { DateTime }
 import std.encoding as encoding
-import std.io show FileHandle
+import std.io { FileHandle }
 import std.log as log
 import std.path as path
-import std.time show Duration
+import std.time { Duration }
 import std.url as url
-import std.url show Url
+import std.url { Url }
 
 fn main() {
     test("std.path join, normalize, dirname, basename, extname, stem", () => {

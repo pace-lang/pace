@@ -1,16 +1,16 @@
-let moduleVersion = 5
+export let moduleVersion = 5
 
-var moduleCounter = 10
+export var moduleCounter = 10
 
-fn greet(name: string, prefix: string = "hello") -> string {
+export fn greet(name: string, prefix: string = "hello") -> string {
     return "${prefix} ${name}"
 }
 
 @inline
-fn doubleVal(x: int) -> int {
+export fn doubleVal(x: int) -> int {
     return x * 2
 }
 
-struct Config {
+export struct Config {
     var port: int
 }

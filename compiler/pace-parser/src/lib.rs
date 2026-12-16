@@ -465,8 +465,9 @@ fn bits(a: int, b: int, nested: List<List<int>>) -> int {
     fn test_trailing_commas_brace_errors_recovery_and_bodiless_fn() {
         // 1. Trailing commas in ListLiteral, Call args, Closure params, import show/hide, and with
         let good_src = r#"
-import std.io show println,
-import std.math hide sin, cos,
+import std.io { println, }
+import std.math { sin, cos as c, }
+import std.time { * }
 trait A { fn a() }
 trait B { fn b() }
 class Box with A, B, {
@@ -483,7 +484,7 @@ fn main() {
         let mut p_good = Parser::new(Lexer::new(good_src, pace_span::FileId::DUMMY));
         let (decls, diags, _) = p_good.parse_program();
         assert!(diags.is_empty(), "Unexpected diags: {:?}", diags);
-        assert_eq!(decls.len(), 6);
+        assert_eq!(decls.len(), 7);
 
         // 2. Inner { ... } error surfaces real diagnostic instead of LBrace
         let bad_map = "let m = { \"a\": }";

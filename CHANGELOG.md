@@ -54,6 +54,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Core & Data Format Hardening (`std.url`, `std.json`, `std.encoding`, `std.time`, `std.log`, `std.test`):** Re-encoded `path`/`fragment` and re-bracketed IPv6 hosts in `Url.toString()`, propagated `JsonValue` depth-limit errors through `_appendJsonTo()` and `json.tryEncode()`, fixed `_base64DecodeWith` error offsets for `v1`/`v3`, guarded `Duration.div(0)`, suppressed `Logger.log(LEVEL_SILENT, ...)`, and filtered `skip` after `--pace-test-name` in `testing/runner.pace`.
 
 ### Changed
+- **Unified Brace Imports & Explicit `export` Visibility (Breaking Change) (`pace-ast`, `pace-parser`, `pace-fmt`, `pace-hir`, `pace-ty`, `pace-pkg`, `pace-lsp`, `std`, `examples`):**
+  - Replaced `import mod show A, B` / `import mod hide C` with unified brace imports: `import mod { A, B as C }` (with per-symbol `as` aliasing and multi-line formatting in `pace fmt`) and `import mod { * }` for explicit wildcards.
+  - Switched top-level module declarations (`fn`, `class`, `struct`, `enum`, `trait`, `type`, `let`, `var`, `const`, `extern`) to **file-private by default**, requiring `export` to expose symbols across modules/packages (replacing top-level `private`, while keeping `private` for `class`/`struct`/`actor` members).
+  - Updated `pace new --lib` template, `std/`, `examples/`, `test/`, and `pace-lsp` to use `export` and `{ ... }` imports.
+- **Demand-Driven FFI & Extern Tree Shaking (`pace-mir`):** Upgraded `TreeShaker` to prune uncalled `MirExternFunction`s, unreferenced `MirExternConst`s, and their associated C struct/enum definitions before C codegen.
 - **Compiler Hygiene:** Moved `pace-lexer` to `[dev-dependencies]` in `pace-ty/Cargo.toml` (0 `cargo build` and `cargo clippy --workspace --all-targets` warnings).
 - **Persistent Bounded Caching:** Moved compiler runtime, `pace run`, `pace test`, and ephemeral build/test temp directories from `/tmp` to `dirs::cache_dir()/pace` (`PACE_CACHE_DIR` override), added bounded LRU pruning (`256` entries / `512 MB`) for `run` and `test` binary caches, and wired `pace clean --cache` to clean the compiler cache as well.
 - **Compiler Hygiene:** Removed `unused_dependencies` warnings in `pace-hir` and `pace-ty`.

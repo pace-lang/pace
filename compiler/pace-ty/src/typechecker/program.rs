@@ -1262,18 +1262,19 @@ impl TypeChecker {
                     Some(s) => s,
                     None => continue,
                 };
-                let matched: Vec<(String, String)> = match &spec.filter {
-                    None => target_scope
+                let matched: Vec<(String, String, pace_span::Span)> = match &spec.filter {
+                    None | Some(pace_hir::ImportFilter::Wildcard) => target_scope
                         .exported_symbols
                         .iter()
-                        .map(|(k, v)| (k.clone(), v.clone()))
+                        .map(|(k, v)| (k.clone(), v.clone(), spec.span))
                         .collect(),
-                    Some(pace_hir::ImportFilter::Show(names)) => {
+                    Some(pace_hir::ImportFilter::Named(items)) => {
                         let mut out = Vec::new();
-                        for n in names {
-                            let ns = n.as_str();
+                        for item in items {
+                            let ns = item.name.as_str();
+                            let local_name = item.alias.map(|a| a.as_str()).unwrap_or(ns);
                             if let Some(mangled) = target_scope.exported_symbols.get(ns) {
-                                out.push((ns.to_string(), mangled.clone()));
+                                out.push((local_name.to_string(), mangled.clone(), item.span));
                             } else if validate_missing {
                                 let msg = if target_scope.private_symbols.contains(ns) {
                                     format!(
@@ -1287,21 +1288,21 @@ impl TypeChecker {
                                     )
                                 };
                                 self.reporter
-                                    .report(Diagnostic::error(&msg).with_span(spec.span));
+                                    .report(Diagnostic::error(&msg).with_span(item.span));
                                 return Err(msg);
                             }
                         }
                         out
                     }
-                    Some(pace_hir::ImportFilter::Hide(names)) => target_scope
-                        .exported_symbols
-                        .iter()
-                        .filter(|(k, _)| !names.iter().any(|h| h.as_str() == k.as_str()))
-                        .map(|(k, v)| (k.clone(), v.clone()))
-                        .collect(),
                 };
-                for (sym, mangled) in matched {
-                    to_visible.push((sym.clone(), mangled.clone(), spec.is_export, spec.span));
+                for (sym, mangled, item_span) in matched {
+                    to_visible.push((
+                        sym.clone(),
+                        mangled.clone(),
+                        spec.is_export,
+                        spec.span,
+                        item_span,
+                    ));
                     if spec.is_export {
                         to_export.push((sym, mangled));
                     }
@@ -1309,12 +1310,12 @@ impl TypeChecker {
             }
 
             if let Some(scope) = self.module_scopes.get_mut(&module_name.to_string()) {
-                for (name, mangled, is_export, spec_span) in to_visible {
-                    scope
-                        .symbol_import_spans
-                        .entry(name.clone())
-                        .or_default()
-                        .push(spec_span);
+                for (name, mangled, is_export, spec_span, item_span) in to_visible {
+                    let spans_entry = scope.symbol_import_spans.entry(name.clone()).or_default();
+                    spans_entry.push(spec_span);
+                    if item_span != spec_span {
+                        spans_entry.push(item_span);
+                    }
                     if !scope.visible_symbols.contains_key(&name) {
                         scope.visible_symbols.insert(name.clone(), mangled);
                         if !is_export {

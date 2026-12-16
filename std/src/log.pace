@@ -1,21 +1,21 @@
 import std.time as time
 
 /// Verbose debug log level.
-let LEVEL_DEBUG = 0
+export let LEVEL_DEBUG = 0
 
 /// Informational log level.
-let LEVEL_INFO = 1
+export let LEVEL_INFO = 1
 
 /// Warning log level.
-let LEVEL_WARN = 2
+export let LEVEL_WARN = 2
 
 /// Error log level.
-let LEVEL_ERROR = 3
+export let LEVEL_ERROR = 3
 
 /// Disables all log output.
-let LEVEL_SILENT = 4
+export let LEVEL_SILENT = 4
 
-private fn _levelTag(level: int) -> string {
+fn _levelTag(level: int) -> string {
     if level == LEVEL_DEBUG {
         return "DEBUG"
     }
@@ -36,7 +36,7 @@ private fn _levelTag(level: int) -> string {
 }
 
 /// Configurable leveled logger.
-class Logger {
+export class Logger {
     var name: string
     var level: int
     var includeTimestamp: bool
@@ -85,34 +85,34 @@ class Logger {
     }
 }
 
-let _defaultLogger = Logger("app", LEVEL_INFO, false)
+export let _defaultLogger = Logger("app", LEVEL_INFO, false)
 
 /// Sets the minimum log level for the default module logger.
-fn setLevel(level: int) -> Unit {
+export fn setLevel(level: int) -> Unit {
     _defaultLogger.level = level
 }
 
 /// Returns the minimum log level of the default module logger.
-fn getLevel() -> int {
+export fn getLevel() -> int {
     return _defaultLogger.level
 }
 
 /// Logs a debug message using the default module logger.
-fn debug(msg: string) -> Unit {
+export fn debug(msg: string) -> Unit {
     _defaultLogger.debug(msg)
 }
 
 /// Logs an informational message using the default module logger.
-fn info(msg: string) -> Unit {
+export fn info(msg: string) -> Unit {
     _defaultLogger.info(msg)
 }
 
 /// Logs a warning message to stderr using the default module logger.
-fn warn(msg: string) -> Unit {
+export fn warn(msg: string) -> Unit {
     _defaultLogger.warn(msg)
 }
 
 /// Logs an error message to stderr using the default module logger.
-fn error(msg: string) -> Unit {
+export fn error(msg: string) -> Unit {
     _defaultLogger.error(msg)
 }

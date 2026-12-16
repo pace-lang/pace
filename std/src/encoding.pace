@@ -1,10 +1,10 @@
 import _internal as _internal
 
-private let _B64_STD = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+let _B64_STD = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
 
-private let _B64_URL = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+let _B64_URL = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
 
-private fn _base64EncodeWith(data: Bytes, alphabet: string, pad: bool) -> string {
+fn _base64EncodeWith(data: Bytes, alphabet: string, pad: bool) -> string {
     let n = data.len
 
     if n == 0 {
@@ -61,7 +61,7 @@ private fn _base64EncodeWith(data: Bytes, alphabet: string, pad: bool) -> string
     return sb.toString()
 }
 
-private fn _b64CharVal(b: int, urlSafe: bool) -> int {
+fn _b64CharVal(b: int, urlSafe: bool) -> int {
     if b >= 65 && b <= 90 {
         return b - 65
     }
@@ -95,7 +95,7 @@ private fn _b64CharVal(b: int, urlSafe: bool) -> int {
     return -1
 }
 
-private fn _base64DecodeWith(raw: string, urlSafe: bool) -> Result<Bytes, string> {
+fn _base64DecodeWith(raw: string, urlSafe: bool) -> Result<Bytes, string> {
     let s = raw.trim()
     let n = s.byteLen
 
@@ -178,7 +178,7 @@ private fn _base64DecodeWith(raw: string, urlSafe: bool) -> Result<Bytes, string
 }
 
 /// Encodes `data` as a lowercase hexadecimal string.
-fn hexEncode(data: Bytes) -> string {
+export fn hexEncode(data: Bytes) -> string {
     let sb = StringBuilder()
     let n = data.len
     var i = 0
@@ -192,7 +192,7 @@ fn hexEncode(data: Bytes) -> string {
 }
 
 /// Encodes `data` as an uppercase hexadecimal string.
-fn hexEncodeUpper(data: Bytes) -> string {
+export fn hexEncodeUpper(data: Bytes) -> string {
     let sb = StringBuilder()
     let n = data.len
     var i = 0
@@ -206,7 +206,7 @@ fn hexEncodeUpper(data: Bytes) -> string {
 }
 
 /// Decodes a hexadecimal string into `Bytes` (accepts uppercase or lowercase digits).
-fn hexDecode(raw: string) -> Result<Bytes, string> {
+export fn hexDecode(raw: string) -> Result<Bytes, string> {
     let s = raw.trim()
     let n = s.byteLen
 
@@ -233,38 +233,38 @@ fn hexDecode(raw: string) -> Result<Bytes, string> {
 }
 
 /// Encodes `data` using standard Base64 (`+`, `/`, and `=` padding).
-fn base64Encode(data: Bytes) -> string {
+export fn base64Encode(data: Bytes) -> string {
     return _base64EncodeWith(data, _B64_STD, true)
 }
 
 /// Decodes a standard Base64 string into `Bytes`.
-fn base64Decode(raw: string) -> Result<Bytes, string> {
+export fn base64Decode(raw: string) -> Result<Bytes, string> {
     return _base64DecodeWith(raw, false)
 }
 
 /// Encodes `data` using URL-safe Base64 (`-`, `_`), with optional `=` padding (default `false`).
-fn base64UrlEncode(data: Bytes, padding: bool = false) -> string {
+export fn base64UrlEncode(data: Bytes, padding: bool = false) -> string {
     return _base64EncodeWith(data, _B64_URL, padding)
 }
 
 /// Decodes a URL-safe Base64 string (with or without `=` padding) into `Bytes`.
-fn base64UrlDecode(raw: string) -> Result<Bytes, string> {
+export fn base64UrlDecode(raw: string) -> Result<Bytes, string> {
     return _base64DecodeWith(raw, true)
 }
 
 /// Encodes a UTF-8 `string` using standard Base64.
-fn base64EncodeString(s: string) -> string {
+export fn base64EncodeString(s: string) -> string {
     return base64Encode(Bytes.fromString(s))
 }
 
 /// Decodes a standard Base64 string into a UTF-8 `string`.
-fn base64DecodeString(raw: string) -> Result<string, string> {
+export fn base64DecodeString(raw: string) -> Result<string, string> {
     let bytes = base64Decode(raw)?
     return ok(bytes.toString())
 }
 
 /// Escapes HTML special characters (`&`, `<`, `>`, `"`, `'`) to prevent XSS.
-fn escapeHtml(s: string) -> string {
+export fn escapeHtml(s: string) -> string {
     let n = s.byteLen
     var sb: StringBuilder? = null
     var last = 0

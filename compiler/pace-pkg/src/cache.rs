@@ -170,9 +170,8 @@ impl CacheManager {
             return Ok(pkg_dir);
         }
 
-        let registry_url = std::env::var("PACE_REGISTRY_URL").unwrap_or_else(|_| {
-            "https://pkg.pacelang.dev/api/packages".to_string()
-        });
+        let registry_url = std::env::var("PACE_REGISTRY_URL")
+            .unwrap_or_else(|_| "https://pkg.pacelang.dev/api/packages".to_string());
 
         let url = format!("{}/{}/download/{}", registry_url, name, version);
         let resp = self

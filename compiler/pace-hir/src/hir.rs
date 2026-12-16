@@ -456,9 +456,16 @@ impl Program {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+pub struct HirImportItem {
+    pub name: Symbol,
+    pub alias: Option<Symbol>,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub enum ImportFilter {
-    Show(Vec<Symbol>),
-    Hide(Vec<Symbol>),
+    Named(Vec<HirImportItem>),
+    Wildcard,
 }
 
 #[derive(Debug, Clone, PartialEq)]

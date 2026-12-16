@@ -58,7 +58,9 @@ impl LoweringContext {
                 return Err("@cfg requires an argument, e.g. @cfg(os = \"linux\")".to_string());
             };
             if args.is_empty() {
-                return Err("@cfg requires at least one argument, e.g. @cfg(os = \"linux\")".to_string());
+                return Err(
+                    "@cfg requires at least one argument, e.g. @cfg(os = \"linux\")".to_string(),
+                );
             }
             let mut matched = false;
             for arg in args {
@@ -66,7 +68,11 @@ impl LoweringContext {
                 if key != "os" {
                     return Err(format!(
                         "@cfg only supports 'os = \"...\"' (found '{}')",
-                        if key.is_empty() { "positional argument" } else { key }
+                        if key.is_empty() {
+                            "positional argument"
+                        } else {
+                            key
+                        }
                     ));
                 }
                 let ast::Expr::StringLiteral(raw, _) = &arg.expr else {
@@ -199,7 +205,7 @@ impl LoweringContext {
                                     annotations,
                                     ..
                                 } => {
-                                    *is_private |= block_private;
+                                    *is_private &= block_private;
                                     let mut merged = block_annots.clone();
                                     merged.append(annotations);
                                     *annotations = merged;

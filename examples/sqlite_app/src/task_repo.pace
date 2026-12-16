@@ -1,8 +1,8 @@
 import sqlite
-import sqlite_app.models show Task
+import sqlite_app.models { Task }
 
 /// SQLite-backed repository for `Task` records.
-class TaskRepository {
+export class TaskRepository {
     private var db: Database
 
     /// Creates a repository wrapping an open `Database` connection.

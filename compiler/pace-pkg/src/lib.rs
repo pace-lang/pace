@@ -188,7 +188,7 @@ fn write_project_files(
         )?;
         write_if_missing(
             &project_dir.join("src/lib.pace"),
-            "fn add(a: int, b: int) -> int {\n    return a + b\n}\n\nfn greet() {\n    println(\"⚡ Hello from your Pace library!\")\n}\n",
+            "export fn add(a: int, b: int) -> int {\n    return a + b\n}\n\nexport fn greet() {\n    println(\"⚡ Hello from your Pace library!\")\n}\n",
             overwrite,
         )?;
         let test_content = format!(

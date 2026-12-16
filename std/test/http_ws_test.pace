@@ -1,7 +1,21 @@
-import std.http show Cookie, CorsConfig, HttpClient, HttpClientConfig, HttpHeaders, HttpRouter, HttpServer, HttpServerConfig, Request, Response, StaticDirConfig, StreamWriter, fetch
-import std.io show Directory, File
-import std.tls show TlsStream
-import std.ws show WebSocket, WsMessage, wsAcceptKey
+import std.http {
+    Cookie,
+    CorsConfig,
+    HttpClient,
+    HttpClientConfig,
+    HttpHeaders,
+    HttpRouter,
+    HttpServer,
+    HttpServerConfig,
+    Request,
+    Response,
+    StaticDirConfig,
+    StreamWriter,
+    fetch,
+}
+import std.io { Directory, File }
+import std.tls { TlsStream }
+import std.ws { WebSocket, WsMessage, wsAcceptKey }
 
 async fn _serveTestHttp(srv: HttpServer, count: int) -> Future<Unit> {
     let _ = srv.serveN(count)

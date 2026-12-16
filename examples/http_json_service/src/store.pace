@@ -1,5 +1,5 @@
 /// A task item exposed by the HTTP/JSON API.
-class ApiTask {
+export class ApiTask {
     var id: int
     var title: string
     var done: bool
@@ -18,7 +18,7 @@ class ApiTask {
 }
 
 /// In-memory task store backing the HTTP/JSON endpoints.
-class TaskStore {
+export class TaskStore {
     var items: List<ApiTask>
     var nextId: int
 

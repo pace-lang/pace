@@ -490,7 +490,8 @@ mod tests {
                 }
             ]
         });
-        let kw_out = generate_bindings_from_ast(&kw_ast, "fw.h", Some("framework:CoreFoundation"), None);
+        let kw_out =
+            generate_bindings_from_ast(&kw_ast, "fw.h", Some("framework:CoreFoundation"), None);
         assert!(kw_out.contains("@link(framework: \"CoreFoundation\")\n@header(\"fw.h\")\nextern \"C\" {\n    @cname(\"match\")\n    fn match_()\n}"));
     }
 }

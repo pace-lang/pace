@@ -1,10 +1,10 @@
 /// Prints `msg` followed by a newline to standard error.
-fn eprintln(msg: string) -> Unit {
+export fn eprintln(msg: string) -> Unit {
     pace_eprintln(msg)
 }
 
 /// Reads a single line from standard input.
-fn readLine() -> Result<string, string> {
+export fn readLine() -> Result<string, string> {
     return pace_read_line()
 }
 
@@ -14,7 +14,7 @@ fn readLine() -> Result<string, string> {
 /// File.writeText("hello.txt", "world")?
 /// let text = File.readText("hello.txt")?
 /// ```
-class File {
+export class File {
 
     static fn exists(path: string) -> bool {
         return pace_file_exists(path)
@@ -62,7 +62,7 @@ class File {
     }
 }
 
-class FileHandle {
+export class FileHandle {
     var _fd: int
     var closed: bool
 
@@ -172,7 +172,7 @@ class FileHandle {
 /// Directory.makeAll("build/out")?
 /// let entries = Directory.list("build")?
 /// ```
-class Directory {
+export class Directory {
 
     static fn exists(path: string) -> bool {
         return pace_dir_exists(path)

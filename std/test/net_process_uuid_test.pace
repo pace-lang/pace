@@ -1,6 +1,6 @@
-import std.net show TcpListener, TcpStream, UdpSocket, resolve
+import std.net { TcpListener, TcpStream, UdpSocket, resolve }
 import std.process as process
-import std.uuid show Uuid
+import std.uuid { Uuid }
 
 async fn _tcpEchoServer(listener: TcpListener) -> Future<Unit> {
     let clientRes = listener.accept()

@@ -1,6 +1,6 @@
-import std.io show File
+import std.io { File }
 import std.json as json
-import std.json show JsonKind, JsonSerializable, JsonValue
+import std.json { JsonKind, JsonSerializable, JsonValue }
 import std.os as os
 import std.path as path
 

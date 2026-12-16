@@ -1,5 +1,5 @@
-import http_json_service.routes show configureRouter
-import http_json_service.store show TaskStore
+import http_json_service.routes { configureRouter }
+import http_json_service.store { TaskStore }
 import std.env as env
 import std.http
 import std.json as json

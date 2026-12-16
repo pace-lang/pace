@@ -514,8 +514,7 @@ mod tests {
         .unwrap();
 
         let main_src = "import actors\nfn main() {\n    let _ = usedAsync()\n}\n";
-        let actors_src =
-            "async fn usedAsync() -> Future<Unit> {}\nasync fn unusedHelper() -> Future<Unit> {}\n";
+        let actors_src = "export async fn usedAsync() -> Future<Unit> {}\nasync fn unusedHelper() -> Future<Unit> {}\n";
         std::fs::write(src_dir.join("main.pace"), main_src).unwrap();
         let actors_path = src_dir.join("actors.pace");
         std::fs::write(&actors_path, actors_src).unwrap();
@@ -579,15 +578,15 @@ mod tests {
         )
         .unwrap();
 
-        let lib_src = "fn publicApi() -> int { return 1 }\nprivate fn deadPriv() {}\n";
+        let lib_src = "export fn publicApi() -> int { return 1 }\nfn deadPriv() {}\n";
         let lib_path = src_dir.join("lib.pace");
         std::fs::write(&lib_path, lib_src).unwrap();
 
-        let helper_src = "fn usedInTest() -> int { return 2 }\n";
+        let helper_src = "export fn usedInTest() -> int { return 2 }\n";
         let helper_path = src_dir.join("helper.pace");
         std::fs::write(&helper_path, helper_src).unwrap();
 
-        let test_helper_src = "fn sharedFixture() -> int { return 42 }\n";
+        let test_helper_src = "export fn sharedFixture() -> int { return 42 }\n";
         let test_helper_path = test_dir.join("fixture.pace");
         std::fs::write(&test_helper_path, test_helper_src).unwrap();
 

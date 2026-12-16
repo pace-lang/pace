@@ -1,12 +1,12 @@
 /// Lifecycle status of a task item.
-enum Status {
+export enum Status {
     Todo
     InProgress
     Done
 }
 
 /// Returns a short checkbox label for `s`.
-fn statusLabel(s: Status) -> string {
+export fn statusLabel(s: Status) -> string {
     return match s {
         Todo => "[ ]"
         InProgress => "[~]"
@@ -15,7 +15,7 @@ fn statusLabel(s: Status) -> string {
 }
 
 /// Returns the serialized string code for `s`.
-fn statusCode(s: Status) -> string {
+export fn statusCode(s: Status) -> string {
     return match s {
         Todo => "todo"
         InProgress => "doing"
@@ -24,7 +24,7 @@ fn statusCode(s: Status) -> string {
 }
 
 /// Parses a serialized status code into a `Status` value.
-fn parseStatus(code: string) -> Status {
+export fn parseStatus(code: string) -> Status {
     if code == "doing" {
         return Status.InProgress
     }
@@ -37,7 +37,7 @@ fn parseStatus(code: string) -> Status {
 }
 
 /// A task tracked by the CLI task manager.
-class Task {
+export class Task {
     let id: int
     var title: string
     var status: Status
@@ -64,7 +64,7 @@ class Task {
 }
 
 /// In-memory collection of tasks with auto-incrementing IDs.
-class TaskBoard {
+export class TaskBoard {
     var tasks: List<Task>
     var nextId: int
 

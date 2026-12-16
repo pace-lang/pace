@@ -1,7 +1,7 @@
 import _internal as _internal
 import std.io
 import std.json as json
-import std.json show JsonValue
+import std.json { JsonValue }
 import std.net
 import std.path as path
 import std.tls
@@ -14,7 +14,7 @@ import std.tls
 /// headers.add("Set-Cookie", "a=1")
 /// headers.add("Set-Cookie", "b=2")
 /// ```
-class HttpHeaders {
+export class HttpHeaders {
     var _order: List<string>
     var _display: Map<string, string>
     var _map: Map<string, List<string>>
@@ -155,7 +155,7 @@ class HttpHeaders {
 }
 
 /// HTTP client response returned by `fetch` and `HttpClient` methods.
-class HttpResponse {
+export class HttpResponse {
     var status: int
     var statusText: string
     var headers: HttpHeaders
@@ -190,7 +190,7 @@ class HttpResponse {
     }
 }
 
-fn _parseHeaders(lines: List<string>, startIdx: int) -> HttpHeaders {
+export fn _parseHeaders(lines: List<string>, startIdx: int) -> HttpHeaders {
     let headers = HttpHeaders()
     var i = startIdx
 
@@ -214,7 +214,7 @@ fn _parseHeaders(lines: List<string>, startIdx: int) -> HttpHeaders {
 }
 
 /// Incoming HTTP/1.1 server request passed to route handlers and middleware.
-class Request {
+export class Request {
     var method: string
     var path: string
     var rawTarget: string
@@ -350,7 +350,7 @@ class Request {
 /// ```pace
 /// let c = Cookie("sid", "abc").withHttpOnly().withMaxAge(3600)
 /// ```
-class Cookie {
+export class Cookie {
     var name: string
     var value: string
     var path: string
@@ -442,7 +442,7 @@ class Cookie {
 }
 
 /// A single part decoded from a `multipart/form-data` request body.
-class MultipartPart {
+export class MultipartPart {
     var name: string
     var filename: string?
     var contentType: string
@@ -459,7 +459,7 @@ class MultipartPart {
     }
 }
 
-fn _extractMultipartBoundary(contentType: string) -> string {
+export fn _extractMultipartBoundary(contentType: string) -> string {
     let lower = contentType.toLower()
 
     if !lower.contains("multipart/form-data") {
@@ -486,7 +486,7 @@ fn _extractMultipartBoundary(contentType: string) -> string {
     return b
 }
 
-fn _extractDispositionAttr(disp: string, attr: string) -> string? {
+export fn _extractDispositionAttr(disp: string, attr: string) -> string? {
     let q = "\""
     let target = "${attr}=${q}"
     let idx = disp.indexOf(target)
@@ -503,7 +503,7 @@ fn _extractDispositionAttr(disp: string, attr: string) -> string? {
     return null
 }
 
-fn _parseMultipartBody(raw: string, boundary: string) -> Result<List<MultipartPart>, string> {
+export fn _parseMultipartBody(raw: string, boundary: string) -> Result<List<MultipartPart>, string> {
     var parts: List<MultipartPart> = []
     let delim = "--${boundary}"
     let n = raw.byteLen
@@ -574,7 +574,7 @@ fn _parseMultipartBody(raw: string, boundary: string) -> Result<List<MultipartPa
     return ok(parts)
 }
 
-fn _guessMimeType(filePath: string) -> string {
+export fn _guessMimeType(filePath: string) -> string {
     let ext = path.extname(filePath).toLower()
 
     if ext == ".html" || ext == ".htm" {
@@ -636,7 +636,7 @@ fn _guessMimeType(filePath: string) -> string {
     return "application/octet-stream"
 }
 
-fn _intToHex(n: int) -> string {
+export fn _intToHex(n: int) -> string {
     if n <= 0 {
         return "0"
     }
@@ -663,7 +663,7 @@ fn _intToHex(n: int) -> string {
 }
 
 /// Chunked HTTP/1.1 stream writer passed to `Response.stream(...)` and `Response.sse(...)` callbacks.
-class StreamWriter {
+export class StreamWriter {
     var _sendFn: (string) -> Result<Unit, string>
     var _closed: bool
 
@@ -717,7 +717,7 @@ class StreamWriter {
 /// ```pace
 /// router.get("/health", (req) => Response.json({"ok": true}))
 /// ```
-class Response {
+export class Response {
     var status: int
     var headers: HttpHeaders
     var setCookies: List<string>
@@ -884,7 +884,7 @@ class Response {
     }
 }
 
-fn _statusReason(status: int) -> string {
+export fn _statusReason(status: int) -> string {
     return match status {
         200 => "OK"
         201 => "Created"
@@ -912,7 +912,7 @@ fn _statusReason(status: int) -> string {
     }
 }
 
-fn _normalizePath(path: string) -> string {
+export fn _normalizePath(path: string) -> string {
     if path.isEmpty || path == "/" {
         return "/"
     }
@@ -926,7 +926,7 @@ fn _normalizePath(path: string) -> string {
     return p
 }
 
-fn _joinPaths(prefix: string, subPath: string) -> string {
+export fn _joinPaths(prefix: string, subPath: string) -> string {
     let p = _normalizePath(prefix)
     let s = _normalizePath(subPath)
 
@@ -941,7 +941,7 @@ fn _joinPaths(prefix: string, subPath: string) -> string {
     return "${p}${s}"
 }
 
-fn _parseChunkSizeHex(line: string) -> int {
+export fn _parseChunkSizeHex(line: string) -> int {
     var sizeHex = line.trim()
     let semi = sizeHex.indexOf(";")
 
@@ -970,7 +970,7 @@ fn _parseChunkSizeHex(line: string) -> int {
     return chunkSize
 }
 
-class _HttpClientConn {
+export class _HttpClientConn {
     var tcp: TcpStream?
     var tls: TlsStream?
 
@@ -1014,7 +1014,7 @@ class _HttpClientConn {
     }
 }
 
-fn _readHttpMessage(stream: _HttpClientConn, timeoutMs: int, skipBody: bool = false, drainEof: bool = false, sendContinue: bool = false, maxHeaderBytes: int = 65536, maxBodyBytes: int = 67108864) -> Result<List<string>, string> {
+export fn _readHttpMessage(stream: _HttpClientConn, timeoutMs: int, skipBody: bool = false, drainEof: bool = false, sendContinue: bool = false, maxHeaderBytes: int = 65536, maxBodyBytes: int = 67108864) -> Result<List<string>, string> {
     var buf = StringBuilder()
     var headerEnd = -1
     var bodyStart = 0

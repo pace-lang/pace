@@ -583,18 +583,22 @@ impl TypeChecker {
                 {
                     self.mark_import_alias_used(curr, name.as_str());
                     // It IS a module alias access!
-                    let allowed_by_filter = match &alias_filter {
-                        None => true,
-                        Some(pace_hir::ImportFilter::Show(names)) => {
-                            names.iter().any(|n| n.as_str() == member.as_str())
-                        }
-                        Some(pace_hir::ImportFilter::Hide(names)) => {
-                            !names.iter().any(|n| n.as_str() == member.as_str())
+                    let (allowed_by_filter, resolved_member) = match &alias_filter {
+                        None | Some(pace_hir::ImportFilter::Wildcard) => (true, member.as_str()),
+                        Some(pace_hir::ImportFilter::Named(items)) => {
+                            if let Some(found) = items
+                                .iter()
+                                .find(|i| i.alias.unwrap_or(i.name).as_str() == member.as_str())
+                            {
+                                (true, found.name.as_str())
+                            } else {
+                                (false, member.as_str())
+                            }
                         }
                     };
                     if !allowed_by_filter {
                         let err = format!(
-                            "Symbol '{}' is hidden by import filter on alias '{}'",
+                            "Symbol '{}' is not included in import filter on alias '{}'",
                             member, name
                         );
                         self.reporter
@@ -602,17 +606,17 @@ impl TypeChecker {
                         return Err(err);
                     }
                     if let Some(target_scope) = self.module_scopes.get(&target_module) {
-                        if target_scope.private_symbols.contains(&member.to_string()) {
+                        if target_scope.private_symbols.contains(resolved_member) {
                             let err = format!(
                                 "Symbol '{}' is private in module '{}'",
-                                member, target_module
+                                resolved_member, target_module
                             );
                             self.reporter
                                 .report(Diagnostic::error(&err).with_span(*span));
                             return Err(err);
                         }
                         if let Some(mangled_name) =
-                            target_scope.exported_symbols.get(&member.to_string())
+                            target_scope.exported_symbols.get(resolved_member)
                         {
                             // The object is a module reference. Record the target module so MirBuilder can use it.
                             self.resolved_global_names

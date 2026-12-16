@@ -2,7 +2,7 @@ import _internal as _internal
 import os as os
 
 /// An RFC 9562 / RFC 4122 128-bit Universally Unique Identifier (UUID).
-class Uuid {
+export class Uuid {
     private let _bytes: Bytes
 
     fn init(bytes: Bytes) {

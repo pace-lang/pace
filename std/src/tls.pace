@@ -1,7 +1,7 @@
 import _internal as _internal
 
 /// Fiber-aware TLS client stream.
-class TlsStream {
+export class TlsStream {
     var handle: int
     var closed: bool
 

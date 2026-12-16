@@ -11,7 +11,7 @@ import std.ws
 /// let cfg = HttpServerConfig(host: "0.0.0.0", port: 8080, readTimeoutMs: 10000)
 /// let server = HttpServer.bind(cfg, router)?
 /// ```
-class HttpServerConfig {
+export class HttpServerConfig {
     var host: string
     var port: int
     var readTimeoutMs: int
@@ -95,7 +95,7 @@ class HttpServerConfig {
 /// ```pace
 /// router.staticDir("/app", "./public", StaticDirConfig(cacheControl: "public, max-age=3600", spaFallback: true))
 /// ```
-class StaticDirConfig {
+export class StaticDirConfig {
     var indexFile: string
     var cacheControl: string
     var spaFallback: bool
@@ -127,7 +127,7 @@ class StaticDirConfig {
 }
 
 /// Configuration for Cross-Origin Resource Sharing (`corsMiddleware` / `HttpRouter.cors`).
-class CorsConfig {
+export class CorsConfig {
     var allowedOrigins: List<string>
     var allowedMethods: List<string>
     var allowedHeaders: List<string>
@@ -182,7 +182,7 @@ class CorsConfig {
     }
 }
 
-private fn _appendVaryOrigin(resp: Response) -> Unit {
+fn _appendVaryOrigin(resp: Response) -> Unit {
     let existing = resp.headers.get("vary")
 
     if existing == null || existing!.trim().isEmpty {
@@ -199,7 +199,7 @@ private fn _appendVaryOrigin(resp: Response) -> Unit {
     resp.headers.set("Vary", "${existing!}, Origin")
 }
 
-private fn _resolveCorsOrigin(config: CorsConfig, origin: string) -> string? {
+fn _resolveCorsOrigin(config: CorsConfig, origin: string) -> string? {
     if config.allowedOrigins.contains("*") {
         if config.allowCredentials {
             return origin
@@ -215,7 +215,7 @@ private fn _resolveCorsOrigin(config: CorsConfig, origin: string) -> string? {
     return null
 }
 
-private fn _applyCommonCorsHeaders(resp: Response, config: CorsConfig, allowVal: string) -> Unit {
+fn _applyCommonCorsHeaders(resp: Response, config: CorsConfig, allowVal: string) -> Unit {
     resp.headers.set("Access-Control-Allow-Origin", allowVal)
 
     if allowVal != "*" {
@@ -228,7 +228,7 @@ private fn _applyCommonCorsHeaders(resp: Response, config: CorsConfig, allowVal:
 }
 
 /// Returns a middleware that handles CORS preflight (`OPTIONS`) and response headers using `config`.
-fn corsMiddleware(config: CorsConfig = CorsConfig()) -> (Request, (Request) -> Response) -> Response {
+export fn corsMiddleware(config: CorsConfig = CorsConfig()) -> (Request, (Request) -> Response) -> Response {
     return (req: Request, next: (Request) -> Response) -> Response => {
         let originOpt = req.header("origin")
 
@@ -288,7 +288,7 @@ fn corsMiddleware(config: CorsConfig = CorsConfig()) -> (Request, (Request) -> R
     }
 }
 
-class _HttpRoute {
+export class _HttpRoute {
     var method: string
     var pattern: string
     var segments: List<string>
@@ -302,7 +302,7 @@ class _HttpRoute {
     }
 }
 
-fn _matchRouteSegments(pSegs: List<string>, aSegs: List<string>) -> Map<string, string>? {
+export fn _matchRouteSegments(pSegs: List<string>, aSegs: List<string>) -> Map<string, string>? {
     var params: Map<string, string> = {}
 
     if pSegs.len > 0 && pSegs[pSegs.len - 1] == "*" {
@@ -368,7 +368,7 @@ fn _matchRouteSegments(pSegs: List<string>, aSegs: List<string>) -> Map<string, 
     return params
 }
 
-fn _runMiddlewares(mws: List<(Request, (Request) -> Response) -> Response>, idx: int, req: Request, finalHandler: (Request) -> Response) -> Response {
+export fn _runMiddlewares(mws: List<(Request, (Request) -> Response) -> Response>, idx: int, req: Request, finalHandler: (Request) -> Response) -> Response {
     if idx >= mws.len {
         return finalHandler(req)
     }
@@ -380,7 +380,7 @@ fn _runMiddlewares(mws: List<(Request, (Request) -> Response) -> Response>, idx:
     })
 }
 
-class _WsRoute {
+export class _WsRoute {
     var pattern: string
     var segments: List<string>
     var handler: (Request, WebSocket) -> Unit
@@ -398,7 +398,7 @@ class _WsRoute {
 /// let router = HttpRouter()
 /// router.get("/users/:id", (req) => Response.json({"id": req.param("id") ?? ""}))
 /// ```
-class HttpRouter {
+export class HttpRouter {
     var routes: List<_HttpRoute>
     var wsRoutes: List<_WsRoute>
     var middlewares: List<(Request, (Request) -> Response) -> Response>
@@ -666,12 +666,12 @@ class HttpRouter {
     }
 }
 
-fn _sendSimpleError(client: TcpStream, status: int, message: string) -> Unit {
+export fn _sendSimpleError(client: TcpStream, status: int, message: string) -> Unit {
     let reason = _statusReason(status)
     let _ = client.sendAll("HTTP/1.1 ${status} ${reason}\r\nContent-Length: ${message.byteLen}\r\nConnection: close\r\n\r\n${message}")
 }
 
-fn _handleSingleRequest(client: TcpStream, conn: _HttpClientConn, router: HttpRouter, config: HttpServerConfig, remote: string) -> bool {
+export fn _handleSingleRequest(client: TcpStream, conn: _HttpClientConn, router: HttpRouter, config: HttpServerConfig, remote: string) -> bool {
     let msg = _readHttpMessage(conn, config.readTimeoutMs, false, false, true, config.maxHeaderBytes, config.maxBodyBytes) catch err {
         if err != "EOF" {
             if err.startsWith("HEADER_TOO_LARGE:") {
@@ -872,7 +872,7 @@ fn _handleSingleRequest(client: TcpStream, conn: _HttpClientConn, router: HttpRo
     return true
 }
 
-fn _handleClientConnection(client: TcpStream, router: HttpRouter, config: HttpServerConfig) -> Unit {
+export fn _handleClientConnection(client: TcpStream, router: HttpRouter, config: HttpServerConfig) -> Unit {
     defer {
         client.close()
     }
@@ -891,7 +891,7 @@ fn _handleClientConnection(client: TcpStream, router: HttpRouter, config: HttpSe
     }
 }
 
-class _ActiveFiberTracker {
+export class _ActiveFiberTracker {
     var count: int
 
     fn init() {
@@ -899,7 +899,7 @@ class _ActiveFiberTracker {
     }
 }
 
-async fn _serveClientFiber(client: TcpStream, router: HttpRouter, config: HttpServerConfig, tracker: _ActiveFiberTracker) -> Future<Unit> {
+export async fn _serveClientFiber(client: TcpStream, router: HttpRouter, config: HttpServerConfig, tracker: _ActiveFiberTracker) -> Future<Unit> {
     defer {
         if tracker.count > 0 {
             tracker.count = tracker.count - 1
@@ -915,7 +915,7 @@ async fn _serveClientFiber(client: TcpStream, router: HttpRouter, config: HttpSe
 /// let server = HttpServer.bind(HttpServerConfig(port: 8080), router)?
 /// server.serve()?
 /// ```
-class HttpServer {
+export class HttpServer {
     var listener: TcpListener
     var router: HttpRouter
     var config: HttpServerConfig

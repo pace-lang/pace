@@ -344,7 +344,7 @@ fn organize_imports_edit(
         declarations,
         comments,
     };
-    let formatted = pace_fmt::format_module_with_source(&module, &doc_text);
+    let formatted = pace_fmt::format_module_with_source(&module, doc_text);
     if formatted == doc_text {
         return None;
     }
@@ -527,7 +527,7 @@ mod tests {
         .unwrap();
         std::fs::write(
             pkg_dir.join("src/lib.pace"),
-            "fn sayHello(name: string) {\n    println(\"Hello, ${name}!\")\n}\nprivate fn secretHelper() {}\n",
+            "export fn sayHello(name: string) {\n    println(\"Hello, ${name}!\")\n}\nfn secretHelper() {}\n",
         )
         .unwrap();
 

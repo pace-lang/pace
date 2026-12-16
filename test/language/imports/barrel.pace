@@ -1,4 +1,4 @@
-export import helper show greet, Config
+export import helper { greet, Config }
 
 fn barrelTag() -> string {
     return "barrel"

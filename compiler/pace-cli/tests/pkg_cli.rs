@@ -127,7 +127,7 @@ fn test_cli_new_lib_init_and_pkg_commands_e2e() {
     // 6. `pace test` discovers *.pace entry points inside `test/`, auto-imports std/test, and skips helpers & negative fixtures
     fs::write(
         app_dir.join("test/helper.pace"),
-        "fn addTwo(a: int, b: int) -> int {\n    return a + b\n}\n",
+        "export fn addTwo(a: int, b: int) -> int {\n    return a + b\n}\n",
     )
     .unwrap();
     fs::write(

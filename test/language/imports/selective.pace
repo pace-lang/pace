@@ -1,6 +1,6 @@
 import barrel
-import helper as h hide doubleVal
-import helper show doubleVal
+import helper as h { greet }
+import helper { doubleVal }
 
 fn main() {
     assert(greet("selective") == "hello selective", "re-exported greet")

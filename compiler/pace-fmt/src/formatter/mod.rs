@@ -11,6 +11,7 @@ pub struct Formatter {
     comment_index: usize,
     line_starts: Vec<u32>,
     last_emitted_end: Option<u32>,
+    in_type_body: bool,
 }
 
 impl Default for Formatter {
@@ -28,6 +29,7 @@ impl Formatter {
             comment_index: 0,
             line_starts: Vec::new(),
             last_emitted_end: None,
+            in_type_body: false,
         }
     }
 
@@ -47,6 +49,7 @@ impl Formatter {
             comment_index: 0,
             line_starts,
             last_emitted_end: None,
+            in_type_body: false,
         }
     }
 
@@ -54,7 +57,11 @@ impl Formatter {
         if self.line_starts.is_empty() {
             return None;
         }
-        Some(self.line_starts.partition_point(|&start| start <= byte_pos).saturating_sub(1))
+        Some(
+            self.line_starts
+                .partition_point(|&start| start <= byte_pos)
+                .saturating_sub(1),
+        )
     }
 
     pub(super) fn emit_blank_line(&mut self) {

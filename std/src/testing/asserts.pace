@@ -1,6 +1,6 @@
 import std.testing.runner
 
-fn _msgSuffix(message: string) -> string {
+export fn _msgSuffix(message: string) -> string {
     return if message != "" {
         " — ${message}"
     } else {
@@ -9,7 +9,7 @@ fn _msgSuffix(message: string) -> string {
 }
 
 /// Asserts that `cond` is `true`.
-fn assertTrue(cond: bool, message: string = "") -> Unit {
+export fn assertTrue(cond: bool, message: string = "") -> Unit {
     _paceTestInit()
 
     if !cond {
@@ -19,7 +19,7 @@ fn assertTrue(cond: bool, message: string = "") -> Unit {
 }
 
 /// Asserts that `cond` is `false`.
-fn assertFalse(cond: bool, message: string = "") -> Unit {
+export fn assertFalse(cond: bool, message: string = "") -> Unit {
     _paceTestInit()
 
     if cond {
@@ -29,7 +29,7 @@ fn assertFalse(cond: bool, message: string = "") -> Unit {
 }
 
 /// Asserts that `actual == expected`.
-fn assertEq<T>(actual: T, expected: T, message: string = "") -> Unit {
+export fn assertEq<T>(actual: T, expected: T, message: string = "") -> Unit {
     _paceTestInit()
 
     if actual != expected {
@@ -39,7 +39,7 @@ fn assertEq<T>(actual: T, expected: T, message: string = "") -> Unit {
 }
 
 /// Asserts that `actual != unexpected`.
-fn assertNotEq<T>(actual: T, unexpected: T, message: string = "") -> Unit {
+export fn assertNotEq<T>(actual: T, unexpected: T, message: string = "") -> Unit {
     _paceTestInit()
 
     if actual == unexpected {
@@ -49,7 +49,7 @@ fn assertNotEq<T>(actual: T, unexpected: T, message: string = "") -> Unit {
 }
 
 /// Asserts that `val` is `null`.
-fn assertNull<T>(val: T?, message: string = "") -> Unit {
+export fn assertNull<T>(val: T?, message: string = "") -> Unit {
     _paceTestInit()
 
     if val != null {
@@ -59,7 +59,7 @@ fn assertNull<T>(val: T?, message: string = "") -> Unit {
 }
 
 /// Asserts that `val` is not `null`.
-fn assertNotNull<T>(val: T?, message: string = "") -> Unit {
+export fn assertNotNull<T>(val: T?, message: string = "") -> Unit {
     _paceTestInit()
 
     if val == null {
@@ -69,7 +69,7 @@ fn assertNotNull<T>(val: T?, message: string = "") -> Unit {
 }
 
 /// Asserts that `res` is `Result.Ok`.
-fn assertOk<T, E>(res: Result<T, E>, message: string = "") -> Unit {
+export fn assertOk<T, E>(res: Result<T, E>, message: string = "") -> Unit {
     _paceTestInit()
 
     res catch err {
@@ -80,7 +80,7 @@ fn assertOk<T, E>(res: Result<T, E>, message: string = "") -> Unit {
 }
 
 /// Asserts that `res` is `Result.Err`.
-fn assertErr<T, E>(res: Result<T, E>, message: string = "") -> Unit {
+export fn assertErr<T, E>(res: Result<T, E>, message: string = "") -> Unit {
     _paceTestInit()
 
     if res.isOk() {
@@ -91,7 +91,7 @@ fn assertErr<T, E>(res: Result<T, E>, message: string = "") -> Unit {
 }
 
 /// Asserts that calling `body` returns `Result.Err`.
-fn assertThrows<T, E>(body: () -> Result<T, E>, message: string = "") -> Unit {
+export fn assertThrows<T, E>(body: () -> Result<T, E>, message: string = "") -> Unit {
     _paceTestInit()
     let res = body()
 
@@ -103,7 +103,7 @@ fn assertThrows<T, E>(body: () -> Result<T, E>, message: string = "") -> Unit {
 }
 
 /// Asserts that executing `body` triggers a panic.
-fn assertPanics(body: () -> Unit, message: string = "") -> Unit {
+export fn assertPanics(body: () -> Unit, message: string = "") -> Unit {
     _paceTestInit()
     let panicMsg = pace_test_catch_panic(body)
 
@@ -114,7 +114,7 @@ fn assertPanics(body: () -> Unit, message: string = "") -> Unit {
 }
 
 /// Asserts that `haystack` contains `needle`.
-fn assertContains(haystack: string, needle: string, message: string = "") -> Unit {
+export fn assertContains(haystack: string, needle: string, message: string = "") -> Unit {
     _paceTestInit()
 
     if !haystack.contains(needle) {
@@ -124,7 +124,7 @@ fn assertContains(haystack: string, needle: string, message: string = "") -> Uni
 }
 
 /// Asserts that `haystack` does not contain `needle`.
-fn assertNotContains(haystack: string, needle: string, message: string = "") -> Unit {
+export fn assertNotContains(haystack: string, needle: string, message: string = "") -> Unit {
     _paceTestInit()
 
     if haystack.contains(needle) {
@@ -134,7 +134,7 @@ fn assertNotContains(haystack: string, needle: string, message: string = "") -> 
 }
 
 /// Asserts that `s` starts with `prefix`.
-fn assertStartsWith(s: string, prefix: string, message: string = "") -> Unit {
+export fn assertStartsWith(s: string, prefix: string, message: string = "") -> Unit {
     _paceTestInit()
 
     if !s.startsWith(prefix) {
@@ -144,7 +144,7 @@ fn assertStartsWith(s: string, prefix: string, message: string = "") -> Unit {
 }
 
 /// Asserts that `s` ends with `suffix`.
-fn assertEndsWith(s: string, suffix: string, message: string = "") -> Unit {
+export fn assertEndsWith(s: string, suffix: string, message: string = "") -> Unit {
     _paceTestInit()
 
     if !s.endsWith(suffix) {
@@ -158,7 +158,7 @@ fn assertEndsWith(s: string, suffix: string, message: string = "") -> Unit {
 /// ```pace
 /// assertApproxEq(3.1415, math.PI, 0.001)
 /// ```
-fn assertApproxEq(actual: float, expected: float, tolerance: float, message: string = "") -> Unit {
+export fn assertApproxEq(actual: float, expected: float, tolerance: float, message: string = "") -> Unit {
     _paceTestInit()
     let diff = pace_math_abs(actual - expected)
 
@@ -169,7 +169,7 @@ fn assertApproxEq(actual: float, expected: float, tolerance: float, message: str
 }
 
 /// Asserts that string `s` is empty.
-fn assertEmpty(s: string, message: string = "") -> Unit {
+export fn assertEmpty(s: string, message: string = "") -> Unit {
     _paceTestInit()
 
     if !s.isEmpty {
@@ -179,7 +179,7 @@ fn assertEmpty(s: string, message: string = "") -> Unit {
 }
 
 /// Asserts that string `s` is not empty.
-fn assertNotEmpty(s: string, message: string = "") -> Unit {
+export fn assertNotEmpty(s: string, message: string = "") -> Unit {
     _paceTestInit()
 
     if s.isEmpty {
@@ -193,7 +193,7 @@ fn assertNotEmpty(s: string, message: string = "") -> Unit {
 /// ```pace
 /// assertLen([1, 2, 3], 3)
 /// ```
-fn assertLen<T>(list: List<T>, expected: int, message: string = "") -> Unit {
+export fn assertLen<T>(list: List<T>, expected: int, message: string = "") -> Unit {
     _paceTestInit()
 
     if list.len != expected {
@@ -203,7 +203,7 @@ fn assertLen<T>(list: List<T>, expected: int, message: string = "") -> Unit {
 }
 
 /// Asserts that `actual < bound`.
-fn assertLt(actual: int, bound: int, message: string = "") -> Unit {
+export fn assertLt(actual: int, bound: int, message: string = "") -> Unit {
     _paceTestInit()
 
     if !(actual < bound) {
@@ -213,7 +213,7 @@ fn assertLt(actual: int, bound: int, message: string = "") -> Unit {
 }
 
 /// Asserts that `actual <= bound`.
-fn assertLe(actual: int, bound: int, message: string = "") -> Unit {
+export fn assertLe(actual: int, bound: int, message: string = "") -> Unit {
     _paceTestInit()
 
     if !(actual <= bound) {
@@ -223,7 +223,7 @@ fn assertLe(actual: int, bound: int, message: string = "") -> Unit {
 }
 
 /// Asserts that `actual > bound`.
-fn assertGt(actual: int, bound: int, message: string = "") -> Unit {
+export fn assertGt(actual: int, bound: int, message: string = "") -> Unit {
     _paceTestInit()
 
     if !(actual > bound) {
@@ -233,7 +233,7 @@ fn assertGt(actual: int, bound: int, message: string = "") -> Unit {
 }
 
 /// Asserts that `actual >= bound`.
-fn assertGe(actual: int, bound: int, message: string = "") -> Unit {
+export fn assertGe(actual: int, bound: int, message: string = "") -> Unit {
     _paceTestInit()
 
     if !(actual >= bound) {
@@ -243,7 +243,7 @@ fn assertGe(actual: int, bound: int, message: string = "") -> Unit {
 }
 
 /// Asserts that `min <= actual <= max`.
-fn assertInRange(actual: int, min: int, max: int, message: string = "") -> Unit {
+export fn assertInRange(actual: int, min: int, max: int, message: string = "") -> Unit {
     _paceTestInit()
 
     if actual < min || actual > max {
@@ -253,7 +253,7 @@ fn assertInRange(actual: int, min: int, max: int, message: string = "") -> Unit 
 }
 
 /// Asserts that `list` contains `item`.
-fn assertListContains<T>(list: List<T>, item: T, message: string = "") -> Unit {
+export fn assertListContains<T>(list: List<T>, item: T, message: string = "") -> Unit {
     _paceTestInit()
 
     if !list.contains(item) {
@@ -263,7 +263,7 @@ fn assertListContains<T>(list: List<T>, item: T, message: string = "") -> Unit {
 }
 
 /// Asserts that `map` contains `key`.
-fn assertMapHasKey<V>(map: Map<string, V>, key: string, message: string = "") -> Unit {
+export fn assertMapHasKey<V>(map: Map<string, V>, key: string, message: string = "") -> Unit {
     _paceTestInit()
 
     if !map.containsKey(key) {
@@ -273,7 +273,7 @@ fn assertMapHasKey<V>(map: Map<string, V>, key: string, message: string = "") ->
 }
 
 /// Asserts that two `Bytes` buffers have identical lengths and contents.
-fn assertBytesEq(actual: Bytes, expected: Bytes, message: string = "") -> Unit {
+export fn assertBytesEq(actual: Bytes, expected: Bytes, message: string = "") -> Unit {
     _paceTestInit()
 
     if actual.len != expected.len {

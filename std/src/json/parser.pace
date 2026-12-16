@@ -2,7 +2,7 @@ import _internal as _internal
 import std.io
 import std.json.value
 
-fn _appendUtf8Codepoint(sb: StringBuilder, cp: int) -> Unit {
+export fn _appendUtf8Codepoint(sb: StringBuilder, cp: int) -> Unit {
     if cp <= 127 {
         sb.appendByte(cp)
     } else {
@@ -24,7 +24,7 @@ fn _appendUtf8Codepoint(sb: StringBuilder, cp: int) -> Unit {
     }
 }
 
-class _JsonParser {
+export class _JsonParser {
     var src: string
     var pos: int
     var len: int
@@ -962,7 +962,7 @@ class _JsonParser {
     }
 }
 
-fn parse(raw: string, maxDepth: int = 512) -> Result<JsonValue, string> {
+export fn parse(raw: string, maxDepth: int = 512) -> Result<JsonValue, string> {
     if maxDepth <= 0 {
         return error("Invalid maxDepth: must be > 0")
     }
@@ -979,11 +979,11 @@ fn parse(raw: string, maxDepth: int = 512) -> Result<JsonValue, string> {
 }
 
 /// Parses raw UTF-8 `Bytes` into a `JsonValue` without an intermediate user-level string copy.
-fn parseBytes(data: Bytes, maxDepth: int = 512) -> Result<JsonValue, string> {
+export fn parseBytes(data: Bytes, maxDepth: int = 512) -> Result<JsonValue, string> {
     return parse(data.toString(), maxDepth)
 }
 
-fn parseObject(raw: string, maxDepth: int = 512) -> Result<JsonValue, string> {
+export fn parseObject(raw: string, maxDepth: int = 512) -> Result<JsonValue, string> {
     let val = parse(raw, maxDepth)?
 
     if !val.isObject() {
@@ -993,7 +993,7 @@ fn parseObject(raw: string, maxDepth: int = 512) -> Result<JsonValue, string> {
     return ok(val)
 }
 
-fn parseArray(raw: string, maxDepth: int = 512) -> Result<JsonValue, string> {
+export fn parseArray(raw: string, maxDepth: int = 512) -> Result<JsonValue, string> {
     let val = parse(raw, maxDepth)?
 
     if !val.isArray() {
@@ -1003,7 +1003,7 @@ fn parseArray(raw: string, maxDepth: int = 512) -> Result<JsonValue, string> {
     return ok(val)
 }
 
-fn isValid(raw: string, maxDepth: int = 512) -> bool {
+export fn isValid(raw: string, maxDepth: int = 512) -> bool {
     if maxDepth <= 0 {
         return false
     }
@@ -1018,7 +1018,7 @@ fn isValid(raw: string, maxDepth: int = 512) -> bool {
     return parser.pos == parser.len
 }
 
-fn decode(raw: string, maxDepth: int = 512) -> Result<Any, string> {
+export fn decode(raw: string, maxDepth: int = 512) -> Result<Any, string> {
     if maxDepth <= 0 {
         return error("Invalid maxDepth: must be > 0")
     }
@@ -1034,7 +1034,7 @@ fn decode(raw: string, maxDepth: int = 512) -> Result<Any, string> {
     return ok(val)
 }
 
-fn decodeObject(raw: string, maxDepth: int = 512) -> Result<Map<string, Any>, string> {
+export fn decodeObject(raw: string, maxDepth: int = 512) -> Result<Map<string, Any>, string> {
     if maxDepth <= 0 {
         return error("Invalid maxDepth: must be > 0")
     }
@@ -1056,7 +1056,7 @@ fn decodeObject(raw: string, maxDepth: int = 512) -> Result<Map<string, Any>, st
     return ok(obj)
 }
 
-fn decodeArray(raw: string, maxDepth: int = 512) -> Result<List<Any>, string> {
+export fn decodeArray(raw: string, maxDepth: int = 512) -> Result<List<Any>, string> {
     if maxDepth <= 0 {
         return error("Invalid maxDepth: must be > 0")
     }
@@ -1079,24 +1079,24 @@ fn decodeArray(raw: string, maxDepth: int = 512) -> Result<List<Any>, string> {
 }
 
 /// Decodes raw UTF-8 `Bytes` into a dynamic Pace value (`Map`, `List`, primitives).
-fn decodeBytes(data: Bytes, maxDepth: int = 512) -> Result<Any, string> {
+export fn decodeBytes(data: Bytes, maxDepth: int = 512) -> Result<Any, string> {
     return decode(data.toString(), maxDepth)
 }
 
 /// Reads a JSON file from `path` and parses it into a `JsonValue`.
-fn read(path: string, maxDepth: int = 512) -> Result<JsonValue, string> {
+export fn read(path: string, maxDepth: int = 512) -> Result<JsonValue, string> {
     let raw = File.readText(path)?
     return parse(raw, maxDepth)
 }
 
 /// Reads a JSON object file from `path` into a `Map<string, Any>`.
-fn readObject(path: string, maxDepth: int = 512) -> Result<Map<string, Any>, string> {
+export fn readObject(path: string, maxDepth: int = 512) -> Result<Map<string, Any>, string> {
     let raw = File.readText(path)?
     return decodeObject(raw, maxDepth)
 }
 
 /// Reads a JSON file from `path` and decodes it into a dynamic Pace value.
-fn decodeFile(path: string, maxDepth: int = 512) -> Result<Any, string> {
+export fn decodeFile(path: string, maxDepth: int = 512) -> Result<Any, string> {
     let raw = File.readText(path)?
     return decode(raw, maxDepth)
 }

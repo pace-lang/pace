@@ -4,9 +4,9 @@ import std.net
 import std.os as os
 import std.tls
 
-var _wsRandState: int = 0
+export var _wsRandState: int = 0
 
-private fn _wsFallbackByte() -> int {
+fn _wsFallbackByte() -> int {
     if _wsRandState == 0 {
         _wsRandState = pace_time_monotonic_ms() ^ 1357924681
     }
@@ -15,7 +15,7 @@ private fn _wsFallbackByte() -> int {
     return _wsRandState >> 16 & 255
 }
 
-private fn _wsRandomBytes(len: int) -> Bytes {
+fn _wsRandomBytes(len: int) -> Bytes {
     let res = os.randomBytes(len) catch _ {
         let fallback = Bytes()
         var i = 0
@@ -31,11 +31,11 @@ private fn _wsRandomBytes(len: int) -> Bytes {
     return res
 }
 
-fn wsAcceptKey(key: string) -> string {
+export fn wsAcceptKey(key: string) -> string {
     return pace_ws_accept_key(key)
 }
 
-class WsMessage {
+export class WsMessage {
     var opcode: int
     var text: string
     var fin: bool
@@ -94,7 +94,7 @@ class WsMessage {
     }
 }
 
-private fn _wsEncodeFrame(opcode: int, payload: string, masked: bool) -> string {
+fn _wsEncodeFrame(opcode: int, payload: string, masked: bool) -> string {
     var sb = StringBuilder()
     sb.appendByte(128 | opcode & 15)
     let len = payload.byteLen
@@ -148,11 +148,11 @@ private fn _wsEncodeFrame(opcode: int, payload: string, masked: bool) -> string 
     return sb.toString()
 }
 
-private fn _wsRandomKey() -> string {
+fn _wsRandomKey() -> string {
     return encoding.base64Encode(_wsRandomBytes(16))
 }
 
-class WebSocket {
+export class WebSocket {
     var tcp: TcpStream?
     var tls: TlsStream?
     var isClient: bool

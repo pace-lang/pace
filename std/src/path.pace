@@ -1,7 +1,7 @@
 import std.os as os
 
 /// Returns the platform path separator (`"\\"` on Windows, `"/"` elsewhere).
-fn sep() -> string {
+export fn sep() -> string {
     if os.isWindows() {
         return "\\"
     }
@@ -9,11 +9,11 @@ fn sep() -> string {
     return "/"
 }
 
-private fn _toSlash(p: string) -> string {
+fn _toSlash(p: string) -> string {
     return p.replace("\\", "/")
 }
 
-private fn _isDrivePrefix(s: string) -> bool {
+fn _isDrivePrefix(s: string) -> bool {
     if s.byteLen < 3 {
         return false
     }
@@ -24,7 +24,7 @@ private fn _isDrivePrefix(s: string) -> bool {
 }
 
 /// Returns `true` if `p` is an absolute path.
-fn isAbsolute(p: string) -> bool {
+export fn isAbsolute(p: string) -> bool {
     let s = _toSlash(p)
 
     if s.startsWith("/") {
@@ -39,7 +39,7 @@ fn isAbsolute(p: string) -> bool {
 /// ```pace
 /// let p = path.join(["src", "http", "server.pace"])
 /// ```
-fn join(parts: List<string>) -> string {
+export fn join(parts: List<string>) -> string {
     if parts.len == 0 {
         return ""
     }
@@ -92,7 +92,7 @@ fn join(parts: List<string>) -> string {
 /// ```pace
 /// let clean = path.normalize("a/./b/../c") // "a/c"
 /// ```
-fn normalize(p: string) -> string {
+export fn normalize(p: string) -> string {
     if p == "" {
         return "."
     }
@@ -144,7 +144,7 @@ fn normalize(p: string) -> string {
     return joined
 }
 
-private fn _trimTrailingSlashes(s: string) -> string {
+fn _trimTrailingSlashes(s: string) -> string {
     var end = s.byteLen
 
     while end > 1 && s.byteAt(end - 1) == 47 {
@@ -159,7 +159,7 @@ private fn _trimTrailingSlashes(s: string) -> string {
 }
 
 /// Returns the parent directory of `p` (or `"."` if `p` has no directory component).
-fn dirname(p: string) -> string {
+export fn dirname(p: string) -> string {
     let s = _toSlash(p)
 
     if s == "" {
@@ -186,7 +186,7 @@ fn dirname(p: string) -> string {
 }
 
 /// Returns the final path component of `p`.
-fn basename(p: string) -> string {
+export fn basename(p: string) -> string {
     let s = _toSlash(p)
 
     if s == "" {
@@ -209,7 +209,7 @@ fn basename(p: string) -> string {
 }
 
 /// Returns the file extension of `p` including the leading `"."`, or `""` if none.
-fn extname(p: string) -> string {
+export fn extname(p: string) -> string {
     let base = basename(p)
 
     if base == "" || base == "/" || base == "." || base == ".." {
@@ -226,7 +226,7 @@ fn extname(p: string) -> string {
 }
 
 /// Returns the final path component of `p` without its extension.
-fn stem(p: string) -> string {
+export fn stem(p: string) -> string {
     let base = basename(p)
     let ext = extname(base)
 

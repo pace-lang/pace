@@ -44,12 +44,17 @@ impl LoweringContext {
                 path: path.into_iter().map(|i| i.name).collect(),
                 alias: alias.map(|i| i.name),
                 filter: filter.map(|f| match f {
-                    ast::ImportFilter::Show(ids) => {
-                        ImportFilter::Show(ids.into_iter().map(|i| i.name).collect())
-                    }
-                    ast::ImportFilter::Hide(ids) => {
-                        ImportFilter::Hide(ids.into_iter().map(|i| i.name).collect())
-                    }
+                    ast::ImportFilter::Named(items) => ImportFilter::Named(
+                        items
+                            .into_iter()
+                            .map(|item| HirImportItem {
+                                name: item.name.name,
+                                alias: item.alias.map(|a| a.name),
+                                span: item.span,
+                            })
+                            .collect(),
+                    ),
+                    ast::ImportFilter::Wildcard(_) => ImportFilter::Wildcard,
                 }),
                 is_export,
                 span,

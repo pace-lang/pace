@@ -685,9 +685,7 @@ impl<'a> MirBuilder<'a> {
                 }
                 self.pop_and_release_scope(then_inner);
                 let then_end_bb = self.current_block;
-                let then_reaches_merge = self.blocks[then_end_bb.0 as usize]
-                    .terminator
-                    .is_none();
+                let then_reaches_merge = self.blocks[then_end_bb.0 as usize].terminator.is_none();
                 if then_reaches_merge {
                     self.blocks[then_end_bb.0 as usize].terminator =
                         Some(Terminator::Goto(merge_bb));
@@ -707,8 +705,7 @@ impl<'a> MirBuilder<'a> {
 
                 self.current_block = else_bb;
                 if let Some(eb) = else_block {
-                    let (else_tail, else_inner) =
-                        self.build_block_with_tail(eb, !void_from_then);
+                    let (else_tail, else_inner) = self.build_block_with_tail(eb, !void_from_then);
                     let mut else_assigned = false;
                     if !void_from_then
                         && let Some(el) = else_tail

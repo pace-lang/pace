@@ -522,18 +522,22 @@ impl TypeChecker {
                 .get(alias)
                 .ok_or_else(|| format!("Unknown module alias '{}' in type '{}'", alias, name))?;
             self.mark_import_alias_used(curr, alias);
-            let allowed_by_filter = match alias_filter {
-                None => true,
-                Some(pace_hir::ImportFilter::Show(names)) => {
-                    names.iter().any(|n| n.as_str() == member)
-                }
-                Some(pace_hir::ImportFilter::Hide(names)) => {
-                    !names.iter().any(|n| n.as_str() == member)
+            let (allowed_by_filter, resolved_member) = match alias_filter {
+                None | Some(pace_hir::ImportFilter::Wildcard) => (true, member),
+                Some(pace_hir::ImportFilter::Named(items)) => {
+                    if let Some(found) = items
+                        .iter()
+                        .find(|i| i.alias.unwrap_or(i.name).as_str() == member)
+                    {
+                        (true, found.name.as_str())
+                    } else {
+                        (false, member)
+                    }
                 }
             };
             if !allowed_by_filter {
                 return Err(format!(
-                    "Symbol '{}' is hidden by import filter on alias '{}'",
+                    "Symbol '{}' is not included in import filter on alias '{}'",
                     member, alias
                 ));
             }
@@ -541,15 +545,15 @@ impl TypeChecker {
                 .module_scopes
                 .get(target_module)
                 .ok_or_else(|| format!("Unknown type: {}", name))?;
-            if target_scope.private_symbols.contains(member) {
+            if target_scope.private_symbols.contains(resolved_member) {
                 return Err(format!(
                     "Symbol '{}' is private in module '{}'",
-                    member, target_module
+                    resolved_member, target_module
                 ));
             }
             return target_scope
                 .exported_symbols
-                .get(member)
+                .get(resolved_member)
                 .cloned()
                 .ok_or_else(|| format!("Unknown type: {}", name));
         }

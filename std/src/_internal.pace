@@ -1,6 +1,6 @@
 /// Internal shared utilities for the Pace standard library.
 /// Not re-exported from `std`.
-class HostPort {
+export class HostPort {
     var host: string
     var port: int?
 
@@ -10,7 +10,7 @@ class HostPort {
     }
 }
 
-fn appendHexLower(sb: StringBuilder, b: int) {
+export fn appendHexLower(sb: StringBuilder, b: int) {
     let hi = b / 16 % 16
     let lo = b % 16
 
@@ -27,7 +27,7 @@ fn appendHexLower(sb: StringBuilder, b: int) {
     }
 }
 
-fn appendHexUpper(sb: StringBuilder, b: int) {
+export fn appendHexUpper(sb: StringBuilder, b: int) {
     let hi = b / 16 % 16
     let lo = b % 16
 
@@ -44,7 +44,7 @@ fn appendHexUpper(sb: StringBuilder, b: int) {
     }
 }
 
-fn hexDigitVal(b: int) -> int {
+export fn hexDigitVal(b: int) -> int {
     if b >= 48 && b <= 57 {
         return b - 48
     }
@@ -60,7 +60,7 @@ fn hexDigitVal(b: int) -> int {
     return -1
 }
 
-fn hasCrlfOrNul(s: string) -> bool {
+export fn hasCrlfOrNul(s: string) -> bool {
     let n = s.byteLen
     var i = 0
 
@@ -77,7 +77,7 @@ fn hasCrlfOrNul(s: string) -> bool {
     return false
 }
 
-fn validateHeaderPart(label: string, s: string) -> Result<Unit, string> {
+export fn validateHeaderPart(label: string, s: string) -> Result<Unit, string> {
     if hasCrlfOrNul(s) {
         return error("Invalid ${label}: contains CR, LF, or NUL byte")
     }
@@ -85,7 +85,7 @@ fn validateHeaderPart(label: string, s: string) -> Result<Unit, string> {
     return ok()
 }
 
-fn urlDecodeBytes(s: string, plusAsSpace: bool) -> string {
+export fn urlDecodeBytes(s: string, plusAsSpace: bool) -> string {
     let sb = StringBuilder()
     let n = s.byteLen
     var i = 0
@@ -118,7 +118,7 @@ fn urlDecodeBytes(s: string, plusAsSpace: bool) -> string {
     return sb.toString()
 }
 
-fn parseQueryMap(qs: string) -> Map<string, string> {
+export fn parseQueryMap(qs: string) -> Map<string, string> {
     var out: Map<string, string> = {}
 
     if qs.byteLen == 0 {
@@ -159,7 +159,7 @@ fn parseQueryMap(qs: string) -> Map<string, string> {
     return out
 }
 
-fn splitAuthorityHostPort(authority: string) -> Result<HostPort, string> {
+export fn splitAuthorityHostPort(authority: string) -> Result<HostPort, string> {
     // Strip optional userinfo (`user:pass@`)
     var hostPort = authority
     let atIdx = authority.lastIndexOf("@")
@@ -231,9 +231,9 @@ fn splitAuthorityHostPort(authority: string) -> Result<HostPort, string> {
     return ok(HostPort(hostPort, null))
 }
 
-let _SEND_CHUNK_BYTES = 65536
+export let _SEND_CHUNK_BYTES = 65536
 
-fn sendAllString(data: string, closeLabel: string, sendFn: (string) -> Result<int, string>) -> Result<Unit, string> {
+export fn sendAllString(data: string, closeLabel: string, sendFn: (string) -> Result<int, string>) -> Result<Unit, string> {
     var offset = 0
     let total = data.byteLen
 
@@ -262,7 +262,7 @@ fn sendAllString(data: string, closeLabel: string, sendFn: (string) -> Result<in
     return ok()
 }
 
-fn sendAllBytes(bytes: Bytes, closeLabel: string, sendFn: (Bytes) -> Result<int, string>) -> Result<Unit, string> {
+export fn sendAllBytes(bytes: Bytes, closeLabel: string, sendFn: (Bytes) -> Result<int, string>) -> Result<Unit, string> {
     var offset = 0
     let total = bytes.len
 

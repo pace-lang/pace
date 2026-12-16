@@ -1,56 +1,56 @@
 /// Ratio of a circle's circumference to its diameter (`π`).
-let PI: float = 3.14159265358979323846
+export let PI: float = 3.14159265358979323846
 
 /// Euler's number (`e`).
-let E: float = 2.71828182845904523536
+export let E: float = 2.71828182845904523536
 
 /// Full circle constant (`2π`).
-let TAU: float = 6.28318530717958647692
+export let TAU: float = 6.28318530717958647692
 
 /// Positive floating-point infinity.
-let INF: float = 1.0 / 0.0
+export let INF: float = 1.0 / 0.0
 
 /// IEEE-754 Not-a-Number (`NaN`).
-let NAN: float = 0.0 / 0.0
+export let NAN: float = 0.0 / 0.0
 
 /// Returns the square root of `x`.
-fn sqrt(x: float) -> float {
+export fn sqrt(x: float) -> float {
     return pace_math_sqrt(x)
 }
 
-fn pow(x: float, y: float) -> float {
+export fn pow(x: float, y: float) -> float {
     return pace_math_pow(x, y)
 }
 
-fn abs(x: float) -> float {
+export fn abs(x: float) -> float {
     return pace_math_abs(x)
 }
 
-fn round(x: float) -> float {
+export fn round(x: float) -> float {
     return pace_math_round(x)
 }
 
-fn floor(x: float) -> float {
+export fn floor(x: float) -> float {
     return pace_math_floor(x)
 }
 
-fn ceil(x: float) -> float {
+export fn ceil(x: float) -> float {
     return pace_math_ceil(x)
 }
 
-fn sin(x: float) -> float {
+export fn sin(x: float) -> float {
     return pace_math_sin(x)
 }
 
-fn cos(x: float) -> float {
+export fn cos(x: float) -> float {
     return pace_math_cos(x)
 }
 
-fn tan(x: float) -> float {
+export fn tan(x: float) -> float {
     return pace_math_tan(x)
 }
 
-fn minInt(a: int, b: int) -> int {
+export fn minInt(a: int, b: int) -> int {
     if a < b {
         return a
     }
@@ -58,7 +58,7 @@ fn minInt(a: int, b: int) -> int {
     return b
 }
 
-fn maxInt(a: int, b: int) -> int {
+export fn maxInt(a: int, b: int) -> int {
     if a > b {
         return a
     }
@@ -66,15 +66,15 @@ fn maxInt(a: int, b: int) -> int {
     return b
 }
 
-fn isEven(n: int) -> bool {
+export fn isEven(n: int) -> bool {
     return n % 2 == 0
 }
 
-fn isOdd(n: int) -> bool {
+export fn isOdd(n: int) -> bool {
     return n % 2 != 0
 }
 
-fn absInt(x: int) -> int {
+export fn absInt(x: int) -> int {
     if x < 0 {
         return -x
     }
@@ -82,7 +82,7 @@ fn absInt(x: int) -> int {
     return x
 }
 
-fn min(a: float, b: float) -> float {
+export fn min(a: float, b: float) -> float {
     if a < b {
         return a
     }
@@ -90,7 +90,7 @@ fn min(a: float, b: float) -> float {
     return b
 }
 
-fn max(a: float, b: float) -> float {
+export fn max(a: float, b: float) -> float {
     if a > b {
         return a
     }
@@ -98,7 +98,7 @@ fn max(a: float, b: float) -> float {
     return b
 }
 
-fn clampInt(x: int, lo: int, hi: int) -> int {
+export fn clampInt(x: int, lo: int, hi: int) -> int {
     if x < lo {
         return lo
     }
@@ -110,7 +110,7 @@ fn clampInt(x: int, lo: int, hi: int) -> int {
     return x
 }
 
-fn clamp(x: float, lo: float, hi: float) -> float {
+export fn clamp(x: float, lo: float, hi: float) -> float {
     if x < lo {
         return lo
     }
@@ -122,24 +122,24 @@ fn clamp(x: float, lo: float, hi: float) -> float {
     return x
 }
 
-fn log(x: float) -> float {
+export fn log(x: float) -> float {
     return pace_math_log(x)
 }
 
-fn exp(x: float) -> float {
+export fn exp(x: float) -> float {
     return pace_math_exp(x)
 }
 
-fn atan2(y: float, x: float) -> float {
+export fn atan2(y: float, x: float) -> float {
     return pace_math_atan2(y, x)
 }
 
-fn isNaN(x: float) -> bool {
+export fn isNaN(x: float) -> bool {
     return pace_math_is_nan(x)
 }
 
 /// Returns a pseudo-random float in `[0.0, 1.0)`.
-fn random() -> float {
+export fn random() -> float {
     return pace_math_random()
 }
 
@@ -148,7 +148,7 @@ fn random() -> float {
 /// ```pace
 /// let roll = math.randomInt(1, 6)
 /// ```
-fn randomInt(minVal: int, maxVal: int) -> int {
+export fn randomInt(minVal: int, maxVal: int) -> int {
     if maxVal <= minVal {
         return minVal
     }
@@ -159,7 +159,7 @@ fn randomInt(minVal: int, maxVal: int) -> int {
 }
 
 /// Returns `-1.0`, `0.0`, or `1.0` indicating the sign of `x`.
-fn sign(x: float) -> float {
+export fn sign(x: float) -> float {
     if x > 0.0 {
         return 1.0
     }
@@ -172,7 +172,7 @@ fn sign(x: float) -> float {
 }
 
 /// Returns `-1`, `0`, or `1` indicating the sign of `x`.
-fn signInt(x: int) -> int {
+export fn signInt(x: int) -> int {
     if x > 0 {
         return 1
     }
@@ -189,17 +189,17 @@ fn signInt(x: int) -> int {
 /// ```pace
 /// let mid = math.lerp(0.0, 10.0, 0.5) // 5.0
 /// ```
-fn lerp(a: float, b: float, t: float) -> float {
+export fn lerp(a: float, b: float, t: float) -> float {
     return a + (b - a) * t
 }
 
 /// Converts degrees to radians.
-fn toRadians(deg: float) -> float {
+export fn toRadians(deg: float) -> float {
     return deg * PI / 180.0
 }
 
 /// Converts radians to degrees.
-fn toDegrees(rad: float) -> float {
+export fn toDegrees(rad: float) -> float {
     return rad * 180.0 / PI
 }
 
@@ -208,7 +208,7 @@ fn toDegrees(rad: float) -> float {
 /// ```pace
 /// let d = math.gcd(48, 18) // 6
 /// ```
-fn gcd(a: int, b: int) -> int {
+export fn gcd(a: int, b: int) -> int {
     var x = absInt(a)
     var y = absInt(b)
 
@@ -222,7 +222,7 @@ fn gcd(a: int, b: int) -> int {
 }
 
 /// Returns the least common multiple of `a` and `b`.
-fn lcm(a: int, b: int) -> int {
+export fn lcm(a: int, b: int) -> int {
     if a == 0 || b == 0 {
         return 0
     }
@@ -231,11 +231,11 @@ fn lcm(a: int, b: int) -> int {
 }
 
 /// Returns `true` if `x` is neither infinite nor `NaN`.
-fn isFinite(x: float) -> bool {
+export fn isFinite(x: float) -> bool {
     return !pace_math_is_nan(x) && x != INF && x != -INF
 }
 
 /// Returns `true` if `x` is positive or negative infinity.
-fn isInf(x: float) -> bool {
+export fn isInf(x: float) -> bool {
     return x == INF || x == -INF
 }

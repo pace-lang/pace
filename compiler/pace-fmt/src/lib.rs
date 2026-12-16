@@ -166,7 +166,14 @@ return x
 
     #[test]
     fn test_format_cfg_os() {
-        let source = "@cfg(os = \"macos\")\n@link(framework: \"Security\")\nextern fn sec_check() -> i32\n";
+        let source =
+            "@cfg(os = \"macos\")\n@link(framework: \"Security\")\nextern fn sec_check() -> i32\n";
+        assert_eq!(format_source(source), source);
+    }
+
+    #[test]
+    fn test_format_brace_imports() {
+        let source = "export import sqlite.database { Database }\nimport std.math { sin, cos as c }\nimport std.time { * }\n";
         assert_eq!(format_source(source), source);
     }
 }

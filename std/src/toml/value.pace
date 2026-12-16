@@ -1,5 +1,5 @@
 /// Kind of a parsed or constructed `TomlValue`.
-enum TomlKind {
+export enum TomlKind {
     Table
     Array
     String
@@ -14,7 +14,7 @@ enum TomlKind {
 /// let doc = TomlValue.table()
 /// doc.setPath("package.name", TomlValue.str("my_app"))?
 /// ```
-class TomlValue {
+export class TomlValue {
     var kind: TomlKind
     var strVal: string
     var intVal: int

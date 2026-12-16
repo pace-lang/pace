@@ -1,7 +1,7 @@
 mod annotations;
 mod types;
 
-use pace_ast::{Annotation, Decl, Ident, ImportFilter};
+use pace_ast::{Annotation, Decl, Ident, ImportFilter, ImportItem};
 use pace_errors::Diagnostic;
 use pace_lexer::{Token, TokenKind};
 
@@ -31,12 +31,13 @@ impl<'a> Parser<'a> {
 
     pub(crate) fn parse_decl(&mut self) -> Result<Decl, Diagnostic> {
         let annotations = self.parse_annotations()?;
-        let mut is_private = false;
         let mut start_span = self.current_span();
         if self.check(&TokenKind::Private) {
             let tok = self.expect(TokenKind::Private)?;
-            start_span = tok.span;
-            is_private = true;
+            return Err(Diagnostic::error(
+                "'private' is not used on top-level declarations (items are private by default); use 'export' to expose them",
+            )
+            .with_span(tok.span));
         }
 
         let mut is_export = false;
@@ -45,27 +46,11 @@ impl<'a> Parser<'a> {
             span,
         }) = &self.current
         {
-            let mut lookahead = self.lexer.clone();
-            let mut next_is_import = false;
-            for item in lookahead.by_ref() {
-                match item {
-                    Ok(tok) => match tok.kind {
-                        TokenKind::Comment(_) | TokenKind::DocComment(_) => continue,
-                        TokenKind::Import => {
-                            next_is_import = true;
-                            break;
-                        }
-                        _ => break,
-                    },
-                    Err(_) => break,
-                }
-            }
-            if next_is_import {
-                start_span = *span;
-                is_export = true;
-                self.advance();
-            }
+            start_span = *span;
+            is_export = true;
+            self.advance();
         }
+        let is_private = !is_export;
 
         if self.check(&TokenKind::Import) {
             let start_tok = self.expect(TokenKind::Import)?;
@@ -122,56 +107,92 @@ impl<'a> Parser<'a> {
                 None
             };
 
-            let filter = if let Some(Token {
+            let filter = if self.check(&TokenKind::LBrace) {
+                let lbrace = self.expect(TokenKind::LBrace)?;
+                if self.check(&TokenKind::Star) {
+                    self.advance();
+                    let rbrace = self.expect(TokenKind::RBrace)?;
+                    Some(ImportFilter::Wildcard(lbrace.span.merge(rbrace.span)))
+                } else {
+                    let mut items = Vec::new();
+                    while !self.check(&TokenKind::RBrace) && self.current.is_some() {
+                        let item_name = match &self.current {
+                            Some(Token {
+                                kind: TokenKind::Ident(name),
+                                span,
+                            }) => {
+                                let ident = Ident {
+                                    name: pace_span::intern(name),
+                                    span: *span,
+                                };
+                                self.advance();
+                                ident
+                            }
+                            _ => {
+                                return Err(Diagnostic::error(
+                                    "Expected symbol name or '*' inside import '{ ... }'",
+                                )
+                                .with_span(self.current_span()));
+                            }
+                        };
+                        let item_alias = if self.check(&TokenKind::As) {
+                            self.advance();
+                            match &self.current {
+                                Some(Token {
+                                    kind: TokenKind::Ident(alias_name),
+                                    span,
+                                }) => {
+                                    let ident = Ident {
+                                        name: pace_span::intern(alias_name),
+                                        span: *span,
+                                    };
+                                    self.advance();
+                                    Some(ident)
+                                }
+                                _ => {
+                                    return Err(Diagnostic::error(
+                                        "Expected alias identifier after 'as'",
+                                    )
+                                    .with_span(self.current_span()));
+                                }
+                            }
+                        } else {
+                            None
+                        };
+                        let item_span = item_alias
+                            .as_ref()
+                            .map_or(item_name.span, |a| item_name.span.merge(a.span));
+                        items.push(ImportItem {
+                            name: item_name,
+                            alias: item_alias,
+                            span: item_span,
+                        });
+                        if self.check(&TokenKind::Comma) {
+                            self.advance();
+                        } else {
+                            break;
+                        }
+                    }
+                    let rbrace = self.expect(TokenKind::RBrace)?;
+                    if items.is_empty() {
+                        return Err(Diagnostic::error(
+                            "Expected at least one symbol or '*' inside import '{ ... }'",
+                        )
+                        .with_span(lbrace.span.merge(rbrace.span)));
+                    }
+                    Some(ImportFilter::Named(items))
+                }
+            } else if let Some(Token {
                 kind: TokenKind::Ident(kw),
-                ..
+                span,
             }) = &self.current
                 && (*kw == "show" || *kw == "hide")
             {
-                let is_show = *kw == "show";
-                self.advance();
-                let mut names = Vec::new();
-                loop {
-                    match &self.current {
-                        Some(Token {
-                            kind: TokenKind::Ident(name),
-                            span,
-                        }) => {
-                            names.push(Ident {
-                                name: pace_span::intern(name),
-                                span: *span,
-                            });
-                            self.advance();
-                        }
-                        _ => {
-                            return Err(Diagnostic::error(if is_show {
-                                "Expected identifier after 'show'"
-                            } else {
-                                "Expected identifier after 'hide'"
-                            })
-                            .with_span(self.current_span()));
-                        }
-                    }
-                    if self.check(&TokenKind::Comma) {
-                        self.advance();
-                        if !matches!(
-                            self.current,
-                            Some(Token {
-                                kind: TokenKind::Ident(_),
-                                ..
-                            })
-                        ) {
-                            break;
-                        }
-                    } else {
-                        break;
-                    }
-                }
-                Some(if is_show {
-                    ImportFilter::Show(names)
-                } else {
-                    ImportFilter::Hide(names)
-                })
+                return Err(Diagnostic::error(format!(
+                    "'{}' imports have been replaced by '{{ ... }}'; use 'import mod {{ A, B }}' or 'import mod {{ * }}'",
+                    kw
+                ))
+                .with_span(*span));
             } else {
                 None
             };
@@ -179,7 +200,8 @@ impl<'a> Parser<'a> {
             let end_span = filter
                 .as_ref()
                 .and_then(|f| match f {
-                    ImportFilter::Show(v) | ImportFilter::Hide(v) => v.last().map(|i| i.span),
+                    ImportFilter::Named(v) => v.last().map(|i| i.span),
+                    ImportFilter::Wildcard(sp) => Some(*sp),
                 })
                 .or_else(|| alias.as_ref().map(|a| a.span))
                 .unwrap_or_else(|| path.last().map_or(start_span, |p| p.span));
@@ -241,7 +263,7 @@ impl<'a> Parser<'a> {
                 ty,
                 value,
                 is_private,
-                span: if is_private {
+                span: if is_export {
                     start_span.merge(span_end)
                 } else {
                     start_tok.span.merge(span_end)
@@ -297,7 +319,7 @@ impl<'a> Parser<'a> {
                 ty,
                 value,
                 is_private,
-                span: if is_private {
+                span: if is_export {
                     start_span.merge(span_end)
                 } else {
                     start_tok.span.merge(span_end)
@@ -340,7 +362,7 @@ impl<'a> Parser<'a> {
                 ty,
                 value,
                 is_private,
-                span: if is_private {
+                span: if is_export {
                     start_span.merge(end_span)
                 } else {
                     start_tok.span.merge(end_span)
@@ -348,7 +370,7 @@ impl<'a> Parser<'a> {
             })
         } else if self.check(&TokenKind::Unsafe) {
             let unsafe_tok = self.expect(TokenKind::Unsafe)?;
-            let eff_start = if is_private {
+            let eff_start = if is_export {
                 start_span
             } else {
                 unsafe_tok.span
@@ -376,7 +398,7 @@ impl<'a> Parser<'a> {
             Ok(decl)
         } else if self.check(&TokenKind::Extern) {
             let extern_tok = self.expect(TokenKind::Extern)?;
-            let eff_start = if is_private {
+            let eff_start = if is_export {
                 start_span
             } else {
                 extern_tok.span
@@ -404,11 +426,15 @@ impl<'a> Parser<'a> {
                 let mut items = Vec::new();
                 while !self.check(&TokenKind::RBrace) && self.current.is_some() {
                     let item_annots = self.parse_annotations()?;
-                    let item_private = if self.check(&TokenKind::Private) {
+                    let item_private = if let Some(Token {
+                        kind: TokenKind::Ident("export"),
+                        ..
+                    }) = &self.current
+                    {
                         self.advance();
-                        true
-                    } else {
                         false
+                    } else {
+                        true
                     };
                     let item_start = self.current_span();
                     if self.check(&TokenKind::Const) {
@@ -470,10 +496,8 @@ impl<'a> Parser<'a> {
                 });
             }
             if abi.is_some() {
-                return Err(Diagnostic::error(
-                    "Expected '{' after extern ABI string",
-                )
-                .with_span(self.current_span()));
+                return Err(Diagnostic::error("Expected '{' after extern ABI string")
+                    .with_span(self.current_span()));
             }
             if self.check(&TokenKind::Const) {
                 self.advance();
