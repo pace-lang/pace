@@ -1548,7 +1548,7 @@ pub fn format_source(source: &str, file_path: &Path) -> Result<String, String> {
         comments,
     };
 
-    Ok(pace_fmt::format_module(&module))
+    Ok(pace_fmt::format_module_with_source(&module, &source))
 }
 
 pub fn format_file(file_path: &Path, write: bool) -> Result<bool, String> {

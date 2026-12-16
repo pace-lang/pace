@@ -238,16 +238,7 @@ impl Formatter {
                 self.write(" => ");
                 match body {
                     pace_ast::ClosureBody::Expr(e) => self.format_expr(e),
-                    pace_ast::ClosureBody::Block(b) => {
-                        self.write("{\n");
-                        self.indent();
-                        for stmt in &b.statements {
-                            self.format_stmt(stmt);
-                        }
-                        self.dedent();
-                        self.write_indent();
-                        self.write("}");
-                    }
+                    pace_ast::ClosureBody::Block(b) => self.format_block(b),
                 }
             }
             Expr::Await(inner, _) => {
@@ -286,16 +277,7 @@ impl Formatter {
                         self.write("=> ");
                         self.format_expr(e);
                     }
-                    pace_ast::CatchBody::Block(b) => {
-                        self.write("{\n");
-                        self.indent();
-                        for stmt in &b.statements {
-                            self.format_stmt(stmt);
-                        }
-                        self.dedent();
-                        self.write_indent();
-                        self.write("}");
-                    }
+                    pace_ast::CatchBody::Block(b) => self.format_block(b),
                 }
             }
             Expr::ListLiteral(elements, _) => {

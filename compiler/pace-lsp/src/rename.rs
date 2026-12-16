@@ -344,7 +344,7 @@ fn organize_imports_edit(
         declarations,
         comments,
     };
-    let formatted = pace_fmt::format_module(&module);
+    let formatted = pace_fmt::format_module_with_source(&module, &doc_text);
     if formatted == doc_text {
         return None;
     }

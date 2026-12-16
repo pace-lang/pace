@@ -8,6 +8,12 @@ pub fn format_module(module: &pace_ast::Module) -> String {
     formatter.format_module(module)
 }
 
+/// Formats a complete AST module using `source` to preserve intentional blank lines.
+pub fn format_module_with_source(module: &pace_ast::Module, source: &str) -> String {
+    let mut formatter = Formatter::new_with_source(source);
+    formatter.format_module(module)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -31,7 +37,7 @@ mod tests {
             declarations,
             comments,
         };
-        format_module(&module)
+        format_module_with_source(&module, source)
     }
 
     #[test]
@@ -58,7 +64,7 @@ return a + x }";
     }
     return f(1)
 }";
-        let expected = "async fn fetch() -> int {\n    let f = (x: int) -> int => x + 1\n    let g = () => {\n        return 42\n    }\n    return f(1)\n}\n";
+        let expected = "async fn fetch() -> int {\n    let f = (x: int) -> int => x + 1\n\n    let g = () => {\n        return 42\n    }\n\n    return f(1)\n}\n";
         assert_eq!(format_source(source), expected);
     }
 
@@ -142,5 +148,12 @@ return x
         let source = "class Router {\n    var onMissing: ((int) -> string)?\n}\n";
         let formatted = format_source(source);
         assert_eq!(formatted, source);
+    }
+
+    #[test]
+    fn test_format_preserves_blank_lines_and_groups_consts() {
+        let source = "/// Module docs.\n\nimport std.math as math\n\nlet A = 1\nlet B = 2\n\nlet C = 3\n\nfn main() {\n    let x = 1\n    let y = 2\n\n\n    let z = x + y\n    println(\"${z}\")\n}\n";
+        let expected = "/// Module docs.\n\nimport std.math as math\n\nlet A = 1\nlet B = 2\n\nlet C = 3\n\nfn main() {\n    let x = 1\n    let y = 2\n\n    let z = x + y\n    println(\"${z}\")\n}\n";
+        assert_eq!(format_source(source), expected);
     }
 }

@@ -183,7 +183,7 @@ impl LanguageServer for Backend {
                     declarations: ast,
                     comments,
                 };
-                let formatted = pace_fmt::format_module(&module);
+                let formatted = pace_fmt::format_module_with_source(&module, &source);
 
                 // For simplicity, we replace the entire document
                 let line_count = source.lines().count() as u32;

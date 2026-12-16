@@ -6,16 +6,40 @@ impl Formatter {
     pub(super) fn format_block(&mut self, block: &Block) {
         self.write("{\n");
         self.indent();
-        for stmt in &block.statements {
-            self.format_stmt(stmt);
+        let prev_end = self.last_emitted_end;
+        self.last_emitted_end = None;
+        let mut prev_was_multiline = false;
+        for (idx, stmt) in block.statements.iter().enumerate() {
+            let curr_is_multiline = self.format_stmt_in_block(stmt, idx > 0, prev_was_multiline);
+            prev_was_multiline = curr_is_multiline;
         }
+        self.last_emitted_end = prev_end;
         self.dedent();
         self.write_indent();
         self.write("}");
     }
 
     pub(super) fn format_stmt(&mut self, stmt: &Stmt) {
-        self.print_pending_comments_before(stmt.span());
+        let _ = self.format_stmt_in_block(stmt, false, false);
+    }
+
+    fn format_stmt_in_block(
+        &mut self,
+        stmt: &Stmt,
+        has_prev_stmt: bool,
+        prev_was_multiline: bool,
+    ) -> bool {
+        let stmt_span = stmt.span();
+        let printed_comment =
+            self.print_pending_comments_before_in_block(stmt_span, has_prev_stmt);
+        if !printed_comment && has_prev_stmt {
+            if prev_was_multiline {
+                self.emit_blank_line();
+            } else {
+                self.maybe_preserve_blank_line(stmt_span.start);
+            }
+        }
+        let stmt_start = self.output.len();
         self.write_indent();
         match stmt {
             Stmt::Let {
@@ -85,5 +109,17 @@ impl Formatter {
                 self.newline();
             }
         }
+        self.last_emitted_end = Some(stmt_span.end);
+        let stmt_end = self.output.len();
+        let body_slice = &self.output[stmt_start..stmt_end.saturating_sub(1)];
+        let is_multiline = body_slice.contains('\n');
+        if is_multiline
+            && has_prev_stmt
+            && !printed_comment
+            && !self.output[..stmt_start].ends_with("\n\n")
+        {
+            self.output.insert(stmt_start, '\n');
+        }
+        is_multiline
     }
 }
