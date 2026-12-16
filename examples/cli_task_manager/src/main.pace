@@ -1,0 +1,71 @@
+import cli_task_manager.models show Status, TaskBoard
+import cli_task_manager.storage show loadBoard, saveBoard
+import std.io show File
+import std.process as process
+
+/// Runs an end-to-end demo creating, updating, persisting, and reloading tasks.
+fn runDemo(storePath: string) -> Result<Unit, string> {
+    if File.exists(storePath) {
+        let _ = File.remove(storePath)
+    }
+
+    let board = loadBoard(storePath)?
+    let t1 = board.add("Write compiler diagnostics", "aniket")
+    let t2 = board.add("Benchmark StringBuilder", null)
+    let _ = board.add("Publish release notes", "team")
+    let _ = board.setStatus(t1.id, Status.Done)
+    let _ = board.setStatus(t2.id, Status.InProgress)
+    saveBoard(board, storePath)?
+
+    let reloaded = loadBoard(storePath)?
+    println("cli_task_manager v${packageVersion()} (${reloaded.tasks.len} tasks loaded):")
+    for t in reloaded.tasks {
+        println("  ${t.format()}")
+    }
+    reloaded.printSummary()
+    return ok()
+}
+
+/// Entry point: pass `list`, `add <title>`, `done <id>`, or run with no arguments for the demo.
+fn main() {
+    let args = process.args()
+    let storePath = "/tmp/pace_cli_tasks.json"
+
+    if args.len <= 1 {
+        match runDemo(storePath) {
+            ok(_) => {}
+            error(err) => println("Error: ${err}")
+        }
+        return
+    }
+
+    let cmd = args[1]
+    let board = match loadBoard(storePath) {
+        ok(b) => b
+        error(err) => {
+            println("Failed to load ${storePath}: ${err}")
+            return
+        }
+    }
+
+    if cmd == "list" {
+        for t in board.tasks {
+            println(t.format())
+        }
+        board.printSummary()
+    } else if cmd == "add" && args.len >= 3 {
+        let t = board.add(args[2], null)
+        let _ = saveBoard(board, storePath)
+        println("Added: ${t.format()}")
+    } else if cmd == "done" && args.len >= 3 {
+        let id = args[2].toInt() catch => -1
+        if board.setStatus(id, Status.Done) {
+            let _ = saveBoard(board, storePath)
+            println("Marked #${id} done")
+        } else {
+            println("Task #${id} not found")
+        }
+    } else {
+        println("Usage: cli_task_manager [list | add <title> | done <id>]")
+    }
+}

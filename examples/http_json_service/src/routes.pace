@@ -1,0 +1,89 @@
+import http_json_service.store show TaskStore
+import std.http
+import std.json as json
+
+/// Builds a JSON error response with the given HTTP status code and message.
+fn jsonError(status: int, message: string) -> Response {
+    return Response.json({"error": message}, status: status)
+}
+
+/// Builds the `/api` sub-router for CRUD operations on tasks.
+fn buildApiRouter(store: TaskStore) -> HttpRouter {
+    var router = HttpRouter()
+
+    router.get("/tasks", (_req) => Response.json(store.listJson()))
+
+    router.get("/tasks/:id", (req) => {
+        let id = (req.param("id") ?? "").toInt() catch => -1
+        let found = store.find(id)
+        if found == null {
+            return jsonError(404, "Task not found")
+        }
+        return Response.json(found.toJson())
+    })
+
+    router.post("/tasks", (req) => {
+        let body = json.decodeObject(req.body) catch err {
+            return jsonError(400, "Invalid JSON: ${err}")
+        }
+        let title = body["title"] as? string ?? ""
+        if title.isEmpty {
+            return jsonError(400, "Missing 'title' field")
+        }
+        return Response.json(store.add(title).toJson(), status: 201)
+    })
+
+    router.patch("/tasks/:id", (req) => {
+        let id = (req.param("id") ?? "").toInt() catch => -1
+        let updated = store.toggle(id)
+        if updated == null {
+            return jsonError(404, "Task not found")
+        }
+        return Response.json(updated.toJson())
+    })
+
+    router.delete("/tasks/:id", (req) => {
+        let id = (req.param("id") ?? "").toInt() catch => -1
+        if !store.delete(id) {
+            return jsonError(404, "Task not found")
+        }
+        return Response.json({"deleted": id})
+    })
+
+    return router
+}
+
+/// Configures middleware, health/SSE routes, `/api` CRUD routes, and `/ws` on `router`.
+fn configureRouter(router: HttpRouter, store: TaskStore) -> Unit {
+    let _ = router.use((req, next) => next(req).withHeader("X-Powered-By", "Pace"))
+    router.onNotFound((req) => Response.json({"error": "Not Found", "path": req.path}, status: 404))
+
+    router.get("/", (_req) => Response.json({
+        "name": "http_json_service",
+        "version": packageVersion(),
+        "endpoints": ["GET /health", "GET /events", "GET /api/tasks", "POST /api/tasks", "PATCH /api/tasks/:id", "DELETE /api/tasks/:id", "WS /ws"]
+    }))
+    router.get("/health", (_req) => Response.json({"status": "ok"}))
+    router.get("/events", (_req) => Response.sse((w) => {
+        let _ = w.writeSse(json.encode({"tasks": store.items.len}), "snapshot", "1")
+        let _ = w.writeSse("ready", "status", "2")
+    }))
+
+    router.mount("/api", buildApiRouter(store))
+
+    router.ws("/ws", (_req, ws) => {
+        while true {
+            let msg = ws.recv(30000) catch _ {
+                break
+            }
+            if msg.isClose() {
+                break
+            }
+            if msg.text == "count" {
+                let _ = ws.send(json.encode({"count": store.items.len}))
+            } else {
+                let _ = ws.send("echo:${msg.text}")
+            }
+        }
+    })
+}

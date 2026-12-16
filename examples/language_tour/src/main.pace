@@ -1,0 +1,9 @@
+import language_tour.actors show runActorDemo
+import language_tour.generics show runGenericsDemo
+
+/// Runs the Pace language tour: generics/traits followed by concurrent actors.
+async fn main() -> Future<Unit> {
+    println("Pace Language Tour (v${packageVersion()})")
+    runGenericsDemo()
+    await runActorDemo()
+}

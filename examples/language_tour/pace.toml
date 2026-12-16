@@ -1,0 +1,10 @@
+[package]
+name = "language_tour"
+version = "0.1.0"
+description = "Pace language tour covering traits, generics, dynamic dispatch, and isolated actors with async/await"
+license = "MIT"
+authors = ["Pace Contributors"]
+repository = "https://github.com/Pace-Lang/pace"
+
+[environment]
+sdk = ">=0.1.0"

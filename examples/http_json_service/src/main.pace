@@ -1,0 +1,75 @@
+import http_json_service.routes show configureRouter
+import http_json_service.store show TaskStore
+import std.env as env
+import std.http
+import std.json as json
+import std.process as process
+
+/// Runs `server` for `count` requests in the background during self-test/demo mode.
+async fn serveRequests(server: HttpServer, count: int) -> Future<Unit> {
+    let _ = server.serveN(count)
+}
+
+/// Exercises the HTTP/JSON API using `HttpClient` against an ephemeral loopback server.
+async fn runClientDemo(router: HttpRouter) -> Future<Result<Unit, string>> {
+    let srv = HttpServer.listen("127.0.0.1", 0, router)?
+    let port = srv.localPort()?
+    let srvFut = serveRequests(srv, 5)
+
+    let client = HttpClient(HttpClientConfig(
+        baseUrl: "http://127.0.0.1:${port}",
+        defaultHeaders: {"Accept": "application/json"}
+    ))
+
+    let health = client.get("/health")?
+    let healthJson = json.parse(health.body)?
+    println("GET  /health       -> ${health.status}: ${healthJson.get("status")?.asString() ?? "unknown"}")
+
+    let listRes = client.get("/api/tasks")?
+    let listJson = json.parse(listRes.body)?
+    println("GET  /api/tasks    -> ${listRes.status}: count=${listJson.get("count")?.asInt() ?? 0}")
+
+    let created = client.post("/api/tasks", json.encode({"title": "Ship Pace v0.2.0"}))?
+    let createdJson = json.parse(created.body)?
+    let newId = createdJson.get("id")?.asInt() ?? 0
+    println("POST /api/tasks    -> ${created.status}: id=${newId}")
+
+    let toggled = client.patch("/api/tasks/${newId}", "")?
+    println("PATCH /api/tasks/${newId} -> ${toggled.status}: ${toggled.body}")
+
+    let deleted = client.delete("/api/tasks/${newId}")?
+    println("DELETE /api/tasks/${newId} -> ${deleted.status}: ${deleted.body}")
+
+    srv.close()
+    await srvFut
+    return ok()
+}
+
+/// Entry point: runs the loopback client+server demo, or pass `--serve` to listen on `PORT`.
+async fn main() -> Future<Unit> {
+    let store = TaskStore()
+    let router = HttpRouter()
+    configureRouter(router, store)
+
+    let args = process.args()
+    if args.contains("--serve") {
+        let portStr = env.get("PORT") ?? "8080"
+        let port = portStr.toInt() catch => 8080
+        match HttpServer.listen("127.0.0.1", port, router) {
+            ok(server) => {
+                println("http_json_service v${packageVersion()} listening on http://127.0.0.1:${port}")
+                match server.serve() {
+                    ok(_) => {}
+                    error(err) => println("Server error: ${err}")
+                }
+            }
+            error(err) => println("Failed to bind port ${port}: ${err}")
+        }
+        return
+    }
+
+    match await runClientDemo(router) {
+        ok(_) => {}
+        error(err) => println("Demo failed: ${err}")
+    }
+}

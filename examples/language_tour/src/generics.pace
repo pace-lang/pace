@@ -1,0 +1,100 @@
+import std.math as math
+
+/// Marker/default-method trait for printable entities.
+trait Printable {
+    /// Returns a display prefix label.
+    fn label() -> string {
+        return "[shape]"
+    }
+}
+
+/// Geometric shape trait with required methods and a default `summary()` helper.
+trait Shape {
+    /// Returns the shape's name.
+    fn name() -> string
+    /// Computes the shape's area.
+    fn area() -> float
+    /// Returns a display prefix label.
+    fn label() -> string {
+        return "[shape]"
+    }
+    /// Formats a one-line summary of the shape.
+    fn summary() -> string {
+        return "${self.label()} ${self.name()} (area=${self.area()})"
+    }
+}
+
+/// Circle implementation of `Shape` and `Printable`.
+class Circle with Shape, Printable {
+    var radius: float
+
+    /// Creates a circle with the given `radius`.
+    fn init(radius: float) {
+        self.radius = radius
+    }
+
+    fn name() -> string {
+        return "Circle"
+    }
+
+    fn area() -> float {
+        return math.PI * self.radius * self.radius
+    }
+}
+
+/// Rectangle implementation of `Shape` and `Printable`.
+class Rectangle with Shape, Printable {
+    var width: float
+    var height: float
+
+    /// Creates a rectangle with the given `width` and `height`.
+    fn init(width: float, height: float) {
+        self.width = width
+        self.height = height
+    }
+
+    fn name() -> string {
+        return "Rectangle"
+    }
+
+    fn area() -> float {
+        return self.width * self.height
+    }
+}
+
+/// Generic in-memory repository storing items of type `T`.
+class Repository<T> {
+    var items: List<T>
+
+    /// Creates an empty `Repository`.
+    fn init() {
+        self.items = []
+    }
+
+    /// Appends `item` to the repository.
+    fn add(item: T) {
+        self.items.push(item)
+    }
+
+    /// Returns all stored items.
+    fn all() -> List<T> {
+        return self.items
+    }
+}
+
+/// Demonstrates generics, traits, and `dyn Shape` dynamic dispatch.
+fn runGenericsDemo() -> Unit {
+    let shapes: List<dyn Shape> = [Circle(3.0), Rectangle(4.0, 5.0), Circle(1.5)]
+
+    println("Traits & Generics:")
+    for shape in shapes {
+        println("  - ${shape.summary()}")
+    }
+
+    let large = shapes.filter((s: dyn Shape) -> bool => s.area() > 15.0)
+    println("  Large shapes count: ${large.len}")
+
+    let circleRepo = Repository<Circle>()
+    circleRepo.add(Circle(2.0))
+    println("  Generic repo count: ${circleRepo.all().len}")
+}

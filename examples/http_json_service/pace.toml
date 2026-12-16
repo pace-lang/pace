@@ -1,0 +1,10 @@
+[package]
+name = "http_json_service"
+version = "0.1.0"
+description = "HTTP/JSON REST server, WebSocket, and HttpClient example using std.http and std.json"
+license = "MIT"
+authors = ["Pace Contributors"]
+repository = "https://github.com/Pace-Lang/pace"
+
+[environment]
+sdk = ">=0.1.0"

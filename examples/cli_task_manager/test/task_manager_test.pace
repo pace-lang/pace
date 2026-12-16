@@ -1,0 +1,26 @@
+import cli_task_manager.models show Status, TaskBoard
+import cli_task_manager.storage show loadBoard, saveBoard
+import std.io show File
+
+fn main() {
+    test("cli_task_manager TaskBoard JSON save and reload", () => {
+        let path = "/tmp/pace_cli_task_manager_test.json"
+        if File.exists(path) {
+            let _ = File.remove(path)
+        }
+
+        let board = TaskBoard()
+        let t1 = board.add("First", "alice")
+        let _ = board.add("Second", null)
+        assertTrue(board.setStatus(t1.id, Status.Done))
+        assertOk(saveBoard(board, path))
+
+        let loaded = loadBoard(path)!
+        assertEq(loaded.tasks.len, 2)
+        assertEq(loaded.tasks[0].title, "First")
+        assertEq(loaded.tasks[0].assignee ?? "", "alice")
+        assertNull(loaded.tasks[1].assignee)
+
+        let _ = File.remove(path)
+    })
+}

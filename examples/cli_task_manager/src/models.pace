@@ -1,0 +1,122 @@
+/// Lifecycle status of a task item.
+enum Status {
+    Todo
+    InProgress
+    Done
+}
+
+/// Returns a short checkbox label for `s`.
+fn statusLabel(s: Status) -> string {
+    return match s {
+        Todo => "[ ]"
+        InProgress => "[~]"
+        Done => "[x]"
+    }
+}
+
+/// Returns the serialized string code for `s`.
+fn statusCode(s: Status) -> string {
+    return match s {
+        Todo => "todo"
+        InProgress => "doing"
+        Done => "done"
+    }
+}
+
+/// Parses a serialized status code into a `Status` value.
+fn parseStatus(code: string) -> Status {
+    if code == "doing" {
+        return Status.InProgress
+    }
+    if code == "done" {
+        return Status.Done
+    }
+    return Status.Todo
+}
+
+/// A task tracked by the CLI task manager.
+class Task {
+    let id: int
+    var title: string
+    var status: Status
+    var assignee: string?
+
+    /// Creates a new `Task` in `Status.Todo`.
+    fn init(id: int, title: string, assignee: string?) {
+        self.id = id
+        self.title = title
+        self.status = Status.Todo
+        self.assignee = assignee
+    }
+
+    /// Formats this task as a human-readable line.
+    fn format() -> string {
+        let owner = self.assignee ?? "unassigned"
+        return "${statusLabel(self.status)} #${self.id} ${self.title} (@${owner})"
+    }
+
+    /// Converts this task to a JSON-serializable map.
+    fn toMap() -> Map<string, Any> {
+        return {
+            "id": self.id,
+            "title": self.title,
+            "status": statusCode(self.status),
+            "assignee": self.assignee ?? ""
+        }
+    }
+}
+
+/// In-memory collection of tasks with auto-incrementing IDs.
+class TaskBoard {
+    var tasks: List<Task>
+    var nextId: int
+
+    /// Initializes an empty `TaskBoard`.
+    fn init() {
+        self.tasks = []
+        self.nextId = 1
+    }
+
+    /// Adds a new task and returns it.
+    fn add(title: string, assignee: string?) -> Task {
+        let task = Task(self.nextId, title, assignee)
+        self.nextId = self.nextId + 1
+        self.tasks.push(task)
+        return task
+    }
+
+    /// Finds a task by `id`, or returns `null`.
+    fn find(id: int) -> Task? {
+        for task in self.tasks {
+            if task.id == id {
+                return task
+            }
+        }
+        return null
+    }
+
+    /// Updates the status of the task matching `id`.
+    fn setStatus(id: int, status: Status) -> bool {
+        var found = self.find(id)
+        if found == null {
+            return false
+        }
+        found.status = status
+        return true
+    }
+
+    /// Prints a status summary breakdown across all tasks.
+    fn printSummary() -> Unit {
+        var todoCount = 0
+        var doingCount = 0
+        var doneCount = 0
+        for t in self.tasks {
+            match t.status {
+                Todo => todoCount = todoCount + 1
+                InProgress => doingCount = doingCount + 1
+                Done => doneCount = doneCount + 1
+            }
+        }
+        println("Summary: total=${self.tasks.len}, todo=${todoCount}, doing=${doingCount}, done=${doneCount}")
+    }
+}

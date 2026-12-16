@@ -148,7 +148,7 @@ Pace includes a batteries-included standard library written in Pace:
 - `compiler/` — Rust compiler workspace (`pace-lexer`, `pace-parser`, `pace-ast`, `pace-hir`, `pace-ty`, `pace-mir`, `pace-codegen`, `pace-driver`, `pace-lsp`, `pace-pkg`, `pace-cli`, `pace-fmt`, `pace-errors`, `pace-span`)
 - `runtime/` — Thin C & `no_std` Rust runtime (`pace_rt`) with ARC, fibers/actors, sockets, TLS, and `mimalloc`
 - `std/` — Standard library written in Pace (`std/src`, `std/test`)
-- `examples/` — Example applications (`hello_world`, `http_json_client`, `rest_api_server`, `concurrent_actors`, `sqlite_app`, `task_cli`, etc.)
+- `examples/` — Example applications (`hello_world`, `demo_lib`, `language_tour`, `cli_task_manager`, `http_json_service`, `sqlite_app`)
 - `test/` — Language, corelib, runtime, and negative compiler test suites
 - `benchmarks/` — Multi-language benchmark suite ([BENCHMARK_RESULTS.md](benchmarks/BENCHMARK_RESULTS.md))
 

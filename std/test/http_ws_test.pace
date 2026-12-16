@@ -369,9 +369,11 @@ async fn main() -> Future<Unit> {
         assertEq(router.handle(Request("DELETE", "/any", "/any", {}, {}, HttpHeaders(), "")).body, "method:DELETE")
 
         let base = "/tmp/pace_http_static_test"
+
         if !Directory.exists(base) {
             let _ = Directory.makeAll(base)
         }
+
         let _ = File.writeText("${base}/hello.txt", "hello static")
         let _ = File.writeText("${base}/index.html", "<h1>index</h1>")
 

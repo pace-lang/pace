@@ -1,0 +1,24 @@
+import language_tour.actors show MetricsAggregator
+import language_tour.generics show Circle, Rectangle, Repository, Shape
+
+async fn _testActorAggregation() -> Future<Unit> {
+    let agg = MetricsAggregator()
+    agg.record(10)
+    agg.record(25)
+    assertEq(await agg.count(), 2)
+    assertEq(await agg.sum(), 35)
+}
+
+async fn main() -> Future<Unit> {
+    test("language_tour generics and traits", () => {
+        let shapes: List<dyn Shape> = [Circle(1.0), Rectangle(3.0, 4.0)]
+        assertEq(shapes.len, 2)
+        assertEq(shapes[1].area(), 12.0)
+
+        let repo = Repository<Circle>()
+        repo.add(Circle(2.0))
+        assertEq(repo.all().len, 1)
+    })
+
+    await testAsync("language_tour actor aggregation", () => _testActorAggregation())
+}

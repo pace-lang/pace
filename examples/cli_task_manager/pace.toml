@@ -1,0 +1,10 @@
+[package]
+name = "cli_task_manager"
+version = "0.1.0"
+description = "CLI task manager with JSON file persistence and summary reporting using std.io, std.json, and std.process"
+license = "MIT"
+authors = ["Pace Contributors"]
+repository = "https://github.com/Pace-Lang/pace"
+
+[environment]
+sdk = ">=0.1.0"
