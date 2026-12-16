@@ -76,6 +76,14 @@ class FileHandle {
         return ok(FileHandle(fd))
     }
 
+    private fn _requireOpen() -> Result<int, string> {
+        if self.closed || self._fd == 0 {
+            return error("FileHandle is closed")
+        }
+
+        return ok(self._fd)
+    }
+
     fn isEof() -> bool {
         if self.closed || self._fd == 0 {
             return true
@@ -85,47 +93,34 @@ class FileHandle {
     }
 
     fn readLine() -> Result<string?, string> {
-        if self.closed || self._fd == 0 {
-            return error("FileHandle is closed")
-        }
+        let fd = self._requireOpen()?
 
-        if pace_fh_eof(self._fd) {
+        if pace_fh_eof(fd) {
             return ok(null)
         }
 
-        let line = pace_fh_read_line(self._fd)?
+        let line = pace_fh_read_line(fd)?
         return ok(line)
     }
 
     fn readBytes(maxBytes: int = 4096) -> Result<Bytes, string> {
-        if self.closed || self._fd == 0 {
-            return error("FileHandle is closed")
-        }
-
-        return pace_fh_read_bytes(self._fd, maxBytes)
+        let fd = self._requireOpen()?
+        return pace_fh_read_bytes(fd, maxBytes)
     }
 
     /// Reads all remaining bytes from the handle into a `Bytes` buffer.
     fn readAllBytes() -> Result<Bytes, string> {
-        if self.closed || self._fd == 0 {
-            return error("FileHandle is closed")
-        }
-
+        let fd = self._requireOpen()?
         let out = Bytes()
 
-        while !pace_fh_eof(self._fd) {
-            let chunk = pace_fh_read_bytes(self._fd, 4096)?
+        while !pace_fh_eof(fd) {
+            let chunk = pace_fh_read_bytes(fd, 16384)?
 
             if chunk.len == 0 {
                 break
             }
 
-            var i = 0
-
-            while i < chunk.len {
-                out.push(chunk.get(i))
-                i = i + 1
-            }
+            out.append(chunk)
         }
 
         return ok(out)
@@ -139,11 +134,8 @@ class FileHandle {
 
     /// Writes `text` to the file handle.
     fn writeText(text: string) -> Result<Unit, string> {
-        if self.closed || self._fd == 0 {
-            return error("FileHandle is closed")
-        }
-
-        return pace_fh_write_text(self._fd, text)
+        let fd = self._requireOpen()?
+        return pace_fh_write_text(fd, text)
     }
 
     /// Writes `line` followed by `"\n"` to the file handle.
@@ -152,19 +144,13 @@ class FileHandle {
     }
 
     fn writeBytes(bytes: Bytes) -> Result<Unit, string> {
-        if self.closed || self._fd == 0 {
-            return error("FileHandle is closed")
-        }
-
-        return pace_fh_write_bytes(self._fd, bytes)
+        let fd = self._requireOpen()?
+        return pace_fh_write_bytes(fd, bytes)
     }
 
     fn flush() -> Result<Unit, string> {
-        if self.closed || self._fd == 0 {
-            return error("FileHandle is closed")
-        }
-
-        return pace_fh_flush(self._fd)
+        let fd = self._requireOpen()?
+        return pace_fh_flush(fd)
     }
 
     fn close() -> Unit {

@@ -107,8 +107,12 @@ class Duration {
         return Duration(self.ms * factor)
     }
 
-    /// Returns `self / divisor`.
+    /// Returns `self / divisor`. Panics if `divisor == 0`.
     fn div(divisor: int) -> Duration {
+        if divisor == 0 {
+            panic("Duration.div: division by zero")
+        }
+
         return Duration(self.ms / divisor)
     }
 

@@ -436,8 +436,7 @@ class _JsonParser {
 
             if b == 93 {
                 self.pos = self.pos + 1
-                self.depth = self.depth - 1
-                return ok(JsonValue.ofArray(items))
+                break
             }
 
             if b != 44 {
@@ -496,8 +495,7 @@ class _JsonParser {
 
             if b == 125 {
                 self.pos = self.pos + 1
-                self.depth = self.depth - 1
-                return ok(JsonValue.ofObject(fields))
+                break
             }
 
             if b != 44 {
@@ -598,8 +596,7 @@ class _JsonParser {
 
             if b == 93 {
                 self.pos = self.pos + 1
-                self.depth = self.depth - 1
-                return ok(items)
+                break
             }
 
             if b != 44 {
@@ -658,8 +655,7 @@ class _JsonParser {
 
             if b == 125 {
                 self.pos = self.pos + 1
-                self.depth = self.depth - 1
-                return ok(fields)
+                break
             }
 
             if b != 44 {
@@ -832,8 +828,7 @@ class _JsonParser {
 
             if b == 93 {
                 self.pos = self.pos + 1
-                self.depth = self.depth - 1
-                return true
+                break
             }
 
             if b != 44 {
@@ -844,7 +839,8 @@ class _JsonParser {
             self.skipWs()
         }
 
-        return false
+        self.depth = self.depth - 1
+        return true
     }
 
     fn validateObject() -> bool {

@@ -4,6 +4,7 @@ import std.encoding as encoding
 import std.io show FileHandle
 import std.log as log
 import std.path as path
+import std.time show Duration
 import std.url as url
 import std.url show Url
 
@@ -21,6 +22,10 @@ fn main() {
         assertFalse(path.isAbsolute("1:/foo"), "isAbsolute non-letter drive")
         assertFalse(path.isAbsolute("rel/foo"), "isAbsolute relative")
         assertEq(path.normalize("C:/a/../.."), "C:/", "normalize drive root")
+        assertEq(path.dirname("a/b///"), "a", "dirname trailing slashes")
+        assertEq(path.basename("a/b///"), "b", "basename trailing slashes")
+        assertEq(path.dirname("///"), "/", "dirname root slashes")
+        assertEq(path.basename("///"), "/", "basename root slashes")
     })
 
     test("std.url parse, query, encode/decode, toString", () => {
@@ -37,6 +42,18 @@ fn main() {
         assertEq(u.query.get("page") ?? "", "2", "query page")
         assertEq(u.fragment ?? "", "top", "fragment")
         assertTrue(u.toString().startsWith("https://api.pace.dev:8443/v1/items?"), "toString")
+
+        let ipv6Res = Url.parse("http://[::1]:8080/hello%20world?x=1#sec%201")
+        assertOk(ipv6Res, "Url.parse ipv6")
+        let u6 = ipv6Res!
+        assertEq(u6.host, "::1", "ipv6 host unbracketed")
+        assertEq(u6.port ?? 0, 8080, "ipv6 port")
+        assertEq(u6.path, "/hello world", "ipv6 path decoded")
+        assertEq(u6.fragment ?? "", "sec 1", "ipv6 fragment decoded")
+        let s6 = u6.toString()
+        assertEq(s6, "http://[::1]:8080/hello%20world?x=1#sec%201", "ipv6 toString round-trip")
+        assertErr(Url.parse("http://localhost:99999/x"), "invalid port range")
+        assertErr(Url.parse("http://localhost:abc/x"), "invalid port syntax")
     })
 
     test("std.cli parseArgs", () => {
@@ -54,15 +71,59 @@ fn main() {
         let logger = log.Logger("test", log.LEVEL_SILENT, false)
         logger.info("suppressed")
         logger.warn("suppressed")
+        logger.log(log.LEVEL_SILENT, "suppressed silent")
         assertEq(logger.name, "test", "logger name")
     })
 
-    test("std.encoding.escapeHtml UTF-8, std.datetime.equals, and FileHandle.readAllBytes", () => {
+    test("std.encoding hex, base64, base64Url, and escapeHtml", () => {
+        let raw = Bytes.fromString("hi!")
+        assertEq(encoding.hexEncode(raw), "686921")
+        assertEq(encoding.hexEncodeUpper(raw), "686921")
+        let hexDec = encoding.hexDecode("686921")
+        assertOk(hexDec)
+        assertBytesEq(hexDec!, raw)
+        assertErr(encoding.hexDecode("zz"), "invalid hex")
+
+        let b64 = encoding.base64EncodeString("pace!")
+        assertEq(b64, "cGFjZSE=")
+        assertEq(encoding.base64DecodeString(b64)!, "pace!")
+        let b64Url = encoding.base64UrlEncode(Bytes.fromString("?>?"), false)
+        assertBytesEq(encoding.base64UrlDecode(b64Url)!, Bytes.fromString("?>?"))
+        let err1 = encoding.base64Decode("A!AA")
+        assertErr(err1)
+
+        let _ = encoding.base64Decode("A!AA") catch msg {
+            assertContains(msg, "offset 1")
+            Bytes()
+        }
+
+        let err3 = encoding.base64Decode("AAA!")
+        assertErr(err3)
+
+        let _ = encoding.base64Decode("AAA!") catch msg {
+            assertContains(msg, "offset 3")
+            Bytes()
+        }
+
         assertEq(encoding.escapeHtml("café <script>&\"'"), "café &lt;script&gt;&amp;&quot;&#39;", "escapeHtml utf8")
         assertEq(encoding.escapeHtml("plain"), "plain", "escapeHtml fast path")
+    })
+
+    test("std.datetime parseIso, toIsoString, arithmetic, and equals", () => {
         let dt1 = DateTime.fromEpochMs(1000)
         let dt2 = DateTime.fromEpochSeconds(1)
         assertTrue(dt1.equals(dt2), "DateTime.equals")
+
+        let parsed = DateTime.parseIso("2026-12-16T10:00:00Z")
+        assertOk(parsed, "parseIso")
+        let dt = parsed!
+        assertEq(dt.toIsoString(), "2026-12-16T10:00:00.000Z")
+        let plus1d = dt.addDays(1)
+        assertEq(plus1d.toIsoString(), "2026-12-17T10:00:00.000Z")
+        assertEq(plus1d.diff(dt).ms, 86400000)
+        assertEq(plus1d.sub(Duration(86400000)).toIsoString(), "2026-12-16T10:00:00.000Z")
+        assertEq(dt.add(Duration(500)).epochMs, dt.epochMs + 500)
+
         let fh = FileHandle(0)
         assertTrue(fh.readAllBytes().isError(), "closed FileHandle readAllBytes")
         assertTrue(fh.readAll().isError(), "closed FileHandle readAll")

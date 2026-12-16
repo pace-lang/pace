@@ -197,24 +197,26 @@ fn todo(description: string) -> Unit {
     println("    ○ ${description} (todo)")
 }
 
-/// Defines and runs a synchronous test case.
-fn test(description: string, body: () -> Unit, skip: bool = false) -> Unit {
+private fn _paceBeginTest(description: string, skip: bool) -> int {
     _paceTestInit()
+
+    if !_paceMatchesNameFilter(description) {
+        return -1
+    }
 
     if skip {
         __paceTestSkippedCount = __paceTestSkippedCount + 1
         println("    ○ ${description} (skipped)")
-        return
-    }
-
-    if !_paceMatchesNameFilter(description) {
-        return
+        return -1
     }
 
     __paceTestCurrentFailed = false
     let start = pace_time_now_ms()
     _paceRunBeforeEachHooks()
-    body()
+    return start
+}
+
+private fn _paceFinishTest(description: string, start: int) -> Unit {
     _paceRunAfterEachHooks()
     let ms = pace_time_now_ms() - start
 
@@ -229,36 +231,28 @@ fn test(description: string, body: () -> Unit, skip: bool = false) -> Unit {
     }
 }
 
+/// Defines and runs a synchronous test case.
+fn test(description: string, body: () -> Unit, skip: bool = false) -> Unit {
+    let start = _paceBeginTest(description, skip)
+
+    if start < 0 {
+        return
+    }
+
+    body()
+    _paceFinishTest(description, start)
+}
+
 /// Defines and awaits an asynchronous test case.
 async fn testAsync(description: string, body: () -> Future<Unit>, skip: bool = false) -> Future<Unit> {
-    _paceTestInit()
+    let start = _paceBeginTest(description, skip)
 
-    if skip {
-        __paceTestSkippedCount = __paceTestSkippedCount + 1
-        println("    ○ ${description} (skipped)")
+    if start < 0 {
         return
     }
 
-    if !_paceMatchesNameFilter(description) {
-        return
-    }
-
-    __paceTestCurrentFailed = false
-    let start = pace_time_now_ms()
-    _paceRunBeforeEachHooks()
     await body()
-    _paceRunAfterEachHooks()
-    let ms = pace_time_now_ms() - start
-
-    if __paceTestCurrentFailed {
-        __paceTestFailedCount = __paceTestFailedCount + 1
-        pace_eprintln("    ✗ ${description} (${ms}ms)")
-        __paceTestAnyFailed = true
-        pace_test_mark_failed()
-    } else {
-        __paceTestPassedCount = __paceTestPassedCount + 1
-        println("    ✓ ${description} (${ms}ms)")
-    }
+    _paceFinishTest(description, start)
 }
 
 /// Immediately marks the current test as failed with `message`.
@@ -309,6 +303,11 @@ fn failedCount() -> int {
 /// Returns the number of skipped `test()` cases so far.
 fn skippedCount() -> int {
     return __paceTestSkippedCount
+}
+
+/// Returns the number of `todo()` items recorded so far.
+fn todoCount() -> int {
+    return __paceTestTodoCount
 }
 
 fn _paceTestFinalize() -> Unit {

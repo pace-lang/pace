@@ -130,8 +130,12 @@ private fn _base64DecodeWith(raw: string, urlSafe: bool) -> Result<Bytes, string
         let v0 = _b64CharVal(s.byteAt(i), urlSafe)
         let v1 = _b64CharVal(s.byteAt(i + 1), urlSafe)
 
-        if v0 < 0 || v1 < 0 {
+        if v0 < 0 {
             return error("Invalid Base64 character at offset ${i}")
+        }
+
+        if v1 < 0 {
+            return error("Invalid Base64 character at offset ${i + 1}")
         }
 
         let has2 = i + 2 < unpaddedLen
@@ -149,8 +153,12 @@ private fn _base64DecodeWith(raw: string, urlSafe: bool) -> Result<Bytes, string
             0
         }
 
-        if v2 < 0 || v3 < 0 {
+        if v2 < 0 {
             return error("Invalid Base64 character at offset ${i + 2}")
+        }
+
+        if v3 < 0 {
+            return error("Invalid Base64 character at offset ${i + 3}")
         }
 
         out.push(v0 * 4 + v1 / 16)
@@ -258,22 +266,7 @@ fn base64DecodeString(raw: string) -> Result<string, string> {
 /// Escapes HTML special characters (`&`, `<`, `>`, `"`, `'`) to prevent XSS.
 fn escapeHtml(s: string) -> string {
     let n = s.byteLen
-    var hasSpecial = false
-
-    for i in 0..n {
-        let b = s.byteAt(i)
-
-        if b == 38 || b == 60 || b == 62 || b == 34 || b == 39 {
-            hasSpecial = true
-            break
-        }
-    }
-
-    if !hasSpecial {
-        return s
-    }
-
-    let sb = StringBuilder()
+    var sb: StringBuilder? = null
     var last = 0
 
     for i in 0..n {
@@ -301,18 +294,26 @@ fn escapeHtml(s: string) -> string {
         }
 
         if rep != "" {
-            if i > last {
-                sb.append(s.sliceBytes(last, i))
+            if sb == null {
+                sb = StringBuilder()
             }
 
-            sb.append(rep)
+            if i > last {
+                sb!.append(s.sliceBytes(last, i))
+            }
+
+            sb!.append(rep)
             last = i + 1
         }
     }
 
-    if last < n {
-        sb.append(s.sliceBytes(last, n))
+    if sb == null {
+        return s
     }
 
-    return sb.toString()
+    if last < n {
+        sb!.append(s.sliceBytes(last, n))
+    }
+
+    return sb!.toString()
 }

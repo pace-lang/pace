@@ -144,6 +144,20 @@ fn normalize(p: string) -> string {
     return joined
 }
 
+private fn _trimTrailingSlashes(s: string) -> string {
+    var end = s.byteLen
+
+    while end > 1 && s.byteAt(end - 1) == 47 {
+        end = end - 1
+    }
+
+    if end == s.byteLen {
+        return s
+    }
+
+    return s.sliceBytes(0, end)
+}
+
 /// Returns the parent directory of `p` (or `"."` if `p` has no directory component).
 fn dirname(p: string) -> string {
     let s = _toSlash(p)
@@ -152,11 +166,7 @@ fn dirname(p: string) -> string {
         return "."
     }
 
-    var trimmed = s
-
-    while trimmed.len > 1 && trimmed.endsWith("/") {
-        trimmed = trimmed.slice(0, trimmed.len - 1)
-    }
+    let trimmed = _trimTrailingSlashes(s)
 
     if trimmed == "/" {
         return "/"
@@ -172,7 +182,7 @@ fn dirname(p: string) -> string {
         return "/"
     }
 
-    return trimmed.slice(0, idx)
+    return trimmed.sliceBytes(0, idx)
 }
 
 /// Returns the final path component of `p`.
@@ -183,11 +193,7 @@ fn basename(p: string) -> string {
         return ""
     }
 
-    var trimmed = s
-
-    while trimmed.len > 1 && trimmed.endsWith("/") {
-        trimmed = trimmed.slice(0, trimmed.len - 1)
-    }
+    let trimmed = _trimTrailingSlashes(s)
 
     if trimmed == "/" {
         return "/"
@@ -199,7 +205,7 @@ fn basename(p: string) -> string {
         return trimmed
     }
 
-    return trimmed.slice(idx + 1, trimmed.len)
+    return trimmed.sliceBytes(idx + 1, trimmed.byteLen)
 }
 
 /// Returns the file extension of `p` including the leading `"."`, or `""` if none.

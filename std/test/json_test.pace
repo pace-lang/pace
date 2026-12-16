@@ -166,5 +166,8 @@ fn main() {
         assertOk(anyRes)
         assertOk(json.write(tmpPath, {"compact": 1}))
         assertEq(json.readObject(tmpPath)!["compact"] as? int ?? 0, 1)
+
+        let nested = JsonValue.ofArray([JsonValue.ofArray([JsonValue.ofInt(1)])])
+        assertErr(json.tryEncode(nested, false, 2, 1), "tryEncode propagates JsonValue depth limit")
     })
 }

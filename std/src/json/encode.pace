@@ -92,8 +92,7 @@ fn _appendAnyJsonTo(val: Any, sb: StringBuilder, pretty: bool, depth: int, inden
     }
 
     if val is JsonValue {
-        _appendJsonTo(val, sb, pretty, depth, indent, maxDepth)
-        return ok()
+        return _appendJsonTo(val, sb, pretty, depth, indent, maxDepth)
     }
 
     if val is bool {
@@ -127,7 +126,7 @@ fn _appendAnyJsonTo(val: Any, sb: StringBuilder, pretty: bool, depth: int, inden
 
         while i < val.len {
             _appendSepAndIndent(sb, i, pretty, depth + 1, indent)
-            _appendJsonTo(val[i], sb, pretty, depth + 1, indent, maxDepth)
+            _appendJsonTo(val[i], sb, pretty, depth + 1, indent, maxDepth)?
             i = i + 1
         }
 
@@ -266,7 +265,7 @@ fn _appendAnyJsonTo(val: Any, sb: StringBuilder, pretty: bool, depth: int, inden
             let v = val.get(k)
 
             if v != null {
-                _appendJsonTo(v, sb, pretty, depth + 1, indent, maxDepth)
+                _appendJsonTo(v, sb, pretty, depth + 1, indent, maxDepth)?
             } else {
                 sb.append("null")
             }

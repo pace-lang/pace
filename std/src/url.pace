@@ -55,15 +55,57 @@ fn parseQuery(qs: string) -> Map<string, string> {
     return _internal.parseQueryMap(qs)
 }
 
-fn formatQuery(params: Map<string, string>) -> string {
-    var parts: List<string> = []
-
-    for k in params.keys() {
-        let v = params.get(k) ?? ""
-        parts.push("${urlEncode(k)}=${urlEncode(v)}")
+private fn _isPathSafe(b: int, keepSlash: bool) -> bool {
+    if _isUnreserved(b) {
+        return true
     }
 
-    return parts.join("&")
+    if keepSlash && b == 47 {
+        return true
+    }
+
+    // RFC 3986 pchar sub-delims & ':' '@'
+    if b == 58 || b == 64 || b == 33 || b == 36 || b == 38 || b == 39 || b == 40 || b == 41 || b == 42 || b == 43 || b == 44 || b == 59 || b == 61 {
+        return true
+    }
+
+    return false
+}
+
+private fn _appendPercentEncoded(sb: StringBuilder, s: string, keepSlash: bool) -> Unit {
+    var i = 0
+
+    while i < s.byteLen {
+        let b = s.byteAt(i)
+
+        if _isPathSafe(b, keepSlash) {
+            sb.appendByte(b)
+        } else {
+            sb.append("%")
+            _internal.appendHexUpper(sb, b)
+        }
+
+        i = i + 1
+    }
+}
+
+fn formatQuery(params: Map<string, string>) -> string {
+    var sb = StringBuilder()
+    var first = true
+
+    for k in params.keys() {
+        if !first {
+            sb.append("&")
+        }
+
+        first = false
+        let v = params.get(k) ?? ""
+        sb.append(urlEncode(k))
+        sb.append("=")
+        sb.append(urlEncode(v))
+    }
+
+    return sb.toString()
 }
 
 /// Parsed URL with scheme, host, optional port, path, query parameters, and optional fragment.
@@ -135,7 +177,15 @@ class Url {
         var sb = StringBuilder()
         sb.append(self.scheme)
         sb.append("://")
-        sb.append(self.host)
+
+        if self.host.contains(":") && !self.host.startsWith("[") {
+            sb.append("[")
+            sb.append(self.host)
+            sb.append("]")
+        } else {
+            sb.append(self.host)
+        }
+
         let p = self.port
 
         if p != null {
@@ -143,7 +193,7 @@ class Url {
             sb.appendInt(p)
         }
 
-        sb.append(self.path)
+        _appendPercentEncoded(sb, self.path, true)
 
         if self.query.len > 0 {
             sb.append("?")
@@ -154,7 +204,7 @@ class Url {
 
         if f != null {
             sb.append("#")
-            sb.append(f)
+            _appendPercentEncoded(sb, f, true)
         }
 
         return sb.toString()

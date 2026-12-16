@@ -15,7 +15,7 @@ enum JsonKind {
     Object
 }
 
-let _DEFAULT_MAX_DEPTH = 512
+private let _DEFAULT_MAX_DEPTH = 512
 
 class JsonValue {
     var _kind: int
@@ -600,7 +600,7 @@ class JsonValue {
 
     fn stringify() -> string {
         let sb = StringBuilder()
-        _appendJsonTo(self, sb, false, 0, 2, _DEFAULT_MAX_DEPTH)
+        let _ = _appendJsonTo(self, sb, false, 0, 2, _DEFAULT_MAX_DEPTH)
         return sb.toString()
     }
 
@@ -613,7 +613,7 @@ class JsonValue {
             indent
         }
 
-        _appendJsonTo(self, sb, true, 0, spaces, _DEFAULT_MAX_DEPTH)
+        let _ = _appendJsonTo(self, sb, true, 0, spaces, _DEFAULT_MAX_DEPTH)
         return sb.toString()
     }
 
@@ -725,7 +725,7 @@ fn arr() -> JsonValue {
     return JsonValue.array()
 }
 
-fn _fromAnyDepth(val: Any, depth: int) -> JsonValue {
+private fn _fromAnyDepth(val: Any, depth: int) -> JsonValue {
     if depth > _DEFAULT_MAX_DEPTH {
         return JsonValue.ofNull()
     }
@@ -1099,20 +1099,19 @@ fn _appendObjKeyPrefix(sb: StringBuilder, key: string, idx: int, pretty: bool, d
     }
 }
 
-fn _appendJsonTo(val: JsonValue, sb: StringBuilder, pretty: bool, depth: int, indent: int, maxDepth: int) -> Unit {
+fn _appendJsonTo(val: JsonValue, sb: StringBuilder, pretty: bool, depth: int, indent: int, maxDepth: int) -> Result<Unit, string> {
     if depth > maxDepth {
-        sb.append("null")
-        return
+        return error("Maximum JSON encoding depth (${maxDepth}) exceeded")
     }
 
     if val._kind == 0 {
         sb.append("null")
-        return
+        return ok()
     }
 
     if val._kind == 1 {
         sb.appendBool(val._boolVal)
-        return
+        return ok()
     }
 
     if val._kind == 2 {
@@ -1122,12 +1121,12 @@ fn _appendJsonTo(val: JsonValue, sb: StringBuilder, pretty: bool, depth: int, in
             _appendJsonFloat(sb, val._floatVal)
         }
 
-        return
+        return ok()
     }
 
     if val._kind == 3 {
         _appendJsonString(sb, val._strVal)
-        return
+        return ok()
     }
 
     if val._kind == 4 {
@@ -1135,7 +1134,7 @@ fn _appendJsonTo(val: JsonValue, sb: StringBuilder, pretty: bool, depth: int, in
 
         if items == null || items.len == 0 {
             sb.append("[]")
-            return
+            return ok()
         }
 
         sb.append("[")
@@ -1143,7 +1142,7 @@ fn _appendJsonTo(val: JsonValue, sb: StringBuilder, pretty: bool, depth: int, in
 
         while i < items.len {
             _appendSepAndIndent(sb, i, pretty, depth + 1, indent)
-            _appendJsonTo(items[i], sb, pretty, depth + 1, indent, maxDepth)
+            _appendJsonTo(items[i], sb, pretty, depth + 1, indent, maxDepth)?
             i = i + 1
         }
 
@@ -1153,14 +1152,14 @@ fn _appendJsonTo(val: JsonValue, sb: StringBuilder, pretty: bool, depth: int, in
         }
 
         sb.append("]")
-        return
+        return ok()
     }
 
     let m = val._objVal
 
     if m == null || m.len == 0 {
         sb.append("{}")
-        return
+        return ok()
     }
 
     let keys = m.keys()
@@ -1173,7 +1172,7 @@ fn _appendJsonTo(val: JsonValue, sb: StringBuilder, pretty: bool, depth: int, in
         let v = m.get(k)
 
         if v != null {
-            _appendJsonTo(v, sb, pretty, depth + 1, indent, maxDepth)
+            _appendJsonTo(v, sb, pretty, depth + 1, indent, maxDepth)?
         } else {
             sb.append("null")
         }
@@ -1187,4 +1186,5 @@ fn _appendJsonTo(val: JsonValue, sb: StringBuilder, pretty: bool, depth: int, in
     }
 
     sb.append("}")
+    return ok()
 }

@@ -89,6 +89,10 @@ async fn main() -> Future<Unit> {
         assertListContains([1, 2, 3], 2)
         assertMapHasKey({"a": 1}, "a")
         assertBytesEq(Bytes.fromString("hi"), Bytes.fromString("hi"))
+        let noneVal: int? = null
+        let someVal: int? = 42
+        assertNull(noneVal)
+        assertNotNull(someVal)
         todo("future feature")
         let s = testSummary()
         assertTrue(s.allPassed())
@@ -96,5 +100,6 @@ async fn main() -> Future<Unit> {
         assertEq(s.failed, failedCount())
         assertEq(s.passed, passedCount())
         assertEq(s.skipped, skippedCount())
+        assertEq(s.todo, todoCount())
     })
 }

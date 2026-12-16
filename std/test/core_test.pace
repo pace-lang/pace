@@ -24,11 +24,27 @@ fn main() {
         assert(t0 > 0, "time.now positive")
     })
 
-    test("std.time Duration basics", () => {
+    test("std.time Duration, Stopwatch, and monotonic clocks", () => {
         let dur = time.Duration.fromSeconds(2)
         assertEq(dur.ms, 2000)
         let d2 = time.Duration.fromMinutes(1)
         assertEq(d2.ms, 60000)
+
+        assertPanics(() => {
+            let _ = dur.div(0)
+        }, "Duration.div(0) panics")
+
+        let tMono = time.monotonicMs()
+        let tMonoNs = time.monotonicNs()
+        assertGe(tMono, 0)
+        assertGe(tMonoNs, 0)
+        assertGe(time.elapsedNs(tMonoNs), 0)
+
+        let sw = time.Stopwatch.startNew()
+        assertGe(sw.elapsedMs(), 0)
+        sw.stop()
+        sw.reset()
+        assertEq(sw.elapsedMs(), 0)
     })
 
     test("std.env set/get/has/remove and loadDotEnv", () => {
@@ -49,22 +65,45 @@ fn main() {
         let _ = env.remove("PACE_DOT_A")
         let _ = env.remove("PACE_DOT_B")
         let _ = File.remove(dotPath)
+        assertErr(env.set("", "x"), "empty env key")
+        assertErr(env.set("A=B", "x"), "env key with =")
+        assertErr(env.remove(""), "remove empty env key")
     })
 
-    test("std.io File and FileHandle streaming", () => {
-        let filePath = path.join([os.tempDir(), "pace_std_test_io.txt"])
+    test("std.io File, FileHandle, and Directory", () => {
+        let dirPath = path.join([os.tempDir(), "pace_std_test_dir"])
+        let filePath = path.join([dirPath, "io.txt"])
+        let copyPath = path.join([dirPath, "io_copy.txt"])
+        let movedPath = path.join([dirPath, "io_moved.txt"])
+        let _ = File.remove(filePath)
+        let _ = File.remove(copyPath)
+        let _ = File.remove(movedPath)
+        let _ = Directory.remove(dirPath)
+        assertOk(Directory.make(dirPath))
+        assertTrue(Directory.exists(dirPath))
+
         assertOk(File.writeText(filePath, "line1\nline2\n"))
-        assert(File.exists(filePath), "File.exists")
-        let hRes = FileHandle.open(filePath, "r")
-        assertOk(hRes)
-        let h = hRes!
-        let l1 = h.readLine()
-        assertEq(l1 ?? "", "line1")
-        let l2 = h.readLine()
-        assertEq(l2 ?? "", "line2")
+        assertTrue(File.exists(filePath))
+        assertEq(File.size(filePath)!, 12)
+
+        let h = FileHandle.open(filePath, "r")!
+        assertEq(h.readLine() ?? "", "line1")
+        assertEq(h.readLine() ?? "", "line2")
         h.close()
+
+        let hAll = FileHandle.open(filePath, "r")!
+        assertEq(hAll.readAll()!, "line1\nline2\n")
+        hAll.close()
+
+        assertOk(File.copy(filePath, copyPath))
+        assertOk(File.move(copyPath, movedPath))
+        assertTrue(File.exists(movedPath))
+        let entries = Directory.list(dirPath)!
+        assertEq(entries.len, 2)
         assertOk(File.remove(filePath))
-        assert(!Directory.exists(filePath), "not a directory")
+        assertOk(File.remove(movedPath))
+        assertOk(Directory.remove(dirPath))
+        assertFalse(Directory.exists(dirPath))
     })
 
     test("Phase 3 stdlib helpers", () => {
