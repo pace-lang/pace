@@ -45,6 +45,7 @@ pub struct LockedPackage {
 pub struct DependencyResolver {
     client: Client,
     registry_url: String,
+    static_index_url: Option<String>,
     locked_hints: BTreeMap<String, LockedPackage>,
     info_cache: HashMap<String, RegistryResponse>,
     offline: bool,
@@ -270,11 +271,24 @@ impl Default for DependencyResolver {
 
 impl DependencyResolver {
     pub fn new() -> Self {
+        let registry_url = env::var("PACE_REGISTRY_URL").unwrap_or_else(|_| {
+            "https://pkg.pacelang.dev/api/packages".to_string()
+        });
+        let static_index_url = env::var("PACE_INDEX_URL")
+            .ok()
+            .map(|v| v.trim().trim_end_matches('/').to_string())
+            .filter(|v| !v.is_empty())
+            .or_else(|| {
+                if registry_url.trim_end_matches('/') == "https://pkg.pacelang.dev/api/packages" {
+                    Some("https://cdn.pkg.pacelang.dev".to_string())
+                } else {
+                    None
+                }
+            });
         Self {
             client: build_http_client(),
-            registry_url: env::var("PACE_REGISTRY_URL").unwrap_or_else(|_| {
-                "https://pkg.pacelang.dev/api/packages".to_string()
-            }),
+            registry_url,
+            static_index_url,
             locked_hints: BTreeMap::new(),
             info_cache: HashMap::new(),
             offline: false,
@@ -349,6 +363,17 @@ impl DependencyResolver {
             })?;
             self.info_cache.insert(name.to_string(), cached.clone());
             return Ok(cached);
+        }
+
+        if let Some(index_base) = &self.static_index_url {
+            let index_url = format!("{}/{}", index_base, static_index_key(name));
+            if let Ok(resp) = self.client.get(&index_url).send().await
+                && resp.status().is_success()
+                && let Ok(info) = resp.json::<RegistryResponse>().await
+            {
+                self.info_cache.insert(name.to_string(), info.clone());
+                return Ok(info);
+            }
         }
 
         let url = format!("{}/{}", self.registry_url, name);
@@ -1793,5 +1818,24 @@ mod tests {
         );
 
         let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn static_index_key_shards_like_crates_io() {
+        assert_eq!(static_index_key("a"), "index/1/a.json");
+        assert_eq!(static_index_key("io"), "index/2/io.json");
+        assert_eq!(static_index_key("jwt"), "index/3/j/jwt.json");
+        assert_eq!(static_index_key("semver"), "index/se/mv/semver.json");
+        assert_eq!(static_index_key("Pace_HTTP"), "index/pa/ce/pace_http.json");
+    }
+}
+
+fn static_index_key(name: &str) -> String {
+    let lower = name.trim().to_ascii_lowercase();
+    match lower.len() {
+        1 => format!("index/1/{}.json", lower),
+        2 => format!("index/2/{}.json", lower),
+        3 => format!("index/3/{}/{}.json", &lower[..1], lower),
+        _ => format!("index/{}/{}/{}.json", &lower[..2], &lower[2..4], lower),
     }
 }
