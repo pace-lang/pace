@@ -9,7 +9,7 @@ use std::fs;
 use std::io::{self, IsTerminal, Write};
 use std::path::Path;
 
-const MAX_PUBLISH_BYTES: usize = 50 * 1024 * 1024;
+const MAX_PUBLISH_BYTES: usize = 5 * 1024 * 1024;
 
 #[derive(Debug, Clone)]
 struct GitignoreRule {
