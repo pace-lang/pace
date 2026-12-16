@@ -151,18 +151,23 @@ class JsonValue {
         if self._kind == 0 {
             return JsonKind.Null
         }
+
         if self._kind == 1 {
             return JsonKind.Bool
         }
+
         if self._kind == 2 {
             return JsonKind.Number
         }
+
         if self._kind == 3 {
             return JsonKind.String
         }
+
         if self._kind == 4 {
             return JsonKind.Array
         }
+
         return JsonKind.Object
     }
 
@@ -170,18 +175,23 @@ class JsonValue {
         if self._kind == 0 {
             return "null"
         }
+
         if self._kind == 1 {
             return "bool"
         }
+
         if self._kind == 2 {
             return "number"
         }
+
         if self._kind == 3 {
             return "string"
         }
+
         if self._kind == 4 {
             return "array"
         }
+
         return "object"
     }
 
@@ -190,6 +200,7 @@ class JsonValue {
         if self._kind == 1 {
             return self._boolVal
         }
+
         return null
     }
 
@@ -197,6 +208,7 @@ class JsonValue {
         if self._kind == 2 {
             return self._floatVal
         }
+
         return null
     }
 
@@ -208,6 +220,7 @@ class JsonValue {
         if self._kind == 2 && self._hasInt {
             return self._intVal
         }
+
         return null
     }
 
@@ -215,6 +228,7 @@ class JsonValue {
         if self._kind == 3 {
             return self._strVal
         }
+
         return null
     }
 
@@ -222,6 +236,7 @@ class JsonValue {
         if self._kind == 4 {
             return self._arrVal
         }
+
         return null
     }
 
@@ -229,6 +244,7 @@ class JsonValue {
         if self._kind == 5 {
             return self._objVal
         }
+
         return null
     }
 
@@ -252,10 +268,12 @@ class JsonValue {
     fn get(key: string) -> JsonValue? {
         if self._kind == 5 {
             let m = self._objVal
+
             if m != null && m.has(key) {
                 return m.get(key)
             }
         }
+
         return null
     }
 
@@ -306,99 +324,122 @@ class JsonValue {
     fn set(key: string, val: Any) -> JsonValue {
         if self._kind == 5 {
             let m = self._objVal
+
             if m != null {
                 m[key] = fromAny(val)
             }
         }
+
         return self
     }
 
     fn remove(key: string) -> JsonValue? {
         if self._kind == 5 {
             let m = self._objVal
+
             if m != null {
                 return m.remove(key)
             }
         }
+
         return null
     }
 
     fn push(val: Any) -> JsonValue {
         if self._kind == 4 {
             let arr = self._arrVal
+
             if arr != null {
                 arr.push(fromAny(val))
             }
         }
+
         return self
     }
 
     fn at(index: int) -> JsonValue? {
         if self._kind == 4 {
             let arr = self._arrVal
+
             if arr != null && index >= 0 && index < arr.len {
                 return arr[index]
             }
         }
+
         return null
     }
 
     fn has(key: string) -> bool {
         if self._kind == 5 {
             let m = self._objVal
+
             if m != null {
                 return m.has(key)
             }
         }
+
         return false
     }
 
     fn keys() -> List<string> {
         if self._kind == 5 {
             let m = self._objVal
+
             if m != null {
                 return m.keys()
             }
         }
+
         return []
     }
 
     fn values() -> List<JsonValue> {
         if self._kind == 4 {
             let arr = self._arrVal
+
             if arr != null {
                 return arr
             }
         }
+
         if self._kind == 5 {
             let m = self._objVal
+
             if m != null {
                 var out: List<JsonValue> = []
+
                 for k in m.keys() {
                     let v = m.get(k)
+
                     if v != null {
                         out.push(v)
                     }
                 }
+
                 return out
             }
         }
+
         return []
     }
 
     fn len() -> int {
         if self._kind == 4 {
             let arr = self._arrVal
+
             if arr != null {
                 return arr.len
             }
         }
+
         if self._kind == 5 {
             let m = self._objVal
+
             if m != null {
                 return m.len
             }
         }
+
         return 0
     }
 
@@ -409,12 +450,14 @@ class JsonValue {
     fn clear() -> Unit {
         if self._kind == 4 {
             let arr = self._arrVal
+
             if arr != null {
                 arr.clear()
             }
         } else {
             if self._kind == 5 {
                 let m = self._objVal
+
                 if m != null {
                     m.clear()
                 }
@@ -426,53 +469,71 @@ class JsonValue {
         if self._kind != other._kind {
             return false
         }
+
         if self._kind == 0 {
             return true
         }
+
         if self._kind == 1 {
             return self._boolVal == other._boolVal
         }
+
         if self._kind == 2 {
             if self._hasInt && other._hasInt {
                 return self._intVal == other._intVal
             }
+
             return self._floatVal == other._floatVal
         }
+
         if self._kind == 3 {
             return self._strVal == other._strVal
         }
+
         if self._kind == 4 {
             let a = self._arrVal
             let b = other._arrVal
+
             if a == null || b == null {
                 return a == null && b == null
             }
+
             if a.len != b.len {
                 return false
             }
+
             var i = 0
+
             while i < a.len {
                 if !a[i].equals(b[i]) {
                     return false
                 }
+
                 i = i + 1
             }
+
             return true
         }
+
         let m1 = self._objVal
         let m2 = other._objVal
+
         if m1 == null || m2 == null {
             return m1 == null && m2 == null
         }
+
         if m1.len != m2.len {
             return false
         }
+
         for k in m1.keys() {
             if !m2.has(k) {
                 return false
             }
+
             let v1 = m1.get(k)
             let v2 = m2.get(k)
+
             if v1 == null || v2 == null {
                 if v1 != null || v2 != null {
                     return false
@@ -483,6 +544,7 @@ class JsonValue {
                 }
             }
         }
+
         return true
     }
 
@@ -490,38 +552,49 @@ class JsonValue {
         if self._kind == 0 {
             return JsonValue.ofNull()
         }
+
         if self._kind == 1 {
             return JsonValue.ofBool(self._boolVal)
         }
+
         if self._kind == 2 {
             if self._hasInt {
                 return JsonValue.ofInt(self._intVal)
             }
+
             return JsonValue.ofFloat(self._floatVal)
         }
+
         if self._kind == 3 {
             return JsonValue.ofString(self._strVal)
         }
+
         if self._kind == 4 {
             var out: List<JsonValue> = []
             let arr = self._arrVal
+
             if arr != null {
                 for item in arr {
                     out.push(item.clone())
                 }
             }
+
             return JsonValue.ofArray(out)
         }
+
         var out: Map<string, JsonValue> = {}
         let m = self._objVal
+
         if m != null {
             for k in m.keys() {
                 let v = m.get(k)
+
                 if v != null {
                     out[k] = v.clone()
                 }
             }
         }
+
         return JsonValue.ofObject(out)
     }
 
@@ -533,11 +606,13 @@ class JsonValue {
 
     fn stringifyPretty(indent: int = 2) -> string {
         let sb = StringBuilder()
+
         let spaces = if indent < 0 {
             0
         } else {
             indent
         }
+
         _appendJsonTo(self, sb, true, 0, spaces, _DEFAULT_MAX_DEPTH)
         return sb.toString()
     }
@@ -551,33 +626,43 @@ class JsonValue {
             let n: Any? = null
             return n
         }
+
         if self._kind == 1 {
             return self._boolVal
         }
+
         if self._kind == 2 {
             if self._hasInt {
                 return self._intVal
             }
+
             return self._floatVal
         }
+
         if self._kind == 3 {
             return self._strVal
         }
+
         if self._kind == 4 {
             var out: List<Any> = []
             let arr = self._arrVal
+
             if arr != null {
                 for item in arr {
                     out.push(item.toAny())
                 }
             }
+
             return out
         }
+
         var out: Map<string, Any> = {}
         let m = self._objVal
+
         if m != null {
             for k in m.keys() {
                 let v = m.get(k)
+
                 if v != null {
                     out[k] = v.toAny()
                 } else {
@@ -586,6 +671,7 @@ class JsonValue {
                 }
             }
         }
+
         return out
     }
 }
@@ -643,184 +729,255 @@ fn _fromAnyDepth(val: Any, depth: int) -> JsonValue {
     if depth > _DEFAULT_MAX_DEPTH {
         return JsonValue.ofNull()
     }
+
     if val is JsonSerializable {
         return _fromAnyDepth(val.toJson(), depth + 1)
     }
+
     if val is JsonValue {
         return val
     }
+
     if val is bool {
         return JsonValue.ofBool(val)
     }
+
     if val is int {
         return JsonValue.ofInt(val)
     }
+
     if val is float {
         return JsonValue.ofFloat(val)
     }
+
     if val is string {
         return JsonValue.ofString(val)
     }
+
     if val is List<JsonValue> {
         return JsonValue.ofArray(val)
     }
+
     if val is List<Any> {
         var out: List<JsonValue> = []
+
         for item in val {
             out.push(_fromAnyDepth(item, depth + 1))
         }
+
         return JsonValue.ofArray(out)
     }
+
     if val is List<string> {
         var out: List<JsonValue> = []
+
         for s in val {
             out.push(JsonValue.ofString(s))
         }
+
         return JsonValue.ofArray(out)
     }
+
     if val is List<int> {
         var out: List<JsonValue> = []
+
         for n in val {
             out.push(JsonValue.ofInt(n))
         }
+
         return JsonValue.ofArray(out)
     }
+
     if val is List<float> {
         var out: List<JsonValue> = []
+
         for f in val {
             out.push(JsonValue.ofFloat(f))
         }
+
         return JsonValue.ofArray(out)
     }
+
     if val is List<bool> {
         var out: List<JsonValue> = []
+
         for b in val {
             out.push(JsonValue.ofBool(b))
         }
+
         return JsonValue.ofArray(out)
     }
+
     if val is List<Map<string, Any>> {
         var out: List<JsonValue> = []
+
         for m in val {
             out.push(_fromAnyDepth(m, depth + 1))
         }
+
         return JsonValue.ofArray(out)
     }
+
     if val is Map<string, JsonValue> {
         return JsonValue.ofObject(val)
     }
+
     if val is Map<string, Any> {
         var out: Map<string, JsonValue> = {}
+
         for k in val.keys() {
             let v = val.get(k)
+
             out[k] = if v != null {
                 _fromAnyDepth(v, depth + 1)
             } else {
                 JsonValue.ofNull()
             }
         }
+
         return JsonValue.ofObject(out)
     }
+
     if val is Map<string, string> {
         var out: Map<string, JsonValue> = {}
+
         for k in val.keys() {
             let s = val.get(k)
+
             if s != null {
                 out[k] = JsonValue.ofString(s)
             }
         }
+
         return JsonValue.ofObject(out)
     }
+
     if val is Map<string, int> {
         var out: Map<string, JsonValue> = {}
+
         for k in val.keys() {
             let n = val.get(k)
+
             if n != null {
                 out[k] = JsonValue.ofInt(n)
             }
         }
+
         return JsonValue.ofObject(out)
     }
+
     if val is Map<string, float> {
         var out: Map<string, JsonValue> = {}
+
         for k in val.keys() {
             let f = val.get(k)
+
             if f != null {
                 out[k] = JsonValue.ofFloat(f)
             }
         }
+
         return JsonValue.ofObject(out)
     }
+
     if val is Map<string, bool> {
         var out: Map<string, JsonValue> = {}
+
         for k in val.keys() {
             let b = val.get(k)
+
             if b != null {
                 out[k] = JsonValue.ofBool(b)
             }
         }
+
         return JsonValue.ofObject(out)
     }
+
     if val is Map<string, List<Any>> {
         var out: Map<string, JsonValue> = {}
+
         for k in val.keys() {
             let xs = val.get(k)
+
             if xs != null {
                 out[k] = _fromAnyDepth(xs, depth + 1)
             }
         }
+
         return JsonValue.ofObject(out)
     }
+
     if val is Map<string, List<string>> {
         var out: Map<string, JsonValue> = {}
+
         for k in val.keys() {
             let xs = val.get(k)
+
             if xs != null {
                 out[k] = _fromAnyDepth(xs, depth + 1)
             }
         }
+
         return JsonValue.ofObject(out)
     }
+
     if val is Map<string, List<int>> {
         var out: Map<string, JsonValue> = {}
+
         for k in val.keys() {
             let xs = val.get(k)
+
             if xs != null {
                 out[k] = _fromAnyDepth(xs, depth + 1)
             }
         }
+
         return JsonValue.ofObject(out)
     }
+
     if val is Map<string, List<float>> {
         var out: Map<string, JsonValue> = {}
+
         for k in val.keys() {
             let xs = val.get(k)
+
             if xs != null {
                 out[k] = _fromAnyDepth(xs, depth + 1)
             }
         }
+
         return JsonValue.ofObject(out)
     }
+
     if val is Map<string, List<bool>> {
         var out: Map<string, JsonValue> = {}
+
         for k in val.keys() {
             let xs = val.get(k)
+
             if xs != null {
                 out[k] = _fromAnyDepth(xs, depth + 1)
             }
         }
+
         return JsonValue.ofObject(out)
     }
+
     if val is Map<string, Map<string, Any>> {
         var out: Map<string, JsonValue> = {}
+
         for k in val.keys() {
             let m = val.get(k)
+
             if m != null {
                 out[k] = _fromAnyDepth(m, depth + 1)
             }
         }
+
         return JsonValue.ofObject(out)
     }
+
     return JsonValue.ofNull()
 }
 
@@ -834,12 +991,15 @@ fn _appendJsonString(sb: StringBuilder, s: string) -> Unit {
     let n = s.byteLen
     var chunkStart = 0
     var i = 0
+
     while i < n {
         let b = s.byteAt(i)
+
         if b == 34 || b == 92 || b < 32 {
             if i > chunkStart {
                 sb.append(s.sliceBytes(chunkStart, i))
             }
+
             if b == 34 {
                 sb.append("\\\"")
             } else {
@@ -870,30 +1030,39 @@ fn _appendJsonString(sb: StringBuilder, s: string) -> Unit {
                     }
                 }
             }
+
             chunkStart = i + 1
         }
+
         i = i + 1
     }
+
     if n > chunkStart {
         sb.append(s.sliceBytes(chunkStart, n))
     }
+
     sb.append("\"")
 }
 
 fn _appendIndent(sb: StringBuilder, depth: int, indent: int) -> Unit {
     let total = depth * indent
+
     if total <= 0 {
         return
     }
+
     var i = 0
+
     while i + 8 <= total {
         sb.append("        ")
         i = i + 8
     }
+
     while i + 2 <= total {
         sb.append("  ")
         i = i + 2
     }
+
     while i < total {
         sb.append(" ")
         i = i + 1
@@ -912,6 +1081,7 @@ fn _appendSepAndIndent(sb: StringBuilder, idx: int, pretty: bool, depth: int, in
     if idx > 0 {
         sb.append(",")
     }
+
     if pretty {
         sb.append("\n")
         _appendIndent(sb, depth, indent)
@@ -921,6 +1091,7 @@ fn _appendSepAndIndent(sb: StringBuilder, idx: int, pretty: bool, depth: int, in
 fn _appendObjKeyPrefix(sb: StringBuilder, key: string, idx: int, pretty: bool, depth: int, indent: int) -> Unit {
     _appendSepAndIndent(sb, idx, pretty, depth, indent)
     _appendJsonString(sb, key)
+
     if pretty {
         sb.append(": ")
     } else {
@@ -933,68 +1104,87 @@ fn _appendJsonTo(val: JsonValue, sb: StringBuilder, pretty: bool, depth: int, in
         sb.append("null")
         return
     }
+
     if val._kind == 0 {
         sb.append("null")
         return
     }
+
     if val._kind == 1 {
         sb.appendBool(val._boolVal)
         return
     }
+
     if val._kind == 2 {
         if val._hasInt {
             sb.appendInt(val._intVal)
         } else {
             _appendJsonFloat(sb, val._floatVal)
         }
+
         return
     }
+
     if val._kind == 3 {
         _appendJsonString(sb, val._strVal)
         return
     }
+
     if val._kind == 4 {
         let items = val._arrVal
+
         if items == null || items.len == 0 {
             sb.append("[]")
             return
         }
+
         sb.append("[")
         var i = 0
+
         while i < items.len {
             _appendSepAndIndent(sb, i, pretty, depth + 1, indent)
             _appendJsonTo(items[i], sb, pretty, depth + 1, indent, maxDepth)
             i = i + 1
         }
+
         if pretty {
             sb.append("\n")
             _appendIndent(sb, depth, indent)
         }
+
         sb.append("]")
         return
     }
+
     let m = val._objVal
+
     if m == null || m.len == 0 {
         sb.append("{}")
         return
     }
+
     let keys = m.keys()
     sb.append("{")
     var i = 0
+
     while i < keys.len {
         let k = keys[i]
         _appendObjKeyPrefix(sb, k, i, pretty, depth + 1, indent)
         let v = m.get(k)
+
         if v != null {
             _appendJsonTo(v, sb, pretty, depth + 1, indent, maxDepth)
         } else {
             sb.append("null")
         }
+
         i = i + 1
     }
+
     if pretty {
         sb.append("\n")
         _appendIndent(sb, depth, indent)
     }
+
     sb.append("}")
 }

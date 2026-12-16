@@ -13,11 +13,13 @@ class HostPort {
 fn appendHexLower(sb: StringBuilder, b: int) {
     let hi = b / 16 % 16
     let lo = b % 16
+
     if hi < 10 {
         sb.appendByte(48 + hi)
     } else {
         sb.appendByte(87 + hi)
     }
+
     if lo < 10 {
         sb.appendByte(48 + lo)
     } else {
@@ -28,11 +30,13 @@ fn appendHexLower(sb: StringBuilder, b: int) {
 fn appendHexUpper(sb: StringBuilder, b: int) {
     let hi = b / 16 % 16
     let lo = b % 16
+
     if hi < 10 {
         sb.appendByte(48 + hi)
     } else {
         sb.appendByte(55 + hi)
     }
+
     if lo < 10 {
         sb.appendByte(48 + lo)
     } else {
@@ -44,25 +48,32 @@ fn hexDigitVal(b: int) -> int {
     if b >= 48 && b <= 57 {
         return b - 48
     }
+
     if b >= 65 && b <= 70 {
         return b - 55
     }
+
     if b >= 97 && b <= 102 {
         return b - 87
     }
+
     return -1
 }
 
 fn hasCrlfOrNul(s: string) -> bool {
     let n = s.byteLen
     var i = 0
+
     while i < n {
         let b = s.byteAt(i)
+
         if b == 13 || b == 10 || b == 0 {
             return true
         }
+
         i = i + 1
     }
+
     return false
 }
 
@@ -70,6 +81,7 @@ fn validateHeaderPart(label: string, s: string) -> Result<Unit, string> {
     if hasCrlfOrNul(s) {
         return error("Invalid ${label}: contains CR, LF, or NUL byte")
     }
+
     return ok()
 }
 
@@ -77,8 +89,10 @@ fn urlDecodeBytes(s: string, plusAsSpace: bool) -> string {
     let sb = StringBuilder()
     let n = s.byteLen
     var i = 0
+
     while i < n {
         let b = s.byteAt(i)
+
         if plusAsSpace && b == 43 {
             sb.appendByte(32)
             i = i + 1
@@ -86,6 +100,7 @@ fn urlDecodeBytes(s: string, plusAsSpace: bool) -> string {
             if b == 37 && i + 2 < n {
                 let hi = hexDigitVal(s.byteAt(i + 1))
                 let lo = hexDigitVal(s.byteAt(i + 2))
+
                 if hi >= 0 && lo >= 0 {
                     sb.appendByte(hi * 16 + lo)
                     i = i + 3
@@ -99,28 +114,36 @@ fn urlDecodeBytes(s: string, plusAsSpace: bool) -> string {
             }
         }
     }
+
     return sb.toString()
 }
 
 fn parseQueryMap(qs: string) -> Map<string, string> {
     var out: Map<string, string> = {}
+
     if qs.byteLen == 0 {
         return out
     }
+
     let clean = if qs.startsWith("?") {
         qs.sliceBytes(1, qs.byteLen)
     } else {
         qs
     }
+
     if clean.byteLen == 0 {
         return out
     }
+
     let pairs = clean.split("&")
     var i = 0
+
     while i < pairs.len {
         let pair = pairs[i]
+
         if pair.byteLen > 0 {
             let eqIdx = pair.indexOf("=")
+
             if eqIdx >= 0 {
                 let k = urlDecodeBytes(pair.sliceBytes(0, eqIdx), true)
                 let v = urlDecodeBytes(pair.sliceBytes(eqIdx + 1, pair.byteLen), true)
@@ -129,8 +152,10 @@ fn parseQueryMap(qs: string) -> Map<string, string> {
                 out[urlDecodeBytes(pair, true)] = ""
             }
         }
+
         i = i + 1
     }
+
     return out
 }
 
@@ -138,51 +163,71 @@ fn splitAuthorityHostPort(authority: string) -> Result<HostPort, string> {
     // Strip optional userinfo (`user:pass@`)
     var hostPort = authority
     let atIdx = authority.lastIndexOf("@")
+
     if atIdx >= 0 {
         hostPort = authority.sliceBytes(atIdx + 1, authority.byteLen)
     }
+
     if hostPort.byteLen == 0 {
         return error("Empty host in URL authority")
     }
+
     if hostPort.startsWith("[") {
         let closeBracket = hostPort.indexOf("]")
+
         if closeBracket < 0 {
             return error("Malformed IPv6 host in URL: missing ']'")
         }
+
         let host = hostPort.sliceBytes(1, closeBracket)
+
         if host.byteLen == 0 {
             return error("Empty IPv6 host in URL")
         }
+
         if closeBracket + 1 == hostPort.byteLen {
             return ok(HostPort(host, null))
         }
+
         if hostPort.byteAt(closeBracket + 1) != 58 {
             return error("Malformed IPv6 authority in URL")
         }
+
         let portStr = hostPort.sliceBytes(closeBracket + 2, hostPort.byteLen)
+
         let port = portStr.toInt() catch _ {
             return error("Invalid port in URL: '${portStr}'")
         }
+
         if port < 1 || port > 65535 {
             return error("URL port out of range (1..65535): ${port}")
         }
+
         return ok(HostPort(host, port))
     }
+
     let colonIdx = hostPort.lastIndexOf(":")
+
     if colonIdx >= 0 {
         let host = hostPort.sliceBytes(0, colonIdx)
+
         if host.byteLen == 0 {
             return error("Empty host in URL")
         }
+
         let portStr = hostPort.sliceBytes(colonIdx + 1, hostPort.byteLen)
+
         let port = portStr.toInt() catch _ {
             return error("Invalid port in URL: '${portStr}'")
         }
+
         if port < 1 || port > 65535 {
             return error("URL port out of range (1..65535): ${port}")
         }
+
         return ok(HostPort(host, port))
     }
+
     return ok(HostPort(hostPort, null))
 }
 
@@ -191,45 +236,57 @@ let _SEND_CHUNK_BYTES = 65536
 fn sendAllString(data: string, closeLabel: string, sendFn: (string) -> Result<int, string>) -> Result<Unit, string> {
     var offset = 0
     let total = data.byteLen
+
     while offset < total {
         let end = if offset + _SEND_CHUNK_BYTES < total {
             offset + _SEND_CHUNK_BYTES
         } else {
             total
         }
+
         let chunk = if offset == 0 && end == total {
             data
         } else {
             data.sliceBytes(offset, end)
         }
+
         let sent = sendFn(chunk)?
+
         if sent <= 0 {
             return error("${closeLabel} closed while sending")
         }
+
         offset = offset + sent
     }
+
     return ok()
 }
 
 fn sendAllBytes(bytes: Bytes, closeLabel: string, sendFn: (Bytes) -> Result<int, string>) -> Result<Unit, string> {
     var offset = 0
     let total = bytes.len
+
     while offset < total {
         let end = if offset + _SEND_CHUNK_BYTES < total {
             offset + _SEND_CHUNK_BYTES
         } else {
             total
         }
+
         let chunk = if offset == 0 && end == total {
             bytes
         } else {
             bytes.slice(offset, end)
         }
+
         let sent = sendFn(chunk)?
+
         if sent <= 0 {
             return error("${closeLabel} closed while sending")
         }
+
         offset = offset + sent
     }
+
     return ok()
 }

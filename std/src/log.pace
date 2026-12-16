@@ -19,15 +19,19 @@ private fn _levelTag(level: int) -> string {
     if level == LEVEL_DEBUG {
         return "DEBUG"
     }
+
     if level == LEVEL_INFO {
         return "INFO"
     }
+
     if level == LEVEL_WARN {
         return "WARN"
     }
+
     if level == LEVEL_ERROR {
         return "ERROR"
     }
+
     return "LOG"
 }
 
@@ -47,13 +51,16 @@ class Logger {
         if level < self.level {
             return
         }
+
         let tag = _levelTag(level)
+
         let prefix = if self.includeTimestamp {
             let ts = time.now()
             "[${ts}] [${tag}] [${self.name}] "
         } else {
             "[${tag}] [${self.name}] "
         }
+
         if level >= LEVEL_WARN {
             pace_eprintln("${prefix}${msg}")
         } else {

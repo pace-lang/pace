@@ -55,6 +55,7 @@ fn eol() -> string {
     if _cachedOsName == "windows" {
         return "\r\n"
     }
+
     return "\n"
 }
 

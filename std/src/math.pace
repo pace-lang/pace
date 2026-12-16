@@ -54,6 +54,7 @@ fn minInt(a: int, b: int) -> int {
     if a < b {
         return a
     }
+
     return b
 }
 
@@ -61,6 +62,7 @@ fn maxInt(a: int, b: int) -> int {
     if a > b {
         return a
     }
+
     return b
 }
 
@@ -76,6 +78,7 @@ fn absInt(x: int) -> int {
     if x < 0 {
         return -x
     }
+
     return x
 }
 
@@ -83,6 +86,7 @@ fn min(a: float, b: float) -> float {
     if a < b {
         return a
     }
+
     return b
 }
 
@@ -90,6 +94,7 @@ fn max(a: float, b: float) -> float {
     if a > b {
         return a
     }
+
     return b
 }
 
@@ -97,9 +102,11 @@ fn clampInt(x: int, lo: int, hi: int) -> int {
     if x < lo {
         return lo
     }
+
     if x > hi {
         return hi
     }
+
     return x
 }
 
@@ -107,9 +114,11 @@ fn clamp(x: float, lo: float, hi: float) -> float {
     if x < lo {
         return lo
     }
+
     if x > hi {
         return hi
     }
+
     return x
 }
 
@@ -143,6 +152,7 @@ fn randomInt(minVal: int, maxVal: int) -> int {
     if maxVal <= minVal {
         return minVal
     }
+
     let span = maxVal - minVal + 1
     let r = pace_math_floor(pace_math_random() * span.toFloat()).toInt()
     return minInt(maxVal, minVal + r)
@@ -153,9 +163,11 @@ fn sign(x: float) -> float {
     if x > 0.0 {
         return 1.0
     }
+
     if x < 0.0 {
         return -1.0
     }
+
     return 0.0
 }
 
@@ -164,9 +176,11 @@ fn signInt(x: int) -> int {
     if x > 0 {
         return 1
     }
+
     if x < 0 {
         return -1
     }
+
     return 0
 }
 
@@ -197,11 +211,13 @@ fn toDegrees(rad: float) -> float {
 fn gcd(a: int, b: int) -> int {
     var x = absInt(a)
     var y = absInt(b)
+
     while y != 0 {
         let t = x % y
         x = y
         y = t
     }
+
     return x
 }
 
@@ -210,6 +226,7 @@ fn lcm(a: int, b: int) -> int {
     if a == 0 || b == 0 {
         return 0
     }
+
     return absInt(a / gcd(a, b) * b)
 }
 

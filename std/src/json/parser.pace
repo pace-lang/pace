@@ -43,11 +43,13 @@ class _JsonParser {
         var line = 1
         var col = 1
         var i = 0
+
         let limit = if offset < self.len {
             offset
         } else {
             self.len
         }
+
         while i < limit {
             if self.src.byteAt(i) == 10 {
                 line = line + 1
@@ -55,14 +57,17 @@ class _JsonParser {
             } else {
                 col = col + 1
             }
+
             i = i + 1
         }
+
         return "${msg} at line ${line}, col ${col} (offset ${offset})"
     }
 
     fn skipWs() -> Unit {
         while self.pos < self.len {
             let b = self.src.byteAt(self.pos)
+
             if b == 32 || b == 9 || b == 10 || b == 13 {
                 self.pos = self.pos + 1
             } else {
@@ -75,16 +80,21 @@ class _JsonParser {
         if self.pos + 4 > self.len {
             return error(self.errAt(self.pos, "Incomplete \\uXXXX escape"))
         }
+
         var acc = 0
         var i = 0
+
         while i < 4 {
             let d = _internal.hexDigitVal(self.src.byteAt(self.pos + i))
+
             if d < 0 {
                 return error(self.errAt(self.pos + i, "Invalid hex digit in \\uXXXX escape"))
             }
+
             acc = acc << 4 | d
             i = i + 1
         }
+
         self.pos = self.pos + 4
         return ok(acc)
     }
@@ -93,52 +103,69 @@ class _JsonParser {
         if self.pos >= self.len || self.src.byteAt(self.pos) != 34 {
             return error(self.errAt(self.pos, "Expected '\"'"))
         }
+
         self.pos = self.pos + 1
         let fastStart = self.pos
+
         while self.pos < self.len {
             let b = self.src.byteAt(self.pos)
+
             if b == 34 {
                 let endPos = self.pos
                 self.pos = self.pos + 1
                 return ok(self.src.sliceBytes(fastStart, endPos))
             }
+
             if b < 32 {
                 return error(self.errAt(self.pos, "Unescaped control character in string"))
             }
+
             if b == 92 {
                 return self.parseEscapedString(fastStart)
             }
+
             self.pos = self.pos + 1
         }
+
         return error(self.errAt(self.pos, "Unterminated string literal"))
     }
 
     fn parseEscapedString(fastStart: int) -> Result<string, string> {
         let sb = StringBuilder()
         var chunkStart = fastStart
+
         while self.pos < self.len {
             let b = self.src.byteAt(self.pos)
+
             if b == 34 {
                 let endPos = self.pos
                 self.pos = self.pos + 1
+
                 if endPos > chunkStart {
                     sb.append(self.src.sliceBytes(chunkStart, endPos))
                 }
+
                 return ok(sb.toString())
             }
+
             if b < 32 {
                 return error(self.errAt(self.pos, "Unescaped control character in string"))
             }
+
             if b == 92 {
                 if self.pos > chunkStart {
                     sb.append(self.src.sliceBytes(chunkStart, self.pos))
                 }
+
                 self.pos = self.pos + 1
+
                 if self.pos >= self.len {
                     return error(self.errAt(self.pos, "Unterminated escape sequence at end of input"))
                 }
+
                 let esc = self.src.byteAt(self.pos)
                 self.pos = self.pos + 1
+
                 if esc == 34 {
                     sb.append("\"")
                 } else {
@@ -165,13 +192,16 @@ class _JsonParser {
                                             } else {
                                                 if esc == 117 {
                                                     let u1 = self.parseHex4()?
+
                                                     if u1 >= 55296 && u1 <= 56319 {
                                                         if self.pos + 2 <= self.len && self.src.byteAt(self.pos) == 92 && self.src.byteAt(self.pos + 1) == 117 {
                                                             self.pos = self.pos + 2
                                                             let u2 = self.parseHex4()?
+
                                                             if u2 < 56320 || u2 > 57343 {
                                                                 return error(self.errAt(self.pos, "Invalid low surrogate in \\uXXXX escape"))
                                                             }
+
                                                             let cp = 65536 + (u1 - 55296 << 10 | u2 - 56320)
                                                             _appendUtf8Codepoint(sb, cp)
                                                         } else {
@@ -195,11 +225,13 @@ class _JsonParser {
                         }
                     }
                 }
+
                 chunkStart = self.pos
             } else {
                 self.pos = self.pos + 1
             }
         }
+
         return error(self.errAt(self.pos, "Unterminated string literal"))
     }
 
@@ -208,19 +240,24 @@ class _JsonParser {
     fn scanNumberSpan() -> Result<bool, string> {
         let start = self.pos
         var isFloat = false
+
         if self.pos < self.len && self.src.byteAt(self.pos) == 45 {
             self.pos = self.pos + 1
         }
+
         if self.pos >= self.len {
             return error(self.errAt(start, "Invalid number"))
         }
+
         let first = self.src.byteAt(self.pos)
+
         if first == 48 {
             self.pos = self.pos + 1
         } else {
             if first >= 49 && first <= 57 {
                 while self.pos < self.len {
                     let d = self.src.byteAt(self.pos)
+
                     if d >= 48 && d <= 57 {
                         self.pos = self.pos + 1
                     } else {
@@ -231,14 +268,18 @@ class _JsonParser {
                 return error(self.errAt(start, "Invalid number"))
             }
         }
+
         if self.pos < self.len && self.src.byteAt(self.pos) == 46 {
             isFloat = true
             self.pos = self.pos + 1
+
             if self.pos >= self.len || self.src.byteAt(self.pos) < 48 || self.src.byteAt(self.pos) > 57 {
                 return error(self.errAt(self.pos, "Invalid decimal fraction"))
             }
+
             while self.pos < self.len {
                 let d = self.src.byteAt(self.pos)
+
                 if d >= 48 && d <= 57 {
                     self.pos = self.pos + 1
                 } else {
@@ -246,22 +287,29 @@ class _JsonParser {
                 }
             }
         }
+
         if self.pos < self.len {
             let e = self.src.byteAt(self.pos)
+
             if e == 101 || e == 69 {
                 isFloat = true
                 self.pos = self.pos + 1
+
                 if self.pos < self.len {
                     let sgn = self.src.byteAt(self.pos)
+
                     if sgn == 43 || sgn == 45 {
                         self.pos = self.pos + 1
                     }
                 }
+
                 if self.pos >= self.len || self.src.byteAt(self.pos) < 48 || self.src.byteAt(self.pos) > 57 {
                     return error(self.errAt(self.pos, "Invalid exponent"))
                 }
+
                 while self.pos < self.len {
                     let d = self.src.byteAt(self.pos)
+
                     if d >= 48 && d <= 57 {
                         self.pos = self.pos + 1
                     } else {
@@ -270,21 +318,26 @@ class _JsonParser {
                 }
             }
         }
+
         return ok(isFloat)
     }
 
     fn fastParseInt(start: int, endPos: int) -> int {
         var idx = start
         var neg = false
+
         if self.src.byteAt(idx) == 45 {
             neg = true
             idx = idx + 1
         }
+
         var acc = 0
+
         while idx < endPos {
             acc = acc * 10 + self.src.byteAt(idx) - 48
             idx = idx + 1
         }
+
         return if neg {
             -acc
         } else {
@@ -295,22 +348,28 @@ class _JsonParser {
     fn parseNumber() -> Result<JsonValue, string> {
         let start = self.pos
         let isFloat = self.scanNumberSpan()?
+
         if !isFloat {
             let digitLen = if self.src.byteAt(start) == 45 {
                 self.pos - start - 1
             } else {
                 self.pos - start
             }
+
             if digitLen <= 18 {
                 return ok(JsonValue.ofInt(self.fastParseInt(start, self.pos)))
             }
+
             let slice = self.src.sliceBytes(start, self.pos)
+
             let iv = slice.toInt() catch _ {
                 let fv = slice.toFloat()?
                 return ok(JsonValue.ofFloat(fv))
             }
+
             return ok(JsonValue.ofInt(iv))
         }
+
         let slice = self.src.sliceBytes(start, self.pos)
         let fv = slice.toFloat()?
         return ok(JsonValue.ofFloat(fv))
@@ -319,22 +378,28 @@ class _JsonParser {
     fn parseAnyNumber() -> Result<Any, string> {
         let start = self.pos
         let isFloat = self.scanNumberSpan()?
+
         if !isFloat {
             let digitLen = if self.src.byteAt(start) == 45 {
                 self.pos - start - 1
             } else {
                 self.pos - start
             }
+
             if digitLen <= 18 {
                 return ok(self.fastParseInt(start, self.pos))
             }
+
             let slice = self.src.sliceBytes(start, self.pos)
+
             let iv = slice.toInt() catch _ {
                 let fv = slice.toFloat()?
                 return ok(fv)
             }
+
             return ok(iv)
         }
+
         let slice = self.src.sliceBytes(start, self.pos)
         let fv = slice.toFloat()?
         return ok(fv)
@@ -343,253 +408,327 @@ class _JsonParser {
     // --- JsonValue AST parser ---
     fn parseArray() -> Result<JsonValue, string> {
         self.depth = self.depth + 1
+
         if self.depth > self.maxDepth {
             return error(self.errAt(self.pos, "Maximum JSON nesting depth (${self.maxDepth}) exceeded"))
         }
+
         self.pos = self.pos + 1
         var items: List<JsonValue> = []
         self.skipWs()
+
         if self.pos < self.len && self.src.byteAt(self.pos) == 93 {
             self.pos = self.pos + 1
             self.depth = self.depth - 1
             return ok(JsonValue.ofArray(items))
         }
+
         while true {
             let elem = self.parseValue()?
             items.push(elem)
             self.skipWs()
+
             if self.pos >= self.len {
                 return error(self.errAt(self.pos, "Unterminated JSON array"))
             }
+
             let b = self.src.byteAt(self.pos)
+
             if b == 93 {
                 self.pos = self.pos + 1
                 self.depth = self.depth - 1
                 return ok(JsonValue.ofArray(items))
             }
+
             if b != 44 {
                 return error(self.errAt(self.pos, "Expected ',' or ']' in array"))
             }
+
             self.pos = self.pos + 1
             self.skipWs()
         }
+
         self.depth = self.depth - 1
         return ok(JsonValue.ofArray(items))
     }
 
     fn parseObject() -> Result<JsonValue, string> {
         self.depth = self.depth + 1
+
         if self.depth > self.maxDepth {
             return error(self.errAt(self.pos, "Maximum JSON nesting depth (${self.maxDepth}) exceeded"))
         }
+
         self.pos = self.pos + 1
         var fields: Map<string, JsonValue> = {}
         self.skipWs()
+
         if self.pos < self.len && self.src.byteAt(self.pos) == 125 {
             self.pos = self.pos + 1
             self.depth = self.depth - 1
             return ok(JsonValue.ofObject(fields))
         }
+
         while true {
             self.skipWs()
+
             if self.pos >= self.len || self.src.byteAt(self.pos) != 34 {
                 return error(self.errAt(self.pos, "Expected object key string"))
             }
+
             let key = self.parseString()?
             self.skipWs()
+
             if self.pos >= self.len || self.src.byteAt(self.pos) != 58 {
                 return error(self.errAt(self.pos, "Expected ':' after object key"))
             }
+
             self.pos = self.pos + 1
             let val = self.parseValue()?
             fields[key] = val
             self.skipWs()
+
             if self.pos >= self.len {
                 return error(self.errAt(self.pos, "Unterminated JSON object"))
             }
+
             let b = self.src.byteAt(self.pos)
+
             if b == 125 {
                 self.pos = self.pos + 1
                 self.depth = self.depth - 1
                 return ok(JsonValue.ofObject(fields))
             }
+
             if b != 44 {
                 return error(self.errAt(self.pos, "Expected ',' or '}' in object"))
             }
+
             self.pos = self.pos + 1
         }
+
         self.depth = self.depth - 1
         return ok(JsonValue.ofObject(fields))
     }
 
     fn parseValue() -> Result<JsonValue, string> {
         self.skipWs()
+
         if self.pos >= self.len {
             return error(self.errAt(self.pos, "Unexpected end of JSON input"))
         }
+
         let b = self.src.byteAt(self.pos)
+
         if b == 34 {
             let s = self.parseString()?
             return ok(JsonValue.ofString(s))
         }
+
         if b == 123 {
             return self.parseObject()
         }
+
         if b == 91 {
             return self.parseArray()
         }
+
         if b == 116 {
             if self.src.startsWithAt("true", self.pos) {
                 self.pos = self.pos + 4
                 return ok(JsonValue.ofBool(true))
             }
+
             return error(self.errAt(self.pos, "Invalid literal"))
         }
+
         if b == 102 {
             if self.src.startsWithAt("false", self.pos) {
                 self.pos = self.pos + 5
                 return ok(JsonValue.ofBool(false))
             }
+
             return error(self.errAt(self.pos, "Invalid literal"))
         }
+
         if b == 110 {
             if self.src.startsWithAt("null", self.pos) {
                 self.pos = self.pos + 4
                 return ok(JsonValue.ofNull())
             }
+
             return error(self.errAt(self.pos, "Invalid literal"))
         }
+
         if b == 45 || b >= 48 && b <= 57 {
             return self.parseNumber()
         }
+
         return error(self.errAt(self.pos, "Unexpected character"))
     }
 
     // --- Direct single-pass Any decoder (no intermediate JsonValue allocations) ---
     fn parseAnyArray() -> Result<List<Any>, string> {
         self.depth = self.depth + 1
+
         if self.depth > self.maxDepth {
             return error(self.errAt(self.pos, "Maximum JSON nesting depth (${self.maxDepth}) exceeded"))
         }
+
         self.pos = self.pos + 1
         var items: List<Any> = []
         self.skipWs()
+
         if self.pos < self.len && self.src.byteAt(self.pos) == 93 {
             self.pos = self.pos + 1
             self.depth = self.depth - 1
             return ok(items)
         }
+
         while true {
             let elem = self.parseAnyValue()?
             items.push(elem)
             self.skipWs()
+
             if self.pos >= self.len {
                 return error(self.errAt(self.pos, "Unterminated JSON array"))
             }
+
             let b = self.src.byteAt(self.pos)
+
             if b == 93 {
                 self.pos = self.pos + 1
                 self.depth = self.depth - 1
                 return ok(items)
             }
+
             if b != 44 {
                 return error(self.errAt(self.pos, "Expected ',' or ']' in array"))
             }
+
             self.pos = self.pos + 1
             self.skipWs()
         }
+
         self.depth = self.depth - 1
         return ok(items)
     }
 
     fn parseAnyObject() -> Result<Map<string, Any>, string> {
         self.depth = self.depth + 1
+
         if self.depth > self.maxDepth {
             return error(self.errAt(self.pos, "Maximum JSON nesting depth (${self.maxDepth}) exceeded"))
         }
+
         self.pos = self.pos + 1
         var fields: Map<string, Any> = {}
         self.skipWs()
+
         if self.pos < self.len && self.src.byteAt(self.pos) == 125 {
             self.pos = self.pos + 1
             self.depth = self.depth - 1
             return ok(fields)
         }
+
         while true {
             self.skipWs()
+
             if self.pos >= self.len || self.src.byteAt(self.pos) != 34 {
                 return error(self.errAt(self.pos, "Expected object key string"))
             }
+
             let key = self.parseString()?
             self.skipWs()
+
             if self.pos >= self.len || self.src.byteAt(self.pos) != 58 {
                 return error(self.errAt(self.pos, "Expected ':' after object key"))
             }
+
             self.pos = self.pos + 1
             let val = self.parseAnyValue()?
             fields[key] = val
             self.skipWs()
+
             if self.pos >= self.len {
                 return error(self.errAt(self.pos, "Unterminated JSON object"))
             }
+
             let b = self.src.byteAt(self.pos)
+
             if b == 125 {
                 self.pos = self.pos + 1
                 self.depth = self.depth - 1
                 return ok(fields)
             }
+
             if b != 44 {
                 return error(self.errAt(self.pos, "Expected ',' or '}' in object"))
             }
+
             self.pos = self.pos + 1
         }
+
         self.depth = self.depth - 1
         return ok(fields)
     }
 
     fn parseAnyValue() -> Result<Any, string> {
         self.skipWs()
+
         if self.pos >= self.len {
             return error(self.errAt(self.pos, "Unexpected end of JSON input"))
         }
+
         let b = self.src.byteAt(self.pos)
+
         if b == 34 {
             let s = self.parseString()?
             return ok(s)
         }
+
         if b == 123 {
             let obj = self.parseAnyObject()?
             return ok(obj)
         }
+
         if b == 91 {
             let arr = self.parseAnyArray()?
             return ok(arr)
         }
+
         if b == 116 {
             if self.src.startsWithAt("true", self.pos) {
                 self.pos = self.pos + 4
                 return ok(true)
             }
+
             return error(self.errAt(self.pos, "Invalid literal"))
         }
+
         if b == 102 {
             if self.src.startsWithAt("false", self.pos) {
                 self.pos = self.pos + 5
                 return ok(false)
             }
+
             return error(self.errAt(self.pos, "Invalid literal"))
         }
+
         if b == 110 {
             if self.src.startsWithAt("null", self.pos) {
                 self.pos = self.pos + 4
                 let n: Any? = null
                 return ok(n)
             }
+
             return error(self.errAt(self.pos, "Invalid literal"))
         }
+
         if b == 45 || b >= 48 && b <= 57 {
             return self.parseAnyNumber()
         }
+
         return error(self.errAt(self.pos, "Unexpected character"))
     }
 
@@ -598,23 +737,31 @@ class _JsonParser {
         if self.pos >= self.len || self.src.byteAt(self.pos) != 34 {
             return false
         }
+
         self.pos = self.pos + 1
+
         while self.pos < self.len {
             let b = self.src.byteAt(self.pos)
+
             if b == 34 {
                 self.pos = self.pos + 1
                 return true
             }
+
             if b < 32 {
                 return false
             }
+
             if b == 92 {
                 self.pos = self.pos + 1
+
                 if self.pos >= self.len {
                     return false
                 }
+
                 let esc = self.src.byteAt(self.pos)
                 self.pos = self.pos + 1
+
                 if esc == 34 || esc == 92 || esc == 47 || esc == 98 || esc == 102 || esc == 110 || esc == 114 || esc == 116 {
                 } else {
                     // valid single-char escape
@@ -622,12 +769,15 @@ class _JsonParser {
                         let u1 = self.parseHex4() catch _ {
                             return false
                         }
+
                         if u1 >= 55296 && u1 <= 56319 {
                             if self.pos + 2 <= self.len && self.src.byteAt(self.pos) == 92 && self.src.byteAt(self.pos + 1) == 117 {
                                 self.pos = self.pos + 2
+
                                 let u2 = self.parseHex4() catch _ {
                                     return false
                                 }
+
                                 if u2 < 56320 || u2 > 57343 {
                                     return false
                                 }
@@ -647,129 +797,171 @@ class _JsonParser {
                 self.pos = self.pos + 1
             }
         }
+
         return false
     }
 
     fn validateArray() -> bool {
         self.depth = self.depth + 1
+
         if self.depth > self.maxDepth {
             return false
         }
+
         self.pos = self.pos + 1
         self.skipWs()
+
         if self.pos < self.len && self.src.byteAt(self.pos) == 93 {
             self.pos = self.pos + 1
             self.depth = self.depth - 1
             return true
         }
+
         while true {
             if !self.validateValue() {
                 return false
             }
+
             self.skipWs()
+
             if self.pos >= self.len {
                 return false
             }
+
             let b = self.src.byteAt(self.pos)
+
             if b == 93 {
                 self.pos = self.pos + 1
                 self.depth = self.depth - 1
                 return true
             }
+
             if b != 44 {
                 return false
             }
+
             self.pos = self.pos + 1
             self.skipWs()
         }
+
         return false
     }
 
     fn validateObject() -> bool {
         self.depth = self.depth + 1
+
         if self.depth > self.maxDepth {
             return false
         }
+
         self.pos = self.pos + 1
         self.skipWs()
+
         if self.pos < self.len && self.src.byteAt(self.pos) == 125 {
             self.pos = self.pos + 1
             self.depth = self.depth - 1
             return true
         }
+
         while true {
             self.skipWs()
+
             if !self.validateString() {
                 return false
             }
+
             self.skipWs()
+
             if self.pos >= self.len || self.src.byteAt(self.pos) != 58 {
                 return false
             }
+
             self.pos = self.pos + 1
+
             if !self.validateValue() {
                 return false
             }
+
             self.skipWs()
+
             if self.pos >= self.len {
                 return false
             }
+
             let b = self.src.byteAt(self.pos)
+
             if b == 125 {
                 self.pos = self.pos + 1
                 self.depth = self.depth - 1
                 return true
             }
+
             if b != 44 {
                 return false
             }
+
             self.pos = self.pos + 1
         }
+
         return false
     }
 
     fn validateValue() -> bool {
         self.skipWs()
+
         if self.pos >= self.len {
             return false
         }
+
         let b = self.src.byteAt(self.pos)
+
         if b == 34 {
             return self.validateString()
         }
+
         if b == 123 {
             return self.validateObject()
         }
+
         if b == 91 {
             return self.validateArray()
         }
+
         if b == 116 {
             if self.src.startsWithAt("true", self.pos) {
                 self.pos = self.pos + 4
                 return true
             }
+
             return false
         }
+
         if b == 102 {
             if self.src.startsWithAt("false", self.pos) {
                 self.pos = self.pos + 5
                 return true
             }
+
             return false
         }
+
         if b == 110 {
             if self.src.startsWithAt("null", self.pos) {
                 self.pos = self.pos + 4
                 return true
             }
+
             return false
         }
+
         if b == 45 || b >= 48 && b <= 57 {
             let _ = self.scanNumberSpan() catch _ {
                 return false
             }
+
             return true
         }
+
         return false
     }
 }
@@ -778,12 +970,15 @@ fn parse(raw: string, maxDepth: int = 512) -> Result<JsonValue, string> {
     if maxDepth <= 0 {
         return error("Invalid maxDepth: must be > 0")
     }
+
     let parser = _JsonParser(raw, maxDepth)
     let val = parser.parseValue()?
     parser.skipWs()
+
     if parser.pos != parser.len {
         return error(parser.errAt(parser.pos, "Unexpected trailing content"))
     }
+
     return ok(val)
 }
 
@@ -794,17 +989,21 @@ fn parseBytes(data: Bytes, maxDepth: int = 512) -> Result<JsonValue, string> {
 
 fn parseObject(raw: string, maxDepth: int = 512) -> Result<JsonValue, string> {
     let val = parse(raw, maxDepth)?
+
     if !val.isObject() {
         return error("Expected JSON object")
     }
+
     return ok(val)
 }
 
 fn parseArray(raw: string, maxDepth: int = 512) -> Result<JsonValue, string> {
     let val = parse(raw, maxDepth)?
+
     if !val.isArray() {
         return error("Expected JSON array")
     }
+
     return ok(val)
 }
 
@@ -812,10 +1011,13 @@ fn isValid(raw: string, maxDepth: int = 512) -> bool {
     if maxDepth <= 0 {
         return false
     }
+
     let parser = _JsonParser(raw, maxDepth)
+
     if !parser.validateValue() {
         return false
     }
+
     parser.skipWs()
     return parser.pos == parser.len
 }
@@ -824,12 +1026,15 @@ fn decode(raw: string, maxDepth: int = 512) -> Result<Any, string> {
     if maxDepth <= 0 {
         return error("Invalid maxDepth: must be > 0")
     }
+
     let parser = _JsonParser(raw, maxDepth)
     let val = parser.parseAnyValue()?
     parser.skipWs()
+
     if parser.pos != parser.len {
         return error(parser.errAt(parser.pos, "Unexpected trailing content"))
     }
+
     return ok(val)
 }
 
@@ -837,16 +1042,21 @@ fn decodeObject(raw: string, maxDepth: int = 512) -> Result<Map<string, Any>, st
     if maxDepth <= 0 {
         return error("Invalid maxDepth: must be > 0")
     }
+
     let parser = _JsonParser(raw, maxDepth)
     parser.skipWs()
+
     if parser.pos >= parser.len || parser.src.byteAt(parser.pos) != 123 {
         return error("Expected JSON object")
     }
+
     let obj = parser.parseAnyObject()?
     parser.skipWs()
+
     if parser.pos != parser.len {
         return error(parser.errAt(parser.pos, "Unexpected trailing content"))
     }
+
     return ok(obj)
 }
 
@@ -854,16 +1064,21 @@ fn decodeArray(raw: string, maxDepth: int = 512) -> Result<List<Any>, string> {
     if maxDepth <= 0 {
         return error("Invalid maxDepth: must be > 0")
     }
+
     let parser = _JsonParser(raw, maxDepth)
     parser.skipWs()
+
     if parser.pos >= parser.len || parser.src.byteAt(parser.pos) != 91 {
         return error("Expected JSON array")
     }
+
     let arr = parser.parseAnyArray()?
     parser.skipWs()
+
     if parser.pos != parser.len {
         return error(parser.errAt(parser.pos, "Unexpected trailing content"))
     }
+
     return ok(arr)
 }
 

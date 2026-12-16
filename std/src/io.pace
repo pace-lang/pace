@@ -80,6 +80,7 @@ class FileHandle {
         if self.closed || self._fd == 0 {
             return true
         }
+
         return pace_fh_eof(self._fd)
     }
 
@@ -87,9 +88,11 @@ class FileHandle {
         if self.closed || self._fd == 0 {
             return error("FileHandle is closed")
         }
+
         if pace_fh_eof(self._fd) {
             return ok(null)
         }
+
         let line = pace_fh_read_line(self._fd)?
         return ok(line)
     }
@@ -98,6 +101,7 @@ class FileHandle {
         if self.closed || self._fd == 0 {
             return error("FileHandle is closed")
         }
+
         return pace_fh_read_bytes(self._fd, maxBytes)
     }
 
@@ -106,18 +110,24 @@ class FileHandle {
         if self.closed || self._fd == 0 {
             return error("FileHandle is closed")
         }
+
         let out = Bytes()
+
         while !pace_fh_eof(self._fd) {
             let chunk = pace_fh_read_bytes(self._fd, 4096)?
+
             if chunk.len == 0 {
                 break
             }
+
             var i = 0
+
             while i < chunk.len {
                 out.push(chunk.get(i))
                 i = i + 1
             }
         }
+
         return ok(out)
     }
 
@@ -132,6 +142,7 @@ class FileHandle {
         if self.closed || self._fd == 0 {
             return error("FileHandle is closed")
         }
+
         return pace_fh_write_text(self._fd, text)
     }
 
@@ -144,6 +155,7 @@ class FileHandle {
         if self.closed || self._fd == 0 {
             return error("FileHandle is closed")
         }
+
         return pace_fh_write_bytes(self._fd, bytes)
     }
 
@@ -151,6 +163,7 @@ class FileHandle {
         if self.closed || self._fd == 0 {
             return error("FileHandle is closed")
         }
+
         return pace_fh_flush(self._fd)
     }
 

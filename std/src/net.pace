@@ -27,6 +27,7 @@ class TcpStream {
         if self.closed {
             return error("TcpStream is closed")
         }
+
         return pace_net_send(self.fd, data)
     }
 
@@ -34,6 +35,7 @@ class TcpStream {
         if self.closed {
             return error("TcpStream is closed")
         }
+
         let fd = self.fd
         return _internal.sendAllString(data, "Socket", (chunk: string) -> Result<int, string> => pace_net_send(fd, chunk))
     }
@@ -43,6 +45,7 @@ class TcpStream {
         if self.closed {
             return error("TcpStream is closed")
         }
+
         let fd = self.fd
         return _internal.sendAllBytes(bytes, "Socket", (chunk: Bytes) -> Result<int, string> => pace_net_send_bytes(fd, chunk))
     }
@@ -52,6 +55,7 @@ class TcpStream {
         if self.closed {
             return error("TcpStream is closed")
         }
+
         return pace_net_send_bytes(self.fd, bytes)
     }
 
@@ -59,6 +63,7 @@ class TcpStream {
         if self.closed {
             return error("TcpStream is closed")
         }
+
         return pace_net_recv(self.fd, maxBytes, timeoutMs)
     }
 
@@ -66,6 +71,7 @@ class TcpStream {
         if self.closed {
             return error("TcpStream is closed")
         }
+
         return pace_net_recv_bytes(self.fd, maxBytes, timeoutMs)
     }
 
@@ -73,11 +79,13 @@ class TcpStream {
         if self.closed {
             return error("TcpStream is closed")
         }
+
         let flag = if enabled {
             1
         } else {
             0
         }
+
         return pace_net_tcp_set_nodelay(self.fd, flag)
     }
 
@@ -85,6 +93,7 @@ class TcpStream {
         if self.closed {
             return error("TcpStream is closed")
         }
+
         return pace_net_peer_addr(self.fd)
     }
 
@@ -92,15 +101,18 @@ class TcpStream {
         if self.closed {
             return error("TcpStream is closed")
         }
+
         let code = match mode {
             "read" => 0
             "write" => 1
             "both" => 2
             _ => -1
         }
+
         if code < 0 {
             return error("Invalid shutdown mode '${mode}'; expected 'read', 'write', or 'both'")
         }
+
         return pace_net_tcp_shutdown(self.fd, code)
     }
 
@@ -108,6 +120,7 @@ class TcpStream {
         if self.closed {
             return error("TcpStream is closed")
         }
+
         return pace_net_local_port(self.fd)
     }
 
@@ -142,6 +155,7 @@ class TcpListener {
         if self.closed {
             return error("TcpListener is closed")
         }
+
         let clientFd = pace_net_tcp_accept(self.fd, timeoutMs)?
         return ok(TcpStream(clientFd))
     }
@@ -150,6 +164,7 @@ class TcpListener {
         if self.closed {
             return error("TcpListener is closed")
         }
+
         return pace_net_local_port(self.fd)
     }
 
@@ -197,6 +212,7 @@ class UdpSocket {
         if self.closed {
             return error("UdpSocket is closed")
         }
+
         return pace_net_udp_send_to(self.fd, data, host, port)
     }
 
@@ -204,13 +220,17 @@ class UdpSocket {
         if self.closed {
             return error("UdpSocket is closed")
         }
+
         let parts = pace_net_udp_recv_from(self.fd, maxBytes, timeoutMs)?
+
         if parts.len < 3 {
             return error("Malformed UDP packet metadata")
         }
+
         let port = parts[2].toInt() catch _ {
             return error("Invalid UDP source port: '${parts[2]}'")
         }
+
         return ok(UdpPacket(parts[0], parts[1], port))
     }
 
@@ -218,6 +238,7 @@ class UdpSocket {
         if self.closed {
             return error("UdpSocket is closed")
         }
+
         return pace_net_local_port(self.fd)
     }
 
@@ -225,11 +246,13 @@ class UdpSocket {
         if self.closed {
             return error("UdpSocket is closed")
         }
+
         let flag = if enabled {
             1
         } else {
             0
         }
+
         return pace_net_udp_set_broadcast(self.fd, flag)
     }
 
@@ -237,6 +260,7 @@ class UdpSocket {
         if self.closed {
             return error("UdpSocket is closed")
         }
+
         return pace_net_udp_join_multicast(self.fd, group, iface)
     }
 
@@ -244,6 +268,7 @@ class UdpSocket {
         if self.closed {
             return error("UdpSocket is closed")
         }
+
         return pace_net_udp_leave_multicast(self.fd, group, iface)
     }
 

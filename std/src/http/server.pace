@@ -136,14 +136,7 @@ class CorsConfig {
     var maxAgeSeconds: int
 
     /// Creates a `CorsConfig` with permissive defaults (`*` origin, standard REST methods, 24h preflight cache).
-    fn init(
-        allowedOrigins: List<string> = ["*"],
-        allowedMethods: List<string> = ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-        allowedHeaders: List<string> = ["Content-Type", "Authorization"],
-        exposedHeaders: List<string> = [],
-        allowCredentials: bool = false,
-        maxAgeSeconds: int = 86400
-    ) {
+    fn init(allowedOrigins: List<string> = ["*"], allowedMethods: List<string> = ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"], allowedHeaders: List<string> = ["Content-Type", "Authorization"], exposedHeaders: List<string> = [], allowCredentials: bool = false, maxAgeSeconds: int = 86400) {
         self.allowedOrigins = allowedOrigins
         self.allowedMethods = allowedMethods
         self.allowedHeaders = allowedHeaders
@@ -191,14 +184,18 @@ class CorsConfig {
 
 private fn _appendVaryOrigin(resp: Response) -> Unit {
     let existing = resp.headers.get("vary")
+
     if existing == null || existing!.trim().isEmpty {
         resp.headers.set("Vary", "Origin")
         return
     }
+
     let lower = existing!.toLower()
+
     if lower.contains("origin") {
         return
     }
+
     resp.headers.set("Vary", "${existing!}, Origin")
 }
 
@@ -207,19 +204,24 @@ private fn _resolveCorsOrigin(config: CorsConfig, origin: string) -> string? {
         if config.allowCredentials {
             return origin
         }
+
         return "*"
     }
+
     if config.allowedOrigins.contains(origin) {
         return origin
     }
+
     return null
 }
 
 private fn _applyCommonCorsHeaders(resp: Response, config: CorsConfig, allowVal: string) -> Unit {
     resp.headers.set("Access-Control-Allow-Origin", allowVal)
+
     if allowVal != "*" {
         _appendVaryOrigin(resp)
     }
+
     if config.allowCredentials {
         resp.headers.set("Access-Control-Allow-Credentials", "true")
     }
@@ -229,42 +231,59 @@ private fn _applyCommonCorsHeaders(resp: Response, config: CorsConfig, allowVal:
 fn corsMiddleware(config: CorsConfig = CorsConfig()) -> (Request, (Request) -> Response) -> Response {
     return (req: Request, next: (Request) -> Response) -> Response => {
         let originOpt = req.header("origin")
+
         if originOpt == null || originOpt!.trim().isEmpty {
             return next(req)
         }
+
         let origin = originOpt!.trim()
         let allowedOrigin = _resolveCorsOrigin(config, origin)
         let isPreflight = req.method == "OPTIONS" && req.header("access-control-request-method") != null
+
         if isPreflight {
             let preflight = Response.noContent()
+
             if allowedOrigin == null {
                 return preflight
             }
+
             _applyCommonCorsHeaders(preflight, config, allowedOrigin!)
+
             if config.allowedMethods.len > 0 {
                 preflight.headers.set("Access-Control-Allow-Methods", config.allowedMethods.join(", "))
             }
+
             if config.allowedHeaders.len == 1 && config.allowedHeaders[0] == "*" {
                 let reqHdrs = req.header("access-control-request-headers")
+
                 if reqHdrs != null && !reqHdrs!.trim().isEmpty {
                     preflight.headers.set("Access-Control-Allow-Headers", reqHdrs!.trim())
                 }
-            } else if config.allowedHeaders.len > 0 {
-                preflight.headers.set("Access-Control-Allow-Headers", config.allowedHeaders.join(", "))
+            } else {
+                if config.allowedHeaders.len > 0 {
+                    preflight.headers.set("Access-Control-Allow-Headers", config.allowedHeaders.join(", "))
+                }
             }
+
             if config.maxAgeSeconds > 0 {
                 preflight.headers.set("Access-Control-Max-Age", "${config.maxAgeSeconds}")
             }
+
             return preflight
         }
+
         let resp = next(req)
+
         if allowedOrigin == null {
             return resp
         }
+
         _applyCommonCorsHeaders(resp, config, allowedOrigin!)
+
         if config.exposedHeaders.len > 0 {
             resp.headers.set("Access-Control-Expose-Headers", config.exposedHeaders.join(", "))
         }
+
         return resp
     }
 }
@@ -285,14 +304,19 @@ class _HttpRoute {
 
 fn _matchRouteSegments(pSegs: List<string>, aSegs: List<string>) -> Map<string, string>? {
     var params: Map<string, string> = {}
+
     if pSegs.len > 0 && pSegs[pSegs.len - 1] == "*" {
         let prefixLen = pSegs.len - 1
+
         if aSegs.len < prefixLen {
             return null
         }
+
         var i = 0
+
         while i < prefixLen {
             let p = pSegs[i]
+
             if p.startsWith(":") {
                 params[p.sliceBytes(1, p.byteLen)] = aSegs[i]
             } else {
@@ -300,26 +324,35 @@ fn _matchRouteSegments(pSegs: List<string>, aSegs: List<string>) -> Map<string, 
                     return null
                 }
             }
+
             i = i + 1
         }
+
         var restSb = StringBuilder()
         var j = prefixLen
+
         while j < aSegs.len {
             if j > prefixLen {
                 restSb.append("/")
             }
+
             restSb.append(aSegs[j])
             j = j + 1
         }
+
         params["*"] = restSb.toString()
         return params
     }
+
     if pSegs.len != aSegs.len {
         return null
     }
+
     var i = 0
+
     while i < pSegs.len {
         let p = pSegs[i]
+
         if p.startsWith(":") {
             let key = p.sliceBytes(1, p.byteLen)
             params[key] = aSegs[i]
@@ -328,8 +361,10 @@ fn _matchRouteSegments(pSegs: List<string>, aSegs: List<string>) -> Map<string, 
                 return null
             }
         }
+
         i = i + 1
     }
+
     return params
 }
 
@@ -343,7 +378,9 @@ fn _runMiddlewares(mws: List<(Request, (Request) -> Response) -> Response>, idx:
     if idx >= mws.len {
         return finalHandler(req)
     }
+
     let mw = mws[idx]
+
     return mw(req, (r: Request) -> Response => {
         return _runMiddlewares(mws, idx + 1, r, finalHandler)
     })
@@ -457,17 +494,21 @@ class HttpRouter {
     /// Mounts a sub-router under `prefix`, preserving its routes, middleware, and WebSocket routes.
     fn mount(prefix: string, sub: HttpRouter) -> Unit {
         let subMws = sub.middlewares
+
         for r in sub.routes {
             let fullPattern = _joinPaths(prefix, r.pattern)
+
             if subMws.len == 0 {
                 self.routes.push(_HttpRoute(r.method, fullPattern, r.handler))
             } else {
                 let orig = r.handler
+
                 self.routes.push(_HttpRoute(r.method, fullPattern, (req: Request) -> Response => {
                     return _runMiddlewares(subMws, 0, req, orig)
                 }))
             }
         }
+
         for wr in sub.wsRoutes {
             self.wsRoutes.push(_WsRoute(_joinPaths(prefix, wr.pattern), wr.handler))
         }
@@ -475,13 +516,16 @@ class HttpRouter {
 
     fn _matchWs(req: Request) -> _WsRoute? {
         let reqSegs = _normalizePath(req.path).split("/")
+
         for wr in self.wsRoutes {
             let matched = _matchRouteSegments(wr.segments, reqSegs)
+
             if matched != null {
                 req.params = matched ?? {}
                 return wr
             }
         }
+
         return null
     }
 
@@ -490,43 +534,54 @@ class HttpRouter {
         var headFallback: _HttpRoute? = null
         var headParams: Map<string, string> = {}
         let reqSegs = _normalizePath(req.path).split("/")
+
         for r in self.routes {
             var methodOk = false
+
             if r.method == "*" || r.method == req.method {
                 methodOk = true
             }
+
             let matched = _matchRouteSegments(r.segments, reqSegs)
+
             if matched != null {
                 if methodOk {
                     req.params = matched ?? {}
                     let h = r.handler
                     return h(req)
                 }
+
                 if req.method == "HEAD" && r.method == "GET" && headFallback == null {
                     headFallback = r
                     headParams = matched ?? {}
                 }
+
                 if r.method != "*" && !allowed.contains(r.method) {
                     allowed.push(r.method)
                 }
             }
         }
+
         if headFallback != null {
             req.params = headParams
             let h = headFallback!.handler
             return h(req)
         }
+
         if allowed.len > 0 {
             if self._hasMethodNotAllowed {
                 let h = self._methodNotAllowedHandler
                 return h(req, allowed)
             }
+
             return Response.text("Method Not Allowed", 405).withHeader("Allow", allowed.join(", "))
         }
+
         if self._hasNotFound {
             let h = self._notFoundHandler
             return h(req)
         }
+
         return Response.notFound()
     }
 
@@ -535,6 +590,7 @@ class HttpRouter {
         if self.middlewares.len == 0 {
             return self._dispatch(req)
         }
+
         return _runMiddlewares(self.middlewares, 0, req, (r: Request) -> Response => {
             return self._dispatch(r)
         })
@@ -543,51 +599,67 @@ class HttpRouter {
     /// Serves static files from `dirPath` under URL `prefix` using optional `StaticDirConfig`.
     fn staticDir(prefix: string, dirPath: string, config: StaticDirConfig = StaticDirConfig()) -> HttpRouter {
         let normPrefix = _normalizePath(prefix)
+
         let routePattern = if normPrefix == "/" {
             "/*"
         } else {
             "${normPrefix}/*"
         }
+
         self.get(routePattern, (req: Request) -> Response => {
             let rel = req.param("*") ?? ""
+
             let cleanRel = if rel.startsWith("/") {
                 rel.sliceBytes(1, rel.byteLen)
             } else {
                 rel
             }
+
             let relParts = cleanRel.split("/")
+
             for part in relParts {
                 if part == ".." || part.contains("\\") {
                     return Response.forbidden()
                 }
             }
+
             var target = if cleanRel.isEmpty {
                 dirPath
             } else {
                 path.join([dirPath, cleanRel])
             }
+
             if Directory.exists(target) {
                 target = path.join([target, config.indexFile])
             }
+
             if !File.exists(target) {
                 if config.spaFallback {
                     let fallback = path.join([dirPath, config.indexFile])
+
                     if File.exists(fallback) {
                         var fbResp = Response.file(fallback)
+
                         if !config.cacheControl.isEmpty {
                             fbResp = fbResp.withHeader("Cache-Control", config.cacheControl)
                         }
+
                         return fbResp
                     }
                 }
+
                 return Response.notFound()
             }
+
             var resp = Response.file(target)
+
             if !config.cacheControl.isEmpty {
                 resp = resp.withHeader("Cache-Control", config.cacheControl)
             }
+
             return resp
         })
+
         return self
     }
 }
@@ -614,47 +686,59 @@ fn _handleSingleRequest(client: TcpStream, conn: _HttpClientConn, router: HttpRo
                 }
             }
         }
+
         return false
     }
+
     if msg[0].isEmpty {
         return false
     }
+
     let headLines = msg[0].split("\r\n")
     let reqLine = headLines[0]
     let parts = reqLine.split(" ")
+
     if parts.len != 3 || parts[0].isEmpty || parts[1].isEmpty || !parts[2].toUpper().startsWith("HTTP/") {
         _sendSimpleError(client, 400, "Bad Request")
         return false
     }
+
     let method = parts[0].toUpper()
     let target = parts[1]
     let version = parts[2].toUpper()
     var rawPath = target
     var queryStr = ""
     let qIdx = target.indexOf("?")
+
     if qIdx >= 0 {
         rawPath = target.sliceBytes(0, qIdx)
         queryStr = target.sliceBytes(qIdx + 1, target.byteLen)
     }
+
     let reqPath = _normalizePath(_urlDecode(rawPath))
     let query = _parseQuery(queryStr)
     let headers = _parseHeaders(headLines, 1)
     let connHdr = (headers.get("connection") ?? "").toLower()
+
     let clientWantsKeepAlive = if version == "HTTP/1.0" {
         connHdr == "keep-alive"
     } else {
         connHdr != "close"
     }
+
     let keepAlive = config.keepAlive && clientWantsKeepAlive
     let emptyParams: Map<string, string> = {}
     let req = Request(method, reqPath, target, query, emptyParams, headers, msg[1], remote)
     let upgradeHdr = (req.header("upgrade") ?? "").toLower()
+
     if upgradeHdr == "websocket" && method == "GET" && connHdr.contains("upgrade") {
         let wsKey = req.header("sec-websocket-key") ?? ""
         let wsRoute = router._matchWs(req)
+
         if wsRoute != null && !wsKey.isEmpty {
             let accept = wsAcceptKey(wsKey)
             let hs = "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n"
+
             if client.sendAll(hs).isOk() {
                 let ws = WebSocket(client, null, false, msg[1])
                 let h = wsRoute!.handler
@@ -662,36 +746,45 @@ fn _handleSingleRequest(client: TcpStream, conn: _HttpClientConn, router: HttpRo
                 ws.close()
                 return false
             }
+
             return false
         }
     }
+
     let resp = router.handle(req)
     var sb = StringBuilder()
     sb.append("HTTP/1.1 ${resp.status} ${_statusReason(resp.status)}\r\n")
     var hasContentLen = false
     var hasTransferEnc = false
+
     for lk in resp.headers.keys() {
         let disp = resp.headers.displayName(lk)
+
         if !_internal.hasCrlfOrNul(disp) {
             for v in resp.headers.getAll(lk) {
                 if !_internal.hasCrlfOrNul(v) {
                     if lk == "content-length" {
                         hasContentLen = true
                     }
+
                     if lk == "transfer-encoding" {
                         hasTransferEnc = true
                     }
+
                     sb.append("${disp}: ${v}\r\n")
                 }
             }
         }
     }
+
     for sc in resp.setCookies {
         if !_internal.hasCrlfOrNul(sc) {
             sb.append("Set-Cookie: ${sc}\r\n")
         }
     }
+
     let isStream = resp._hasStream
+
     if isStream {
         if !hasTransferEnc && resp.status != 204 && resp.status != 304 && method != "HEAD" {
             sb.append("Transfer-Encoding: chunked\r\n")
@@ -701,30 +794,37 @@ fn _handleSingleRequest(client: TcpStream, conn: _HttpClientConn, router: HttpRo
             sb.append("Content-Length: ${resp.body.byteLen}\r\n")
         }
     }
+
     if keepAlive {
         sb.append("Connection: keep-alive\r\n\r\n")
     } else {
         sb.append("Connection: close\r\n\r\n")
     }
+
     if isStream {
         if client.sendAll(sb.toString()).isError() {
             return false
         }
+
         if method != "HEAD" && resp.status != 204 && resp.status != 304 {
             let writer = StreamWriter((chunk: string) -> Result<Unit, string> => {
                 return client.sendAll(chunk)
             })
+
             let sf = resp._streamFn
             sf(writer)
             writer._closed = true
+
             if client.sendAll("0\r\n\r\n").isError() {
                 return false
             }
         }
     } else {
         let hasBody = method != "HEAD" && resp.status != 204 && resp.status != 304 && resp.body.byteLen > 0
+
         if hasBody && resp.body.byteLen <= 16384 {
             sb.append(resp.body)
+
             if client.sendAll(sb.toString()).isError() {
                 return false
             }
@@ -732,6 +832,7 @@ fn _handleSingleRequest(client: TcpStream, conn: _HttpClientConn, router: HttpRo
             if client.sendAll(sb.toString()).isError() {
                 return false
             }
+
             if hasBody {
                 if client.sendAll(resp.body).isError() {
                     return false
@@ -739,9 +840,11 @@ fn _handleSingleRequest(client: TcpStream, conn: _HttpClientConn, router: HttpRo
             }
         }
     }
+
     if !keepAlive {
         return false
     }
+
     return true
 }
 
@@ -749,13 +852,17 @@ fn _handleClientConnection(client: TcpStream, router: HttpRouter, config: HttpSe
     defer {
         client.close()
     }
+
     if config.noDelay {
         let _ = client.setNoDelay(true)
     }
+
     let remote = client.peerAddr() catch _ {
         ""
     }
+
     let conn = _HttpClientConn(client, null)
+
     while _handleSingleRequest(client, conn, router, config, remote) {
     }
 }
@@ -774,6 +881,7 @@ async fn _serveClientFiber(client: TcpStream, router: HttpRouter, config: HttpSe
             tracker.count = tracker.count - 1
         }
     }
+
     _handleClientConnection(client, router, config)
 }
 
@@ -898,24 +1006,29 @@ class HttpServer {
     /// Accepts and handles `count` sequential client connections.
     fn serveN(count: int) -> Result<Unit, string> {
         var i = 0
+
         while i < count {
             self.serveOne(-1)?
             i = i + 1
         }
+
         return ok()
     }
 
     /// Runs the multi-fiber accept loop until `close()` is called.
     fn serve() -> Result<Unit, string> {
         let l = self.listener
+
         while !l.closed {
             let clientRes = l.accept(self.config.acceptPollMs)
+
             if clientRes.isOk() {
                 let client = clientRes?
                 self._tracker.count = self._tracker.count + 1
                 let _ = _serveClientFiber(client, self.router, self.config, self._tracker)
             }
         }
+
         return ok()
     }
 
@@ -924,6 +1037,7 @@ class HttpServer {
         let l = self.listener
         l.close()
         var waited = 0
+
         while self._tracker.count > 0 && waited < self.config.shutdownTimeoutMs {
             pace_fiber_yield_ms(10)
             waited = waited + 10

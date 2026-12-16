@@ -10,6 +10,7 @@ private fn _wsFallbackByte() -> int {
     if _wsRandState == 0 {
         _wsRandState = pace_time_monotonic_ms() ^ 1357924681
     }
+
     _wsRandState = _wsRandState * 1103515245 + 12345 & 2147483647
     return _wsRandState >> 16 & 255
 }
@@ -18,12 +19,15 @@ private fn _wsRandomBytes(len: int) -> Bytes {
     let res = os.randomBytes(len) catch _ {
         let fallback = Bytes()
         var i = 0
+
         while i < len {
             fallback.push(_wsFallbackByte())
             i = i + 1
         }
+
         return fallback
     }
+
     return res
 }
 
@@ -76,6 +80,7 @@ class WsMessage {
         if !self.isClose() || self.text.byteLen < 2 {
             return null
         }
+
         return self.text.byteAt(0) << 8 | self.text.byteAt(1)
     }
 
@@ -84,6 +89,7 @@ class WsMessage {
         if !self.isClose() || self.text.byteLen <= 2 {
             return ""
         }
+
         return self.text.sliceBytes(2, self.text.byteLen)
     }
 }
@@ -92,11 +98,13 @@ private fn _wsEncodeFrame(opcode: int, payload: string, masked: bool) -> string 
     var sb = StringBuilder()
     sb.appendByte(128 | opcode & 15)
     let len = payload.byteLen
+
     let maskBit = if masked {
         128
     } else {
         0
     }
+
     if len < 126 {
         sb.appendByte(maskBit | len)
     } else {
@@ -107,12 +115,14 @@ private fn _wsEncodeFrame(opcode: int, payload: string, masked: bool) -> string 
         } else {
             sb.appendByte(maskBit | 127)
             var shift = 56
+
             while shift >= 0 {
                 sb.appendByte(len >> shift & 255)
                 shift = shift - 8
             }
         }
     }
+
     if masked {
         let maskRaw = _wsRandomBytes(4)
         let m0 = maskRaw.get(0)
@@ -125,6 +135,7 @@ private fn _wsEncodeFrame(opcode: int, payload: string, masked: bool) -> string 
         sb.appendByte(m2)
         sb.appendByte(m3)
         var i = 0
+
         while i < len {
             let b = payload.byteAt(i) ^ maskBytes[i % 4]
             sb.appendByte(b)
@@ -133,6 +144,7 @@ private fn _wsEncodeFrame(opcode: int, payload: string, masked: bool) -> string 
     } else {
         sb.append(payload)
     }
+
     return sb.toString()
 }
 
@@ -165,10 +177,12 @@ class WebSocket {
         if self.closed {
             return error("WebSocket is closed")
         }
+
         if self.tls != null {
             let _ = self.tls!.sendAll(data)?
             return ok()
         }
+
         return self.tcp!.sendAll(data)
     }
 
@@ -176,6 +190,7 @@ class WebSocket {
         if self.tls != null {
             return self.tls!.recv(maxBytes, timeoutMs)
         }
+
         return self.tcp!.recv(maxBytes, timeoutMs)
     }
 
@@ -183,18 +198,24 @@ class WebSocket {
         if n <= 0 {
             return ok("")
         }
+
         if self.readBuf.byteLen < n {
             var sb = StringBuilder()
             sb.append(self.readBuf)
+
             while sb.len < n {
                 let chunk = self._recvRaw(4096, timeoutMs)?
+
                 if chunk.byteLen == 0 {
                     return error("WebSocket connection closed unexpectedly")
                 }
+
                 sb.append(chunk)
             }
+
             self.readBuf = sb.toString()
         }
+
         let out = self.readBuf.sliceBytes(0, n)
         self.readBuf = self.readBuf.sliceBytes(n, self.readBuf.byteLen)
         return ok(out)
@@ -203,12 +224,15 @@ class WebSocket {
     static fn connect(url: string, headers: Map<string, string> = {}, timeoutMs: int = 10000) -> Result<WebSocket, string> {
         var cleanUrl = url
         let hashIdx = cleanUrl.indexOf("#")
+
         if hashIdx >= 0 {
             cleanUrl = cleanUrl.sliceBytes(0, hashIdx)
         }
+
         var useTls = false
         var defaultPort = 80
         var rest = ""
+
         if cleanUrl.startsWith("wss://") {
             useTls = true
             defaultPort = 443
@@ -222,34 +246,44 @@ class WebSocket {
                 return error("WebSocket URL must start with ws:// or wss://")
             }
         }
+
         var slashIdx = rest.indexOf("/")
         var queryIdx = rest.indexOf("?")
         var authEnd = rest.byteLen
+
         if slashIdx >= 0 && slashIdx < authEnd {
             authEnd = slashIdx
         }
+
         if queryIdx >= 0 && queryIdx < authEnd {
             authEnd = queryIdx
         }
+
         let authority = rest.sliceBytes(0, authEnd)
+
         if authority.isEmpty {
             return error("Missing host in WebSocket URL: '${url}'")
         }
+
         var path = "/"
+
         if authEnd < rest.byteLen {
             let tail = rest.sliceBytes(authEnd, rest.byteLen)
+
             path = if tail.startsWith("?") {
                 "/${tail}"
             } else {
                 tail
             }
         }
+
         let hp = _internal.splitAuthorityHostPort(authority)?
         let host = hp.host
         let port = hp.port ?? defaultPort
         _internal.validateHeaderPart("WebSocket path", path)?
         var tcp: TcpStream? = null
         var tls: TlsStream? = null
+
         if useTls {
             tls = TlsStream.connect(host, port, timeoutMs)?
         } else {
@@ -257,87 +291,112 @@ class WebSocket {
             let _ = t.setNoDelay(true)
             tcp = t
         }
+
         var ws = WebSocket(tcp, tls, true, "")
         let key = _wsRandomKey()
         let expectedAccept = wsAcceptKey(key)
         var reqSb = StringBuilder()
         reqSb.append("GET ${path} HTTP/1.1\r\n")
+
         if !useTls && port == 80 || useTls && port == 443 {
             reqSb.append("Host: ${host}\r\n")
         } else {
             reqSb.append("Host: ${host}:${port}\r\n")
         }
+
         reqSb.append("Upgrade: websocket\r\n")
         reqSb.append("Connection: Upgrade\r\n")
         reqSb.append("Sec-WebSocket-Key: ${key}\r\n")
         reqSb.append("Sec-WebSocket-Version: 13\r\n")
+
         for k in headers.keys() {
             _internal.validateHeaderPart("WebSocket header name", k)?
             let v = headers.get(k) ?? ""
             _internal.validateHeaderPart("WebSocket header value", v)?
             reqSb.append("${k}: ${v}\r\n")
         }
+
         reqSb.append("\r\n")
         let sendRes = ws._sendRaw(reqSb.toString())
+
         if sendRes.isError() {
             ws.close()
             let _ = sendRes?
         }
+
         let maxHeaderBytes = 65536
         var hdrBuf = StringBuilder()
         var hdrEnd = -1
+
         while hdrEnd < 0 {
             let prevLen = hdrBuf.len
+
             let chunk = ws._recvRaw(4096, timeoutMs) catch err {
                 ws.close()
                 return error(err)
             }
+
             if chunk.byteLen == 0 {
                 ws.close()
                 return error("WebSocket handshake closed before response")
             }
+
             hdrBuf.append(chunk)
+
             if hdrBuf.len > maxHeaderBytes {
                 ws.close()
                 return error("WebSocket handshake headers exceed maximum size")
             }
+
             if chunk.contains("\n") || prevLen > 0 {
                 let cur = hdrBuf.toString()
+
                 let searchFrom = if prevLen >= 3 {
                     prevLen - 3
                 } else {
                     0
                 }
+
                 let idx = cur.indexOfFrom("\r\n\r\n", searchFrom)
+
                 if idx >= 0 {
                     hdrEnd = idx
                     ws.readBuf = cur.sliceBytes(idx + 4, cur.byteLen)
                 }
             }
         }
+
         let headStr = hdrBuf.toString().sliceBytes(0, hdrEnd)
         let lines = headStr.split("\r\n")
+
         if lines.len == 0 || !lines[0].contains(" 101 ") && !lines[0].endsWith(" 101") {
             ws.close()
             return error("WebSocket upgrade failed: ${headStr}")
         }
+
         var acceptVal = ""
         var i = 1
+
         while i < lines.len {
             let line = lines[i]
             let col = line.indexOf(":")
+
             if col > 0 {
                 let hk = line.sliceBytes(0, col).trim().toLower()
+
                 if hk == "sec-websocket-accept" {
                     acceptVal = line.sliceBytes(col + 1, line.byteLen).trim()
                 }
             }
+
             i = i + 1
         }
+
         if acceptVal != expectedAccept {
             ws.close()
             return error("Invalid Sec-WebSocket-Accept header")
         }
+
         return ok(ws)
     }
 
@@ -366,94 +425,122 @@ class WebSocket {
         if self.closed {
             return error("WebSocket is closed")
         }
+
         let hdr = self._readExact(2, timeoutMs)?
         let b0 = hdr.byteAt(0)
         let b1 = hdr.byteAt(1)
         let fin = (b0 & 128) != 0
         let opcode = b0 & 15
         let masked = (b1 & 128) != 0
+
         if self.isClient && masked {
             return error("Received masked WebSocket frame from server")
         }
+
         if !self.isClient && !masked {
             return error("Received unmasked WebSocket frame from client")
         }
+
         var payloadLen = b1 & 127
+
         if payloadLen == 126 {
             let ext = self._readExact(2, timeoutMs)?
             payloadLen = ext.byteAt(0) << 8 | ext.byteAt(1)
         } else {
             if payloadLen == 127 {
                 let ext = self._readExact(8, timeoutMs)?
+
                 if (ext.byteAt(0) & 128) != 0 {
                     return error("Invalid 64-bit WebSocket payload length")
                 }
+
                 payloadLen = 0
                 var idx = 0
+
                 while idx < 8 {
                     payloadLen = payloadLen << 8 | ext.byteAt(idx)
                     idx = idx + 1
                 }
             }
         }
+
         if payloadLen > self.maxFrameBytes {
             return error("WebSocket frame payload exceeds maximum size (${self.maxFrameBytes} bytes)")
         }
+
         var maskKey = ""
+
         if masked {
             maskKey = self._readExact(4, timeoutMs)?
         }
+
         let rawPayload = self._readExact(payloadLen, timeoutMs)?
+
         if !masked {
             return ok(WsMessage(opcode, rawPayload, fin))
         }
+
         var sb = StringBuilder()
         var i = 0
+
         while i < payloadLen {
             let m = maskKey.byteAt(i % 4)
             sb.appendByte(rawPayload.byteAt(i) ^ m)
             i = i + 1
         }
+
         return ok(WsMessage(opcode, sb.toString(), fin))
     }
 
     fn recv(timeoutMs: int = 30000) -> Result<WsMessage, string> {
         while true {
             let msg = self.recvFrame(timeoutMs)?
+
             if msg.isPing() {
                 let _ = self.pong(msg.text)
                 continue
             }
+
             if msg.fin && msg.opcode != 0 {
                 return ok(msg)
             }
+
             if msg.opcode == 0 {
                 return error("Unexpected WebSocket continuation frame")
             }
+
             let baseOpcode = msg.opcode
             var acc = StringBuilder()
             acc.append(msg.text)
+
             while true {
                 let next = self.recvFrame(timeoutMs)?
+
                 if next.isPing() {
                     let _ = self.pong(next.text)
                     continue
                 }
+
                 if next.isClose() || next.isPong() {
                     return ok(next)
                 }
+
                 if next.opcode != 0 {
                     return error("Expected WebSocket continuation frame")
                 }
+
                 acc.append(next.text)
+
                 if acc.len > self.maxFrameBytes {
                     return error("WebSocket message exceeds maximum size (${self.maxFrameBytes} bytes)")
                 }
+
                 if next.fin {
                     return ok(WsMessage(baseOpcode, acc.toString(), true))
                 }
             }
         }
+
         return error("Unreachable")
     }
 
@@ -462,14 +549,18 @@ class WebSocket {
             var sb = StringBuilder()
             sb.appendByte(code >> 8 & 255)
             sb.appendByte(code & 255)
+
             if !reason.isEmpty {
                 sb.append(reason)
             }
+
             let _ = self._sendRaw(_wsEncodeFrame(8, sb.toString(), self.isClient))
             self.closed = true
+
             if self.tls != null {
                 self.tls!.close()
             }
+
             if self.tcp != null {
                 self.tcp!.close()
             }

@@ -4,15 +4,19 @@ private fn _isUnreserved(b: int) -> bool {
     if b >= 65 && b <= 90 {
         return true
     }
+
     if b >= 97 && b <= 122 {
         return true
     }
+
     if b >= 48 && b <= 57 {
         return true
     }
+
     if b == 45 || b == 95 || b == 46 || b == 126 {
         return true
     }
+
     return false
 }
 
@@ -20,8 +24,10 @@ private fn _isUnreserved(b: int) -> bool {
 fn urlEncode(s: string) -> string {
     var sb = StringBuilder()
     var i = 0
+
     while i < s.byteLen {
         let b = s.byteAt(i)
+
         if _isUnreserved(b) {
             sb.appendByte(b)
         } else {
@@ -32,8 +38,10 @@ fn urlEncode(s: string) -> string {
                 _internal.appendHexUpper(sb, b)
             }
         }
+
         i = i + 1
     }
+
     return sb.toString()
 }
 
@@ -49,10 +57,12 @@ fn parseQuery(qs: string) -> Map<string, string> {
 
 fn formatQuery(params: Map<string, string>) -> string {
     var parts: List<string> = []
+
     for k in params.keys() {
         let v = params.get(k) ?? ""
         parts.push("${urlEncode(k)}=${urlEncode(v)}")
     }
+
     return parts.join("&")
 }
 
@@ -80,34 +90,43 @@ class Url {
 
     static fn parse(raw: string) -> Result<Url, string> {
         let schemeEnd = raw.indexOf("://")
+
         if schemeEnd <= 0 {
             return error("Invalid URL: missing scheme in '${raw}'")
         }
+
         let scheme = raw.sliceBytes(0, schemeEnd).toLower()
         var rest = raw.sliceBytes(schemeEnd + 3, raw.byteLen)
         var frag: string? = null
         let hashIdx = rest.indexOf("#")
+
         if hashIdx >= 0 {
             frag = _internal.urlDecodeBytes(rest.sliceBytes(hashIdx + 1, rest.byteLen), false)
             rest = rest.sliceBytes(0, hashIdx)
         }
+
         var queryMap: Map<string, string> = {}
         let qIdx = rest.indexOf("?")
+
         if qIdx >= 0 {
             let qs = rest.sliceBytes(qIdx + 1, rest.byteLen)
             queryMap = parseQuery(qs)
             rest = rest.sliceBytes(0, qIdx)
         }
+
         var authority = rest
         var path = "/"
         let slashIdx = rest.indexOf("/")
+
         if slashIdx >= 0 {
             authority = rest.sliceBytes(0, slashIdx)
             path = _internal.urlDecodeBytes(rest.sliceBytes(slashIdx, rest.byteLen), false)
         }
+
         if authority == "" {
             return error("Invalid URL: missing host in '${raw}'")
         }
+
         let hp = _internal.splitAuthorityHostPort(authority)?
         return ok(Url(scheme, hp.host, hp.port, path, queryMap, frag))
     }
@@ -118,20 +137,26 @@ class Url {
         sb.append("://")
         sb.append(self.host)
         let p = self.port
+
         if p != null {
             sb.append(":")
             sb.appendInt(p)
         }
+
         sb.append(self.path)
+
         if self.query.len > 0 {
             sb.append("?")
             sb.append(formatQuery(self.query))
         }
+
         let f = self.fragment
+
         if f != null {
             sb.append("#")
             sb.append(f)
         }
+
         return sb.toString()
     }
 }

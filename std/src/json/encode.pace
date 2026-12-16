@@ -7,9 +7,11 @@ fn encode(val: Any) -> string {
     if val is JsonSerializable {
         return encode(val.toJson())
     }
+
     if val is JsonValue {
         return val.stringify()
     }
+
     let sb = StringBuilder()
     let _ = _appendAnyJsonTo(val, sb, false, 0, 2, _MAX_ENCODE_DEPTH)
     return sb.toString()
@@ -21,12 +23,15 @@ fn encodePretty(val: Any, indent: int = 2) -> string {
     } else {
         indent
     }
+
     if val is JsonSerializable {
         return encodePretty(val.toJson(), spaces)
     }
+
     if val is JsonValue {
         return val.stringifyPretty(spaces)
     }
+
     let sb = StringBuilder()
     let _ = _appendAnyJsonTo(val, sb, true, 0, spaces, _MAX_ENCODE_DEPTH)
     return sb.toString()
@@ -36,11 +41,13 @@ fn tryEncode(val: Any, pretty: bool = false, indent: int = 2, maxDepth: int = 51
     if maxDepth <= 0 {
         return error("Invalid maxDepth: must be > 0")
     }
+
     let spaces = if indent < 0 {
         0
     } else {
         indent
     }
+
     let sb = StringBuilder()
     _appendAnyJsonTo(val, sb, pretty, 0, spaces, maxDepth)?
     return ok(sb.toString())
@@ -71,6 +78,7 @@ fn _finishCollection(sb: StringBuilder, closeTok: string, pretty: bool, depth: i
         sb.append("\n")
         _appendIndent(sb, depth, indent)
     }
+
     sb.append(closeTok)
 }
 
@@ -78,402 +86,521 @@ fn _appendAnyJsonTo(val: Any, sb: StringBuilder, pretty: bool, depth: int, inden
     if depth > maxDepth {
         return error("Maximum JSON encoding depth (${maxDepth}) exceeded")
     }
+
     if val is JsonSerializable {
         return _appendAnyJsonTo(val.toJson(), sb, pretty, depth + 1, indent, maxDepth)
     }
+
     if val is JsonValue {
         _appendJsonTo(val, sb, pretty, depth, indent, maxDepth)
         return ok()
     }
+
     if val is bool {
         sb.appendBool(val)
         return ok()
     }
+
     if val is int {
         sb.appendInt(val)
         return ok()
     }
+
     if val is float {
         _appendJsonFloat(sb, val)
         return ok()
     }
+
     if val is string {
         _appendJsonString(sb, val)
         return ok()
     }
+
     if val is List<JsonValue> {
         if val.len == 0 {
             sb.append("[]")
             return ok()
         }
+
         sb.append("[")
         var i = 0
+
         while i < val.len {
             _appendSepAndIndent(sb, i, pretty, depth + 1, indent)
             _appendJsonTo(val[i], sb, pretty, depth + 1, indent, maxDepth)
             i = i + 1
         }
+
         _finishCollection(sb, "]", pretty, depth, indent)
         return ok()
     }
+
     if val is List<Any> {
         if val.len == 0 {
             sb.append("[]")
             return ok()
         }
+
         sb.append("[")
         var i = 0
+
         while i < val.len {
             _appendSepAndIndent(sb, i, pretty, depth + 1, indent)
             _appendAnyJsonTo(val[i], sb, pretty, depth + 1, indent, maxDepth)?
             i = i + 1
         }
+
         _finishCollection(sb, "]", pretty, depth, indent)
         return ok()
     }
+
     if val is List<string> {
         if val.len == 0 {
             sb.append("[]")
             return ok()
         }
+
         sb.append("[")
         var i = 0
+
         while i < val.len {
             _appendSepAndIndent(sb, i, pretty, depth + 1, indent)
             _appendJsonString(sb, val[i])
             i = i + 1
         }
+
         _finishCollection(sb, "]", pretty, depth, indent)
         return ok()
     }
+
     if val is List<int> {
         if val.len == 0 {
             sb.append("[]")
             return ok()
         }
+
         sb.append("[")
         var i = 0
+
         while i < val.len {
             _appendSepAndIndent(sb, i, pretty, depth + 1, indent)
             sb.appendInt(val[i])
             i = i + 1
         }
+
         _finishCollection(sb, "]", pretty, depth, indent)
         return ok()
     }
+
     if val is List<float> {
         if val.len == 0 {
             sb.append("[]")
             return ok()
         }
+
         sb.append("[")
         var i = 0
+
         while i < val.len {
             _appendSepAndIndent(sb, i, pretty, depth + 1, indent)
             _appendJsonFloat(sb, val[i])
             i = i + 1
         }
+
         _finishCollection(sb, "]", pretty, depth, indent)
         return ok()
     }
+
     if val is List<bool> {
         if val.len == 0 {
             sb.append("[]")
             return ok()
         }
+
         sb.append("[")
         var i = 0
+
         while i < val.len {
             _appendSepAndIndent(sb, i, pretty, depth + 1, indent)
             sb.appendBool(val[i])
             i = i + 1
         }
+
         _finishCollection(sb, "]", pretty, depth, indent)
         return ok()
     }
+
     if val is List<Map<string, Any>> {
         if val.len == 0 {
             sb.append("[]")
             return ok()
         }
+
         sb.append("[")
         var i = 0
+
         while i < val.len {
             _appendSepAndIndent(sb, i, pretty, depth + 1, indent)
             _appendAnyJsonTo(val[i], sb, pretty, depth + 1, indent, maxDepth)?
             i = i + 1
         }
+
         _finishCollection(sb, "]", pretty, depth, indent)
         return ok()
     }
+
     if val is Map<string, JsonValue> {
         let keys = val.keys()
+
         if keys.len == 0 {
             sb.append("{}")
             return ok()
         }
+
         sb.append("{")
         var i = 0
+
         while i < keys.len {
             let k = keys[i]
             _appendObjKeyPrefix(sb, k, i, pretty, depth + 1, indent)
             let v = val.get(k)
+
             if v != null {
                 _appendJsonTo(v, sb, pretty, depth + 1, indent, maxDepth)
             } else {
                 sb.append("null")
             }
+
             i = i + 1
         }
+
         _finishCollection(sb, "}", pretty, depth, indent)
         return ok()
     }
+
     if val is Map<string, Any> {
         let keys = val.keys()
+
         if keys.len == 0 {
             sb.append("{}")
             return ok()
         }
+
         sb.append("{")
         var i = 0
+
         while i < keys.len {
             let k = keys[i]
             _appendObjKeyPrefix(sb, k, i, pretty, depth + 1, indent)
             let v = val.get(k)
+
             if v != null {
                 _appendAnyJsonTo(v, sb, pretty, depth + 1, indent, maxDepth)?
             } else {
                 sb.append("null")
             }
+
             i = i + 1
         }
+
         _finishCollection(sb, "}", pretty, depth, indent)
         return ok()
     }
+
     if val is Map<string, string> {
         let keys = val.keys()
+
         if keys.len == 0 {
             sb.append("{}")
             return ok()
         }
+
         sb.append("{")
         var i = 0
+
         while i < keys.len {
             let k = keys[i]
             _appendObjKeyPrefix(sb, k, i, pretty, depth + 1, indent)
             let v = val.get(k)
+
             if v != null {
                 _appendJsonString(sb, v)
             } else {
                 sb.append("null")
             }
+
             i = i + 1
         }
+
         _finishCollection(sb, "}", pretty, depth, indent)
         return ok()
     }
+
     if val is Map<string, int> {
         let keys = val.keys()
+
         if keys.len == 0 {
             sb.append("{}")
             return ok()
         }
+
         sb.append("{")
         var i = 0
+
         while i < keys.len {
             let k = keys[i]
             _appendObjKeyPrefix(sb, k, i, pretty, depth + 1, indent)
             let v = val.get(k)
+
             if v != null {
                 sb.appendInt(v)
             } else {
                 sb.append("null")
             }
+
             i = i + 1
         }
+
         _finishCollection(sb, "}", pretty, depth, indent)
         return ok()
     }
+
     if val is Map<string, float> {
         let keys = val.keys()
+
         if keys.len == 0 {
             sb.append("{}")
             return ok()
         }
+
         sb.append("{")
         var i = 0
+
         while i < keys.len {
             let k = keys[i]
             _appendObjKeyPrefix(sb, k, i, pretty, depth + 1, indent)
             let v = val.get(k)
+
             if v != null {
                 _appendJsonFloat(sb, v)
             } else {
                 sb.append("null")
             }
+
             i = i + 1
         }
+
         _finishCollection(sb, "}", pretty, depth, indent)
         return ok()
     }
+
     if val is Map<string, bool> {
         let keys = val.keys()
+
         if keys.len == 0 {
             sb.append("{}")
             return ok()
         }
+
         sb.append("{")
         var i = 0
+
         while i < keys.len {
             let k = keys[i]
             _appendObjKeyPrefix(sb, k, i, pretty, depth + 1, indent)
             let v = val.get(k)
+
             if v != null {
                 sb.appendBool(v)
             } else {
                 sb.append("null")
             }
+
             i = i + 1
         }
+
         _finishCollection(sb, "}", pretty, depth, indent)
         return ok()
     }
+
     if val is Map<string, List<Any>> {
         return _appendMapOfAny(val, sb, pretty, depth, indent, maxDepth)
     }
+
     if val is Map<string, List<string>> {
         let keys = val.keys()
+
         if keys.len == 0 {
             sb.append("{}")
             return ok()
         }
+
         sb.append("{")
         var i = 0
+
         while i < keys.len {
             let k = keys[i]
             _appendObjKeyPrefix(sb, k, i, pretty, depth + 1, indent)
             let v = val.get(k)
+
             if v != null {
                 _appendAnyJsonTo(v, sb, pretty, depth + 1, indent, maxDepth)?
             } else {
                 sb.append("null")
             }
+
             i = i + 1
         }
+
         _finishCollection(sb, "}", pretty, depth, indent)
         return ok()
     }
+
     if val is Map<string, List<int>> {
         let keys = val.keys()
+
         if keys.len == 0 {
             sb.append("{}")
             return ok()
         }
+
         sb.append("{")
         var i = 0
+
         while i < keys.len {
             let k = keys[i]
             _appendObjKeyPrefix(sb, k, i, pretty, depth + 1, indent)
             let v = val.get(k)
+
             if v != null {
                 _appendAnyJsonTo(v, sb, pretty, depth + 1, indent, maxDepth)?
             } else {
                 sb.append("null")
             }
+
             i = i + 1
         }
+
         _finishCollection(sb, "}", pretty, depth, indent)
         return ok()
     }
+
     if val is Map<string, List<float>> {
         let keys = val.keys()
+
         if keys.len == 0 {
             sb.append("{}")
             return ok()
         }
+
         sb.append("{")
         var i = 0
+
         while i < keys.len {
             let k = keys[i]
             _appendObjKeyPrefix(sb, k, i, pretty, depth + 1, indent)
             let v = val.get(k)
+
             if v != null {
                 _appendAnyJsonTo(v, sb, pretty, depth + 1, indent, maxDepth)?
             } else {
                 sb.append("null")
             }
+
             i = i + 1
         }
+
         _finishCollection(sb, "}", pretty, depth, indent)
         return ok()
     }
+
     if val is Map<string, List<bool>> {
         let keys = val.keys()
+
         if keys.len == 0 {
             sb.append("{}")
             return ok()
         }
+
         sb.append("{")
         var i = 0
+
         while i < keys.len {
             let k = keys[i]
             _appendObjKeyPrefix(sb, k, i, pretty, depth + 1, indent)
             let v = val.get(k)
+
             if v != null {
                 _appendAnyJsonTo(v, sb, pretty, depth + 1, indent, maxDepth)?
             } else {
                 sb.append("null")
             }
+
             i = i + 1
         }
+
         _finishCollection(sb, "}", pretty, depth, indent)
         return ok()
     }
+
     if val is Map<string, Map<string, Any>> {
         let keys = val.keys()
+
         if keys.len == 0 {
             sb.append("{}")
             return ok()
         }
+
         sb.append("{")
         var i = 0
+
         while i < keys.len {
             let k = keys[i]
             _appendObjKeyPrefix(sb, k, i, pretty, depth + 1, indent)
             let v = val.get(k)
+
             if v != null {
                 _appendAnyJsonTo(v, sb, pretty, depth + 1, indent, maxDepth)?
             } else {
                 sb.append("null")
             }
+
             i = i + 1
         }
+
         _finishCollection(sb, "}", pretty, depth, indent)
         return ok()
     }
+
     sb.append("null")
     return ok()
 }
 
 fn _appendMapOfAny(val: Map<string, List<Any>>, sb: StringBuilder, pretty: bool, depth: int, indent: int, maxDepth: int) -> Result<Unit, string> {
     let keys = val.keys()
+
     if keys.len == 0 {
         sb.append("{}")
         return ok()
     }
+
     sb.append("{")
     var i = 0
+
     while i < keys.len {
         let k = keys[i]
         _appendObjKeyPrefix(sb, k, i, pretty, depth + 1, indent)
         let v = val.get(k)
+
         if v != null {
             _appendAnyJsonTo(v, sb, pretty, depth + 1, indent, maxDepth)?
         } else {
             sb.append("null")
         }
+
         i = i + 1
     }
+
     _finishCollection(sb, "}", pretty, depth, indent)
     return ok()
 }

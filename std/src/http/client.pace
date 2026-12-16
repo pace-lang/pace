@@ -22,12 +22,15 @@ class _ParsedUrl {
 fn _parseHttpUrl(rawUrl: string) -> Result<_ParsedUrl, string> {
     var cleanUrl = rawUrl
     let hashIdx = cleanUrl.indexOf("#")
+
     if hashIdx >= 0 {
         cleanUrl = cleanUrl.sliceBytes(0, hashIdx)
     }
+
     var scheme = ""
     var defaultPort = 80
     var rest = ""
+
     if cleanUrl.startsWith("https://") {
         scheme = "https"
         defaultPort = 443
@@ -41,28 +44,37 @@ fn _parseHttpUrl(rawUrl: string) -> Result<_ParsedUrl, string> {
             return error("URL must start with http:// or https://")
         }
     }
+
     let slashIdx = rest.indexOf("/")
     let queryIdx = rest.indexOf("?")
     var authEnd = rest.byteLen
+
     if slashIdx >= 0 && slashIdx < authEnd {
         authEnd = slashIdx
     }
+
     if queryIdx >= 0 && queryIdx < authEnd {
         authEnd = queryIdx
     }
+
     let authority = rest.sliceBytes(0, authEnd)
+
     if authority.isEmpty {
         return error("Missing host in URL: '${rawUrl}'")
     }
+
     var path = "/"
+
     if authEnd < rest.byteLen {
         let tail = rest.sliceBytes(authEnd, rest.byteLen)
+
         if tail.startsWith("?") {
             path = "/${tail}"
         } else {
             path = tail
         }
     }
+
     let hp = _internal.splitAuthorityHostPort(authority)?
     let port = hp.port ?? defaultPort
     return ok(_ParsedUrl(scheme, hp.host, port, path))
@@ -71,40 +83,52 @@ fn _parseHttpUrl(rawUrl: string) -> Result<_ParsedUrl, string> {
 fn _resolveRedirectUrl(parsed: _ParsedUrl, location: string) -> string {
     var cleanLoc = location
     let hashIdx = cleanLoc.indexOf("#")
+
     if hashIdx >= 0 {
         cleanLoc = cleanLoc.sliceBytes(0, hashIdx)
     }
+
     if cleanLoc.startsWith("http://") || cleanLoc.startsWith("https://") {
         return cleanLoc
     }
+
     if cleanLoc.startsWith("//") {
         return "${parsed.scheme}:${cleanLoc}"
     }
+
     let isDefaultPort = parsed.scheme == "http" && parsed.port == 80 || parsed.scheme == "https" && parsed.port == 443
+
     let origin = if isDefaultPort {
         "${parsed.scheme}://${parsed.host}"
     } else {
         "${parsed.scheme}://${parsed.host}:${parsed.port}"
     }
+
     if cleanLoc.startsWith("/") {
         return "${origin}${cleanLoc}"
     }
+
     if cleanLoc.startsWith("?") {
         let qIdx = parsed.path.indexOf("?")
+
         let baseNoQuery = if qIdx >= 0 {
             parsed.path.sliceBytes(0, qIdx)
         } else {
             parsed.path
         }
+
         return "${origin}${baseNoQuery}${cleanLoc}"
     }
+
     let basePath = parsed.path
     let lastSlash = basePath.lastIndexOf("/")
+
     let dir = if lastSlash >= 0 {
         basePath.sliceBytes(0, lastSlash + 1)
     } else {
         "/"
     }
+
     return "${origin}${dir}${cleanLoc}"
 }
 
@@ -112,16 +136,21 @@ fn _resolveClientUrl(baseUrl: string, urlOrPath: string) -> string {
     if urlOrPath.startsWith("http://") || urlOrPath.startsWith("https://") || baseUrl.isEmpty {
         return urlOrPath
     }
+
     var base = baseUrl
+
     while base.byteLen > 0 && base.endsWith("/") {
         base = base.sliceBytes(0, base.byteLen - 1)
     }
+
     if urlOrPath.isEmpty {
         return "${base}/"
     }
+
     if urlOrPath.startsWith("/") || urlOrPath.startsWith("?") {
         return "${base}${urlOrPath}"
     }
+
     return "${base}/${urlOrPath}"
 }
 
@@ -129,25 +158,32 @@ fn _appendQuery(targetUrl: string, query: Map<string, string>) -> string {
     if query.len == 0 {
         return targetUrl
     }
+
     let qs = url.formatQuery(query)
+
     if qs.isEmpty {
         return targetUrl
     }
+
     let hashIdx = targetUrl.indexOf("#")
+
     let mainPart = if hashIdx >= 0 {
         targetUrl.sliceBytes(0, hashIdx)
     } else {
         targetUrl
     }
+
     let sep = if mainPart.contains("?") {
         "&"
     } else {
         "?"
     }
+
     if hashIdx >= 0 {
         let frag = targetUrl.sliceBytes(hashIdx, targetUrl.byteLen)
         return "${mainPart}${sep}${qs}${frag}"
     }
+
     return "${mainPart}${sep}${qs}"
 }
 
@@ -155,15 +191,19 @@ fn _encodeBody(body: Any, headers: HttpHeaders) -> string {
     if body is string {
         return body
     }
+
     if body is Bytes {
         if !headers.has("content-type") {
             headers.set("Content-Type", "application/octet-stream")
         }
+
         return body.toString()
     }
+
     if !headers.has("content-type") {
         headers.set("Content-Type", "application/json; charset=utf-8")
     }
+
     return json.encode(body)
 }
 
@@ -190,9 +230,11 @@ class HttpClientConfig {
     fn init(baseUrl: string = "", defaultHeaders: Map<string, string> = {}, timeoutMs: int = 10000, followRedirects: bool = true, maxRedirects: int = 10, maxHeaderBytes: int = 65536, maxBodyBytes: int = 67108864, userAgent: string = "pace-http/0.1", keepAlive: bool = false) {
         self.baseUrl = baseUrl
         var copied: Map<string, string> = {}
+
         for k in defaultHeaders.keys() {
             copied[k] = defaultHeaders.get(k) ?? ""
         }
+
         self.defaultHeaders = copied
         self.timeoutMs = timeoutMs
         self.followRedirects = followRedirects
@@ -220,6 +262,7 @@ class HttpClientConfig {
         for k in headers.keys() {
             self.defaultHeaders[k] = headers.get(k) ?? ""
         }
+
         return self
     }
 
@@ -266,6 +309,7 @@ fn _openConn(parsed: _ParsedUrl, timeoutMs: int) -> Result<_HttpClientConn, stri
         let tls = TlsStream.connect(parsed.host, parsed.port, timeoutMs)?
         return ok(_HttpClientConn(null, tls))
     }
+
     let tcp = TcpStream.connect(parsed.host, parsed.port, timeoutMs)?
     return ok(_HttpClientConn(tcp, null))
 }
@@ -275,14 +319,17 @@ fn _sendOnConn(stream: _HttpClientConn, method: string, parsed: _ParsedUrl, body
     _internal.validateHeaderPart("HTTP request path", parsed.path)?
     var reqSb = StringBuilder()
     reqSb.append("${method} ${parsed.path} HTTP/1.1\r\n")
+
     for lk in headers.keys() {
         let disp = headers.displayName(lk)
         _internal.validateHeaderPart("HTTP header name", disp)?
+
         for v in headers.getAll(lk) {
             _internal.validateHeaderPart("HTTP header value", v)?
             reqSb.append("${disp}: ${v}\r\n")
         }
     }
+
     if !headers.has("host") {
         if parsed.scheme == "http" && parsed.port == 80 || parsed.scheme == "https" && parsed.port == 443 {
             reqSb.append("Host: ${parsed.host}\r\n")
@@ -290,6 +337,7 @@ fn _sendOnConn(stream: _HttpClientConn, method: string, parsed: _ParsedUrl, body
             reqSb.append("Host: ${parsed.host}:${parsed.port}\r\n")
         }
     }
+
     if !headers.has("connection") {
         if useKeepAlive {
             reqSb.append("Connection: keep-alive\r\n")
@@ -297,33 +345,43 @@ fn _sendOnConn(stream: _HttpClientConn, method: string, parsed: _ParsedUrl, body
             reqSb.append("Connection: close\r\n")
         }
     }
+
     if !headers.has("content-length") && body.byteLen > 0 {
         reqSb.append("Content-Length: ${body.byteLen}\r\n")
     }
+
     reqSb.append("\r\n")
+
     if body.byteLen > 0 {
         reqSb.append(body)
     }
+
     let _ = stream.sendAll(reqSb.toString())?
     let isHead = method.toUpper() == "HEAD"
     let msg = _readHttpMessage(stream, timeoutMs, isHead, !useKeepAlive && !isHead, false, maxHeaderBytes, maxBodyBytes)?
     let headLines = msg[0].split("\r\n")
+
     if headLines.len == 0 {
         return error("Empty HTTP response")
     }
+
     let statusLine = headLines[0]
     let sp1 = statusLine.indexOf(" ")
+
     if sp1 < 0 {
         return error("Invalid HTTP status line: '${statusLine}'")
     }
+
     let afterVer = statusLine.sliceBytes(sp1 + 1, statusLine.byteLen)
     let sp2 = afterVer.indexOf(" ")
     var codeStr = afterVer
     var statusText = ""
+
     if sp2 >= 0 {
         codeStr = afterVer.sliceBytes(0, sp2)
         statusText = afterVer.sliceBytes(sp2 + 1, afterVer.byteLen).trim()
     }
+
     let status = codeStr.toInt()?
     let respHeaders = _parseHeaders(headLines, 1)
     return ok(HttpResponse(status, statusText, respHeaders, msg[1]))
@@ -332,44 +390,57 @@ fn _sendOnConn(stream: _HttpClientConn, method: string, parsed: _ParsedUrl, body
 fn _sendOnce(method: string, parsed: _ParsedUrl, body: string, headers: HttpHeaders, timeoutMs: int, maxHeaderBytes: int, maxBodyBytes: int, pool: Map<string, _HttpClientConn>, usePool: bool) -> Result<HttpResponse, string> {
     if !usePool {
         let stream = _openConn(parsed, timeoutMs)?
+
         defer {
             stream.close()
         }
+
         return _sendOnConn(stream, method, parsed, body, headers, timeoutMs, maxHeaderBytes, maxBodyBytes, false)
     }
+
     let originKey = "${parsed.scheme}://${parsed.host}:${parsed.port}"
     let wantKeepAlive = !(headers.get("connection") ?? "").toLower().contains("close")
+
     if pool.has(originKey) {
         let pooled = pool.get(originKey)!
         pool.remove(originKey)
         let reused = _sendOnConn(pooled, method, parsed, body, headers, timeoutMs, maxHeaderBytes, maxBodyBytes, wantKeepAlive)
+
         if reused.isOk() {
             let resp = reused!
             let respConn = (resp.header("connection") ?? "").toLower()
             let respTe = (resp.header("transfer-encoding") ?? "").toLower()
             let canReuse = wantKeepAlive && !respConn.contains("close") && (method.toUpper() == "HEAD" || resp.headers.has("content-length") || respTe.contains("chunked"))
+
             if canReuse {
                 pool[originKey] = pooled
             } else {
                 pooled.close()
             }
+
             return ok(resp)
         }
+
         pooled.close()
     }
+
     let stream = _openConn(parsed, timeoutMs)?
+
     let resp = _sendOnConn(stream, method, parsed, body, headers, timeoutMs, maxHeaderBytes, maxBodyBytes, wantKeepAlive) catch err {
         stream.close()
         return error(err)
     }
+
     let respConn = (resp.header("connection") ?? "").toLower()
     let respTe = (resp.header("transfer-encoding") ?? "").toLower()
     let canReuse = wantKeepAlive && !respConn.contains("close") && (method.toUpper() == "HEAD" || resp.headers.has("content-length") || respTe.contains("chunked"))
+
     if canReuse {
         pool[originKey] = stream
     } else {
         stream.close()
     }
+
     return ok(resp)
 }
 
@@ -377,42 +448,58 @@ fn _executeRequest(method: string, targetUrl: string, body: Any, headersMap: Map
     var curMethod = method.toUpper()
     var curUrl = targetUrl
     var curHeaders = HttpHeaders(headersMap)
+
     if !userAgent.isEmpty && !curHeaders.has("user-agent") {
         curHeaders.set("User-Agent", userAgent)
     }
+
     var curBody = _encodeBody(body, curHeaders)
     var hops = 0
+
     while true {
         let parsed = _parseHttpUrl(curUrl)?
         let resp = _sendOnce(curMethod, parsed, curBody, curHeaders, timeoutMs, maxHeaderBytes, maxBodyBytes, pool, usePool)?
+
         if !followRedirects {
             return ok(resp)
         }
+
         let s = resp.status
+
         if s != 301 && s != 302 && s != 303 && s != 307 && s != 308 {
             return ok(resp)
         }
+
         let locOpt = resp.header("location")
+
         if locOpt == null {
             return ok(resp)
         }
+
         let loc = (locOpt ?? "").trim()
+
         if loc.isEmpty {
             return ok(resp)
         }
+
         hops = hops + 1
+
         if hops > maxRedirects {
             return error("Too many HTTP redirects (max ${maxRedirects})")
         }
+
         let nextUrl = _resolveRedirectUrl(parsed, loc)
         let nextParsed = _parseHttpUrl(nextUrl)?
         let sameOrigin = nextParsed.scheme == parsed.scheme && nextParsed.host == parsed.host && nextParsed.port == parsed.port
+
         if !sameOrigin {
             curHeaders.remove("authorization")
             curHeaders.remove("cookie")
             curHeaders.remove("proxy-authorization")
         }
+
         curUrl = nextUrl
+
         if s == 303 || (s == 301 || s == 302) && curMethod == "POST" {
             curMethod = "GET"
             curBody = ""
@@ -420,6 +507,7 @@ fn _executeRequest(method: string, targetUrl: string, body: Any, headersMap: Map
             curHeaders.remove("content-type")
         }
     }
+
     return error("Unreachable redirect loop")
 }
 
@@ -443,10 +531,12 @@ class HttpClient {
     fn close() -> Unit {
         for key in self._pool.keys() {
             let conn = self._pool.get(key)
+
             if conn != null {
                 conn!.close()
             }
         }
+
         self._pool = {}
     }
 
@@ -455,23 +545,29 @@ class HttpClient {
         let resolved = _resolveClientUrl(self.config.baseUrl, urlOrPath)
         let fullUrl = _appendQuery(resolved, query)
         var mergedHeaders: Map<string, string> = {}
+
         for k in self.config.defaultHeaders.keys() {
             mergedHeaders[k] = self.config.defaultHeaders.get(k) ?? ""
         }
+
         for k in headers.keys() {
             mergedHeaders[k] = headers.get(k) ?? ""
         }
+
         let effectiveTimeout = if timeoutMs >= 0 {
             timeoutMs
         } else {
             self.config.timeoutMs
         }
+
         let effectiveFollow = followRedirects ?? self.config.followRedirects
+
         let effectiveMaxRedirects = if maxRedirects >= 0 {
             maxRedirects
         } else {
             self.config.maxRedirects
         }
+
         return _executeRequest(method, fullUrl, body, mergedHeaders, effectiveTimeout, effectiveFollow, effectiveMaxRedirects, self.config.maxHeaderBytes, self.config.maxBodyBytes, self.config.userAgent, self._pool, self.config.keepAlive)
     }
 

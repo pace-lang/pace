@@ -24,6 +24,7 @@ class TlsStream {
         if self.closed {
             return error("TlsStream is closed")
         }
+
         return pace_tls_send(self.handle, data)
     }
 
@@ -32,6 +33,7 @@ class TlsStream {
         if self.closed {
             return error("TlsStream is closed")
         }
+
         let handle = self.handle
         return _internal.sendAllString(data, "TlsStream", (chunk: string) -> Result<int, string> => pace_tls_send(handle, chunk))
     }
@@ -41,6 +43,7 @@ class TlsStream {
         if self.closed {
             return error("TlsStream is closed")
         }
+
         return pace_tls_send_bytes(self.handle, bytes)
     }
 
@@ -49,6 +52,7 @@ class TlsStream {
         if self.closed {
             return error("TlsStream is closed")
         }
+
         let handle = self.handle
         return _internal.sendAllBytes(bytes, "TlsStream", (chunk: Bytes) -> Result<int, string> => pace_tls_send_bytes(handle, chunk))
     }
@@ -58,6 +62,7 @@ class TlsStream {
         if self.closed {
             return error("TlsStream is closed")
         }
+
         return pace_tls_recv(self.handle, maxBytes, timeoutMs)
     }
 
@@ -66,6 +71,7 @@ class TlsStream {
         if self.closed {
             return error("TlsStream is closed")
         }
+
         return pace_tls_recv_bytes(self.handle, maxBytes, timeoutMs)
     }
 
@@ -74,11 +80,13 @@ class TlsStream {
         if self.closed {
             return error("TlsStream is closed")
         }
+
         let flag = if enabled {
             1
         } else {
             0
         }
+
         return pace_tls_set_nodelay(self.handle, flag)
     }
 

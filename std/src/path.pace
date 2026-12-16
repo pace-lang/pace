@@ -5,6 +5,7 @@ fn sep() -> string {
     if os.isWindows() {
         return "\\"
     }
+
     return "/"
 }
 
@@ -16,6 +17,7 @@ private fn _isDrivePrefix(s: string) -> bool {
     if s.byteLen < 3 {
         return false
     }
+
     let c0 = s.byteAt(0)
     let isLetter = c0 >= 65 && c0 <= 90 || c0 >= 97 && c0 <= 122
     return isLetter && s.byteAt(1) == 58 && s.byteAt(2) == 47
@@ -24,9 +26,11 @@ private fn _isDrivePrefix(s: string) -> bool {
 /// Returns `true` if `p` is an absolute path.
 fn isAbsolute(p: string) -> bool {
     let s = _toSlash(p)
+
     if s.startsWith("/") {
         return true
     }
+
     return _isDrivePrefix(s)
 }
 
@@ -39,14 +43,18 @@ fn join(parts: List<string>) -> string {
     if parts.len == 0 {
         return ""
     }
+
     var out = ""
     var i = 0
+
     while i < parts.len {
         let part = _toSlash(parts[i])
+
         if part == "" {
             i = i + 1
             continue
         }
+
         if out == "" {
             out = part
         } else {
@@ -55,11 +63,13 @@ fn join(parts: List<string>) -> string {
             } else {
                 out
             }
+
             let trimmedRight = if part.startsWith("/") {
                 part.slice(1, part.len)
             } else {
                 part
             }
+
             if trimmedLeft == "/" {
                 out = "/${trimmedRight}"
             } else {
@@ -70,8 +80,10 @@ fn join(parts: List<string>) -> string {
                 }
             }
         }
+
         i = i + 1
     }
+
     return normalize(out)
 }
 
@@ -84,21 +96,25 @@ fn normalize(p: string) -> string {
     if p == "" {
         return "."
     }
+
     let s = _toSlash(p)
     let abs = s.startsWith("/")
     let hasDrive = _isDrivePrefix(s)
     let rawParts = s.split("/")
     var stack: List<string> = []
+
     for seg in rawParts {
         if seg == "" || seg == "." {
             continue
         }
+
         if seg == ".." {
             let minLen = if hasDrive {
                 1
             } else {
                 0
             }
+
             if stack.len > minLen && stack[stack.len - 1] != ".." {
                 let _ = stack.pop()
             } else {
@@ -110,72 +126,96 @@ fn normalize(p: string) -> string {
             stack.push(seg)
         }
     }
+
     let joined = stack.join("/")
+
     if abs {
         return "/${joined}"
     }
+
     if hasDrive && stack.len == 1 {
         return "${joined}/"
     }
+
     if joined == "" {
         return "."
     }
+
     return joined
 }
 
 /// Returns the parent directory of `p` (or `"."` if `p` has no directory component).
 fn dirname(p: string) -> string {
     let s = _toSlash(p)
+
     if s == "" {
         return "."
     }
+
     var trimmed = s
+
     while trimmed.len > 1 && trimmed.endsWith("/") {
         trimmed = trimmed.slice(0, trimmed.len - 1)
     }
+
     if trimmed == "/" {
         return "/"
     }
+
     let idx = trimmed.lastIndexOf("/")
+
     if idx < 0 {
         return "."
     }
+
     if idx == 0 {
         return "/"
     }
+
     return trimmed.slice(0, idx)
 }
 
 /// Returns the final path component of `p`.
 fn basename(p: string) -> string {
     let s = _toSlash(p)
+
     if s == "" {
         return ""
     }
+
     var trimmed = s
+
     while trimmed.len > 1 && trimmed.endsWith("/") {
         trimmed = trimmed.slice(0, trimmed.len - 1)
     }
+
     if trimmed == "/" {
         return "/"
     }
+
     let idx = trimmed.lastIndexOf("/")
+
     if idx < 0 {
         return trimmed
     }
+
     return trimmed.slice(idx + 1, trimmed.len)
 }
 
 /// Returns the file extension of `p` including the leading `"."`, or `""` if none.
 fn extname(p: string) -> string {
     let base = basename(p)
+
     if base == "" || base == "/" || base == "." || base == ".." {
         return ""
     }
+
     let dot = base.lastIndexOf(".")
+
     if dot <= 0 {
         return ""
     }
+
     return base.slice(dot, base.len)
 }
 
@@ -183,8 +223,10 @@ fn extname(p: string) -> string {
 fn stem(p: string) -> string {
     let base = basename(p)
     let ext = extname(base)
+
     if ext == "" {
         return base
     }
+
     return base.slice(0, base.len - ext.len)
 }

@@ -117,9 +117,11 @@ class Duration {
         if self.ms < other.ms {
             return -1
         }
+
         if self.ms > other.ms {
             return 1
         }
+
         return 0
     }
 
@@ -127,6 +129,7 @@ class Duration {
         if self.ms < 0 {
             return Duration(-self.ms)
         }
+
         return Duration(self.ms)
     }
 
@@ -159,6 +162,7 @@ class Stopwatch {
         self.accumulatedMs = 0
         self.running = running
         self.startMs = 0
+
         if running {
             self.startMs = pace_time_monotonic_ms()
         }
@@ -184,6 +188,7 @@ class Stopwatch {
 
     fn reset() -> Unit {
         self.accumulatedMs = 0
+
         if self.running {
             self.startMs = pace_time_monotonic_ms()
         }
@@ -193,6 +198,7 @@ class Stopwatch {
         if self.running {
             return self.accumulatedMs + pace_time_monotonic_ms() - self.startMs
         }
+
         return self.accumulatedMs
     }
 
