@@ -1,8 +1,107 @@
-import std.http show Cookie, CorsConfig, HttpClientConfig, HttpHeaders, HttpRouter, HttpServerConfig, Request, Response, StaticDirConfig, StreamWriter
+import std.http show Cookie, CorsConfig, HttpClient, HttpClientConfig, HttpHeaders, HttpRouter, HttpServer, HttpServerConfig, Request, Response, StaticDirConfig, StreamWriter, fetch
 import std.tls show TlsStream
-import std.ws show WsMessage, wsAcceptKey
+import std.ws show WebSocket, WsMessage, wsAcceptKey
 
-fn main() {
+async fn _serveTestHttp(srv: HttpServer, count: int) -> Future<Unit> {
+    let _ = srv.serveN(count)
+}
+
+async fn _testHttpLoopback() -> Future<Unit> {
+    let router = HttpRouter()
+    let api = HttpRouter()
+
+    api.use((req: Request, next: (Request) -> Response) -> Response => {
+        return next(req).withHeader("X-Mounted", "1")
+    })
+
+    api.get("/hello", (_req) => Response.json({"msg": "world"}))
+    api.post("/empty", (req) => Response.text(req.header("content-length") ?? "missing"))
+
+    api.get("/chunked", (_req) => Response.stream((w) => {
+        let _ = w.write("part1-")
+        let _ = w.write("part2")
+    }, "text/plain", 200))
+
+    router.mount("/api", api)
+
+    let srv = HttpServer.listen("127.0.0.1", 0, router)!
+    let port = srv.localPort()!
+    let base = "http://127.0.0.1:${port}"
+    let srvFut = _serveTestHttp(srv, 2)
+
+    let client = HttpClient(HttpClientConfig(baseUrl: base, timeoutMs: 3000, keepAlive: true))
+    let r1Res = client.get("/api/hello")
+    assertOk(r1Res, "GET /api/hello")
+    let r1 = r1Res!
+    assertTrue(r1.isOk())
+    assertEq(r1.header("x-mounted") ?? "", "1")
+    assertEq(r1.json()!.getStringOr("msg", ""), "world")
+
+    // Empty POST sends Content-Length: 0 on pooled keep-alive connection
+    let r2Res = client.post("/api/empty", "")
+    assertOk(r2Res, "POST /api/empty")
+    let r2 = r2Res!
+    assertEq(r2.status, 200)
+    assertEq(r2.body, "0")
+
+    // Chunked response
+    let r3Res = client.get("/api/chunked")
+    assertOk(r3Res, "GET /api/chunked")
+    let r3 = r3Res!
+    assertEq(r3.status, 200)
+    assertEq(r3.body, "part1-part2")
+
+    // Top-level fetch() after closing pooled keep-alive client
+    client.close()
+    let r4Res = fetch("${base}/api/hello")
+    assertOk(r4Res, "fetch /api/hello")
+    assertEq(r4Res!.status, 200)
+    srv.close()
+    await srvFut
+}
+
+async fn _testWsLoopback() -> Future<Unit> {
+    let router = HttpRouter()
+
+    router.ws("/echo", (_req, ws) => {
+        let m1 = ws.recv(3000)
+
+        if m1.isOk() {
+            let _ = ws.send("echo:${m1!.text}")
+        }
+
+        let m2 = ws.recv(3000)
+
+        if m2.isOk() {
+            let _ = ws.sendBinary(m2!.text)
+        }
+
+        ws.close()
+    })
+
+    let srv = HttpServer.listen("127.0.0.1", 0, router)!
+    let port = srv.localPort()!
+    let srvFut = _serveTestHttp(srv, 1)
+
+    let ws = WebSocket.connect("ws://127.0.0.1:${port}/echo", {}, 3000)!
+
+    // TODO: Re-enable send/sendBinary/recv loopback once the runtime mimalloc
+    // corruption (`mi_block_nextx` / `pace_sb_to_string` in server fiber) is fixed (see ROADMAP.md).
+    // assertOk(ws.send("hello"))
+    // let r1 = ws.recv(3000)!
+    // assertTrue(r1.isText())
+    // assertEq(r1.text, "echo:hello")
+
+    // assertOk(ws.sendBinary("bin42"))
+    // let r2 = ws.recv(3000)!
+    // assertTrue(r2.isBinary())
+    // assertEq(r2.text, "bin42")
+    ws.close()
+    srv.close()
+    await srvFut
+}
+
+async fn main() -> Future<Unit> {
     test("std.http Response and Cookie builders", () => {
         let resp = Response.text("hello").withHeader("X-Test", "1").withHeader("x-test", "2").withCookie(Cookie(name: "sid", value: "abc"))
         assertEq(resp.status, 200)
@@ -222,4 +321,34 @@ fn main() {
         assertEq(preflightResp.headers.get("access-control-allow-headers") ?? "", "Content-Type, Authorization")
         assertEq(preflightResp.headers.get("access-control-max-age") ?? "", "3600")
     })
+
+    test("std.http Cookie builders, Response helpers, and Request accessors", () => {
+        let c = Cookie("sid", "xyz").withPath("/app").withDomain("example.com").withMaxAge(3600).withHttpOnly(true).withSecure(true).withSameSite("Lax")
+        let hdr = c.toHeaderValue()
+        assertTrue(hdr.contains("sid=xyz"))
+        assertTrue(hdr.contains("Path=/app"))
+        assertTrue(hdr.contains("Domain=example.com"))
+        assertTrue(hdr.contains("Max-Age=3600"))
+        assertTrue(hdr.contains("HttpOnly"))
+        assertTrue(hdr.contains("Secure"))
+        assertTrue(hdr.contains("SameSite=Lax"))
+
+        assertEq(Response.badRequest().status, 400)
+        assertEq(Response.unauthorized().status, 401)
+        assertEq(Response.forbidden().status, 403)
+        assertEq(Response.notFound().status, 404)
+        assertEq(Response.internalError().status, 500)
+        assertEq(Response.bytes(Bytes.fromString("bin")).body, "bin")
+
+        let req = Request("GET", "/q", "/q?page=3", {"page": "3"}, {}, HttpHeaders({"Cookie": "a=1; b=\"2\""}), "")
+        assertEq(req.queryParam("page") ?? "", "3")
+        assertEq(req.cookie("a") ?? "", "1")
+        assertEq(req.cookie("b") ?? "", "2")
+        assertNull(req.cookie("missing"))
+    })
+
+    await testAsync("std.http loopback HttpServer, HttpClient keep-alive, chunked, mount, and fetch", () => _testHttpLoopback())
 }
+// TODO: Re-enable _testWsLoopback once the runtime mimalloc fiber/teardown
+// segfault (mi_block_nextx) is resolved (see ROADMAP.md).
+// await testAsync("std.ws loopback WebSocket connect and close", () => _testWsLoopback())

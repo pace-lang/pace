@@ -329,7 +329,7 @@ class Request {
 
     /// Parses an `application/x-www-form-urlencoded` request body into a `Map<string, string>`.
     fn form() -> Map<string, string> {
-        return _parseQuery(self.body)
+        return _internal.parseQueryMap(self.body)
     }
 
     /// Parses a `multipart/form-data` request body into a list of `MultipartPart` entries.
@@ -531,13 +531,12 @@ fn _parseMultipartBody(raw: string, boundary: string) -> Result<List<MultipartPa
             }
         }
 
-        let nextRel = raw.sliceBytes(partStart, n).indexOf(delim)
+        let partEnd = raw.indexOfFrom(delim, partStart)
 
-        if nextRel < 0 {
+        if partEnd < 0 {
             break
         }
 
-        let partEnd = partStart + nextRel
         var segment = raw.sliceBytes(partStart, partEnd)
 
         if segment.endsWith("\r\n") {
@@ -913,10 +912,6 @@ fn _statusReason(status: int) -> string {
     }
 }
 
-fn _urlDecode(raw: string, plusAsSpace: bool = false) -> string {
-    return _internal.urlDecodeBytes(raw, plusAsSpace)
-}
-
 fn _normalizePath(path: string) -> string {
     if path.isEmpty || path == "/" {
         return "/"
@@ -944,10 +939,6 @@ fn _joinPaths(prefix: string, subPath: string) -> string {
     }
 
     return "${p}${s}"
-}
-
-fn _parseQuery(queryStr: string) -> Map<string, string> {
-    return _internal.parseQueryMap(queryStr)
 }
 
 fn _parseChunkSizeHex(line: string) -> int {
@@ -1006,8 +997,7 @@ class _HttpClientConn {
 
     fn recvBytes(maxBytes: int, timeoutMs: int = 10000) -> Result<Bytes, string> {
         if self.tls != null {
-            let chunk = self.tls!.recv(maxBytes, timeoutMs)?
-            return ok(Bytes.fromString(chunk))
+            return self.tls!.recvBytes(maxBytes, timeoutMs)
         }
 
         return self.tcp!.recvBytes(maxBytes, timeoutMs)
@@ -1075,7 +1065,7 @@ fn _readHttpMessage(stream: _HttpClientConn, timeoutMs: int, skipBody: bool = fa
     let leftover = initial.sliceBytes(bodyStart, initial.byteLen)
 
     if skipBody {
-        return ok([headStr, "", leftover])
+        return ok([headStr, ""])
     }
 
     let headLines = headStr.split("\r\n")
@@ -1093,6 +1083,8 @@ fn _readHttpMessage(stream: _HttpClientConn, timeoutMs: int, skipBody: bool = fa
 
     if te.toLower().contains("chunked") {
         var decoded = StringBuilder()
+        var pendingSb = StringBuilder()
+        pendingSb.append(leftover)
         var pending = leftover
         var pos = 0
         var done = false
@@ -1108,8 +1100,7 @@ fn _readHttpMessage(stream: _HttpClientConn, timeoutMs: int, skipBody: bool = fa
                 let chunkSize = _parseChunkSizeHex(pending.sliceBytes(pos, crlfIdx))
 
                 if chunkSize < 0 {
-                    done = true
-                    break
+                    return error("Malformed HTTP chunked encoding: invalid chunk size")
                 }
 
                 let dataStart = crlfIdx + 2
@@ -1120,7 +1111,7 @@ fn _readHttpMessage(stream: _HttpClientConn, timeoutMs: int, skipBody: bool = fa
                         break
                     }
 
-                    if pending.sliceBytes(dataStart, pending.byteLen).contains("\r\n\r\n") {
+                    if pending.indexOfFrom("\r\n\r\n", dataStart) >= 0 {
                         done = true
                         break
                     }
@@ -1144,21 +1135,24 @@ fn _readHttpMessage(stream: _HttpClientConn, timeoutMs: int, skipBody: bool = fa
 
             if !done {
                 if pos > 0 {
-                    pending = pending.sliceBytes(pos, pending.byteLen)
+                    let tail = pending.sliceBytes(pos, pending.byteLen)
+                    pendingSb = StringBuilder()
+                    pendingSb.append(tail)
                     pos = 0
                 }
 
-                if decoded.len + pending.byteLen > maxBodyBytes {
+                if decoded.len + pendingSb.len > maxBodyBytes {
                     return error("BODY_TOO_LARGE: Chunked HTTP body exceeds maximum size (${maxBodyBytes} bytes)")
                 }
 
                 let more = stream.recv(32768, timeoutMs)?
 
                 if more.byteLen == 0 {
-                    break
+                    return error("Unexpected EOF in chunked HTTP body")
                 }
 
-                pending = "${pending}${more}"
+                pendingSb.append(more)
+                pending = pendingSb.toString()
             }
         }
 
@@ -1188,7 +1182,7 @@ fn _readHttpMessage(stream: _HttpClientConn, timeoutMs: int, skipBody: bool = fa
             let more = stream.recvBytes(32768, timeoutMs)?
 
             if more.len == 0 {
-                break
+                return error("Unexpected EOF in HTTP body: expected ${cl} bytes, got ${bodyBuf.len}")
             }
 
             bodyBuf.append(more)

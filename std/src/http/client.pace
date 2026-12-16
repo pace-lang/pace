@@ -346,7 +346,9 @@ fn _sendOnConn(stream: _HttpClientConn, method: string, parsed: _ParsedUrl, body
         }
     }
 
-    if !headers.has("content-length") && body.byteLen > 0 {
+    let upperMethod = method.toUpper()
+
+    if !headers.has("content-length") && (body.byteLen > 0 || upperMethod == "POST" || upperMethod == "PUT" || upperMethod == "PATCH") {
         reqSb.append("Content-Length: ${body.byteLen}\r\n")
     }
 
@@ -422,6 +424,13 @@ fn _sendOnce(method: string, parsed: _ParsedUrl, body: string, headers: HttpHead
         }
 
         pooled.close()
+
+        let upperMethod = method.toUpper()
+        let isIdempotent = upperMethod == "GET" || upperMethod == "HEAD" || upperMethod == "OPTIONS" || upperMethod == "PUT" || upperMethod == "DELETE"
+
+        if !isIdempotent {
+            return reused
+        }
     }
 
     let stream = _openConn(parsed, timeoutMs)?
@@ -496,12 +505,16 @@ fn _executeRequest(method: string, targetUrl: string, body: Any, headersMap: Map
             curHeaders.remove("authorization")
             curHeaders.remove("cookie")
             curHeaders.remove("proxy-authorization")
+            curHeaders.remove("host")
         }
 
         curUrl = nextUrl
 
         if s == 303 || (s == 301 || s == 302) && curMethod == "POST" {
-            curMethod = "GET"
+            if curMethod != "HEAD" {
+                curMethod = "GET"
+            }
+
             curBody = ""
             curHeaders.remove("content-length")
             curHeaders.remove("content-type")
@@ -538,6 +551,11 @@ class HttpClient {
         }
 
         self._pool = {}
+    }
+
+    /// Automatically closes pooled connections when this client is deallocated.
+    fn deinit() {
+        self.close()
     }
 
     /// Sends an HTTP request using this client's base URL, default headers, timeouts, and limits.

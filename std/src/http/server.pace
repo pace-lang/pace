@@ -368,12 +368,6 @@ fn _matchRouteSegments(pSegs: List<string>, aSegs: List<string>) -> Map<string, 
     return params
 }
 
-fn _matchRoutePath(pattern: string, reqPath: string) -> Map<string, string>? {
-    let pSegs = _normalizePath(pattern).split("/")
-    let aSegs = _normalizePath(reqPath).split("/")
-    return _matchRouteSegments(pSegs, aSegs)
-}
-
 fn _runMiddlewares(mws: List<(Request, (Request) -> Response) -> Response>, idx: int, req: Request, finalHandler: (Request) -> Response) -> Response {
     if idx >= mws.len {
         return finalHandler(req)
@@ -651,7 +645,15 @@ class HttpRouter {
                 return Response.notFound()
             }
 
-            var resp = Response.file(target)
+            var resp = if req.method == "HEAD" {
+                let sz = File.size(target) catch _ {
+                    0
+                }
+
+                Response(200, HttpHeaders({"Content-Type": _guessMimeType(target), "Content-Length": "${sz}"}), "")
+            } else {
+                Response.file(target)
+            }
 
             if !config.cacheControl.isEmpty {
                 resp = resp.withHeader("Cache-Control", config.cacheControl)
@@ -715,8 +717,8 @@ fn _handleSingleRequest(client: TcpStream, conn: _HttpClientConn, router: HttpRo
         queryStr = target.sliceBytes(qIdx + 1, target.byteLen)
     }
 
-    let reqPath = _normalizePath(_urlDecode(rawPath))
-    let query = _parseQuery(queryStr)
+    let reqPath = _normalizePath(_internal.urlDecodeBytes(rawPath, false))
+    let query = _internal.parseQueryMap(queryStr)
     let headers = _parseHeaders(headLines, 1)
     let connHdr = (headers.get("connection") ?? "").toLower()
 
@@ -730,32 +732,46 @@ fn _handleSingleRequest(client: TcpStream, conn: _HttpClientConn, router: HttpRo
     let emptyParams: Map<string, string> = {}
     let req = Request(method, reqPath, target, query, emptyParams, headers, msg[1], remote)
     let upgradeHdr = (req.header("upgrade") ?? "").toLower()
+    var wsRejectedResp: Response? = null
 
     if upgradeHdr == "websocket" && method == "GET" && connHdr.contains("upgrade") {
         let wsKey = req.header("sec-websocket-key") ?? ""
         let wsRoute = router._matchWs(req)
 
         if wsRoute != null && !wsKey.isEmpty {
-            let accept = wsAcceptKey(wsKey)
-            let hs = "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n"
+            if router.middlewares.len > 0 {
+                let mwResp = _runMiddlewares(router.middlewares, 0, req, (_r: Request) -> Response => {
+                    return Response(101, HttpHeaders(), "")
+                })
 
-            if client.sendAll(hs).isOk() {
-                let ws = WebSocket(client, null, false, msg[1])
-                let h = wsRoute!.handler
-                h(req, ws)
-                ws.close()
-                return false
+                if mwResp.status != 101 {
+                    wsRejectedResp = mwResp
+                }
             }
 
-            return false
+            if wsRejectedResp == null {
+                let accept = wsAcceptKey(wsKey)
+                let hs = "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n"
+
+                if client.sendAll(hs).isOk() {
+                    let ws = WebSocket(client, null, false, msg[1])
+                    let h = wsRoute!.handler
+                    h(req, ws)
+                    ws.close()
+                    return false
+                }
+
+                return false
+            }
         }
     }
 
-    let resp = router.handle(req)
+    let resp = wsRejectedResp ?? router.handle(req)
     var sb = StringBuilder()
     sb.append("HTTP/1.1 ${resp.status} ${_statusReason(resp.status)}\r\n")
     var hasContentLen = false
     var hasTransferEnc = false
+    var hasConnection = false
 
     for lk in resp.headers.keys() {
         let disp = resp.headers.displayName(lk)
@@ -769,6 +785,10 @@ fn _handleSingleRequest(client: TcpStream, conn: _HttpClientConn, router: HttpRo
 
                     if lk == "transfer-encoding" {
                         hasTransferEnc = true
+                    }
+
+                    if lk == "connection" {
+                        hasConnection = true
                     }
 
                     sb.append("${disp}: ${v}\r\n")
@@ -795,11 +815,15 @@ fn _handleSingleRequest(client: TcpStream, conn: _HttpClientConn, router: HttpRo
         }
     }
 
-    if keepAlive {
-        sb.append("Connection: keep-alive\r\n\r\n")
-    } else {
-        sb.append("Connection: close\r\n\r\n")
+    if !hasConnection {
+        if keepAlive {
+            sb.append("Connection: keep-alive\r\n")
+        } else {
+            sb.append("Connection: close\r\n")
+        }
     }
+
+    sb.append("\r\n")
 
     if isStream {
         if client.sendAll(sb.toString()).isError() {

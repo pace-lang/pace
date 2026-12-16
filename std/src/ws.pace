@@ -157,6 +157,7 @@ class WebSocket {
     var tls: TlsStream?
     var isClient: bool
     var readBuf: string
+    private var _readPos: int
     var closed: bool
     var maxFrameBytes: int
 
@@ -165,6 +166,7 @@ class WebSocket {
         self.tls = tls
         self.isClient = isClient
         self.readBuf = initialBuf
+        self._readPos = 0
         self.closed = false
         self.maxFrameBytes = maxFrameBytes
     }
@@ -199,9 +201,14 @@ class WebSocket {
             return ok("")
         }
 
-        if self.readBuf.byteLen < n {
+        let avail = self.readBuf.byteLen - self._readPos
+
+        if avail < n {
             var sb = StringBuilder()
-            sb.append(self.readBuf)
+
+            if avail > 0 {
+                sb.append(self.readBuf.sliceBytes(self._readPos, self.readBuf.byteLen))
+            }
 
             while sb.len < n {
                 let chunk = self._recvRaw(4096, timeoutMs)?
@@ -214,10 +221,17 @@ class WebSocket {
             }
 
             self.readBuf = sb.toString()
+            self._readPos = 0
         }
 
-        let out = self.readBuf.sliceBytes(0, n)
-        self.readBuf = self.readBuf.sliceBytes(n, self.readBuf.byteLen)
+        let out = self.readBuf.sliceBytes(self._readPos, self._readPos + n)
+        self._readPos = self._readPos + n
+
+        if self._readPos >= self.readBuf.byteLen {
+            self.readBuf = ""
+            self._readPos = 0
+        }
+
         return ok(out)
     }
 
@@ -281,6 +295,13 @@ class WebSocket {
         let host = hp.host
         let port = hp.port ?? defaultPort
         _internal.validateHeaderPart("WebSocket path", path)?
+
+        for k in headers.keys() {
+            _internal.validateHeaderPart("WebSocket header name", k)?
+            let v = headers.get(k) ?? ""
+            _internal.validateHeaderPart("WebSocket header value", v)?
+        }
+
         var tcp: TcpStream? = null
         var tls: TlsStream? = null
 
@@ -310,9 +331,7 @@ class WebSocket {
         reqSb.append("Sec-WebSocket-Version: 13\r\n")
 
         for k in headers.keys() {
-            _internal.validateHeaderPart("WebSocket header name", k)?
             let v = headers.get(k) ?? ""
-            _internal.validateHeaderPart("WebSocket header value", v)?
             reqSb.append("${k}: ${v}\r\n")
         }
 
@@ -369,12 +388,14 @@ class WebSocket {
         let headStr = hdrBuf.toString().sliceBytes(0, hdrEnd)
         let lines = headStr.split("\r\n")
 
-        if lines.len == 0 || !lines[0].contains(" 101 ") && !lines[0].endsWith(" 101") {
+        if lines.len == 0 || !lines[0].startsWith("HTTP/1.") || !lines[0].contains(" 101 ") && !lines[0].endsWith(" 101") {
             ws.close()
             return error("WebSocket upgrade failed: ${headStr}")
         }
 
         var acceptVal = ""
+        var upgradeHdr = ""
+        var connHdr = ""
         var i = 1
 
         while i < lines.len {
@@ -383,13 +404,27 @@ class WebSocket {
 
             if col > 0 {
                 let hk = line.sliceBytes(0, col).trim().toLower()
+                let hv = line.sliceBytes(col + 1, line.byteLen).trim()
 
                 if hk == "sec-websocket-accept" {
-                    acceptVal = line.sliceBytes(col + 1, line.byteLen).trim()
+                    acceptVal = hv
+                } else {
+                    if hk == "upgrade" {
+                        upgradeHdr = hv.toLower()
+                    } else {
+                        if hk == "connection" {
+                            connHdr = hv.toLower()
+                        }
+                    }
                 }
             }
 
             i = i + 1
+        }
+
+        if upgradeHdr != "websocket" || !connHdr.contains("upgrade") {
+            ws.close()
+            return error("WebSocket upgrade failed: missing Upgrade/Connection headers")
         }
 
         if acceptVal != expectedAccept {
@@ -442,6 +477,10 @@ class WebSocket {
         }
 
         var payloadLen = b1 & 127
+
+        if opcode >= 8 && (!fin || payloadLen > 125) {
+            return error("Invalid WebSocket control frame")
+        }
 
         if payloadLen == 126 {
             let ext = self._readExact(2, timeoutMs)?
@@ -521,7 +560,11 @@ class WebSocket {
                     continue
                 }
 
-                if next.isClose() || next.isPong() {
+                if next.isPong() {
+                    continue
+                }
+
+                if next.isClose() {
                     return ok(next)
                 }
 
