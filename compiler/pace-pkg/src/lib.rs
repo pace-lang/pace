@@ -248,6 +248,16 @@ fn write_project_files(
     Ok(())
 }
 
+fn init_git_repo_if_missing(project_dir: &Path) {
+    if project_dir.join(".git").exists() {
+        return;
+    }
+    let _ = std::process::Command::new("git")
+        .args(["init", "-q"])
+        .current_dir(project_dir)
+        .status();
+}
+
 /// Creates a brand new Pace application or library package at `path`.
 pub fn scaffold_project(path: &str, is_lib: bool) -> Result<(), String> {
     let project_dir = Path::new(path);
@@ -263,7 +273,9 @@ pub fn scaffold_project(path: &str, is_lib: bool) -> Result<(), String> {
         return Err(format!("Directory '{}' already exists", path));
     }
 
-    write_project_files(project_dir, pkg_name, is_lib, true)
+    write_project_files(project_dir, pkg_name, is_lib, true)?;
+    init_git_repo_if_missing(project_dir);
+    Ok(())
 }
 
 /// Initializes an existing directory as a Pace application or library package without overwriting existing files.
@@ -289,6 +301,7 @@ pub fn init_project(
 
     validate_package_name(&derived_name)?;
     write_project_files(dir, &derived_name, is_lib, false)?;
+    init_git_repo_if_missing(dir);
     Ok(derived_name)
 }
 
@@ -348,12 +361,14 @@ mod tests {
         assert!(temp_dir.join("pace.toml").exists());
         assert!(temp_dir.join("src/main.pace").exists());
         assert!(temp_dir.join("test/main.pace").exists());
+        assert!(temp_dir.join(".git").exists());
         assert!(temp_dir.join("README.md").exists());
 
         let parsed = parse_manifest(&temp_dir.join("pace.toml")).unwrap();
         assert_eq!(parsed.environment.sdk, resolve::default_sdk_constraint());
         let gitignore = fs::read_to_string(temp_dir.join(".gitignore")).unwrap();
         assert!(!gitignore.contains("/pace.lock"));
+        assert!(temp_dir.join(".git").exists());
 
         let _ = fs::remove_dir_all(&temp_dir);
     }
@@ -387,6 +402,7 @@ mod tests {
         assert_eq!(parsed.environment.sdk, resolve::default_sdk_constraint());
         let gitignore = fs::read_to_string(temp_dir.join(".gitignore")).unwrap();
         assert!(gitignore.contains("/pace.lock"));
+        assert!(temp_dir.join(".git").exists());
 
         let _ = fs::remove_dir_all(&temp_dir);
     }
@@ -414,6 +430,7 @@ mod tests {
             "fn main() {}\n"
         );
         assert!(temp_dir.join("test/main.pace").exists());
+        assert!(temp_dir.join(".git").exists());
 
         // Re-initializing once pace.toml exists should error
         assert!(init_project(&temp_dir, None, false).is_err());
