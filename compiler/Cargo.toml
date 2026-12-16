@@ -41,7 +41,7 @@ toml = "1.2"
 toml_edit = "0.25"
 tower-lsp = "0.20.0"
 ustr = "1.1.0"
-walkdir = "2.5.0"
+walkdir = "3.1.1"
 
 pace-span = { path = "pace-span" }
 pace-errors = { path = "pace-errors" }
