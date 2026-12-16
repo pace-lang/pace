@@ -28,9 +28,11 @@ unsafe fn main() {
     let rc = sqlite3_open(":memory:", dbBox)
     let db = dbBox.readPtr()
     free(dbBox)
+
     if rc != 0 {
         panic("sqlite3_open failed")
     }
+
     let _ = sqlite3_exec(db, "CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT, score INTEGER)", Ptr.zero(), Ptr.zero(), Ptr.zero())
     let _ = sqlite3_exec(db, "BEGIN", Ptr.zero(), Ptr.zero(), Ptr.zero())
     let stmtBox = calloc(1, 8)
@@ -38,6 +40,7 @@ unsafe fn main() {
     let stmt = stmtBox.readPtr()
     free(stmtBox)
     var i = 0
+
     while i < 10000 {
         let name = "item_${i}"
         let _ = sqlite3_bind_int64(stmt, 1, i)
@@ -47,6 +50,7 @@ unsafe fn main() {
         let _ = sqlite3_reset(stmt)
         i = i + 1
     }
+
     let _ = sqlite3_finalize(stmt)
     let _ = sqlite3_exec(db, "COMMIT", Ptr.zero(), Ptr.zero(), Ptr.zero())
     let qBox = calloc(1, 8)

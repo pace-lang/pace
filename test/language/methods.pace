@@ -25,6 +25,7 @@ fn makeStatus(ok: bool) -> BuildStatus {
     if ok {
         return BuildStatus.Ready
     }
+
     return BuildStatus.Failed(msg: "oops", code: 500)
 }
 
@@ -43,10 +44,12 @@ fn main() {
     assert(b2.val == 99, "named arg on init")
     assert(formatGreeting(age: 25, name: "Bob") == "Hi Bob (25)", "reordered fn named args + omitted leading optional")
     let st = makeStatus(false)
+
     let code = match st {
         Ready => 0
         Failed(c, m) => c
     }
+
     assert(code == 500, "function returning enum + reordered enum variant args")
     let h = Holder(Counter(10))
     assert(h.bumpInner(5) == 15, "method call on self.field")
@@ -55,6 +58,7 @@ fn main() {
     m.set("a", Counter(20))
     assert((m.get("a")?.bump(4) ?? 0) == 24, "optional chain method call")
     assert((m.get("missing")?.bump(4) ?? -1) == -1, "optional chain method call on null")
+
     // Default parameters on fn, static fn, instance/optional methods, and init
     assert(greetDefault("World") == "Hello World", "fn default trailing args")
     assert(greetDefault("World", "Hi") == "Hi World", "fn partial positional override")
@@ -77,6 +81,7 @@ fn greetDefault(name: string, prefix: string = "Hello", excited: bool = false) -
     } else {
         ""
     }
+
     return "${prefix} ${name}${bang}"
 }
 
@@ -93,6 +98,7 @@ class ServerCfg {
         if headers.len > 0 {
             return "http://${host}:${port}${path}#${headers.len}"
         }
+
         return "http://${host}:${port}${path}"
     }
 }

@@ -4,10 +4,12 @@ actor Worker {
     fn processBatch(start: int, count: int) {
         var i = 0
         var localSum = 0
+
         while i < count {
             localSum = localSum + (start + i) % 97
             i = i + 1
         }
+
         self.acc = self.acc + localSum
     }
 
@@ -21,14 +23,18 @@ async fn main() -> Future<Unit> {
     let totalTasks = 100000
     let batch = 100
     var i = 0
+
     while i < totalTasks {
         let w = workers[i / batch % 8]
         w.processBatch(i, batch)
         i = i + batch
     }
+
     var sum = 0
+
     for w in workers {
         sum = sum + await w.result()
     }
+
     println(sum)
 }

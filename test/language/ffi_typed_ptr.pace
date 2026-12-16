@@ -7,6 +7,7 @@ struct CPoint {
 fn main() {
     let nullInt: Ptr<int> = Ptr<int>.zero()
     assert(nullInt.isNull())
+
     unsafe {
         let arr = Ptr<int>.alloc(3)
         assert(!arr.isNull())

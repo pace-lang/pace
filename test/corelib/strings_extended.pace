@@ -28,6 +28,7 @@ fn main() {
     let parts = "a,b,c".split(",")
     assert(parts.len() == 3, "split len")
     assert(parts[0] == "a" && parts[1] == "b" && parts[2] == "c", "split parts")
+
     // toInt / toFloat
     let iOk = "42".toInt()
     assert(iOk.isOk(), "toInt positive ok")
@@ -39,6 +40,7 @@ fn main() {
     let fOk = "3.5".toFloat()
     assert(fOk.isOk(), "toFloat valid")
     assert("abc".toFloat().isError(), "toFloat invalid")
+
     // charAt / chars
     assert(("pace".charAt(0) ?? "") == "p", "charAt 0")
     assert(("pace".charAt(3) ?? "") == "e", "charAt 3")
@@ -47,6 +49,7 @@ fn main() {
     let cs = "abc".chars()
     assert(cs.len() == 3 && cs[0] == "a" && cs[1] == "b" && cs[2] == "c", "chars")
     assert("".chars().len() == 0, "chars empty")
+
     // StringBuilder
     let sb = StringBuilder()
     assert(sb.isEmpty && sb.isEmpty() && sb.len() == 0, "new sb empty")
@@ -57,6 +60,7 @@ fn main() {
     assert(sb.toString() == "Pace v0.5", "sb toString")
     sb.clear()
     assert(sb.isEmpty && sb.toString() == "", "sb clear")
+
     // UTF-8 codepoint indexing & isEmpty()/isNotEmpty() methods
     let u = "aé😀b"
     assert(u.len() == 4, "utf8 codepoint len")
@@ -73,6 +77,7 @@ fn main() {
     let st = Set<int>()
     st.add(1)
     assert(st.isNotEmpty(), "set isNotEmpty method")
+
     // Extended string helpers
     assert("  hi  ".trimStart() == "hi  ", "trimStart")
     assert("  hi  ".trimEnd() == "  hi", "trimEnd")
@@ -85,12 +90,14 @@ fn main() {
     let ls = "a\r\nb\nc".lines()
     assert(ls.len == 3 && ls[0] == "a" && ls[1] == "b" && ls[2] == "c", "lines")
     assert("".lines().len == 0, "empty lines")
+
     // Byte / index helpers (UTF-8 multi-byte vs byteLen)
     let utf = "aé"
     assert(utf.len == 2 && utf.byteLen == 3, "byteLen")
     assert(utf.byteAt(0) == 97 && utf.byteAt(1) == 195 && utf.byteAt(99) == -1, "byteAt")
     let bs = utf.bytes()
     assert(bs.len == 3 && bs[0] == 97 && bs[1] == 195 && bs[2] == 169, "bytes")
+
     // StringBuilder typed append helpers
     let sb2 = StringBuilder()
     sb2.appendLine("header")
@@ -102,6 +109,7 @@ fn main() {
     sb2.append(",")
     sb2.appendBool(false)
     assert(sb2.toString() == "header\n42,3.5,true,false", "sb typed appends")
+
     // Zero-copy byte-offset helpers, ASCII slice fast-path & singletons
     let hay = "hello world hello"
     assert(hay.indexOfFrom("hello", 0) == 0, "indexOfFrom 0")

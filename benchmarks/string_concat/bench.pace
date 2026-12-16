@@ -1,10 +1,12 @@
 fn concatTest() -> string {
     let sb = StringBuilder()
     var i = 0
+
     while i < 10000 {
         sb.append("a")
         i = i + 1
     }
+
     return sb.toString()
 }
 

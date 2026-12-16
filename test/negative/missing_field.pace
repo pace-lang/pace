@@ -1,7 +1,7 @@
 // expect-error: [E005]
 struct Point {
-    x: int,
-    y: int,
+    let x: int
+    let y: int
 }
 
 fn main() {

@@ -2,6 +2,7 @@ fn makeRes(okVal: bool) -> Result<int, string> {
     if okVal {
         return ok(21)
     }
+
     return error("fail")
 }
 
@@ -24,11 +25,14 @@ fn main() {
         let s = "abc"
         assert(s.toString() == "abc")
         var collected = ""
+
         for ch in s {
             collected = "${collected}${ch}-"
         }
+
         assert(collected == "a-b-c-")
     })
+
     test("Result map, mapError, unwrapOr", () => {
         let r1 = makeRes(true)
         let r2 = makeRes(false)
@@ -40,6 +44,7 @@ fn main() {
         assert(mappedErr.isError())
         assert("${mappedErr}" == "Err(err:fail)")
     })
+
     test("List ergonomics and clone", () => {
         let xs = [3, 1, 2, 1]
         let cloned = xs.clone()
@@ -74,11 +79,14 @@ fn main() {
         assert("${enumPairs}" == "[[0, x], [1, y]]")
         var sumIdx = 0
         let strs = ["a", "b"]
+
         strs.enumerate((i, _v) => {
             sumIdx = sumIdx + i
         })
+
         assertEq(sumIdx, 1)
     })
+
     test("Map and Set ergonomics", () => {
         let m1 = {"a": 1, "b": 2}
         let m2 = m1.clone()

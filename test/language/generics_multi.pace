@@ -19,6 +19,7 @@ fn firstOrNull<T>(xs: List<T>) -> T? {
     if xs.isEmpty {
         return null
     }
+
     return xs[0]
 }
 

@@ -5,6 +5,7 @@ fn isErr<T>(r: Result<T, string>) -> bool {
     let _ = r catch _ {
         return true
     }
+
     return false
 }
 
@@ -13,15 +14,19 @@ fn testRandomBytes() {
         assert(false, err)
         return
     }
+
     assert(empty.len == 0)
+
     let a = os.randomBytes(16) catch err {
         assert(false, err)
         return
     }
+
     let b = os.randomBytes(16) catch err {
         assert(false, err)
         return
     }
+
     assert(a.len == 16)
     assert(b.len == 16)
     assert(a != b)
@@ -34,36 +39,45 @@ fn testUuidV4AndV7() {
         assert(false, err)
         return
     }
+
     let u2 = uuid.Uuid.v4() catch err {
         assert(false, err)
         return
     }
+
     assert(u1.version() == 4)
     assert(u2.version() == 4)
     assert(!u1.isNil())
     assert(!u1.equals(u2))
     let s1 = u1.toString()
     assert(s1.byteLen == 36)
+
     let p1 = uuid.Uuid.parse(s1) catch err {
         assert(false, err)
         return
     }
+
     assert(p1.equals(u1))
+
     let v7a = uuid.Uuid.v7() catch err {
         assert(false, err)
         return
     }
+
     let v7b = uuid.Uuid.v7() catch err {
         assert(false, err)
         return
     }
+
     assert(v7a.version() == 7)
     assert(v7b.version() == 7)
     assert(!v7a.equals(v7b))
+
     let p7 = uuid.Uuid.parse(v7a.toString()) catch err {
         assert(false, err)
         return
     }
+
     assert(p7.equals(v7a))
 }
 
@@ -74,22 +88,28 @@ fn testUuidNilMaxParseAndBytes() {
     let maxId = uuid.Uuid.max()
     assert(!maxId.isNil())
     assert(maxId.toString() == "ffffffff-ffff-ffff-ffff-ffffffffffff")
+
     let parsedUpper = uuid.Uuid.parse("  {550E8400-E29B-41D4-A716-446655440000}  ") catch err {
         assert(false, err)
         return
     }
+
     assert(parsedUpper.toString() == "550e8400-e29b-41d4-a716-446655440000")
     assert(parsedUpper.version() == 4)
+
     let parsedCompact = uuid.Uuid.parse("550e8400e29b41d4a716446655440000") catch err {
         assert(false, err)
         return
     }
+
     assert(parsedCompact.equals(parsedUpper))
     let raw = parsedUpper.toBytes()
+
     let fromB = uuid.Uuid.fromBytes(raw) catch err {
         assert(false, err)
         return
     }
+
     assert(fromB.equals(parsedUpper))
     assert(isErr(uuid.Uuid.parse("not-a-uuid")))
     assert(isErr(uuid.Uuid.parse("550e8400-e29b-41d4-a716-44665544000z")))

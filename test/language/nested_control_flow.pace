@@ -9,18 +9,22 @@ class ScopeGuard {
 fn findInMatrix(mat: List<List<int>>, target: int) -> int {
     for row in mat {
         let guard = ScopeGuard(10)
+
         for col in row {
             if col < 0 {
                 break
             }
+
             if col % 2 == 1 {
                 continue
             }
+
             if col == target {
                 return col + guard.v
             }
         }
     }
+
     return -1
 }
 
@@ -28,6 +32,7 @@ fn fib(n: int) -> int {
     if n <= 1 {
         return n
     }
+
     return fib(n - 1) + fib(n - 2)
 }
 
@@ -37,13 +42,17 @@ fn main() {
     assert(findInMatrix(mat, 99) == -1, "missing target returns -1")
     var wi = 0
     var wsum = 0
+
     while wi < 6 {
         wi = wi + 1
+
         if wi == 3 || wi == 5 {
             continue
         }
+
         wsum = wsum + wi
     }
+
     assert(wsum == 1 + 2 + 4 + 6, "while loop with continue")
     assert(fib(8) == 21, "recursive fibonacci")
 }

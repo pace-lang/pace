@@ -26,10 +26,12 @@ async fn checkHttpsRoutingError() -> Future<Result<Unit, string>> {
     let serverFut = acceptAndClose(listener)
     let res = fetch("https://127.0.0.1:${port}/ping")
     assertErr<HttpResponse, string>(res)
+
     let errMsg = match res {
         ok(_) => ""
         error(e) => e
     }
+
     assertTrue(!errMsg.contains("without TLS"))
     let srvRes = await serverFut
     srvRes?
@@ -40,16 +42,20 @@ async fn checkHttpsRoutingError() -> Future<Result<Unit, string>> {
 async fn main() -> Future<Unit> {
     let tlsErrRes = await checkTlsHandshakeError()
     let httpsErrRes = await checkHttpsRoutingError()
+
     group("std.tls & https", () => {
         test("invalid host rejected", () => {
             assertErr<TlsStream, string>(TlsStream.connect("", 443, 500))
         })
+
         test("TLS handshake against non-TLS peer returns error", () => {
             assertOk<Unit, string>(tlsErrRes)
         })
+
         test("https:// URL routes through TlsStream", () => {
             assertOk<Unit, string>(httpsErrRes)
         })
+
         test("unsupported URL scheme rejected", () => {
             assertErr<HttpResponse, string>(fetch("ftp://example.com"))
         })

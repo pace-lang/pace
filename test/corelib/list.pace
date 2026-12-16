@@ -13,9 +13,11 @@ fn main() {
     assert(popped == 40)
     assert(xs.len() == 3)
     var sum = 0
+
     for item in xs {
         sum = sum + item
     }
+
     assert(sum == 139)
     xs.clear()
     assert(xs.len() == 0)

@@ -28,6 +28,7 @@ fn makeHolder(n: int) -> Holder {
 
 fn testStructLifecycle() {
     let before = g_deinit_count
+
     if true {
         var h = Holder(label: "first-${1}", item: Tracked(id: 1))
         let copy = h
@@ -36,11 +37,13 @@ fn testStructLifecycle() {
         assert(h.item.id == 2, "overwritten id should be 2")
         assert(g_deinit_count == before, "Tracked(1) still held by copy")
     }
+
     assert(g_deinit_count == before + 2, "both Tracked(1) and Tracked(2) should be deinitialized")
 }
 
 fn testEnumLifecycle() {
     let before = g_deinit_count
+
     if true {
         var p = Payload.WithItem(tag_name: "tag-${10}", obj: Tracked(id: 10))
         let _p2 = p
@@ -48,6 +51,7 @@ fn testEnumLifecycle() {
         assert(g_deinit_count == before, "Tracked(10) still held by p2")
         p = Payload.WithItem(tag_name: "tag-${11}", obj: Tracked(id: 11))
     }
+
     assert(g_deinit_count == before + 2, "both Tracked(10) and Tracked(11) should be deinitialized")
 }
 
@@ -66,20 +70,25 @@ fn propagateErr() -> Result<Tracked, string> {
 
 fn testResultLifecycle() {
     let before = g_deinit_count
+
     if true {
         // Dropped without unwrapping
         let _unused = makeOkTracked(100)
+
         // Copied and overwritten
         var r = makeOkTracked(101)
         let _r_copy = r
         let _ = r = makeErrTracked()
         let _prop = propagateErr()
+
         // Unwrapped with catch
         let val = makeOkTracked(102) catch {
             Tracked(id: 0)
         }
+
         assert(val.id == 102, "unwrapped id should be 102")
     }
+
     assert(g_deinit_count == before + 3, "Tracked(100), Tracked(101), and Tracked(102) should all be deinitialized")
 }
 
@@ -101,9 +110,11 @@ async fn runAsyncTests() -> Future<int> {
     let h = await asyncHolder(201)
     assert(h.item.id == 201, "async Holder id should be 201")
     let r = await asyncResult(202)
+
     let unwrapped = r catch {
         Tracked(id: 0)
     }
+
     assert(unwrapped.id == 202, "async Result id should be 202")
     return 1
 }

@@ -25,7 +25,9 @@ fn main() {
         let n = Node(10)
         assert(n.val == 10, "if-block Node")
     }
+
     var i = 0
+
     while i < 1000 {
         let n = Node(i)
         let xs = [i, i + 1]
@@ -33,54 +35,71 @@ fn main() {
         assert(xs.len() == 2, "while-loop List")
         i = i + 1
     }
+
     var r = Node(1)
     assert(r.val == 1, "initial r")
     r = Node(2)
     assert(r.val == 2, "reassigned r")
+
     // while loop with continue and break releases loop-body & inner-if RC values
     let beforeWhile = raiiDeinitCount
     var k = 0
+
     while k < 5 {
         let loopObj = Tracked(k)
         k = k + 1
+
         if k <= 3 {
             let innerObj = Tracked(k * 10)
             assert(innerObj.val >= 10, "innerObj alive before continue")
             continue
         }
+
         assert(loopObj.val == 3, "loopObj alive before break")
         break
     }
+
     assert(raiiDeinitCount == beforeWhile + 7, "while continue/break released all 7 Tracked instances")
+
     // Nested loop break releases only inner loop locals, keeping outer loop locals live
     let beforeNested = raiiDeinitCount
     var outerIdx = 0
+
     while outerIdx < 2 {
         let outerObj = Tracked(outerIdx)
         var innerIdx = 0
+
         while innerIdx < 3 {
             let nestedObj = Tracked(innerIdx)
             assert(nestedObj.val >= 0, "nestedObj alive")
             innerIdx = innerIdx + 1
+
             if innerIdx == 2 {
                 break
             }
         }
+
         assert(outerObj.val == outerIdx, "outerObj stayed live after inner break")
         outerIdx = outerIdx + 1
     }
+
     assert(raiiDeinitCount == beforeNested + 6, "nested loop break released 4 inner + 2 outer Tracked")
+
     // for-in loop with continue and break
     let beforeFor = raiiDeinitCount
+
     for item in [10, 20, 30, 40] {
         let t = Tracked(item)
+
         if item == 20 {
             continue
         }
+
         if item == 30 {
             assert(t.val == 30, "t alive before for-in break")
             break
         }
     }
+
     assert(raiiDeinitCount == beforeFor + 3, "for-in continue/break released all 3 Tracked instances")
 }

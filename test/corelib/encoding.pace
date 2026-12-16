@@ -12,12 +12,15 @@ fn main() {
             assertEq<string>(encoding.hexEncodeUpper(raw), "000F10ABFF")
             let decoded = encoding.hexDecode("000F10abFF")
             assertOk<Bytes, string>(decoded)
+
             if decoded.isOk() {
                 assertEq<Bytes>(decoded!, raw)
             }
+
             assertErr<Bytes, string>(encoding.hexDecode("abc"))
             assertErr<Bytes, string>(encoding.hexDecode("zz"))
         })
+
         test("base64 standard encode and decode RFC 4648 vectors", () => {
             assertEq<string>(encoding.base64EncodeString(""), "")
             assertEq<string>(encoding.base64EncodeString("f"), "Zg==")
@@ -34,6 +37,7 @@ fn main() {
             assertErr<Bytes, string>(encoding.base64Decode("Zg==="))
             assertErr<Bytes, string>(encoding.base64Decode("Z!=="))
         })
+
         test("base64Url encode and decode", () => {
             let raw = Bytes.fromList([251, 255, 191, 63])
             assertEq<string>(encoding.base64Encode(raw), "+/+/Pw==")
@@ -41,16 +45,21 @@ fn main() {
             assertEq<string>(encoding.base64UrlEncode(raw, true), "-_-_Pw==")
             let dec1 = encoding.base64UrlDecode("-_-_Pw")
             assertOk<Bytes, string>(dec1)
+
             if dec1.isOk() {
                 assertEq<Bytes>(dec1!, raw)
             }
+
             let dec2 = encoding.base64UrlDecode("-_-_Pw==")
             assertOk<Bytes, string>(dec2)
+
             if dec2.isOk() {
                 assertEq<Bytes>(dec2!, raw)
             }
+
             assertErr<Bytes, string>(encoding.base64UrlDecode("+/+/"))
         })
+
         test("escapeHtml escapes XSS characters and passes clean text through", () => {
             assertEq<string>(encoding.escapeHtml("hello world"), "hello world")
             assertEq<string>(encoding.escapeHtml(""), "")

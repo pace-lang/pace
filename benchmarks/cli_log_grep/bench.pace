@@ -2,14 +2,18 @@ import std.io
 
 fn extractField(line: string, key: string) -> string {
     let idx = line.indexOfFrom(key, 0)
+
     if idx < 0 {
         return ""
     }
+
     let start = idx + key.byteLen
     let end = line.indexOfFrom(" ", start)
+
     if end < 0 {
         return line.sliceBytes(start, line.byteLen)
     }
+
     return line.sliceBytes(start, end)
 }
 
@@ -18,30 +22,38 @@ fn main() {
         eprintln(err)
         return
     }
+
     let n = raw.byteLen
     var pos = 0
     var errorCount = 0
     var maxLatency = 0
     var svcCounts: Map<string, int> = {}
+
     while pos < n {
         let nl = raw.indexOfFrom("\n", pos)
+
         let lineEnd = if nl < 0 {
             n
         } else {
             nl
         }
+
         let line = raw.sliceBytes(pos, lineEnd)
         pos = lineEnd + 1
+
         if !line.contains("LEVEL=ERROR") {
             continue
         }
+
         errorCount = errorCount + 1
         let svc = extractField(line, "service=")
         svcCounts[svc] = (svcCounts[svc] ?? 0) + 1
         let lat = extractField(line, "latency_ms=").toInt() catch => 0
+
         if lat > maxLatency {
             maxLatency = lat
         }
     }
+
     println("errors=${errorCount} services=${svcCounts.len} max_latency=${maxLatency}")
 }

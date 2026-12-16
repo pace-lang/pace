@@ -27,11 +27,14 @@ fn main() {
         let missing = getenv("PACE_NONEXISTENT_FFI_ENV_VAR_12345")
         assert(missing == "")
         assert(atexit(onExitHook) == 0)
+
         assert(atexit(() => {
         }) == 0)
     }
+
     let val = unsafe {
         atoi("123")
     }
+
     assert(val == 123)
 }

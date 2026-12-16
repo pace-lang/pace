@@ -1,6 +1,6 @@
 // expect-error: [E006]
 struct Point {
-    x: int,
+    let x: int
 }
 
 fn main() {

@@ -19,9 +19,11 @@ enum Shape {
 
 fn writeAndReadTmp() -> Result<string, string> {
     let dir = path.join([os.tempDir(), "pace_stdlib_test_dir"])
+
     if !Directory.exists(dir) {
         let _ = Directory.make(dir)?
     }
+
     let filePath = path.join([dir, "hello.txt"])
     let _ = File.writeText(filePath, "hello pace stdlib")?
     assertTrue(File.exists(filePath))
@@ -50,9 +52,11 @@ fn checkProcess() -> Result<Unit, string> {
 
 fn checkFsOps() -> Result<Unit, string> {
     let base = path.join([os.tempDir(), "pace_stdlib_fs_test"])
+
     if Directory.exists(base) {
         let _ = Directory.remove(base)?
     }
+
     let _ = Directory.make(base)?
     let f1 = path.join([base, "a.txt"])
     let f2 = path.join([base, "b.txt"])
@@ -94,6 +98,7 @@ fn main() {
             assertTrue(sin(0.0) > -0.01 && sin(0.0) < 0.01)
             assertTrue(cos(0.0) > 0.99 && cos(0.0) < 1.01)
         })
+
         test("int helpers", () => {
             assertEq<int>(minInt(10, 25), 10)
             assertEq<int>(maxInt(10, 25), 25)
@@ -105,6 +110,7 @@ fn main() {
             assertEq<int>(clampInt(15, 0, 10), 10)
             assertEq<int>(clampInt(5, 0, 10), 5)
         })
+
         test("extended float math and random", () => {
             assertApproxEq(min(1.5, 2.5), 1.5, 0.0001)
             assertApproxEq(max(1.5, 2.5), 2.5, 0.0001)
@@ -120,6 +126,7 @@ fn main() {
             assertTrue(r >= 0.0 && r < 1.0)
         })
     })
+
     group("os, env, process, time", () => {
         test("os and process", () => {
             assertTrue(os.name().isNotEmpty)
@@ -131,13 +138,16 @@ fn main() {
             assertTrue(os.eol() == "\n" || os.eol() == "\r\n")
             assertTrue(os.isLinux() || os.isMacos() || os.isWindows())
             let home = os.homeDir()
+
             if home != null {
                 assertTrue((home ?? "").isNotEmpty)
             }
+
             assertTrue(process.cwd().isNotEmpty)
             assertTrue(process.args().len() >= 1)
             assertOk<Unit, string>(checkProcess())
         })
+
         test("env get/set/has/remove/vars", () => {
             let _ = env.set("PACE_STDLIB_TEST", "ok")
             assertTrue(env.has("PACE_STDLIB_TEST"))
@@ -152,6 +162,7 @@ fn main() {
             assertFalse(env.has("PACE_STDLIB_TEST"))
             assertNull<string>(env.get("PACE_STDLIB_MISSING_KEY_XYZ"))
         })
+
         test("time now, monotonicMs, and sleep", () => {
             let m0 = time.monotonicMs()
             time.sleep(5)
@@ -161,6 +172,7 @@ fn main() {
             assertTrue(m1 >= m0)
         })
     })
+
     group("io", () => {
         test("assertEq on struct and enum", () => {
             assertEq<Pair>(Pair(name: "a", count: 1), Pair(name: "a", count: 1))
@@ -170,6 +182,7 @@ fn main() {
             assertEq<Shape>(Shape.Named(label: "hi"), Shape.Named(label: "hi"))
             assertNotEq<Shape>(Shape.Circle(radius: 5), Shape.Named(label: "hi"))
         })
+
         test("Directory and File read/write", () => {
             let res = checkIo()
             assertTrue(res.isOk())
@@ -181,6 +194,7 @@ fn main() {
             let dirRead = File.readText(".")
             assertTrue(dirRead.isError())
         })
+
         test("File append/copy/move/size/remove, Directory list/remove, and Path", () => {
             let expectedJoined = "/tmp/a/b.txt"
             assertEq<string>(path.join(["/tmp/a", "b.txt"]), expectedJoined)
@@ -192,6 +206,7 @@ fn main() {
             assertOk<Unit, string>(checkFsOps())
             assertErr<string, string>(File.readText(path.join([os.tempDir(), "pace_nonexistent_file_xyz_999.txt"])))
         })
+
         test("Directory.makeAll, File.readLines, File.writeBytes, File.readBytes", () => {
             let root = path.join([os.tempDir(), "pace_stdlib_nested_test"])
             let nested = path.join([root, "sub1", "sub2"])
@@ -201,10 +216,12 @@ fn main() {
             assertOk<Unit, string>(File.writeText(linesFile, "one\ntwo\nthree"))
             let linesRes = File.readLines(linesFile)
             assertOk<List<string>, string>(linesRes)
+
             let lines = linesRes catch err {
                 fail(err)
                 return
             }
+
             assertEq<int>(lines.len, 3)
             assertEq<string>(lines[0], "one")
             assertEq<string>(lines[2], "three")
@@ -212,10 +229,12 @@ fn main() {
             assertOk<Unit, string>(File.writeBytes(binFile, Bytes.fromList([0, 65, 66, 255])))
             let bytesRes = File.readBytes(binFile)
             assertOk<Bytes, string>(bytesRes)
+
             let bs = bytesRes catch err {
                 fail(err)
                 return
             }
+
             assertEq<int>(bs.len, 4)
             assertEq<int>(bs[0], 0)
             assertEq<int>(bs[1], 65)
@@ -227,6 +246,7 @@ fn main() {
             let _ = Directory.remove(path.join([root, "sub1"]))
             let _ = Directory.remove(root)
         })
+
         test("time.monotonicNs and process.which", () => {
             let t0 = time.monotonicNs()
             time.sleep(2)

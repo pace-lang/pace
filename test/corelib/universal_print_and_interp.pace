@@ -21,6 +21,7 @@ fn makeResult(flag: bool) -> Result<int, string> {
     if flag {
         return ok(42)
     }
+
     return error("bad")
 }
 
@@ -54,6 +55,7 @@ fn main() {
         let st2 = Status.Code(val: 200)
         assert("${st1}" == "Ok")
         assert("${st2}" == "Code(200)")
+
         // Exercise println across all non-primitive types + void return
         println(nums)
         println(m)

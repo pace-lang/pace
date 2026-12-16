@@ -58,6 +58,7 @@ fn main() {
             let halfSec = Duration.fromMs(500)
             assertEq<string>(halfSec.toString(), "500ms")
         })
+
         test("DateTime UTC, local, epoch, and ISO-8601", () => {
             assertOk<Unit, string>(checkCalendarAndIso())
             let nowLocal = DateTime.now()
@@ -66,6 +67,7 @@ fn main() {
             assertTrue(nowUtc.isUtc)
             assertTrue(nowUtc.toEpochSeconds() > 1700000000)
         })
+
         test("invalid DateTime and ISO-8601 return errors", () => {
             assertErr<DateTime, string>(DateTime.utc(2025, 2, 29, 0, 0, 0, 0))
             assertErr<DateTime, string>(DateTime.utc(2025, 13, 1, 0, 0, 0, 0))
@@ -73,6 +75,7 @@ fn main() {
             assertErr<DateTime, string>(DateTime.parseIso("2025-01-01T25:00:00Z"))
             assertErr<DateTime, string>(DateTime.parseIso("2025-01-01T10:00:00+99:00"))
         })
+
         test("Stopwatch monotonic timer", () => {
             let sw = time.Stopwatch.startNew()
             time.sleep(5)

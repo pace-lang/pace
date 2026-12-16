@@ -6,6 +6,7 @@ fn main() {
     let s = "hello pace"
     let cs: CStr = s.asCStr()
     assert(!cs.isNull())
+
     unsafe {
         assert(strlen(cs) == 10)
         assert(cs.byteLen() == 10)
@@ -13,7 +14,9 @@ fn main() {
         let missing = getenv("PACE_NONEXISTENT_FFI_MARSHAL_999".asCStr())
         assert(missing.isNull() || missing.byteLen() == 0)
     }
+
     let raw = Bytes.fromList([0, 65, 0, 255, 66])
+
     unsafe {
         let p: Ptr<uint8> = raw.asPtr()
         assert(p.read().toInt() == 0)

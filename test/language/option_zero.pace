@@ -2,6 +2,7 @@ fn maybeInt(present: bool) -> int? {
     if present {
         return 0
     }
+
     return null
 }
 
@@ -24,6 +25,7 @@ fn main() {
     let rNull = maybeInt(false)
     assert((r0 ?? 99) == 0, "returned 0 as int? should stay 0")
     assert((rNull ?? 99) == 99, "returned null as int? should coalesce to 99")
+
     // List<int?> and List<bool?> preserve Some(0) / Some(false) vs null
     var xs: List<int?> = [0, null, 1]
     assert(xs[0] != null, "xs[0] = 0 should not be null")
@@ -41,6 +43,7 @@ fn main() {
     assert(bs[0] != null, "bs[0] = false should not be null")
     assert((bs[0] ?? true) == false, "bs[0] should be false")
     assert(bs[1] == null, "bs[1] should be null")
+
     // Map<string, int?> and Map<string, bool?> promotion & Some(0)/Some(false)
     var m: Map<string, int?> = {"z": 0}
     assert(m["z"] != null && (m["z"] ?? 99) == 0, "Map<string, int?> z=0 should not be null")

@@ -26,6 +26,7 @@ fn main() {
     assertEq(h.optBool ?? true, false)
     h.optBool = null
     assertEq(h.optBool ?? true, true)
+
     // 2. Map.get / List.pop distinguishing 0 / 0.0 / false from null
     let mInt: Map<string, int> = {"zero": 0, "one": 1}
     assertEq(mInt["zero"] ?? -99, 0)
@@ -39,15 +40,19 @@ fn main() {
     let lPop: List<int> = [0]
     assertEq(lPop.pop() ?? -1, 0)
     assertEq(lPop.pop() ?? -1, -1)
+
     // 3. Map<K, int?>.forEach
     let mOpt: Map<string, int?> = {"a": 10, "b": null, "c": 0}
     var sum = 0
+
     mOpt.forEach((k, v) => {
         if v != null {
             sum += v
         }
     })
+
     assertEq(sum, 10)
+
     // 4. List<int?> / List<float?> / List<bool?> contains, indexOf, sort, remove
     let li: List<int?> = [3, null, 1, 0]
     assertTrue(li.contains(null))

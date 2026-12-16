@@ -1,6 +1,6 @@
 // expect-error: is not hashable
 struct Pt {
-    x: int,
+    let x: int
 }
 
 fn main() {

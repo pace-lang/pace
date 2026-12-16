@@ -47,10 +47,12 @@ fn main() {
     let r2 = r1
     assert(r1 == r2, "nested struct equality")
     let c = Canvas(shape: Shape.Box(rect: r1), label: "main")
+
     let ok = match c.shape {
         Box(rect) => rect.origin.x == 1 && rect.width == 10
         Dot(pt) => false
     }
+
     assert(ok, "struct embedding enum embedding struct")
 }
 

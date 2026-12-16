@@ -20,9 +20,11 @@ async fn checkTcpFiberEcho() -> Future<Result<Unit, string>> {
     conn.close()
     let serverRes = await serverFut
     assertOk<string, string>(serverRes)
+
     let got = serverRes catch err {
         return error(err)
     }
+
     assertEq<string>(got, "hello net")
     listener.close()
     return ok()
@@ -66,11 +68,13 @@ fn checkDnsResolve() -> Result<Unit, string> {
     let addrs = resolve("localhost")?
     assertTrue(addrs.len() > 0)
     var hasLoopback = false
+
     for addr in addrs {
         if addr == "127.0.0.1" || addr == "::1" {
             hasLoopback = true
         }
     }
+
     assertTrue(hasLoopback)
     return ok()
 }
@@ -117,22 +121,28 @@ fn checkUdpOptions() -> Result<Unit, string> {
 async fn main() -> Future<Unit> {
     let tcpRes = await checkTcpFiberEcho()
     let tcpOptRes = await checkTcpOptions()
+
     group("std.net", () => {
         test("non-blocking TCP echo across fibers", () => {
             assertOk<Unit, string>(tcpRes)
         })
+
         test("non-blocking UDP loopback", () => {
             assertOk<Unit, string>(checkUdpLoopback())
         })
+
         test("TCP and UDP timeouts", () => {
             assertOk<Unit, string>(checkTimeouts())
         })
+
         test("DNS resolve localhost", () => {
             assertOk<Unit, string>(checkDnsResolve())
         })
+
         test("TCP socket options, peerAddr, and shutdown", () => {
             assertOk<Unit, string>(tcpOptRes)
         })
+
         test("UDP broadcast and multicast options", () => {
             assertOk<Unit, string>(checkUdpOptions())
         })

@@ -20,8 +20,10 @@ fn main() {
     assert((found ?? 0) == 5, "List.find present")
     let pts: List<Point> = [Point(x: 1, y: 2), Point(x: 3, y: 4)]
     var ptSum = 0
+
     for p in pts {
         ptSum = ptSum + p.x + p.y
     }
+
     assert(ptSum == 10, "List<Struct> for-in")
 }

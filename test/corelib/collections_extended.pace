@@ -29,6 +29,7 @@ fn main() {
     let removed = nums.removeAt(1)
     assert(removed == 15, "removeAt returned 15")
     assert(nums.len() == 4, "len after removeAt")
+
     // 2. Query & transform
     assert(nums.contains(30), "contains 30")
     assert(!nums.contains(99), "does not contain 99")
@@ -40,11 +41,14 @@ fn main() {
     assert(rev.len() == 4 && rev[0] == 40 && rev[3] == 10, "reversed")
     let words = ["pace", "is", "fast"]
     assert(words.join("-") == "pace-is-fast", "join")
+
     // 3. Higher-order List methods
     let acc = Acc()
+
     nums.forEach((n: int) => {
         acc.add(n)
     })
+
     assert(acc.total == 100, "forEach sum = 100")
     let doubled = nums.map((n: int) -> int => n * 2)
     assert(doubled.len() == 4 && doubled[0] == 20 && doubled[3] == 80, "map doubled")
@@ -59,6 +63,7 @@ fn main() {
     assert(!nums.every((n: int) -> bool => n > 20), "!every > 20")
     let total = nums.reduce(0, (acc: int, n: int) -> int => acc + n)
     assert(total == 100, "reduce sum = 100")
+
     // 4. Map extended properties & methods
     var scores = {"alice": 10, "bob": 20}
     assert(!scores.isEmpty && scores.isNotEmpty, "map non-empty")
@@ -68,10 +73,13 @@ fn main() {
     assert(scores.keys().len() == 2, "keys len 2")
     assert(scores.values().len() == 2, "values len 2")
     let mapAcc = Acc()
+
     scores.forEach((k: string, v: int) => {
         mapAcc.add(v)
     })
+
     assert(mapAcc.total == 30, "map forEach sum = 30")
+
     // 5. Set<T>
     var a = Set<int>()
     assert(a.isEmpty, "new Set isEmpty")
@@ -97,24 +105,32 @@ fn main() {
     assert(strSet.has("x") && strSet.remove("x") && !strSet.has("x"), "string Set remove")
     strSet.clear()
     assert(strSet.isEmpty, "string Set clear")
+
     // 6. for-in iteration over List, Set, and Map
     var listIterSum = 0
+
     for n in [1, 2, 3, 4] {
         listIterSum = listIterSum + n
     }
+
     assert(listIterSum == 10, "for-in List")
     var setIterSum = 0
+
     for n in a {
         setIterSum = setIterSum + n
     }
+
     assert(setIterSum == 4, "for-in Set (1 + 3)")
     var keyCount = 0
+
     for k in scores {
         if scores.has(k) {
             keyCount = keyCount + 1
         }
     }
+
     assert(keyCount == 2, "for-in Map keys")
+
     // 7. float boxing in List<float> and Map<string, float>
     var fl = List<float>()
     fl.push(1.5)
@@ -131,11 +147,13 @@ fn main() {
     let gotPi = fm.get("pi")
     assert(gotPi != null && (gotPi ?? 0.0) == 3.14159, "Map<string, float> get")
     assert(fm["half"] == 0.5, "Map<string, float> index")
+
     // 8. List and Map literals mixing T and null
     let optList: List<int?> = [1, null, 3]
     assert(optList.len == 3 && (optList[0] ?? -1) == 1 && optList[1] == null && (optList[2] ?? -1) == 3, "List<int?> literal")
     let optMap: Map<string, int?> = {"a": 10, "b": null}
     assert(optMap.has("a") && optMap.has("b"), "Map<string, int?> literal")
+
     // 9. Set literals
     let intSet = {1, 2, 3, 2}
     assert(intSet.len == 3 && intSet.has(1) && intSet.has(3), "Set<int> literal deduplicates")
@@ -143,6 +161,7 @@ fn main() {
     assert(strSet.len == 2 && strSet.has("alpha"), "Set<string> literal")
     let emptySet: Set<int> = {}
     assert(emptySet.len == 0, "empty Set<int> from {}")
+
     // 10. List, Map & Set collection helpers
     var revList = [1, 2, 3, 4]
     revList.reverse()
@@ -171,9 +190,11 @@ fn main() {
     assert(dedupSet.len == 3 && dedupSet.has(1) && dedupSet.has(2) && dedupSet.has(3), "List.toSet")
     var enumWeighted = 0
     let enumList = [10, 20, 30]
+
     enumList.enumerate((idx: int, val: int) -> Unit => {
         enumWeighted = enumWeighted + (idx + 1) * val
     })
+
     assert(enumWeighted == 140, "List.enumerate")
     var m = {"a": 1, "b": 2}
     let vA = m.getOrPut("a", () -> int => 99)
@@ -189,9 +210,11 @@ fn main() {
     assert(!m.every((k: string, v: int) -> bool => v > 1), "Map.every false")
     let s1 = {1, 2, 3}
     var sSum = 0
+
     s1.forEach((x: int) -> Unit => {
         sSum = sSum + x
     })
+
     assert(sSum == 6, "Set.forEach")
     let sMapped = {1, 2, 3}.map((x: int) -> int => x * 2)
     assert(sMapped.len == 3 && sMapped[0] + sMapped[1] + sMapped[2] == 12, "Set.map")
@@ -207,6 +230,7 @@ fn main() {
     assert(!s1.isSupersetOf({2, 5}), "Set.isSupersetOf false")
     assert({1, 2}.isDisjointWith({3, 4}), "Set.isDisjointWith true")
     assert(!{1, 2}.isDisjointWith({2, 3}), "Set.isDisjointWith false")
+
     // List.withCapacity & Map.withCapacity
     let lf = List<float>.withCapacity(64)
     lf.push(1.5)

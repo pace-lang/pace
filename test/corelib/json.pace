@@ -69,9 +69,11 @@ fn main() {
         test("primitives and unicode escapes", () => {
             assertOk<Unit, string>(checkPrimitives())
         })
+
         test("nested objects, arrays, and roundtrip stringify", () => {
             assertOk<Unit, string>(checkNestedAndStringify())
         })
+
         test("builders and StringBuilder.appendByte", () => {
             var fields: Map<string, JsonValue> = {}
             fields["ok"] = json.boolVal(true)
@@ -87,6 +89,7 @@ fn main() {
             sb.appendByte(65)
             assertEq<string>(sb.toString(), "PA")
         })
+
         test("invalid JSON returns error", () => {
             assertErr<JsonValue, string>(json.parse(""))
             assertErr<JsonValue, string>(json.parse("{bad"))
@@ -95,18 +98,23 @@ fn main() {
             assertErr<JsonValue, string>(json.parse("\"unterminated"))
             assertErr<JsonValue, string>(json.parse("\"\\uD800\""))
         })
+
         test("recursion depth limit (default 512 and custom maxDepth)", () => {
             var okSb = StringBuilder()
             var i = 0
+
             while i < 512 {
                 okSb.append("[")
                 i = i + 1
             }
+
             i = 0
+
             while i < 512 {
                 okSb.append("]")
                 i = i + 1
             }
+
             assertOk<JsonValue, string>(json.parse(okSb.toString()))
             let tooDeep = "[${okSb.toString()}]"
             assertErr<JsonValue, string>(json.parse(tooDeep))
@@ -114,6 +122,7 @@ fn main() {
             assertErr<JsonValue, string>(json.parse("{\"a\":{\"b\":1}}", maxDepth: 1))
             assertErr<JsonValue, string>(json.parse("[]", maxDepth: 0))
         })
+
         test("non-finite floats (+/-Infinity, NaN) stringify as null", () => {
             let posInf = 1.0 / 0.0
             let negInf = -1.0 / 0.0
@@ -127,10 +136,12 @@ fn main() {
             assertFalse(s.contains(":inf"))
             assertFalse(s.contains(":-inf"))
         })
+
         test("typed object getters (getString, getInt, getFloat, getBool, getArray, getObject)", () => {
             let raw = "{\"s\":\"ok\",\"i\":42,\"f\":2.5,\"b\":true,\"a\":[1,2],\"o\":{\"k\":\"v\"}}"
             let parsed = json.parse(raw)
             assertOk<JsonValue, string>(parsed)
+
             if parsed.isOk() {
                 let root = parsed!
                 assertEq<string>(root.getString("s") ?? "", "ok")
@@ -147,10 +158,12 @@ fn main() {
                 assertNull<Map<string, JsonValue>>(root.getObject("missing"))
             }
         })
+
         test("fluent obj/arr builders and fromAny / Map<string, Any>", () => {
             let fluent = json.obj().set("name", "pace").set("port", 8080).set("tls", true).set("ratio", 0.5).set("tags", json.arr().push("fast").push(7))
             let reparsed = json.parse(fluent.stringify())
             assertOk<JsonValue, string>(reparsed)
+
             if reparsed.isOk() {
                 let doc = reparsed!
                 assertEq<string>(doc.getString("name") ?? "", "pace")
@@ -162,6 +175,7 @@ fn main() {
                 assertEq<string>(tags?[0].asString() ?? "", "fast")
                 assertEq<int>(tags?[1].asInt() ?? 0, 7)
             }
+
             let dynMap: Map<string, Any> = {"service": "auth", "retries": 3, "active": false, "items": [10, "twenty", JsonValue.boolVal(true)]}
             let fromDyn = json.fromAny(dynMap)
             assertEq<string>(fromDyn.getString("service") ?? "", "auth")
@@ -177,6 +191,7 @@ fn main() {
             let directArr = json.fromAny([1, "two", true])
             assertEq<int>(directArr.len(), 3)
             assertTrue(JsonValue.fromAny(null).isNull())
+
             // Direct encode/decode & typed List/Map<string, T> roundtrip
             let encoded = json.encode({"status": "ok", "codes": [200, 201]})
             assertContains(encoded, "\"status\":\"ok\"")
@@ -186,6 +201,7 @@ fn main() {
             assertContains(json.encode({"items": listOfMaps, "ok": true}), "\"name\":\"a\"")
             let decoded = json.decode("{\"user\":\"alice\",\"score\":99,\"tags\":[\"a\",\"b\"]}")
             assertOk<Any, string>(decoded)
+
             if decoded.isOk() {
                 let obj = decoded! as? Map<string, Any>
                 assertNotNull<Map<string, Any>>(obj)
@@ -195,16 +211,20 @@ fn main() {
                 assertEq<int>(decodedTags?.len ?? 0, 2)
                 assertEq<string>(decodedTags?[0] as? string ?? "", "a")
             }
+
             let objRes = json.decodeObject("{\"x\":10,\"y\":\"hi\"}")
             assertOk<Map<string, Any>, string>(objRes)
+
             if objRes.isOk() {
                 let m = objRes!
                 assertEq<int>(m["x"] as? int ?? 0, 10)
                 assertEq<string>(m["y"] as? string ?? "", "hi")
             }
+
             assertErr<Map<string, Any>, string>(json.decodeObject("[1,2]"))
             let arrRes = json.decodeArray("[1,\"two\",true]")
             assertOk<List<Any>, string>(arrRes)
+
             if arrRes.isOk() {
                 let xs = arrRes!
                 assertEq<int>(xs.len, 3)
@@ -212,12 +232,15 @@ fn main() {
                 assertEq<string>(xs[1] as? string ?? "", "two")
                 assertEq<bool>(xs[2] as? bool ?? false, true)
             }
+
             assertErr<List<Any>, string>(json.decodeArray("{\"a\":1}"))
         })
+
         test("parseBytes parses raw UTF-8 Bytes", () => {
             let raw = Bytes.fromString("{\"ok\":true,\"n\":42}")
             let parsed = json.parseBytes(raw)
             assertOk<JsonValue, string>(parsed)
+
             if parsed.isOk() {
                 let doc = parsed!
                 assertEq<bool>(doc.getBool("ok") ?? false, true)

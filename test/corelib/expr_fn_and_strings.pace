@@ -16,6 +16,7 @@ fn main() {
         let b = BoxedNum(val: 21)
         assertEq(b.doubled(), 42)
     })
+
     test("raw and multi-line strings", () => {
         let raw = "C:\\new\\path\\\$not_interp"
         assertEq(raw.len(), 23)
