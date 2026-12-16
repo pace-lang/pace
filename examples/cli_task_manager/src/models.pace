@@ -28,9 +28,11 @@ fn parseStatus(code: string) -> Status {
     if code == "doing" {
         return Status.InProgress
     }
+
     if code == "done" {
         return Status.Done
     }
+
     return Status.Todo
 }
 
@@ -57,12 +59,7 @@ class Task {
 
     /// Converts this task to a JSON-serializable map.
     fn toMap() -> Map<string, Any> {
-        return {
-            "id": self.id,
-            "title": self.title,
-            "status": statusCode(self.status),
-            "assignee": self.assignee ?? ""
-        }
+        return {"id": self.id, "title": self.title, "status": statusCode(self.status), "assignee": self.assignee ?? ""}
     }
 }
 
@@ -92,15 +89,18 @@ class TaskBoard {
                 return task
             }
         }
+
         return null
     }
 
     /// Updates the status of the task matching `id`.
     fn setStatus(id: int, status: Status) -> bool {
         var found = self.find(id)
+
         if found == null {
             return false
         }
+
         found.status = status
         return true
     }
@@ -110,6 +110,7 @@ class TaskBoard {
         var todoCount = 0
         var doingCount = 0
         var doneCount = 0
+
         for t in self.tasks {
             match t.status {
                 Todo => todoCount = todoCount + 1
@@ -117,6 +118,7 @@ class TaskBoard {
                 Done => doneCount = doneCount + 1
             }
         }
+
         println("Summary: total=${self.tasks.len}, todo=${todoCount}, doing=${doingCount}, done=${doneCount}")
     }
 }

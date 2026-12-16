@@ -4,38 +4,46 @@ import std.json as json
 
 /// Saves `board` as pretty-printed JSON to `path`.
 fn saveBoard(board: TaskBoard, path: string) -> Result<Unit, string> {
-    let payload: Map<string, Any> = {
-        "nextId": board.nextId,
-        "tasks": board.tasks.map((t) => t.toMap())
-    }
+    let payload: Map<string, Any> = {"nextId": board.nextId, "tasks": board.tasks.map((t) => t.toMap())}
     return File.writeText(path, json.encodePretty(payload))
 }
 
 /// Loads a `TaskBoard` from a JSON file at `path`, or returns an empty board if missing.
 fn loadBoard(path: string) -> Result<TaskBoard, string> {
     let board = TaskBoard()
+
     if !File.exists(path) {
         return ok(board)
     }
+
     let raw = File.readText(path)?
     let obj = json.decodeObject(raw)?
     let nextId = obj["nextId"] as? int ?? 1
     board.nextId = nextId
     let itemsOpt = obj["tasks"] as? List<Any>
+
     if itemsOpt != null {
         for entry in itemsOpt {
             let m = entry as? Map<string, Any>
+
             if m != null {
                 let id = m["id"] as? int ?? board.nextId
                 let title = m["title"] as? string ?? "Untitled"
                 let st = parseStatus(m["status"] as? string ?? "todo")
                 let ownerRaw = m["assignee"] as? string ?? ""
-                let owner: string? = if ownerRaw == "" { null } else { ownerRaw }
+
+                let owner: string? = if ownerRaw == "" {
+                    null
+                } else {
+                    ownerRaw
+                }
+
                 let t = Task(id, title, owner)
                 t.status = st
                 board.tasks.push(t)
             }
         }
     }
+
     return ok(board)
 }

@@ -16,9 +16,11 @@ fn buildApiRouter(store: TaskStore) -> HttpRouter {
     router.get("/tasks/:id", (req) => {
         let id = (req.param("id") ?? "").toInt() catch => -1
         let found = store.find(id)
+
         if found == null {
             return jsonError(404, "Task not found")
         }
+
         return Response.json(found.toJson())
     })
 
@@ -26,27 +28,34 @@ fn buildApiRouter(store: TaskStore) -> HttpRouter {
         let body = json.decodeObject(req.body) catch err {
             return jsonError(400, "Invalid JSON: ${err}")
         }
+
         let title = body["title"] as? string ?? ""
+
         if title.isEmpty {
             return jsonError(400, "Missing 'title' field")
         }
+
         return Response.json(store.add(title).toJson(), status: 201)
     })
 
     router.patch("/tasks/:id", (req) => {
         let id = (req.param("id") ?? "").toInt() catch => -1
         let updated = store.toggle(id)
+
         if updated == null {
             return jsonError(404, "Task not found")
         }
+
         return Response.json(updated.toJson())
     })
 
     router.delete("/tasks/:id", (req) => {
         let id = (req.param("id") ?? "").toInt() catch => -1
+
         if !store.delete(id) {
             return jsonError(404, "Task not found")
         }
+
         return Response.json({"deleted": id})
     })
 
@@ -58,12 +67,9 @@ fn configureRouter(router: HttpRouter, store: TaskStore) -> Unit {
     let _ = router.use((req, next) => next(req).withHeader("X-Powered-By", "Pace"))
     router.onNotFound((req) => Response.json({"error": "Not Found", "path": req.path}, status: 404))
 
-    router.get("/", (_req) => Response.json({
-        "name": "http_json_service",
-        "version": packageVersion(),
-        "endpoints": ["GET /health", "GET /events", "GET /api/tasks", "POST /api/tasks", "PATCH /api/tasks/:id", "DELETE /api/tasks/:id", "WS /ws"]
-    }))
+    router.get("/", (_req) => Response.json({"name": "http_json_service", "version": packageVersion(), "endpoints": ["GET /health", "GET /events", "GET /api/tasks", "POST /api/tasks", "PATCH /api/tasks/:id", "DELETE /api/tasks/:id", "WS /ws"]}))
     router.get("/health", (_req) => Response.json({"status": "ok"}))
+
     router.get("/events", (_req) => Response.sse((w) => {
         let _ = w.writeSse(json.encode({"tasks": store.items.len}), "snapshot", "1")
         let _ = w.writeSse("ready", "status", "2")
@@ -76,9 +82,11 @@ fn configureRouter(router: HttpRouter, store: TaskStore) -> Unit {
             let msg = ws.recv(30000) catch _ {
                 break
             }
+
             if msg.isClose() {
                 break
             }
+
             if msg.text == "count" {
                 let _ = ws.send(json.encode({"count": store.items.len}))
             } else {

@@ -5,6 +5,7 @@ import std.io show File
 fn main() {
     test("cli_task_manager TaskBoard JSON save and reload", () => {
         let path = "/tmp/pace_cli_task_manager_test.json"
+
         if File.exists(path) {
             let _ = File.remove(path)
         }

@@ -16,10 +16,7 @@ async fn runClientDemo(router: HttpRouter) -> Future<Result<Unit, string>> {
     let port = srv.localPort()?
     let srvFut = serveRequests(srv, 5)
 
-    let client = HttpClient(HttpClientConfig(
-        baseUrl: "http://127.0.0.1:${port}",
-        defaultHeaders: {"Accept": "application/json"}
-    ))
+    let client = HttpClient(HttpClientConfig(baseUrl: "http://127.0.0.1:${port}", defaultHeaders: {"Accept": "application/json"}))
 
     let health = client.get("/health")?
     let healthJson = json.parse(health.body)?
@@ -52,24 +49,29 @@ async fn main() -> Future<Unit> {
     configureRouter(router, store)
 
     let args = process.args()
+
     if args.contains("--serve") {
         let portStr = env.get("PORT") ?? "8080"
         let port = portStr.toInt() catch => 8080
+
         match HttpServer.listen("127.0.0.1", port, router) {
             ok(server) => {
                 println("http_json_service v${packageVersion()} listening on http://127.0.0.1:${port}")
                 match server.serve() {
-                    ok(_) => {}
+                    ok(_) => {
+                    }
                     error(err) => println("Server error: ${err}")
                 }
             }
             error(err) => println("Failed to bind port ${port}: ${err}")
         }
+
         return
     }
 
     match await runClientDemo(router) {
-        ok(_) => {}
+        ok(_) => {
+        }
         error(err) => println("Demo failed: ${err}")
     }
 }
