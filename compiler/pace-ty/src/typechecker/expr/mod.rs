@@ -743,12 +743,29 @@ impl TypeChecker {
                 };
                 Ok(result_ty)
             }
-            Expr::Unsafe { block, .. } => {
+            Expr::Unsafe { block, span } => {
                 let prev_unsafe = self.in_unsafe_context;
+                let prev_used = self.unsafe_used;
                 let prev_expected = self.current_expected_ty.clone();
+                if prev_unsafe {
+                    self.reporter.report(
+                        Diagnostic::warning("unnecessary `unsafe` block")
+                            .with_span(*span)
+                            .with_hint("The enclosing function or block is already `unsafe`"),
+                    );
+                }
                 self.in_unsafe_context = true;
+                self.unsafe_used = false;
                 let res = self.check_block_value(block, None, prev_expected);
+                if !prev_unsafe && !self.unsafe_used && res.is_ok() {
+                    self.reporter.report(
+                        Diagnostic::warning("unnecessary `unsafe` block")
+                            .with_span(*span)
+                            .with_hint("Remove the `unsafe` block"),
+                    );
+                }
                 self.in_unsafe_context = prev_unsafe;
+                self.unsafe_used = prev_used || self.unsafe_used;
                 res
             }
             Expr::While { cond, body, span } => {

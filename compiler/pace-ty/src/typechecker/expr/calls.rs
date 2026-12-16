@@ -47,6 +47,34 @@ impl TypeChecker {
             self.local_types.insert(*callee_id, weak_ty.clone());
             return Ok(weak_ty);
         }
+        if let Expr::Ident(callee_id, name, generic_args, _) = callee
+            && (name.as_str() == "sizeOf" || name.as_str() == "alignOf")
+        {
+            if !args.is_empty() {
+                return Err(format!(
+                    "{}() expects 0 arguments, got {}",
+                    name.as_str(),
+                    args.len()
+                ));
+            }
+            let Some(gargs) = generic_args else {
+                return Err(format!(
+                    "{}<T>() requires 1 type argument (e.g. {}<int>())",
+                    name.as_str(),
+                    name.as_str()
+                ));
+            };
+            if gargs.len() != 1 {
+                return Err(format!(
+                    "{}<T>() expects 1 type argument, got {}",
+                    name.as_str(),
+                    gargs.len()
+                ));
+            }
+            let resolved_ty = self.resolve_type(&gargs[0])?;
+            self.local_types.insert(*callee_id, resolved_ty);
+            return Ok(Ty::Int);
+        }
         if let Expr::Ident(callee_id, name, generic_args, callee_span) = callee {
             let mangled_name = if let Some(curr) = &self.current_module {
                 if let Some(scope) = self.module_scopes.get(curr) {
@@ -189,15 +217,10 @@ impl TypeChecker {
                     }
                 }
                 "alloc" => {
-                    if !self.in_unsafe_context {
-                        let msg = "Raw pointer operation 'Ptr.alloc()' requires an 'unsafe' block or 'unsafe fn'".to_string();
-                        self.reporter.report(
-                                Diagnostic::error(msg.clone())
-                                    .with_span(span)
-                                    .with_hint("Wrap this operation in 'unsafe { ... }' or mark the enclosing function 'unsafe fn'"),
-                            );
-                        return Err(msg);
-                    }
+                    self.require_unsafe(
+                        "Raw pointer operation 'Ptr.alloc()' requires an 'unsafe' block or 'unsafe fn'".to_string(),
+                        span,
+                    )?;
                     if args.len() != 1 {
                         return Err(format!(
                             "Ptr.alloc() expects 1 argument (count: int), got {}",
@@ -213,15 +236,10 @@ impl TypeChecker {
                     }
                 }
                 "cast" => {
-                    if !self.in_unsafe_context {
-                        let msg = "Raw pointer operation 'Ptr.cast()' requires an 'unsafe' block or 'unsafe fn'".to_string();
-                        self.reporter.report(
-                                Diagnostic::error(msg.clone())
-                                    .with_span(span)
-                                    .with_hint("Wrap this operation in 'unsafe { ... }' or mark the enclosing function 'unsafe fn'"),
-                            );
-                        return Err(msg);
-                    }
+                    self.require_unsafe(
+                        "Raw pointer operation 'Ptr.cast()' requires an 'unsafe' block or 'unsafe fn'".to_string(),
+                        span,
+                    )?;
                     if args.len() != 1 {
                         return Err(format!("Ptr.cast() expects 1 argument, got {}", args.len()));
                     }
@@ -246,15 +264,10 @@ impl TypeChecker {
             && obj_name == "Bytes"
         {
             if member == "fromPtr" {
-                if !self.in_unsafe_context {
-                    let msg = "Raw pointer operation 'Bytes.fromPtr()' requires an 'unsafe' block or 'unsafe fn'".to_string();
-                    self.reporter.report(
-                            Diagnostic::error(msg.clone())
-                                .with_span(span)
-                                .with_hint("Wrap this operation in 'unsafe { ... }' or mark the enclosing function 'unsafe fn'"),
-                        );
-                    return Err(msg);
-                }
+                self.require_unsafe(
+                    "Raw pointer operation 'Bytes.fromPtr()' requires an 'unsafe' block or 'unsafe fn'".to_string(),
+                    span,
+                )?;
                 if args.len() != 2 {
                     return Err(format!(
                         "Bytes.fromPtr() expects 2 arguments (ptr: Ptr<uint8>, len: int), got {}",
@@ -306,17 +319,11 @@ impl TypeChecker {
         } else if let Expr::MemberAccess { object, member, .. } = callee
             && member == "addr"
         {
-            if !self.in_unsafe_context {
-                let msg =
-                    "Raw pointer operation 'addr()' requires an 'unsafe' block or 'unsafe fn'"
-                        .to_string();
-                self.reporter.report(
-                        Diagnostic::error(msg.clone())
-                            .with_span(span)
-                            .with_hint("Wrap this operation in 'unsafe { ... }' or mark the enclosing function 'unsafe fn'"),
-                    );
-                return Err(msg);
-            }
+            self.require_unsafe(
+                "Raw pointer operation 'addr()' requires an 'unsafe' block or 'unsafe fn'"
+                    .to_string(),
+                span,
+            )?;
             if !args.is_empty() {
                 return Err(format!("addr() expects 0 arguments, got {}", args.len()));
             }
@@ -341,6 +348,7 @@ impl TypeChecker {
                 );
                 return Err(msg);
             }
+            self.initialized_bindings.insert(*var_id);
             let inner_ty = self.check_expr(object)?;
             return Ok(Ty::Ptr(Box::new(inner_ty)));
         } else if let Expr::MemberAccess { object, member, .. } = callee
@@ -1171,17 +1179,15 @@ impl TypeChecker {
                     callee,
                     Expr::Ident(callee_id, ..) if self.unsafe_fn_ids.contains(callee_id)
                 );
-            if is_unsafe_call && !self.in_unsafe_context {
-                let msg = format!(
-                    "Call to {} function '{}' requires an 'unsafe' block or 'unsafe fn'",
-                    if is_extern_call { "extern" } else { "unsafe" },
-                    fn_key
-                );
-                self.reporter
-                    .report(Diagnostic::error(msg.clone()).with_span(span).with_hint(
-                    "Wrap this call in 'unsafe { ... }' or mark the enclosing function 'unsafe fn'",
-                ));
-                return Err(msg);
+            if is_unsafe_call {
+                self.require_unsafe(
+                    format!(
+                        "Call to {} function '{}' requires an 'unsafe' block or 'unsafe fn'",
+                        if is_extern_call { "extern" } else { "unsafe" },
+                        fn_key
+                    ),
+                    span,
+                )?;
             }
             self.check_named_or_positional_args_inner(
                 args,

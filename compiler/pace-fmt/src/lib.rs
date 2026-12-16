@@ -156,4 +156,17 @@ return x
         let expected = "/// Module docs.\n\nimport std.math as math\n\nlet A = 1\nlet B = 2\n\nlet C = 3\n\nfn main() {\n    let x = 1\n    let y = 2\n\n    let z = x + y\n    println(\"${z}\")\n}\n";
         assert_eq!(format_source(source), expected);
     }
+
+    #[test]
+    fn test_format_extern_block() {
+        let source = "@link(\"sqlite3\")\nextern \"C\" {\n    const SQLITE_OK: c_int\n\n    @cname(\"sqlite3_open_v2\")\n    fn open_db(filename: string) -> c_int\n}\n";
+        let expected = "@link(\"sqlite3\")\nextern \"C\" {\n    const SQLITE_OK: c_int\n    @cname(\"sqlite3_open_v2\")\n    fn open_db(filename: string) -> c_int\n}\n";
+        assert_eq!(format_source(source), expected);
+    }
+
+    #[test]
+    fn test_format_cfg_os() {
+        let source = "@cfg(os = \"macos\")\n@link(framework: \"Security\")\nextern fn sec_check() -> i32\n";
+        assert_eq!(format_source(source), source);
+    }
 }

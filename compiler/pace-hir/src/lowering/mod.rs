@@ -17,6 +17,7 @@ pub struct LoweringContext {
     closure_stack: Vec<ClosureContext>,
     globals: std::collections::HashSet<HirId>,
     name_spans: HashMap<HirId, pace_span::Span>,
+    target_os: String,
 }
 
 mod decl;
@@ -38,7 +39,59 @@ impl LoweringContext {
             closure_stack: Vec::new(),
             globals: std::collections::HashSet::new(),
             name_spans: HashMap::new(),
+            target_os: std::env::consts::OS.to_string(),
         }
+    }
+
+    pub fn with_target_os(target_os: impl Into<String>) -> Self {
+        let mut ctx = Self::new();
+        ctx.target_os = target_os.into();
+        ctx
+    }
+
+    fn cfg_matches(&self, annotations: &[ast::Annotation]) -> Result<bool, String> {
+        for annot in annotations {
+            if annot.name.name.as_str() != "cfg" {
+                continue;
+            }
+            let Some(args) = &annot.args else {
+                return Err("@cfg requires an argument, e.g. @cfg(os = \"linux\")".to_string());
+            };
+            if args.is_empty() {
+                return Err("@cfg requires at least one argument, e.g. @cfg(os = \"linux\")".to_string());
+            }
+            let mut matched = false;
+            for arg in args {
+                let key = arg.label.as_ref().map(|l| l.name.as_str()).unwrap_or("");
+                if key != "os" {
+                    return Err(format!(
+                        "@cfg only supports 'os = \"...\"' (found '{}')",
+                        if key.is_empty() { "positional argument" } else { key }
+                    ));
+                }
+                let ast::Expr::StringLiteral(raw, _) = &arg.expr else {
+                    return Err("@cfg(os = ...) requires a string literal (e.g. \"linux\", \"macos\", \"windows\")".to_string());
+                };
+                let val = raw.trim_matches('"').trim();
+                let normalized = match val {
+                    "darwin" => "macos",
+                    other => other,
+                };
+                if !matches!(normalized, "linux" | "macos" | "windows") {
+                    return Err(format!(
+                        "Unsupported @cfg os '{}'; expected \"linux\", \"macos\", or \"windows\"",
+                        val
+                    ));
+                }
+                if normalized == self.target_os {
+                    matched = true;
+                }
+            }
+            if !matched {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
 
     pub(super) fn push_scope(&self) -> usize {
@@ -103,8 +156,66 @@ impl LoweringContext {
             self.scope_undo.clear();
             let mut declarations = Vec::new();
             for decl in ast_module.declarations {
-                if let Some(d) = self.lower_decl(decl)? {
-                    declarations.push(d);
+                let decl_annots = match &decl {
+                    ast::Decl::Function { annotations, .. }
+                    | ast::Decl::ExternConst { annotations, .. }
+                    | ast::Decl::ExternBlock { annotations, .. }
+                    | ast::Decl::Struct { annotations, .. }
+                    | ast::Decl::Class { annotations, .. }
+                    | ast::Decl::Actor { annotations, .. }
+                    | ast::Decl::Trait { annotations, .. }
+                    | ast::Decl::Enum { annotations, .. } => annotations.as_slice(),
+                    _ => &[],
+                };
+                if !self.cfg_matches(decl_annots)? {
+                    continue;
+                }
+                match decl {
+                    ast::Decl::ExternBlock {
+                        items,
+                        is_private: block_private,
+                        annotations: block_annots,
+                        ..
+                    } => {
+                        for mut item in items {
+                            let item_annots = match &item {
+                                ast::Decl::Function { annotations, .. }
+                                | ast::Decl::ExternConst { annotations, .. } => {
+                                    annotations.as_slice()
+                                }
+                                _ => &[],
+                            };
+                            if !self.cfg_matches(item_annots)? {
+                                continue;
+                            }
+                            match &mut item {
+                                ast::Decl::Function {
+                                    is_private,
+                                    annotations,
+                                    ..
+                                }
+                                | ast::Decl::ExternConst {
+                                    is_private,
+                                    annotations,
+                                    ..
+                                } => {
+                                    *is_private |= block_private;
+                                    let mut merged = block_annots.clone();
+                                    merged.append(annotations);
+                                    *annotations = merged;
+                                }
+                                _ => {}
+                            }
+                            if let Some(d) = self.lower_decl(item)? {
+                                declarations.push(d);
+                            }
+                        }
+                    }
+                    other => {
+                        if let Some(d) = self.lower_decl(other)? {
+                            declarations.push(d);
+                        }
+                    }
                 }
             }
 

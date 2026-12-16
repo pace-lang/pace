@@ -89,7 +89,7 @@ pub fn generate_bindings_from_ast(
     let mut known_structs: HashSet<String> = HashSet::new();
     let mut emitted_consts: HashSet<String> = HashSet::new();
     let mut emitted_fns: HashSet<String> = HashSet::new();
-    let mut link_emitted = false;
+    let mut fn_decls: Vec<String> = Vec::new();
 
     let Some(inner) = root.get("inner").and_then(|v| v.as_array()) else {
         return out;
@@ -279,19 +279,33 @@ pub fn generate_bindings_from_ast(
             continue;
         }
 
-        if !link_emitted && let Some(lib) = link {
-            let _ = writeln!(out, "@link(\"{}\")", lib);
-            link_emitted = true;
-        }
-        let _ = writeln!(out, "@header(\"{}\")", include_spec);
+        let safe_name = sanitize_pace_ident(name);
         let ret_suffix = pace_ret.map(|r| format!(" -> {}", r)).unwrap_or_default();
-        let _ = writeln!(
-            out,
-            "extern fn {}({}){}\n",
-            name,
+        if safe_name != name {
+            fn_decls.push(format!("    @cname(\"{}\")", name));
+        }
+        fn_decls.push(format!(
+            "    fn {}({}){}",
+            safe_name,
             params_out.join(", "),
             ret_suffix
-        );
+        ));
+    }
+
+    if !fn_decls.is_empty() {
+        if let Some(lib) = link {
+            if let Some(fw) = lib.strip_prefix("framework:") {
+                let _ = writeln!(out, "@link(framework: \"{}\")", fw.trim());
+            } else {
+                let _ = writeln!(out, "@link(\"{}\")", lib);
+            }
+        }
+        let _ = writeln!(out, "@header(\"{}\")", include_spec);
+        let _ = writeln!(out, "extern \"C\" {{");
+        for decl in fn_decls {
+            let _ = writeln!(out, "{}", decl);
+        }
+        let _ = writeln!(out, "}}");
     }
 
     out
@@ -462,7 +476,21 @@ mod tests {
             out.contains("@repr(C)\nstruct demo_point {\n    var x: float\n    var y: float\n}")
         );
         assert!(out.contains(
-            "@link(\"demo\")\n@header(\"demo.h\")\nextern fn demo_add(a: c_int, b: c_int) -> c_int"
+            "@link(\"demo\")\n@header(\"demo.h\")\nextern \"C\" {\n    fn demo_add(a: c_int, b: c_int) -> c_int\n}"
         ));
+
+        let kw_ast: Value = serde_json::json!({
+            "kind": "TranslationUnitDecl",
+            "inner": [
+                {
+                    "kind": "FunctionDecl",
+                    "name": "match",
+                    "type": { "qualType": "void (void)" },
+                    "inner": []
+                }
+            ]
+        });
+        let kw_out = generate_bindings_from_ast(&kw_ast, "fw.h", Some("framework:CoreFoundation"), None);
+        assert!(kw_out.contains("@link(framework: \"CoreFoundation\")\n@header(\"fw.h\")\nextern \"C\" {\n    @cname(\"match\")\n    fn match_()\n}"));
     }
 }

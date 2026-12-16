@@ -693,15 +693,10 @@ impl TypeChecker {
                 "toString" => Ok(Ty::Function(vec![], Box::new(Ty::String))),
                 "toList" => Ok(Ty::Function(vec![], Box::new(Ty::List(Box::new(Ty::Int))))),
                 "asPtr" => {
-                    if !self.in_unsafe_context {
-                        let msg = "Raw pointer operation 'Bytes.asPtr()' requires an 'unsafe' block or 'unsafe fn'".to_string();
-                        self.reporter.report(
-                            Diagnostic::error(msg.clone())
-                                .with_span(span)
-                                .with_hint("Wrap this operation in 'unsafe { ... }' or mark the enclosing function 'unsafe fn'"),
-                        );
-                        return Err(msg);
-                    }
+                    self.require_unsafe(
+                        "Raw pointer operation 'Bytes.asPtr()' requires an 'unsafe' block or 'unsafe fn'".to_string(),
+                        span,
+                    )?;
                     Ok(Ty::Function(vec![], Box::new(Ty::Ptr(Box::new(Ty::UInt8)))))
                 }
                 "clear" => Ok(Ty::Function(vec![], Box::new(Ty::Void))),
@@ -710,39 +705,24 @@ impl TypeChecker {
             Ty::CStr => match member.as_str() {
                 "isNull" => Ok(Ty::Function(vec![], Box::new(Ty::Bool))),
                 "byteLen" => {
-                    if !self.in_unsafe_context {
-                        let msg = "Raw C string operation 'CStr.byteLen()' requires an 'unsafe' block or 'unsafe fn'".to_string();
-                        self.reporter.report(
-                            Diagnostic::error(msg.clone())
-                                .with_span(span)
-                                .with_hint("Wrap this operation in 'unsafe { ... }' or mark the enclosing function 'unsafe fn'"),
-                        );
-                        return Err(msg);
-                    }
+                    self.require_unsafe(
+                        "Raw C string operation 'CStr.byteLen()' requires an 'unsafe' block or 'unsafe fn'".to_string(),
+                        span,
+                    )?;
                     Ok(Ty::Function(vec![], Box::new(Ty::Int)))
                 }
                 "toString" => {
-                    if !self.in_unsafe_context {
-                        let msg = "Raw C string operation 'CStr.toString()' requires an 'unsafe' block or 'unsafe fn'".to_string();
-                        self.reporter.report(
-                            Diagnostic::error(msg.clone())
-                                .with_span(span)
-                                .with_hint("Wrap this operation in 'unsafe { ... }' or mark the enclosing function 'unsafe fn'"),
-                        );
-                        return Err(msg);
-                    }
+                    self.require_unsafe(
+                        "Raw C string operation 'CStr.toString()' requires an 'unsafe' block or 'unsafe fn'".to_string(),
+                        span,
+                    )?;
                     Ok(Ty::Function(vec![], Box::new(Ty::String)))
                 }
                 "asPtr" => {
-                    if !self.in_unsafe_context {
-                        let msg = "Raw pointer operation 'CStr.asPtr()' requires an 'unsafe' block or 'unsafe fn'".to_string();
-                        self.reporter.report(
-                            Diagnostic::error(msg.clone())
-                                .with_span(span)
-                                .with_hint("Wrap this operation in 'unsafe { ... }' or mark the enclosing function 'unsafe fn'"),
-                        );
-                        return Err(msg);
-                    }
+                    self.require_unsafe(
+                        "Raw pointer operation 'CStr.asPtr()' requires an 'unsafe' block or 'unsafe fn'".to_string(),
+                        span,
+                    )?;
                     Ok(Ty::Function(vec![], Box::new(Ty::Ptr(Box::new(Ty::Void)))))
                 }
                 _ => Err(format!("CStr has no member '{}'", member)),
@@ -760,15 +740,10 @@ impl TypeChecker {
                         );
                         return Err(msg);
                     }
-                    if !self.in_unsafe_context {
-                        let msg = "Raw pointer operation 'Ptr.read()' requires an 'unsafe' block or 'unsafe fn'".to_string();
-                        self.reporter.report(
-                            Diagnostic::error(msg.clone())
-                                .with_span(span)
-                                .with_hint("Wrap this operation in 'unsafe { ... }' or mark the enclosing function 'unsafe fn'"),
-                        );
-                        return Err(msg);
-                    }
+                    self.require_unsafe(
+                        "Raw pointer operation 'Ptr.read()' requires an 'unsafe' block or 'unsafe fn'".to_string(),
+                        span,
+                    )?;
                     Ok(Ty::Function(vec![], inner))
                 }
                 "write" => {
@@ -781,15 +756,10 @@ impl TypeChecker {
                         );
                         return Err(msg);
                     }
-                    if !self.in_unsafe_context {
-                        let msg = "Raw pointer operation 'Ptr.write()' requires an 'unsafe' block or 'unsafe fn'".to_string();
-                        self.reporter.report(
-                            Diagnostic::error(msg.clone())
-                                .with_span(span)
-                                .with_hint("Wrap this operation in 'unsafe { ... }' or mark the enclosing function 'unsafe fn'"),
-                        );
-                        return Err(msg);
-                    }
+                    self.require_unsafe(
+                        "Raw pointer operation 'Ptr.write()' requires an 'unsafe' block or 'unsafe fn'".to_string(),
+                        span,
+                    )?;
                     Ok(Ty::Function(vec![*inner], Box::new(Ty::Void)))
                 }
                 "offset" => {
@@ -802,51 +772,31 @@ impl TypeChecker {
                         );
                         return Err(msg);
                     }
-                    if !self.in_unsafe_context {
-                        let msg = "Raw pointer operation 'Ptr.offset()' requires an 'unsafe' block or 'unsafe fn'".to_string();
-                        self.reporter.report(
-                            Diagnostic::error(msg.clone())
-                                .with_span(span)
-                                .with_hint("Wrap this operation in 'unsafe { ... }' or mark the enclosing function 'unsafe fn'"),
-                        );
-                        return Err(msg);
-                    }
+                    self.require_unsafe(
+                        "Raw pointer operation 'Ptr.offset()' requires an 'unsafe' block or 'unsafe fn'".to_string(),
+                        span,
+                    )?;
                     Ok(Ty::Function(vec![Ty::Int], Box::new(Ty::Ptr(inner))))
                 }
                 "free" => {
-                    if !self.in_unsafe_context {
-                        let msg = "Raw pointer operation 'Ptr.free()' requires an 'unsafe' block or 'unsafe fn'".to_string();
-                        self.reporter.report(
-                            Diagnostic::error(msg.clone())
-                                .with_span(span)
-                                .with_hint("Wrap this operation in 'unsafe { ... }' or mark the enclosing function 'unsafe fn'"),
-                        );
-                        return Err(msg);
-                    }
+                    self.require_unsafe(
+                        "Raw pointer operation 'Ptr.free()' requires an 'unsafe' block or 'unsafe fn'".to_string(),
+                        span,
+                    )?;
                     Ok(Ty::Function(vec![], Box::new(Ty::Void)))
                 }
                 "readPtr" => {
-                    if !self.in_unsafe_context {
-                        let msg = "Raw pointer operation 'Ptr.readPtr()' requires an 'unsafe' block or 'unsafe fn'".to_string();
-                        self.reporter.report(
-                            Diagnostic::error(msg.clone())
-                                .with_span(span)
-                                .with_hint("Wrap this operation in 'unsafe { ... }' or mark the enclosing function 'unsafe fn'"),
-                        );
-                        return Err(msg);
-                    }
+                    self.require_unsafe(
+                        "Raw pointer operation 'Ptr.readPtr()' requires an 'unsafe' block or 'unsafe fn'".to_string(),
+                        span,
+                    )?;
                     Ok(Ty::Function(vec![], Box::new(Ty::Ptr(Box::new(Ty::Void)))))
                 }
                 "writePtr" => {
-                    if !self.in_unsafe_context {
-                        let msg = "Raw pointer operation 'Ptr.writePtr()' requires an 'unsafe' block or 'unsafe fn'".to_string();
-                        self.reporter.report(
-                            Diagnostic::error(msg.clone())
-                                .with_span(span)
-                                .with_hint("Wrap this operation in 'unsafe { ... }' or mark the enclosing function 'unsafe fn'"),
-                        );
-                        return Err(msg);
-                    }
+                    self.require_unsafe(
+                        "Raw pointer operation 'Ptr.writePtr()' requires an 'unsafe' block or 'unsafe fn'".to_string(),
+                        span,
+                    )?;
                     Ok(Ty::Function(
                         vec![Ty::Ptr(Box::new(Ty::Void))],
                         Box::new(Ty::Void),

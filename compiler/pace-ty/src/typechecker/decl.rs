@@ -46,8 +46,13 @@ impl TypeChecker {
                 return Err(msg);
             }
             for arg in args {
-                if arg.label.is_some() {
-                    let msg = "@link arguments cannot be labeled".to_string();
+                if let Some(lbl) = &arg.label
+                    && lbl.as_str() != "framework"
+                {
+                    let msg = format!(
+                        "@link does not support label '{}'; use positional library names or 'framework: \"Name\"'",
+                        lbl.as_str()
+                    );
                     self.reporter
                         .report(Diagnostic::error(msg.clone()).with_span(annot.span));
                     return Err(msg);
@@ -113,6 +118,59 @@ impl TypeChecker {
                             .report(Diagnostic::error(msg.clone()).with_span(arg.expr.span()));
                         return Err(msg);
                     }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn validate_cname_annotations(&mut self, decl: &Decl) -> Result<(), String> {
+        for annot in decl.annotations() {
+            if annot.name.as_str() != "cname" {
+                continue;
+            }
+            let is_extern_decl = matches!(
+                decl,
+                Decl::Function {
+                    is_extern: true,
+                    ..
+                } | Decl::ExternConst { .. }
+            );
+            if !is_extern_decl {
+                let msg =
+                    "@cname(...) is only supported on 'extern fn' or 'extern const' declarations"
+                        .to_string();
+                self.reporter
+                    .report(Diagnostic::error(msg.clone()).with_span(annot.span));
+                return Err(msg);
+            }
+            let Some(args) = &annot.args else {
+                let msg = "@cname requires a C symbol name string (e.g., @cname(\"sqlite3_open\"))"
+                    .to_string();
+                self.reporter
+                    .report(Diagnostic::error(msg.clone()).with_span(annot.span));
+                return Err(msg);
+            };
+            if args.len() != 1 {
+                let msg = "@cname requires exactly one C symbol name string".to_string();
+                self.reporter
+                    .report(Diagnostic::error(msg.clone()).with_span(annot.span));
+                return Err(msg);
+            }
+            let arg = &args[0];
+            if arg.label.is_some() {
+                let msg = "@cname argument cannot be labeled".to_string();
+                self.reporter
+                    .report(Diagnostic::error(msg.clone()).with_span(annot.span));
+                return Err(msg);
+            }
+            match &arg.expr {
+                Expr::StringLiteral(s, _) if !s.trim_matches('"').trim().is_empty() => {}
+                _ => {
+                    let msg = "@cname argument must be a non-empty string literal".to_string();
+                    self.reporter
+                        .report(Diagnostic::error(msg.clone()).with_span(arg.expr.span()));
+                    return Err(msg);
                 }
             }
         }
@@ -269,6 +327,7 @@ impl TypeChecker {
     pub fn check_decl(&mut self, decl: &Decl) -> Result<(), String> {
         self.validate_link_annotations(decl)?;
         self.validate_header_annotations(decl)?;
+        self.validate_cname_annotations(decl)?;
         self.validate_repr_annotations(decl)?;
         match decl {
             &pace_hir::Decl::Import { .. } => Ok(()),
@@ -816,7 +875,9 @@ impl TypeChecker {
                 let mut expected_block_ret = ret_ty.clone();
                 let prev_async = self.in_async_context;
                 let prev_unsafe = self.in_unsafe_context;
+                let prev_used = self.unsafe_used;
                 self.in_unsafe_context = *is_unsafe;
+                self.unsafe_used = false;
                 if *is_async {
                     self.in_async_context = true;
                     if let Ty::Future(inner_ty) = &ret_ty {
@@ -842,6 +903,7 @@ impl TypeChecker {
                 self.current_return_ty = prev_ret;
                 self.in_async_context = prev_async;
                 self.in_unsafe_context = prev_unsafe;
+                self.unsafe_used = prev_used;
                 self.current_fn_name = prev_fn;
                 self.pop_env_scope(outer_env);
                 Ok(())

@@ -381,6 +381,100 @@ impl<'a> Parser<'a> {
             } else {
                 extern_tok.span
             };
+            let abi = if let Some(Token {
+                kind: TokenKind::String(s),
+                span: abi_span,
+            }) = &self.current
+            {
+                let abi_val = s.trim_matches('"').to_string();
+                if abi_val != "C" {
+                    return Err(Diagnostic::error(format!(
+                        "Unsupported extern ABI \"{}\"; only \"C\" is supported",
+                        abi_val
+                    ))
+                    .with_span(*abi_span));
+                }
+                self.advance();
+                Some(abi_val)
+            } else {
+                None
+            };
+            if self.check(&TokenKind::LBrace) {
+                self.advance();
+                let mut items = Vec::new();
+                while !self.check(&TokenKind::RBrace) && self.current.is_some() {
+                    let item_annots = self.parse_annotations()?;
+                    let item_private = if self.check(&TokenKind::Private) {
+                        self.advance();
+                        true
+                    } else {
+                        false
+                    };
+                    let item_start = self.current_span();
+                    if self.check(&TokenKind::Const) {
+                        self.advance();
+                        let name_tok = match &self.current {
+                            Some(Token {
+                                kind: TokenKind::Ident(name),
+                                span,
+                            }) => {
+                                let ident = Ident {
+                                    name: pace_span::intern(name),
+                                    span: *span,
+                                };
+                                self.advance();
+                                ident
+                            }
+                            _ => {
+                                return Err(Diagnostic::error(
+                                    "Expected constant name after 'const' in extern block",
+                                )
+                                .with_span(self.current_span()));
+                            }
+                        };
+                        self.expect(TokenKind::Colon)?;
+                        let ty = self.parse_type()?;
+                        let end_span = ty.span();
+                        items.push(Decl::ExternConst {
+                            name: name_tok,
+                            ty,
+                            is_private: item_private,
+                            annotations: item_annots,
+                            span: item_start.merge(end_span),
+                        });
+                    } else if self.check(&TokenKind::Fn) {
+                        let mut decl = self.parse_fn_decl_inner(
+                            item_private,
+                            false,
+                            true,
+                            false,
+                            false,
+                            item_start,
+                        )?;
+                        Self::attach_annotations(&mut decl, item_annots);
+                        items.push(decl);
+                    } else {
+                        return Err(Diagnostic::error(
+                            "Expected 'fn' or 'const' inside 'extern' block",
+                        )
+                        .with_span(self.current_span()));
+                    }
+                }
+                let rbrace = self.expect(TokenKind::RBrace)?;
+                return Ok(Decl::ExternBlock {
+                    abi,
+                    items,
+                    is_private,
+                    annotations,
+                    span: eff_start.merge(rbrace.span),
+                });
+            }
+            if abi.is_some() {
+                return Err(Diagnostic::error(
+                    "Expected '{' after extern ABI string",
+                )
+                .with_span(self.current_span()));
+            }
             if self.check(&TokenKind::Const) {
                 self.advance();
                 let name_tok = match &self.current {

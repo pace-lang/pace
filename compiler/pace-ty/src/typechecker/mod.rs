@@ -132,6 +132,7 @@ pub struct TypeChecker {
     pub allow_missing_main: bool,
     pub in_async_context: bool,
     pub in_unsafe_context: bool,
+    pub unsafe_used: bool,
     pub checking_direct_callee: bool,
     env_undo: Vec<(HirId, Option<Ty>)>,
 }
@@ -215,6 +216,7 @@ impl TypeChecker {
             allow_missing_main: false,
             in_async_context: false,
             in_unsafe_context: false,
+            unsafe_used: false,
             checking_direct_callee: false,
             env_undo: Vec::new(),
         }
@@ -241,6 +243,24 @@ impl TypeChecker {
             && let Ok(mut used) = self.used_import_spans.write()
         {
             used.insert((module_name.to_string(), *sp));
+        }
+    }
+
+    pub(super) fn require_unsafe(
+        &mut self,
+        msg: String,
+        span: pace_span::Span,
+    ) -> Result<(), String> {
+        if self.in_unsafe_context {
+            self.unsafe_used = true;
+            Ok(())
+        } else {
+            self.reporter.report(
+                pace_errors::Diagnostic::error(msg.clone()).with_span(span).with_hint(
+                    "Wrap this operation in 'unsafe { ... }' or mark the enclosing function 'unsafe fn'",
+                ),
+            );
+            Err(msg)
         }
     }
 

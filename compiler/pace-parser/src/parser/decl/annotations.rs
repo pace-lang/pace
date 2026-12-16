@@ -41,7 +41,9 @@ impl<'a> Parser<'a> {
                         let saved_current = self.current.clone();
                         let saved_diag_len = self.diagnostics.len();
                         self.advance();
-                        if self.check(&TokenKind::Colon) {
+                        if self.check(&TokenKind::Colon)
+                            || (name.name.as_str() == "cfg" && self.check(&TokenKind::Eq))
+                        {
                             self.advance();
                             Some(Ident {
                                 name: pace_span::intern(lbl),

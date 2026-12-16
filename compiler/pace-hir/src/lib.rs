@@ -120,4 +120,54 @@ mod tests {
             _ => panic!("Expected a function"),
         }
     }
+
+    #[test]
+    fn test_cfg_os_filtering() {
+        let source = r#"
+@cfg(os = "macos")
+@link(framework: "Security")
+extern fn mac_only() -> i32
+
+@cfg(os = "linux")
+@link("crypto")
+extern fn linux_only() -> i32
+
+fn always() {}
+"#;
+        let mut sm = pace_span::SourceMap::new();
+        let fid = sm.add_file("test_cfg.pace".to_string(), source.to_string());
+        let mut parser = Parser::new(Lexer::new(source, fid));
+        let (decls, _, _) = parser.parse_program();
+        let mut modules = std::collections::BTreeMap::new();
+        modules.insert(
+            pace_span::intern("test"),
+            pace_ast::Module {
+                name: pace_span::intern("test"),
+                file_id: fid,
+                declarations: decls,
+                comments: vec![],
+            },
+        );
+        let ast_prog = pace_ast::Program {
+            modules,
+            module_order: vec![pace_span::intern("test")],
+            span: pace_span::Span::DUMMY,
+        };
+
+        let hir_linux = LoweringContext::with_target_os("linux")
+            .lower_program(ast_prog.clone())
+            .expect("linux lowering failed");
+        let linux_decls = &hir_linux.modules.get(&pace_span::intern("test")).unwrap().declarations;
+        assert_eq!(linux_decls.len(), 2);
+        assert!(matches!(&linux_decls[0], Decl::Function { name, .. } if name.as_str() == "linux_only"));
+        assert!(matches!(&linux_decls[1], Decl::Function { name, .. } if name.as_str() == "always"));
+
+        let hir_macos = LoweringContext::with_target_os("macos")
+            .lower_program(ast_prog)
+            .expect("macos lowering failed");
+        let macos_decls = &hir_macos.modules.get(&pace_span::intern("test")).unwrap().declarations;
+        assert_eq!(macos_decls.len(), 2);
+        assert!(matches!(&macos_decls[0], Decl::Function { name, .. } if name.as_str() == "mac_only"));
+        assert!(matches!(&macos_decls[1], Decl::Function { name, .. } if name.as_str() == "always"));
+    }
 }

@@ -36,6 +36,16 @@ impl<'a> MirBuilder<'a> {
                     Rvalue::BuiltinCall("pace_weak_downgrade".to_string(), vec![arg_local]),
                 ));
                 return temp;
+            } else if name == "sizeOf" || name == "alignOf" {
+                let target_ty = self.local_types.get(id).cloned().unwrap_or(Ty::Int);
+                let temp = self.new_local(Ty::Int);
+                let rval = if name == "sizeOf" {
+                    Rvalue::SizeOf(target_ty)
+                } else {
+                    Rvalue::AlignOf(target_ty)
+                };
+                self.push_stmt(Statement::Assign(Lvalue::Local(temp), rval));
+                return temp;
             } else if name == "List" {
                 let elem_ty = if let Some(ty) = self.local_types.get(id) {
                     if let Ty::List(inner) = ty {

@@ -59,6 +59,8 @@ pub enum Rvalue {
     EnumTag(Local),
     MakeClosure(String, Vec<Local>),
     ListNew(pace_ty::Ty, Local),
+    SizeOf(pace_ty::Ty),
+    AlignOf(pace_ty::Ty),
     ListGet(Local, Local),
     ListSet(Local, Local, Local),
     MapNew(pace_ty::Ty, pace_ty::Ty),

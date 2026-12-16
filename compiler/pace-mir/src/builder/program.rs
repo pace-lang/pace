@@ -81,8 +81,20 @@ impl<'a> MirBuilder<'a> {
                 {
                     for arg in args {
                         if let pace_hir::Expr::StringLiteral(s, _) = &arg.expr {
-                            let lib = s.trim_matches('"').trim().to_string();
-                            if !lib.is_empty() && seen_links.insert(lib.clone()) {
+                            let val = s.trim_matches('"').trim();
+                            if val.is_empty() {
+                                continue;
+                            }
+                            let lib = if arg
+                                .label
+                                .as_ref()
+                                .is_some_and(|l| l.as_str() == "framework")
+                            {
+                                format!("framework:{}", val)
+                            } else {
+                                val.to_string()
+                            };
+                            if seen_links.insert(lib.clone()) {
                                 link_libs.push(lib);
                             }
                         }
@@ -99,6 +111,19 @@ impl<'a> MirBuilder<'a> {
                     pace_hir::Expr::StringLiteral(s, _) => {
                         let h = s.trim_matches('"').trim().to_string();
                         if h.is_empty() { None } else { Some(h) }
+                    }
+                    _ => None,
+                });
+            let decl_cname = decl
+                .annotations()
+                .iter()
+                .find(|a| a.name.as_str() == "cname")
+                .and_then(|a| a.args.as_ref())
+                .and_then(|args| args.first())
+                .and_then(|arg| match &arg.expr {
+                    pace_hir::Expr::StringLiteral(s, _) => {
+                        let c = s.trim_matches('"').trim().to_string();
+                        if c.is_empty() { None } else { Some(c) }
                     }
                     _ => None,
                 });
@@ -125,7 +150,7 @@ impl<'a> MirBuilder<'a> {
                     .and_then(|rty| tc_get_type(tc, rty))
                     .unwrap_or(Ty::Void);
                 extern_functions.push(MirExternFunction {
-                    c_name: name.to_string(),
+                    c_name: decl_cname.clone().unwrap_or_else(|| name.to_string()),
                     mangled_name,
                     params: param_tys,
                     return_type: ret_ty,
@@ -140,7 +165,7 @@ impl<'a> MirBuilder<'a> {
                     .unwrap_or_else(|| name.to_string());
                 let ty = tc.env.get(id).cloned().unwrap_or(Ty::Int);
                 extern_consts.push(MirExternConst {
-                    c_name: name.to_string(),
+                    c_name: decl_cname.unwrap_or_else(|| name.to_string()),
                     mangled_name,
                     ty,
                     header: decl_header,

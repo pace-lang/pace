@@ -106,7 +106,9 @@ impl ArcPeephole {
             Rvalue::Constant(_)
             | Rvalue::GlobalRead(_)
             | Rvalue::MapNew(_, _)
-            | Rvalue::SetNew(_) => false,
+            | Rvalue::SetNew(_)
+            | Rvalue::SizeOf(_)
+            | Rvalue::AlignOf(_) => false,
         }
     }
 

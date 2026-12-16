@@ -296,7 +296,9 @@ impl MirInliner {
             Rvalue::Constant(_)
             | Rvalue::GlobalRead(_)
             | Rvalue::MapNew(_, _)
-            | Rvalue::SetNew(_) => {}
+            | Rvalue::SetNew(_)
+            | Rvalue::SizeOf(_)
+            | Rvalue::AlignOf(_) => {}
             Rvalue::PtrAlloc(_, l)
             | Rvalue::PtrRead(l, _)
             | Rvalue::PtrCast(l, _)

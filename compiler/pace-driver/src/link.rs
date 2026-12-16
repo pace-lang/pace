@@ -294,6 +294,15 @@ fn resolve_link_items_with(
                 pending_tokens.clear();
             }
             items.extend(resolve_pkg_config(pkg_config_bin, spec.trim())?);
+        } else if let Some(fw) = entry.strip_prefix("framework:") {
+            if !pending_tokens.is_empty() {
+                items.extend(parse_linker_tokens(&pending_tokens));
+                pending_tokens.clear();
+            }
+            let fw_name = fw.trim();
+            if !fw_name.is_empty() {
+                items.push(LinkItem::Framework(fw_name.to_string()));
+            }
         } else if entry.starts_with('-') && entry.contains(char::is_whitespace) {
             pending_tokens.extend(split_shell_flags(entry));
         } else {
@@ -787,6 +796,7 @@ mod tests {
             lib_dir.to_string_lossy().to_string(),
             "/tmp/libfoo.a".to_string(),
             "-framework CoreFoundation".to_string(),
+            "framework:Security".to_string(),
             "-Wl,-rpath,/opt/lib".to_string(),
         ];
         let items = resolve_link_items_with(&raw_links, "pkg-config").unwrap();
@@ -801,6 +811,7 @@ mod tests {
                 LinkItem::SearchPath(lib_dir.to_string_lossy().to_string()),
                 LinkItem::LibFile("/tmp/libfoo.a".to_string()),
                 LinkItem::Framework("CoreFoundation".to_string()),
+                LinkItem::Framework("Security".to_string()),
                 LinkItem::RawFlag("-Wl,-rpath,/opt/lib".to_string()),
             ]
         );

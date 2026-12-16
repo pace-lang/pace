@@ -133,6 +133,87 @@ impl Formatter {
                 self.format_type(ty);
                 self.newline();
             }
+            Decl::ExternBlock {
+                abi,
+                items,
+                is_private,
+                annotations,
+                ..
+            } => {
+                self.format_annotations(annotations);
+                if *is_private {
+                    self.write("private ");
+                }
+                self.write("extern ");
+                if let Some(abi) = abi {
+                    self.write("\"");
+                    self.write(abi);
+                    self.write("\" ");
+                }
+                self.write("{\n");
+                self.indent();
+                for item in items {
+                    match item {
+                        Decl::ExternConst {
+                            name,
+                            ty,
+                            is_private: item_priv,
+                            annotations: item_annots,
+                            ..
+                        } => {
+                            self.write_indent();
+                            self.format_annotations(item_annots);
+                            if *item_priv {
+                                self.write("private ");
+                            }
+                            self.write("const ");
+                            self.write(&name.name);
+                            self.write(": ");
+                            self.format_type(ty);
+                            self.newline();
+                        }
+                        Decl::Function {
+                            name,
+                            generic_params,
+                            params,
+                            return_type,
+                            is_private: item_priv,
+                            annotations: item_annots,
+                            ..
+                        } => {
+                            self.write_indent();
+                            self.format_annotations(item_annots);
+                            if *item_priv {
+                                self.write("private ");
+                            }
+                            self.write("fn ");
+                            self.write(&name.name);
+                            if let Some(gps) = generic_params {
+                                self.format_generic_params(gps);
+                            }
+                            self.write("(");
+                            for (i, (p_name, p_ty)) in params.iter().enumerate() {
+                                if i > 0 {
+                                    self.write(", ");
+                                }
+                                self.write(&p_name.name);
+                                self.write(": ");
+                                self.format_type(p_ty);
+                            }
+                            self.write(")");
+                            if let Some(rt) = return_type {
+                                self.write(" -> ");
+                                self.format_type(rt);
+                            }
+                            self.newline();
+                        }
+                        _ => {}
+                    }
+                }
+                self.dedent();
+                self.write_indent();
+                self.write("}\n");
+            }
             Decl::Function {
                 name,
                 generic_params,
@@ -617,7 +698,11 @@ impl Formatter {
                     }
                     if let Some(lbl) = &arg.label {
                         self.write(&lbl.name);
-                        self.write(": ");
+                        if ann.name.name.as_str() == "cfg" {
+                            self.write(" = ");
+                        } else {
+                            self.write(": ");
+                        }
                     }
                     self.format_expr(&arg.expr);
                 }

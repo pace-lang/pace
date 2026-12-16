@@ -139,6 +139,7 @@ impl LoweringContext {
                     span,
                 }))
             }
+            ast::Decl::ExternBlock { .. } => Ok(None),
             ast::Decl::Struct {
                 name,
                 generic_params,

@@ -751,6 +751,22 @@ impl CGenerator {
                     );
                 }
             }
+            Rvalue::SizeOf(ty) => {
+                if *ty == Ty::Void {
+                    self.output.push_str("(int64_t)0");
+                } else {
+                    let c_ty = self.emit_ffi_c_type(ty);
+                    let _ = write!(&mut self.output, "(int64_t)sizeof({})", c_ty);
+                }
+            }
+            Rvalue::AlignOf(ty) => {
+                if *ty == Ty::Void {
+                    self.output.push_str("(int64_t)1");
+                } else {
+                    let c_ty = self.emit_ffi_c_type(ty);
+                    let _ = write!(&mut self.output, "(int64_t)_Alignof({})", c_ty);
+                }
+            }
             Rvalue::ListNew(elem_ty, cap_local) => {
                 let is_ref = matches!(
                     elem_ty,

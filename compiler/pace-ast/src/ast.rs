@@ -113,6 +113,13 @@ pub enum Decl {
         annotations: Vec<Annotation>,
         span: Span,
     },
+    ExternBlock {
+        abi: Option<String>,
+        items: Vec<Decl>,
+        is_private: bool,
+        annotations: Vec<Annotation>,
+        span: Span,
+    },
     Function {
         name: Ident,
         generic_params: Option<Vec<GenericParam>>,
@@ -505,6 +512,7 @@ impl Decl {
             Decl::Var { span, .. } => *span,
             Decl::Const { span, .. } => *span,
             Decl::ExternConst { span, .. } => *span,
+            Decl::ExternBlock { span, .. } => *span,
             Decl::Function { span, .. } => *span,
             Decl::Struct { span, .. } => *span,
             Decl::Class { span, .. } => *span,

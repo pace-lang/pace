@@ -35,6 +35,11 @@ impl TypeChecker {
         ) {
             return true;
         }
+        if let (Ty::Ptr(t_inner), Ty::Ptr(_)) = (target, source)
+            && **t_inner == Ty::Void
+        {
+            return true;
+        }
         if let (Ty::Weak(t_inner), Ty::Weak(s_inner)) = (target, source) {
             return self.is_assignable(t_inner, s_inner);
         }

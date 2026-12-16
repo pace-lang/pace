@@ -2451,3 +2451,295 @@ fn test_json_diagnostics_include_end_spans_and_fixes() {
         json
     );
 }
+
+#[test]
+fn test_unused_unsafe_lints() {
+    let check_src = |src: &str| {
+        let mut sm = pace_span::SourceMap::new();
+        let fid = sm.add_file("test.pace".to_string(), src.to_string());
+        let mut p = Parser::new(Lexer::new(src, fid));
+        let (decls, pdiags, _) = p.parse_program();
+        assert!(pdiags.is_empty(), "parse error: {:?}", pdiags);
+        let mut modules = std::collections::BTreeMap::new();
+        modules.insert(
+            pace_span::intern("main"),
+            pace_ast::Module {
+                name: pace_span::intern("main"),
+                file_id: fid,
+                declarations: decls,
+                comments: vec![],
+            },
+        );
+        let prog = pace_ast::Program {
+            modules,
+            module_order: vec![pace_span::intern("main")],
+            span: pace_span::Span::DUMMY,
+        };
+        let hir = LoweringContext::new().lower_program(prog).unwrap();
+        let mut tc = TypeChecker::new();
+        let res = tc.check_program(&hir);
+        (res, tc.reporter.diagnostics.to_vec())
+    };
+
+    // 1. Safe operations inside `unsafe` block warn
+    let (res1, diags1) = check_src(
+        r#"
+fn main() {
+    let x = unsafe { 1 + 2 }
+    assert(x == 3)
+}
+"#,
+    );
+    assert!(res1.is_ok(), "unexpected error: {:?}", diags1);
+    assert!(
+        diags1
+            .iter()
+            .any(|d| d.severity == pace_errors::Severity::Warning
+                && d.message.contains("unnecessary `unsafe` block")),
+        "expected unused_unsafe warning, got: {:?}",
+        diags1
+    );
+
+    // 2. Nested `unsafe` block inside `unsafe fn` warns
+    let (res2, diags2) = check_src(
+        r#"
+extern fn c_abs(x: i32) -> i32
+unsafe fn helper() -> i32 {
+    return unsafe { c_abs(-5) }
+}
+fn main() {
+    let _ = unsafe { helper() }
+}
+"#,
+    );
+    assert!(res2.is_ok(), "unexpected error: {:?}", diags2);
+    assert!(
+        diags2
+            .iter()
+            .any(|d| d.severity == pace_errors::Severity::Warning
+                && d.message.contains("unnecessary `unsafe` block")),
+        "expected nested unused_unsafe warning, got: {:?}",
+        diags2
+    );
+
+    // 3. Used `unsafe` block produces no unused_unsafe warning
+    let (res3, diags3) = check_src(
+        r#"
+extern fn c_abs(x: i32) -> i32
+fn main() {
+    let _ = unsafe { c_abs(-5) }
+}
+"#,
+    );
+    assert!(res3.is_ok(), "unexpected error: {:?}", diags3);
+    assert!(
+        !diags3
+            .iter()
+            .any(|d| d.message.contains("unnecessary `unsafe` block")),
+        "did not expect unused_unsafe warning, got: {:?}",
+        diags3
+    );
+}
+
+#[test]
+fn test_link_framework_annotation() {
+    let mut sm = pace_span::SourceMap::new();
+    let check_src = |src: &str, sm: &mut pace_span::SourceMap| {
+        let fid = sm.add_file("test_fw.pace".to_string(), src.to_string());
+        let mut p = Parser::new(Lexer::new(src, fid));
+        let (decls, pdiags, _) = p.parse_program();
+        assert!(pdiags.is_empty(), "parse error: {:?}", pdiags);
+        let mut modules = std::collections::BTreeMap::new();
+        modules.insert(
+            pace_span::intern("main"),
+            pace_ast::Module {
+                name: pace_span::intern("main"),
+                file_id: fid,
+                declarations: decls,
+                comments: vec![],
+            },
+        );
+        let prog = pace_ast::Program {
+            modules,
+            module_order: vec![pace_span::intern("main")],
+            span: pace_span::Span::DUMMY,
+        };
+        let hir = LoweringContext::new().lower_program(prog).unwrap();
+        let mut tc = TypeChecker::new();
+        tc.check_program(&hir)
+    };
+
+    assert!(
+        check_src(
+            "@link(framework: \"CoreFoundation\")\nextern fn CFRelease(cf: Ptr)\nfn main() {}\n",
+            &mut sm
+        )
+        .is_ok()
+    );
+    assert!(
+        check_src(
+            "@link(unknown: \"CoreFoundation\")\nextern fn CFRelease(cf: Ptr)\nfn main() {}\n",
+            &mut sm
+        )
+        .is_err()
+    );
+}
+
+#[test]
+fn test_extern_block_and_cname_validation() {
+    let mut sm = pace_span::SourceMap::new();
+    let check_src = |src: &str, sm: &mut pace_span::SourceMap| {
+        let fid = sm.add_file("test_ext_blk.pace".to_string(), src.to_string());
+        let mut p = Parser::new(Lexer::new(src, fid));
+        let (decls, pdiags, _) = p.parse_program();
+        assert!(pdiags.is_empty(), "parse error: {:?}", pdiags);
+        let mut modules = std::collections::BTreeMap::new();
+        modules.insert(
+            pace_span::intern("main"),
+            pace_ast::Module {
+                name: pace_span::intern("main"),
+                file_id: fid,
+                declarations: decls,
+                comments: vec![],
+            },
+        );
+        let prog = pace_ast::Program {
+            modules,
+            module_order: vec![pace_span::intern("main")],
+            span: pace_span::Span::DUMMY,
+        };
+        let hir = LoweringContext::new().lower_program(prog).unwrap();
+        let mut tc = TypeChecker::new();
+        tc.check_program(&hir)
+    };
+
+    assert!(
+        check_src(
+            r#"
+@link("m")
+extern "C" {
+    @cname("cos")
+    fn c_cos(x: f64) -> f64
+    const M_PI: f64
+}
+fn main() {
+    let _v = unsafe { c_cos(M_PI) }
+}
+"#,
+            &mut sm
+        )
+        .is_ok()
+    );
+
+    // @cname on non-extern fn must be rejected
+    assert!(
+        check_src(
+            r#"
+@cname("foo")
+fn bar() {}
+fn main() { bar() }
+"#,
+            &mut sm
+        )
+        .is_err()
+    );
+}
+
+#[test]
+fn test_size_of_and_align_of_intrinsics() {
+    let mut sm = pace_span::SourceMap::new();
+    let check_src = |src: &str, sm: &mut pace_span::SourceMap| {
+        let fid = sm.add_file("test_sizeof.pace".to_string(), src.to_string());
+        let mut p = Parser::new(Lexer::new(src, fid));
+        let (decls, pdiags, _) = p.parse_program();
+        assert!(pdiags.is_empty(), "parse error: {:?}", pdiags);
+        let mut modules = std::collections::BTreeMap::new();
+        modules.insert(
+            pace_span::intern("main"),
+            pace_ast::Module {
+                name: pace_span::intern("main"),
+                file_id: fid,
+                declarations: decls,
+                comments: vec![],
+            },
+        );
+        let prog = pace_ast::Program {
+            modules,
+            module_order: vec![pace_span::intern("main")],
+            span: pace_span::Span::DUMMY,
+        };
+        let hir = LoweringContext::new().lower_program(prog).unwrap();
+        let mut tc = TypeChecker::new();
+        tc.check_program(&hir)
+    };
+
+    assert!(
+        check_src(
+            r#"
+@repr(C)
+struct Pair {
+    let a: i32
+    let b: i64
+}
+fn main() {
+    let s: int = sizeOf<Pair>()
+    let a: int = alignOf<Pair>()
+    assert(s > 0 && a > 0)
+}
+"#,
+            &mut sm
+        )
+        .is_ok()
+    );
+
+    // Missing type argument must fail
+    assert!(check_src("fn main() { let _ = sizeOf() }", &mut sm).is_err());
+    // Extra value argument must fail
+    assert!(check_src("fn main() { let _ = alignOf<int>(1) }", &mut sm).is_err());
+}
+
+#[test]
+fn test_stack_out_pointer_ergonomics() {
+    let mut sm = pace_span::SourceMap::new();
+    let check_src = |src: &str, sm: &mut pace_span::SourceMap| {
+        let fid = sm.add_file("test_outptr.pace".to_string(), src.to_string());
+        let mut p = Parser::new(Lexer::new(src, fid));
+        let (decls, pdiags, _) = p.parse_program();
+        assert!(pdiags.is_empty(), "parse error: {:?}", pdiags);
+        let mut modules = std::collections::BTreeMap::new();
+        modules.insert(
+            pace_span::intern("main"),
+            pace_ast::Module {
+                name: pace_span::intern("main"),
+                file_id: fid,
+                declarations: decls,
+                comments: vec![],
+            },
+        );
+        let prog = pace_ast::Program {
+            modules,
+            module_order: vec![pace_span::intern("main")],
+            span: pace_span::Span::DUMMY,
+        };
+        let hir = LoweringContext::new().lower_program(prog).unwrap();
+        let mut tc = TypeChecker::new();
+        tc.check_program(&hir)
+    };
+
+    assert!(
+        check_src(
+            r#"
+extern fn fill_int(out: Ptr<i32>) -> i32
+extern fn fill_void(out: Ptr) -> i32
+fn main() {
+    var outVal: i32
+    let rc = unsafe { fill_int(outVal.addr()) }
+    let rc2 = unsafe { fill_void(outVal.addr()) }
+    assert(rc == 0 && rc2 == 0 && outVal >= 0)
+}
+"#,
+            &mut sm
+        )
+        .is_ok()
+    );
+}
