@@ -107,7 +107,7 @@ pub fn sanitize_module_name(name: &str) -> String {
     }
 }
 
-fn read_package_name(manifest_path: &Path) -> Option<String> {
+fn read_package_field(manifest_path: &Path, field: &str) -> Option<String> {
     let content = fs::read_to_string(manifest_path).ok()?;
     let mut in_pkg_section = false;
     for line in content.lines() {
@@ -120,7 +120,7 @@ fn read_package_name(manifest_path: &Path) -> Option<String> {
             continue;
         }
         if (in_pkg_section || !content.contains("[package]"))
-            && let Some(rest) = trimmed.strip_prefix("name")
+            && let Some(rest) = trimmed.strip_prefix(field)
         {
             let rest = rest.trim_start();
             if let Some(val) = rest.strip_prefix('=') {
@@ -132,6 +132,14 @@ fn read_package_name(manifest_path: &Path) -> Option<String> {
         }
     }
     None
+}
+
+fn read_package_name(manifest_path: &Path) -> Option<String> {
+    read_package_field(manifest_path, "name")
+}
+
+fn read_package_version(manifest_path: &Path) -> Option<String> {
+    read_package_field(manifest_path, "version")
 }
 
 fn find_enclosing_package(file_path: &Path) -> Option<(String, PathBuf)> {
@@ -1162,7 +1170,10 @@ pub fn compile_and_capture(opts: CompileOptions) -> Result<String, String> {
     }
 
     // 4. Build MIR
-    let mut mir = MirBuilder::build_program(&hir, &mut tc);
+    let pkg_version = find_enclosing_package(opts.file_path)
+        .and_then(|(_, pkg_dir)| read_package_version(&pkg_dir.join("pace.toml")))
+        .or_else(|| std::env::var("PACE_PKG_VERSION").ok());
+    let mut mir = MirBuilder::build_program_with_package_version(&hir, &mut tc, pkg_version);
 
     // 4.5 Optimize MIR
     pace_mir::opt::optimize_program(&mut mir);

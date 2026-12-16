@@ -78,6 +78,7 @@ impl<'a> MirBuilder<'a> {
                 fn_builder.fn_param_defaults = self.fn_param_defaults.clone();
                 fn_builder.narrowed_ident_spans = self.narrowed_ident_spans.clone();
                 fn_builder.narrowed_ident_types = self.narrowed_ident_types.clone();
+                fn_builder.package_version = self.package_version.clone();
                 fn_builder.resolved_type_casts = self.resolved_type_casts.clone();
                 fn_builder.resolved_member_methods = self.resolved_member_methods.clone();
                 fn_builder.extern_fn_names = self.extern_fn_names.clone();
@@ -216,6 +217,8 @@ impl<'a> MirBuilder<'a> {
                             .cloned()
                             .unwrap_or_else(|| name.to_string());
                         self.build_global_read(g_name, ty.clone())
+                    } else if name == "PACE_PKG_VERSION" {
+                        return self.emit_package_version_const();
                     } else {
                         eprintln!("ICE: Local not found for id {:?} name {}", id, name);
                         Local(0)

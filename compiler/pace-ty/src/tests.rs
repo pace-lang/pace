@@ -2743,3 +2743,49 @@ fn main() {
         .is_ok()
     );
 }
+
+#[test]
+fn test_package_version_builtins() {
+    let mut sm = pace_span::SourceMap::new();
+    let check_src = |src: &str, sm: &mut pace_span::SourceMap| {
+        let fid = sm.add_file("test_pkg_ver.pace".to_string(), src.to_string());
+        let mut p = Parser::new(Lexer::new(src, fid));
+        let (decls, pdiags, _) = p.parse_program();
+        assert!(pdiags.is_empty(), "parse error: {:?}", pdiags);
+        let mut modules = std::collections::BTreeMap::new();
+        modules.insert(
+            pace_span::intern("main"),
+            pace_ast::Module {
+                name: pace_span::intern("main"),
+                file_id: fid,
+                declarations: decls,
+                comments: vec![],
+            },
+        );
+        let prog = pace_ast::Program {
+            modules,
+            module_order: vec![pace_span::intern("main")],
+            span: pace_span::Span::DUMMY,
+        };
+        let hir = LoweringContext::new().lower_program(prog).unwrap();
+        let mut tc = TypeChecker::new();
+        tc.check_program(&hir)
+    };
+
+    assert!(
+        check_src(
+            r#"
+fn main() {
+    let v1: string = packageVersion()
+    let v2: string = PACE_PKG_VERSION
+    assert(v1 == v2)
+}
+"#,
+            &mut sm
+        )
+        .is_ok()
+    );
+
+    // Passing args to packageVersion() must fail
+    assert!(check_src("fn main() { let _ = packageVersion(1) }", &mut sm).is_err());
+}

@@ -46,6 +46,8 @@ impl<'a> MirBuilder<'a> {
                 };
                 self.push_stmt(Statement::Assign(Lvalue::Local(temp), rval));
                 return temp;
+            } else if name == "packageVersion" {
+                return self.emit_package_version_const();
             } else if name == "List" {
                 let elem_ty = if let Some(ty) = self.local_types.get(id) {
                     if let Ty::List(inner) = ty {

@@ -1,4 +1,5 @@
 import std.http show Cookie, CorsConfig, HttpClient, HttpClientConfig, HttpHeaders, HttpRouter, HttpServer, HttpServerConfig, Request, Response, StaticDirConfig, StreamWriter, fetch
+import std.io show Directory, File
 import std.tls show TlsStream
 import std.ws show WebSocket, WsMessage, wsAcceptKey
 
@@ -345,6 +346,40 @@ async fn main() -> Future<Unit> {
         assertEq(req.cookie("a") ?? "", "1")
         assertEq(req.cookie("b") ?? "", "2")
         assertNull(req.cookie("missing"))
+    })
+
+    test("std.http HttpRouter any and staticDir edge cases", () => {
+        let router = HttpRouter()
+        router.any("/any", (req) => Response.text("method:${req.method}"))
+        assertEq(router.handle(Request("GET", "/any", "/any", {}, {}, HttpHeaders(), "")).body, "method:GET")
+        assertEq(router.handle(Request("POST", "/any", "/any", {}, {}, HttpHeaders(), "")).body, "method:POST")
+        assertEq(router.handle(Request("DELETE", "/any", "/any", {}, {}, HttpHeaders(), "")).body, "method:DELETE")
+
+        let base = "/tmp/pace_http_static_test"
+        if !Directory.exists(base) {
+            let _ = Directory.makeAll(base)
+        }
+        let _ = File.writeText("${base}/hello.txt", "hello static")
+        let _ = File.writeText("${base}/index.html", "<h1>index</h1>")
+
+        let staticRouter = HttpRouter().staticDir("/assets", base, StaticDirConfig())
+        let okResp = staticRouter.handle(Request("GET", "/assets/hello.txt", "/assets/hello.txt", {}, {}, HttpHeaders(), ""))
+        assertEq(okResp.status, 200)
+        assertEq(okResp.body, "hello static")
+
+        let idxResp = staticRouter.handle(Request("GET", "/assets/", "/assets/", {}, {}, HttpHeaders(), ""))
+        assertEq(idxResp.status, 200)
+        assertEq(idxResp.body, "<h1>index</h1>")
+
+        let missResp = staticRouter.handle(Request("GET", "/assets/missing.txt", "/assets/missing.txt", {}, {}, HttpHeaders(), ""))
+        assertEq(missResp.status, 404)
+
+        let travResp = staticRouter.handle(Request("GET", "/assets/../etc/passwd", "/assets/../etc/passwd", {}, {}, HttpHeaders(), ""))
+        assertTrue(travResp.status == 403 || travResp.status == 404)
+
+        assertEq(Response(408, HttpHeaders(), "Request Timeout").status, 408)
+        assertEq(Response(413, HttpHeaders(), "Payload Too Large").status, 413)
+        assertEq(Response(431, HttpHeaders(), "Request Header Fields Too Large").status, 431)
     })
 
     await testAsync("std.http loopback HttpServer, HttpClient keep-alive, chunked, mount, and fetch", () => _testHttpLoopback())

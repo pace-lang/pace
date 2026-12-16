@@ -321,6 +321,10 @@ impl TypeChecker {
                     self.env_insert(*id, inst_ty.clone());
                     self.local_types.insert(*id, inst_ty.clone());
                     Ok(inst_ty)
+                } else if name.as_str() == "PACE_PKG_VERSION" {
+                    self.hover_info
+                        .insert(*span, "const PACE_PKG_VERSION: string".to_string());
+                    Ok(Ty::String)
                 } else {
                     let err_msg = format!("Cannot find value '{}' in this scope", name);
                     self.reporter.report(

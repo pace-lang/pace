@@ -170,6 +170,7 @@ pub struct MirBuilder<'a> {
     pub resolved_member_methods: HashMap<pace_span::Span, String>,
     pub trait_methods: &'a HashMap<HirId, Vec<(String, Ty)>>,
     pub extern_fn_names: std::collections::HashSet<String>,
+    pub package_version: String,
 }
 
 pub struct MirTypeEnv<'a> {
@@ -256,7 +257,21 @@ impl<'a> MirBuilder<'a> {
             resolved_member_methods: HashMap::new(),
             trait_methods: env.trait_methods,
             extern_fn_names: std::collections::HashSet::new(),
+            package_version: std::env::var("PACE_PKG_VERSION").unwrap_or_default(),
         }
+    }
+
+    pub(crate) fn emit_package_version_const(&mut self) -> Local {
+        let escaped = self
+            .package_version
+            .replace('\\', "\\\\")
+            .replace('"', "\\\"");
+        let temp = self.new_local(Ty::String);
+        self.push_stmt(Statement::Assign(
+            Lvalue::Local(temp),
+            Rvalue::Constant(Constant::String(format!("\"{}\"", escaped))),
+        ));
+        temp
     }
 
     pub(super) fn is_rc_ty(ty: &Ty) -> bool {

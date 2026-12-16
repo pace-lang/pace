@@ -7,6 +7,17 @@ use super::{MirBuilder, MirTypeEnv, tc_get_type};
 
 impl<'a> MirBuilder<'a> {
     pub fn build_program(program: &pace_hir::Program, tc: &mut pace_ty::TypeChecker) -> MirProgram {
+        Self::build_program_with_package_version(program, tc, None)
+    }
+
+    pub fn build_program_with_package_version(
+        program: &pace_hir::Program,
+        tc: &mut pace_ty::TypeChecker,
+        package_version: Option<String>,
+    ) -> MirProgram {
+        let pkg_ver = package_version
+            .or_else(|| std::env::var("PACE_PKG_VERSION").ok())
+            .unwrap_or_default();
         let mut file_id_to_module: HashMap<pace_span::FileId, String> = HashMap::new();
         let mut decl_with_modules: Vec<(String, pace_hir::Decl)> = Vec::new();
         let mut seen_modules = std::collections::HashSet::new();
@@ -181,6 +192,7 @@ impl<'a> MirBuilder<'a> {
         let mut function_modules: HashMap<String, String> = HashMap::new();
         let mut function_spans: HashMap<String, pace_span::Span> = HashMap::new();
         let mut main_builder = MirBuilder::new(global_fns.clone(), MirTypeEnv::from_tc(tc));
+        main_builder.package_version = pkg_ver.clone();
         main_builder.fn_param_names = tc.fn_param_names.clone();
         main_builder.fn_param_defaults = tc.fn_param_defaults.clone();
         main_builder.narrowed_ident_spans = tc.narrowed_ident_spans.clone();
@@ -324,6 +336,7 @@ impl<'a> MirBuilder<'a> {
                             fn_builder.resolved_type_casts = tc.resolved_type_casts.clone();
                             fn_builder.resolved_member_methods = tc.resolved_member_methods.clone();
                             fn_builder.extern_fn_names = extern_fn_names.clone();
+                            fn_builder.package_version = pkg_ver.clone();
                             let mut mir_params = Vec::new();
                             for (param_id, param_name, _pty) in params {
                                 let ty = tc.local_types.get(param_id).cloned().unwrap_or(Ty::Int);
@@ -400,6 +413,7 @@ impl<'a> MirBuilder<'a> {
                         tc,
                         &global_fns,
                         &extern_fn_names,
+                        &pkg_ver,
                         &mut functions,
                         &mut function_modules,
                         &mut function_spans,
@@ -424,6 +438,7 @@ impl<'a> MirBuilder<'a> {
                             tc,
                             &global_fns,
                             &extern_fn_names,
+                            &pkg_ver,
                             &mut functions,
                             &mut function_modules,
                             &mut function_spans,
@@ -540,6 +555,7 @@ fn lower_hir_function(
     tc: &pace_ty::TypeChecker,
     global_fns: &HashMap<String, String>,
     extern_fn_names: &std::collections::HashSet<String>,
+    pkg_ver: &str,
     functions: &mut Vec<MirFunction>,
     function_modules: &mut HashMap<String, String>,
     function_spans: &mut HashMap<String, pace_span::Span>,
@@ -567,6 +583,7 @@ fn lower_hir_function(
     fn_builder.resolved_type_casts = tc.resolved_type_casts.clone();
     fn_builder.resolved_member_methods = tc.resolved_member_methods.clone();
     fn_builder.extern_fn_names = extern_fn_names.clone();
+    fn_builder.package_version = pkg_ver.to_string();
 
     let mut mir_params = Vec::new();
     for (param_id, param_name, _pty) in params {

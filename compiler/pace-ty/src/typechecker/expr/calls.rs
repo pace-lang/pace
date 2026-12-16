@@ -75,6 +75,17 @@ impl TypeChecker {
             self.local_types.insert(*callee_id, resolved_ty);
             return Ok(Ty::Int);
         }
+        if let Expr::Ident(_, name, _, _) = callee
+            && name.as_str() == "packageVersion"
+        {
+            if !args.is_empty() {
+                return Err(format!(
+                    "packageVersion() takes 0 arguments, got {}",
+                    args.len()
+                ));
+            }
+            return Ok(Ty::String);
+        }
         if let Expr::Ident(callee_id, name, generic_args, callee_span) = callee {
             let mangled_name = if let Some(curr) = &self.current_module {
                 if let Some(scope) = self.module_scopes.get(curr) {
@@ -1261,6 +1272,14 @@ impl TypeChecker {
                 return Err(format!("{} takes exactly 1 argument", name));
             }
             Ok(Ty::Void)
+        } else if name == "packageVersion" {
+            if !arg_types.is_empty() {
+                return Err(format!(
+                    "packageVersion() takes 0 arguments, got {}",
+                    arg_types.len()
+                ));
+            }
+            Ok(Ty::String)
         } else if name.starts_with("pace_") {
             let Some((param_tys, ret_ty)) = crate::builtins::lookup_pace_builtin(name) else {
                 return Err(format!("Unknown runtime builtin '{}'", name));
