@@ -3,6 +3,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include <string.h>
 
 #ifndef _WIN32
 #include <pthread.h>
@@ -303,8 +304,21 @@ typedef struct PaceStringBuilder {
 PaceStringBuilder* pace_sb_new(void);
 void pace_sb_init_stack(PaceStringBuilder* sb, char* stack_buf, size_t cap);
 struct PaceString* pace_sb_finish_stack(PaceStringBuilder* sb);
-void pace_sb_append(PaceStringBuilder* sb, struct PaceString* s);
-void pace_sb_append_cstr_len(PaceStringBuilder* sb, const char* data, size_t len);
+void pace_sb_ensure_slow(PaceStringBuilder* sb, size_t needed);
+static inline void pace_sb_append_cstr_len(PaceStringBuilder* sb, const char* data, size_t len) {
+    if (!sb || !data || len == 0) return;
+    size_t needed = sb->length + len + 1;
+    if (__builtin_expect(needed > sb->capacity, 0)) {
+        pace_sb_ensure_slow(sb, needed);
+    }
+    memcpy(sb->buf + sb->length, data, len);
+    sb->length += len;
+    sb->buf[sb->length] = '\0';
+}
+static inline void pace_sb_append(PaceStringBuilder* sb, struct PaceString* s) {
+    if (!sb || !s || s->length == 0) return;
+    pace_sb_append_cstr_len(sb, s->data, s->length);
+}
 void pace_sb_append_line(PaceStringBuilder* sb, struct PaceString* s);
 void pace_sb_append_int(PaceStringBuilder* sb, int64_t v);
 void pace_sb_append_float(PaceStringBuilder* sb, double v);

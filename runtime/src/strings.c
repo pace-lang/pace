@@ -311,8 +311,7 @@ static void pace_sb_deinit(void* obj) {
     }
 }
 
-static inline void pace_sb_ensure(PaceStringBuilder* sb, size_t needed) {
-    if (needed <= sb->capacity) return;
+void pace_sb_ensure_slow(PaceStringBuilder* sb, size_t needed) {
     size_t new_cap = sb->capacity > 0 ? sb->capacity * 2 : 64;
     while (new_cap < needed) new_cap *= 2;
     char* new_buf;
@@ -325,7 +324,7 @@ static inline void pace_sb_ensure(PaceStringBuilder* sb, size_t needed) {
         }
         sb->owns_buf = 1;
     }
-    if (!new_buf) pace_panic("Fatal error: out of memory in pace_sb_ensure");
+    if (!new_buf) pace_panic("Fatal error: out of memory in pace_sb_ensure_slow");
     sb->buf = new_buf;
     sb->capacity = new_cap;
 }
@@ -357,14 +356,6 @@ struct PaceString* pace_sb_finish_stack(PaceStringBuilder* sb) {
         sb->buf = NULL;
     }
     return out;
-}
-
-void pace_sb_append(PaceStringBuilder* sb, struct PaceString* s) {
-    if (!sb || !s || s->length == 0) return;
-    pace_sb_ensure(sb, sb->length + s->length + 1);
-    memcpy(sb->buf + sb->length, s->data, s->length);
-    sb->length += s->length;
-    sb->buf[sb->length] = '\0';
 }
 
 struct PaceString* pace_sb_to_string(PaceStringBuilder* sb) {
@@ -595,14 +586,6 @@ PaceList* pace_string_lines(struct PaceString* s) {
         }
     }
     return out;
-}
-
-void pace_sb_append_cstr_len(PaceStringBuilder* sb, const char* data, size_t len) {
-    if (!sb || !data || len == 0) return;
-    pace_sb_ensure(sb, sb->length + len + 1);
-    memcpy(sb->buf + sb->length, data, len);
-    sb->length += len;
-    sb->buf[sb->length] = '\0';
 }
 
 void pace_sb_append_line(PaceStringBuilder* sb, struct PaceString* s) {
