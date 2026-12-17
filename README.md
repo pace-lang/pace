@@ -33,13 +33,13 @@
 **Linux / macOS**
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/pace-lang/pace/main/installer/install.sh | sh
+curl -fsSL https://pacelang.dev/install.sh | sh
 ```
 
 **Windows (PowerShell)**
 
 ```powershell
-irm https://raw.githubusercontent.com/pace-lang/pace/main/installer/install.ps1 | iex
+irm https://pacelang.dev/install.ps1 | iex
 ```
 
 **Docker**

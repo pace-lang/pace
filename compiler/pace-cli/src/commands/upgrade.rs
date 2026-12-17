@@ -5,7 +5,7 @@ pub(crate) fn execute_upgrade() -> Result<(), String> {
     #[cfg(windows)]
     let status = {
         let ps_cmd =
-            "irm https://raw.githubusercontent.com/pace-lang/pace/main/installer/install.ps1 | iex";
+            "irm https://pacelang.dev/install.ps1 | iex";
         Command::new("powershell")
             .args([
                 "-NoProfile",
@@ -25,7 +25,7 @@ pub(crate) fn execute_upgrade() -> Result<(), String> {
     #[cfg(not(windows))]
     let status = Command::new("sh")
         .arg("-c")
-        .arg("curl -fsSL https://raw.githubusercontent.com/pace-lang/pace/main/installer/install.sh | sh")
+        .arg("curl -fsSL https://pacelang.dev/install.sh | sh")
         .status()
         .map_err(|e| format!("Failed to invoke sh for upgrade: {}", e))?;
 

@@ -7,9 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
-## [Unreleased]
+## [0.2.0] - 2026-12-17
 
 ### Added
+- **Dart-Style Extension Blocks (`pace-ast`, `pace-parser`, `pace-fmt`, `pace-hir`, `pace-ty`, `pace-mir`, `pace-driver`, `pace-lsp`, `examples`):** Added `[export] extension [Name] on <Type> [with <Trait>]` blocks supporting import-scoped static dispatch on built-in, own, imported, and generic types (`List<T>`), `with Trait` conformances with orphan-rule enforcement, `async fn` and optional chaining (`opt?.method()`), `ExtName(x).method()` disambiguation, `static fn` methods, `pace doc` extraction, and `pace-lsp` completion/hover/goto/symbols (showcased in `examples/language_tour/src/extensions.pace`).
+- **`IntoBytes` Trait & Extensions (`std.io`):** Added `IntoBytes` along with `BytesIntoBytes` (`Bytes`) and `StringIntoBytes` (`string`) extensions in `std.io`.
+- **CLI & Test Runner Polish (`pace-cli`, `pace-driver`):** Added `pace test --json`, `--locked`/`--frozen`/`--offline` flags on `pace check`, parallelized `pace test --doc` with binary caching and ```` ```pace,ignore ```` tag support, and improved `pace build --json` / `pace check --json` stdout hygiene.
+- **LSP Negative-Test Directive Support (`pace-lsp`):** Suppressed diagnostics matching `// expect-error:` and `// expect-warning:` comments in `pace-lsp`.
 - **LSP Navigation & Docs (`pace-lsp`):** Added import-path `goto` on `import` declarations, `textDocument/typeDefinition`, `textDocument/implementation` (jumping from traits to implementing classes/structs/actors), and `///` doc comments in `completion` and `signatureHelp`.
 - **Multi-Span Secondary Labels (`pace-errors`, `pace-ty`, `pace-lsp`):** Added `SecondaryLabel` support to `Diagnostic` (rendered with secondary labels in `ariadne`, `"labels"` in `--json` output, and `related_information` in LSP), including declaration-site labels on `ImmutableAssignment` (`E003`).
 - **Compile-Time Package Metadata (`pace-ty`, `pace-mir`, `pace-driver`):** Added `packageVersion()` and `PACE_PKG_VERSION` compile-time builtins resolved from the enclosing `pace.toml` `[package].version` (falling back to the `PACE_PKG_VERSION` environment variable).
@@ -43,6 +47,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Removed `finishTests()` Boilerplate (`std.test`):** `std.test` now auto-finalizes via `atexit` (`pace_test_register_finish` / `pace_test_mark_failed`), so test files no longer need `finishTests()` at the end of `main()`.
 
 ### Fixed
+- **Windows MSVC Runtime Compatibility (`pace-rt`):** Guarded `__builtin_expect` via `PACE_UNLIKELY` in `pace_runtime.h` to fix `LNK2019` unresolved external symbol errors when building `pace_rt.lib` with MSVC `cl.exe`.
 - **Parallel `pace test` Cache Race (`pace-driver`):** Pruned cache entries after executing the compiled binary, protected the active binary from eviction, and cleaned up orphaned `.deps` files.
 - **MIR `extra_releases` CFG Reachability (`pace-mir`):** Guarded return-site `extra_releases` with forward CFG reachability so `Release` is not emitted on return paths where a local was never assigned.
 - **Statement-Temporary ARC Release (`pace-mir`):** Wrapped `ExprStmt` in a statement temporary scope and released unmoved coerced temporaries in boxed `Stmt::Var` initializers so overwritten fields, collections, and captured variables run `deinit()` immediately instead of waiting until block exit.

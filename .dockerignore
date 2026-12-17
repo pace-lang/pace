@@ -13,7 +13,6 @@ std/build/
 
 # Documentation & Others
 .agents/
-installer/
 benchmarks/
 examples/
 test/
