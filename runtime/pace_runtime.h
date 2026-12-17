@@ -305,10 +305,15 @@ PaceStringBuilder* pace_sb_new(void);
 void pace_sb_init_stack(PaceStringBuilder* sb, char* stack_buf, size_t cap);
 struct PaceString* pace_sb_finish_stack(PaceStringBuilder* sb);
 void pace_sb_ensure_slow(PaceStringBuilder* sb, size_t needed);
+#if defined(__GNUC__) || defined(__clang__)
+#define PACE_UNLIKELY(x) __builtin_expect(!!(x), 0)
+#else
+#define PACE_UNLIKELY(x) (x)
+#endif
 static inline void pace_sb_append_cstr_len(PaceStringBuilder* sb, const char* data, size_t len) {
     if (!sb || !data || len == 0) return;
     size_t needed = sb->length + len + 1;
-    if (__builtin_expect(needed > sb->capacity, 0)) {
+    if (PACE_UNLIKELY(needed > sb->capacity)) {
         pace_sb_ensure_slow(sb, needed);
     }
     memcpy(sb->buf + sb->length, data, len);
