@@ -521,6 +521,27 @@ impl<'a> MirBuilder<'a> {
                 let obj_local = self.build_expr(object);
                 self.current_expected_ty = prev_expected;
                 let obj_ty = self.locals[obj_local.0 as usize].clone();
+                if let Some(ext_mangled) = self.resolved_member_methods.get(span).cloned()
+                    && ext_mangled.contains("___ext_")
+                    && let Some(Ty::Function(ptys, ret)) = self.methods_env.get(&ext_mangled).cloned()
+                {
+                    let mut all_args = vec![obj_local];
+                    for (i, pace_hir::HirCallArg { expr: arg, .. }) in args.iter().enumerate() {
+                        let prev_exp = self.current_expected_ty.take();
+                        if i + 1 < ptys.len() {
+                            self.current_expected_ty = Some(ptys[i + 1].clone());
+                        }
+                        all_args.push(self.build_expr(arg));
+                        self.current_expected_ty = prev_exp;
+                    }
+                    self.coerce_optional_args(&ptys, &mut all_args);
+                    let temp = self.new_local((*ret).clone());
+                    self.push_stmt(Statement::Assign(
+                        Lvalue::Local(temp),
+                        Rvalue::GlobalCall(ext_mangled, all_args),
+                    ));
+                    return temp;
+                }
                 if let Ty::Optional(inner_ty) = obj_ty {
                     return self.build_optional_method_call(obj_local, *inner_ty, member, args);
                 }

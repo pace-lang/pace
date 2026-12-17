@@ -250,6 +250,26 @@ impl TypeChecker {
                         scope.visible_symbols.insert(name.to_string(), mangled_name);
                     }
                 }
+                Decl::Extension {
+                    id,
+                    name: Some(ext_name),
+                    is_private,
+                    span,
+                    ..
+                } => {
+                    let mangled_name = format!("{}_{}", module_name, ext_name);
+                    if *is_private && let Some(scope) = self.module_scopes.get_mut(module_name) {
+                        scope.private_symbols.insert(ext_name.to_string());
+                    }
+                    self.extension_names.insert(mangled_name.clone(), *id);
+                    self.global_spans.insert(mangled_name.clone(), *span);
+                    if let Some(scope) = self.module_scopes.get_mut(module_name) {
+                        scope
+                            .visible_symbols
+                            .insert(ext_name.to_string(), mangled_name);
+                    }
+                }
+                Decl::Extension { name: None, .. } => {}
                 Decl::Enum {
                     id,
                     name,
@@ -568,6 +588,113 @@ impl TypeChecker {
                             self.global_spans.insert(method_mangled_name, *m_span);
                         }
                     }
+                }
+                Decl::Extension {
+                    id,
+                    name,
+                    generic_params,
+                    target_type,
+                    with,
+                    methods,
+                    is_private,
+                    span,
+                    ..
+                } => {
+                    let mangled_ext_name = name.map(|n| format!("{}_{}", module_name, n));
+                    if generic_params.is_some() {
+                        self.extensions.push(crate::typechecker::ExtensionDef {
+                            id: *id,
+                            name: name.map(|n| n.to_string()),
+                            mangled_name: mangled_ext_name,
+                            module_name: module_name.to_string(),
+                            is_private: *is_private,
+                            generic_params: generic_params.clone(),
+                            target_type: target_type.clone(),
+                            resolved_target_ty: None,
+                            with_traits: with.iter().map(|w| w.to_string()).collect(),
+                            methods: Vec::new(),
+                            decl: decl.clone(),
+                            span: *span,
+                        });
+                        continue;
+                    }
+                    let resolved_target_ty = self.resolve_type_or_report(target_type)?;
+                    let ext_prefix = format!("__ext_{}_", id.0);
+                    let mut ext_methods = Vec::new();
+                    for method in methods {
+                        if let Decl::Function {
+                            name: m_name,
+                            params,
+                            param_defaults,
+                            return_type,
+                            id: m_id,
+                            span: m_span,
+                            is_static,
+                            is_private: is_m_private,
+                            ..
+                        } = method
+                        {
+                            let mut param_tys = Vec::new();
+                            let mut param_names = Vec::new();
+                            for (_, p_name, pty) in params {
+                                let p_ty = self.resolve_type_or_report(pty)?;
+                                param_tys.push(p_ty);
+                                param_names.push(p_name.to_string());
+                            }
+                            let ret_ty = if let Some(r) = return_type {
+                                self.resolve_type_or_report(r)?
+                            } else {
+                                Ty::Void
+                            };
+                            let short_method_name = m_name.trim_prefix(&ext_prefix).to_string();
+                            let method_mangled_name = format!("{}_{}", module_name, m_name);
+                            let fn_ty = Ty::Function(param_tys, Box::new(ret_ty));
+                            self.resolved_global_names
+                                .insert(*m_id, method_mangled_name.clone());
+                            self.fn_param_names
+                                .insert(method_mangled_name.clone(), param_names);
+                            self.fn_param_defaults
+                                .insert(method_mangled_name.clone(), param_defaults.clone());
+                            self.env.insert(*m_id, fn_ty.clone());
+                            self.methods_env
+                                .insert(method_mangled_name.clone(), fn_ty.clone());
+                            self.global_spans.insert(method_mangled_name.clone(), *m_span);
+                            ext_methods.push(crate::typechecker::ExtensionMethodInfo {
+                                short_name: short_method_name,
+                                mangled_fn_name: method_mangled_name,
+                                fn_ty,
+                                is_static: *is_static,
+                                is_private: *is_m_private,
+                                span: *m_span,
+                            });
+                        }
+                    }
+                    if let Some(tid) = match &resolved_target_ty {
+                        Ty::Struct(nid) | Ty::Class(nid) | Ty::Actor(nid) | Ty::Enum(nid) => {
+                            Some(*nid)
+                        }
+                        _ => None,
+                    } && !with.is_empty()
+                    {
+                        self.implemented_traits
+                            .entry(tid)
+                            .or_default()
+                            .extend(with.iter().map(|w| w.to_string()));
+                    }
+                    self.extensions.push(crate::typechecker::ExtensionDef {
+                        id: *id,
+                        name: name.map(|n| n.to_string()),
+                        mangled_name: mangled_ext_name,
+                        module_name: module_name.to_string(),
+                        is_private: *is_private,
+                        generic_params: None,
+                        target_type: target_type.clone(),
+                        resolved_target_ty: Some(resolved_target_ty),
+                        with_traits: with.iter().map(|w| w.to_string()).collect(),
+                        methods: ext_methods,
+                        decl: decl.clone(),
+                        span: *span,
+                    });
                 }
                 Decl::Enum {
                     id,

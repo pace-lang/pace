@@ -318,6 +318,175 @@ impl<'a> Parser<'a> {
         })
     }
 
+    pub(crate) fn is_extension_decl_start(&self) -> bool {
+        let Some(Token {
+            kind: TokenKind::Ident("extension"),
+            ..
+        }) = &self.current
+        else {
+            return false;
+        };
+        let mut la = self.lexer.clone();
+        let mut next_tok = || loop {
+            match la.next() {
+                Some(Ok(tok))
+                    if matches!(
+                        tok.kind,
+                        TokenKind::Comment(_) | TokenKind::DocComment(_)
+                    ) => {}
+                Some(Ok(tok)) => return Some(tok),
+                Some(Err(_)) => continue,
+                None => return None,
+            }
+        };
+        match next_tok().map(|t| t.kind) {
+            Some(TokenKind::Ident("on")) | Some(TokenKind::Lt) => true,
+            Some(TokenKind::Ident(_)) => matches!(
+                next_tok().map(|t| t.kind),
+                Some(TokenKind::Ident("on")) | Some(TokenKind::Lt)
+            ),
+            _ => false,
+        }
+    }
+
+    pub(crate) fn parse_extension_decl(
+        &mut self,
+        is_private: bool,
+        start_span: pace_span::Span,
+    ) -> Result<Decl, Diagnostic> {
+        let ext_span = match &self.current {
+            Some(Token {
+                kind: TokenKind::Ident("extension"),
+                span,
+            }) => {
+                let s = *span;
+                self.advance();
+                s
+            }
+            _ => {
+                return Err(Diagnostic::error("Expected 'extension'")
+                    .with_span(self.current_span()));
+            }
+        };
+
+        let name = match &self.current {
+            Some(Token {
+                kind: TokenKind::Ident(n),
+                span,
+            }) if *n != "on" => {
+                let ident = Ident {
+                    name: pace_span::intern(n),
+                    span: *span,
+                };
+                self.advance();
+                Some(ident)
+            }
+            _ => None,
+        };
+
+        let generic_params = self.parse_generic_params()?;
+
+        match &self.current {
+            Some(Token {
+                kind: TokenKind::Ident("on"),
+                ..
+            }) => {
+                self.advance();
+            }
+            _ => {
+                return Err(
+                    Diagnostic::error("Expected 'on' before target type in extension")
+                        .with_span(self.current_span()),
+                );
+            }
+        }
+
+        let target_type = self.parse_type()?;
+        let with = self.parse_with_clause()?;
+
+        self.expect(TokenKind::LBrace)?;
+        let mut methods = Vec::new();
+
+        while !self.check(&TokenKind::RBrace) && self.current.is_some() {
+            let member_res: Result<(), Diagnostic> = (|| {
+                let member_annotations = self.parse_annotations()?;
+                let mut is_field_private = false;
+                if self.check(&TokenKind::Private) {
+                    self.advance();
+                    is_field_private = true;
+                }
+
+                if self.check(&TokenKind::Static) {
+                    self.advance();
+                    let mut is_async = false;
+                    if self.check(&TokenKind::Async) {
+                        self.advance();
+                        is_async = true;
+                    }
+                    if self.check(&TokenKind::Fn) {
+                        let mut func = self.parse_fn_decl(
+                            is_field_private,
+                            is_async,
+                            self.current_span(),
+                        )?;
+                        if let Decl::Function {
+                            ref mut is_static,
+                            ref mut annotations,
+                            ..
+                        } = func
+                        {
+                            *is_static = true;
+                            annotations.extend(member_annotations);
+                        }
+                        methods.push(func);
+                    } else {
+                        return Err(Diagnostic::error(
+                            "Only methods ('fn', 'async fn', 'static fn') are allowed in extension blocks",
+                        )
+                        .with_span(self.current_span()));
+                    }
+                } else if self.check(&TokenKind::Async) {
+                    self.advance();
+                    let mut func =
+                        self.parse_fn_decl(is_field_private, true, self.current_span())?;
+                    Self::attach_annotations(&mut func, member_annotations);
+                    methods.push(func);
+                } else if self.check(&TokenKind::Fn) {
+                    let mut func =
+                        self.parse_fn_decl(is_field_private, false, self.current_span())?;
+                    Self::attach_annotations(&mut func, member_annotations);
+                    methods.push(func);
+                } else {
+                    return Err(Diagnostic::error(
+                        "Expected method in extension block (fields are not allowed)",
+                    )
+                    .with_span(self.current_span()));
+                }
+                Ok(())
+            })();
+            if let Err(diag) = member_res {
+                self.diagnostics.push(diag);
+                self.synchronize_in_type_body();
+            }
+        }
+        let end_tok = self.expect(TokenKind::RBrace)?;
+
+        Ok(Decl::Extension {
+            name,
+            generic_params,
+            target_type,
+            with,
+            methods,
+            is_private,
+            annotations: Vec::new(),
+            span: if is_private {
+                ext_span.merge(end_tok.span)
+            } else {
+                start_span.merge(end_tok.span)
+            },
+        })
+    }
+
     pub(crate) fn parse_class_decl(
         &mut self,
         is_private: bool,

@@ -166,7 +166,14 @@ impl TypeChecker {
                                 } else {
                                     Ty::Void
                                 };
-                                if m_params != t_param_tys || *m_ret != t_ret_ty {
+                                let effective_m_params = if m_params.len() == t_param_tys.len() + 1
+                                    && m_params.first() == Some(&arg_ty)
+                                {
+                                    &m_params[1..]
+                                } else {
+                                    m_params.as_slice()
+                                };
+                                if effective_m_params != t_param_tys.as_slice() || *m_ret != t_ret_ty {
                                     return Err(format!(
                                         "Type {} does not implement required trait {} (signature mismatch on '{}')",
                                         self.display_ty(&arg_ty),

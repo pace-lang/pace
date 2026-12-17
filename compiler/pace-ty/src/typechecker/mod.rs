@@ -61,6 +61,32 @@ pub struct ModuleScope {
     pub wildcard_imports: Vec<ImportSpec>,
 }
 
+#[derive(Debug, Clone)]
+pub struct ExtensionMethodInfo {
+    pub short_name: String,
+    pub mangled_fn_name: String,
+    pub fn_ty: Ty,
+    pub is_static: bool,
+    pub is_private: bool,
+    pub span: pace_span::Span,
+}
+
+#[derive(Debug, Clone)]
+pub struct ExtensionDef {
+    pub id: HirId,
+    pub name: Option<String>,
+    pub mangled_name: Option<String>,
+    pub module_name: String,
+    pub is_private: bool,
+    pub generic_params: Option<pace_hir::GenericParams>,
+    pub target_type: pace_ast::Type,
+    pub resolved_target_ty: Option<Ty>,
+    pub with_traits: Vec<String>,
+    pub methods: Vec<ExtensionMethodInfo>,
+    pub decl: Decl,
+    pub span: pace_span::Span,
+}
+
 pub struct TypeChecker {
     pub env: HashMap<HirId, Ty>,
     pub mutability_env: HashMap<HirId, bool>, // true = mutable, false = immutable
@@ -82,6 +108,8 @@ pub struct TypeChecker {
     pub trait_id_to_name: HashMap<HirId, String>,
     pub trait_methods: HashMap<HirId, Vec<(String, Ty)>>,
     pub type_trait_ids: HashMap<HirId, Vec<HirId>>,
+    pub extensions: Vec<ExtensionDef>,
+    pub extension_names: HashMap<String, HirId>,
     pub static_fields_env: HashMap<String, Ty>,
     pub static_fields_privacy: HashMap<String, bool>, // format: "{class_name}_{field_name}"
     pub const_env: HashMap<String, Ty>,
@@ -163,6 +191,8 @@ impl TypeChecker {
             trait_id_to_name: HashMap::new(),
             trait_methods: HashMap::new(),
             type_trait_ids: HashMap::new(),
+            extensions: Vec::new(),
+            extension_names: HashMap::new(),
             static_fields_env: HashMap::new(),
             static_fields_privacy: HashMap::new(),
             const_env: HashMap::new(),

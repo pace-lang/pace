@@ -87,7 +87,21 @@ impl TypeChecker {
         span: pace_span::Span,
     ) -> Result<Ty, String> {
         let recv_display = self.display_ty(&obj_ty);
-        let res = self.check_member_on_ty_inner(obj_ty, member, span);
+        let diag_len = self.reporter.diagnostics.len();
+        let res = match self.check_member_on_ty_inner(obj_ty.clone(), member, span) {
+            Ok(ty) => Ok(ty),
+            Err(inherent_err) => match self.resolve_extension_member(&obj_ty, member, span) {
+                Ok(Some(ext_ty)) => {
+                    self.reporter.diagnostics.truncate(diag_len);
+                    Ok(ext_ty)
+                }
+                Ok(None) => Err(inherent_err),
+                Err(ambig_err) => {
+                    self.reporter.diagnostics.truncate(diag_len);
+                    Err(ambig_err)
+                }
+            },
+        };
         if let Ok(ref ty) = res {
             let hover = if let Some(method_name) = self.resolved_member_methods.get(&span).cloned()
             {
@@ -105,6 +119,104 @@ impl TypeChecker {
             self.hover_info.insert(span, hover);
         }
         res
+    }
+
+    pub fn is_extension_visible_in_current_module(
+        &self,
+        ext: &crate::typechecker::ExtensionDef,
+    ) -> bool {
+        let Some(cur_mod) = &self.current_module else {
+            return true;
+        };
+        if &ext.module_name == cur_mod {
+            return true;
+        }
+        if ext.is_private {
+            return false;
+        }
+        let Some(scope) = self.module_scopes.get(cur_mod) else {
+            return false;
+        };
+        if let Some(mangled) = &ext.mangled_name
+            && scope.visible_symbols.values().any(|v| v == mangled)
+        {
+            return true;
+        }
+        if scope
+            .wildcard_imports
+            .iter()
+            .any(|w| w.target_module == ext.module_name)
+        {
+            return true;
+        }
+        scope
+            .aliases
+            .values()
+            .any(|(target_mod, _)| target_mod == &ext.module_name)
+    }
+
+    fn resolve_extension_member(
+        &mut self,
+        obj_ty: &Ty,
+        member: &pace_span::Symbol,
+        span: pace_span::Span,
+    ) -> Result<Option<Ty>, String> {
+        let member_str = member.as_str();
+        let cur_mod = self.current_module.clone();
+        let mut matches: Vec<(String, Ty, pace_span::Span, Option<String>)> = Vec::new();
+
+        for ext in &self.extensions {
+            if !self.is_extension_visible_in_current_module(ext) {
+                continue;
+            }
+            let Some(ref target_ty) = ext.resolved_target_ty else {
+                continue;
+            };
+            if target_ty != obj_ty {
+                continue;
+            }
+            for m in &ext.methods {
+                if m.is_static || m.short_name != member_str {
+                    continue;
+                }
+                if m.is_private && cur_mod.as_deref() != Some(ext.module_name.as_str()) {
+                    continue;
+                }
+                matches.push((
+                    m.mangled_fn_name.clone(),
+                    m.fn_ty.clone(),
+                    m.span,
+                    ext.name.clone(),
+                ));
+            }
+        }
+
+        match matches.len() {
+            0 => Ok(None),
+            1 => {
+                let (mangled_fn_name, fn_ty, def_span, _) = matches.into_iter().next().unwrap();
+                self.resolved_member_methods
+                    .insert(span, mangled_fn_name.clone());
+                self.used_bindings_by_name.insert(mangled_fn_name);
+                self.definition_info.insert(span, def_span);
+                Ok(Some(fn_ty))
+            }
+            _ => {
+                let ext_labels: Vec<String> = matches
+                    .iter()
+                    .map(|(_, _, _, name)| {
+                        name.clone()
+                            .unwrap_or_else(|| "<unnamed extension>".to_string())
+                    })
+                    .collect();
+                Err(format!(
+                    "Ambiguous extension method '{}' on type {} (defined in: {})",
+                    member_str,
+                    self.display_ty(obj_ty),
+                    ext_labels.join(", ")
+                ))
+            }
+        }
     }
 
     fn check_member_on_ty_inner(

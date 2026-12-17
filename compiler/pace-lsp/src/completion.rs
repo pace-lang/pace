@@ -889,6 +889,26 @@ fn collect_type_completions(
         }
         _ => {}
     }
+
+    for ext in &tc.extensions {
+        if !tc.is_extension_visible_in_current_module(ext) {
+            continue;
+        }
+        if ext.resolved_target_ty.as_ref() != Some(ty) {
+            continue;
+        }
+        for m in &ext.methods {
+            if m.is_static || !seen.insert(m.short_name.clone()) {
+                continue;
+            }
+            items.push(CompletionItem {
+                label: m.short_name.clone(),
+                kind: Some(CompletionItemKind::METHOD),
+                detail: Some(tc.display_ty(&m.fn_ty)),
+                ..Default::default()
+            });
+        }
+    }
 }
 
 pub(crate) fn annotation_completions() -> Vec<CompletionItem> {

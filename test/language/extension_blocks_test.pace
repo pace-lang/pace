@@ -1,0 +1,65 @@
+trait Describable {
+    fn describe() -> string
+}
+
+struct Point {
+    x: int
+    y: int
+
+    fn label() -> string {
+        return "inherent"
+    }
+}
+
+extension on int {
+    fn isEven() -> bool {
+        return self % 2 == 0
+    }
+
+    fn addN(n: int) -> int {
+        return self + n
+    }
+}
+
+export extension StringExt on string {
+    fn exclaim() -> string {
+        return "${self}!"
+    }
+}
+
+extension on string with Describable {
+    fn describe() -> string {
+        return "str:${self}"
+    }
+}
+
+extension PointExt on Point {
+    fn sum() -> int {
+        return self.x + self.y
+    }
+
+    fn label() -> string {
+        return "extension"
+    }
+}
+
+fn describeIt<T: Describable>(v: T) -> string {
+    return v.describe()
+}
+
+fn main() {
+    let n = 4
+    assert(n.isEven())
+    assert(n.addN(3) == 7)
+    assert("hi".exclaim() == "hi!")
+    assert(describeIt<string>("ok") == "str:ok")
+
+    let p = Point(x: 10, y: 20)
+    assert(p.sum() == 30)
+    assert(p.label() == "inherent")
+
+    // Contextual keywords still work as variable names
+    let extension = 5
+    let on = 6
+    assert(extension + on == 11)
+}

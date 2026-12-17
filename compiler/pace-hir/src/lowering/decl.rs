@@ -873,6 +873,98 @@ impl LoweringContext {
                     span,
                 }))
             }
+            ast::Decl::Extension {
+                name,
+                generic_params,
+                target_type,
+                with,
+                methods,
+                is_private,
+                annotations,
+                span,
+                ..
+            } => {
+                let id = self.generate_id();
+                if let Some(ext_name) = name {
+                    self.bind_global(ext_name.name, id);
+                }
+
+                let mut lowered_methods = Vec::new();
+                for method in methods {
+                    if let ast::Decl::Function {
+                        name: m_name,
+                        generic_params: m_generic_params,
+                        params,
+                        param_defaults,
+                        return_type,
+                        body,
+                        span: m_span,
+                        is_static,
+                        annotations,
+                        is_private: is_method_private,
+                        is_async,
+                        ..
+                    } = method
+                    {
+                        let mut new_params = Vec::new();
+                        let mut new_defaults = Vec::new();
+                        if !is_static {
+                            new_params.push((
+                                ast::Ident {
+                                    name: pace_span::intern("self"),
+                                    span: m_name.span,
+                                },
+                                target_type.clone(),
+                            ));
+                            new_defaults.push(None);
+                        }
+                        new_params.extend(params);
+                        new_defaults.extend(param_defaults);
+                        let m_decl = ast::Decl::Function {
+                            name: ast::Ident {
+                                name: pace_span::intern(&format!(
+                                    "__ext_{}_{}",
+                                    id.0, m_name.name
+                                )),
+                                span: m_name.span,
+                            },
+                            generic_params: m_generic_params,
+                            params: new_params,
+                            param_defaults: new_defaults,
+                            return_type,
+                            body,
+                            span: m_span,
+                            is_static,
+                            annotations,
+                            is_private: is_method_private,
+                            is_async,
+                            is_extern: false,
+                            is_unsafe: false,
+                        };
+                        if let Some(lowered) = self.lower_decl(m_decl)? {
+                            lowered_methods.push(lowered);
+                        }
+                    }
+                }
+                let hir_generic_params = generic_params.map(|params| {
+                    params
+                        .into_iter()
+                        .map(|p| (p.name.name, p.trait_bounds, p.default))
+                        .collect()
+                });
+                let hir_with = with.into_iter().map(|w| w.name).collect();
+                Ok(Some(Decl::Extension {
+                    id,
+                    name: name.map(|n| n.name),
+                    generic_params: hir_generic_params,
+                    target_type,
+                    with: hir_with,
+                    methods: lowered_methods,
+                    is_private,
+                    annotations: self.lower_annotations(annotations)?,
+                    span,
+                }))
+            }
             ast::Decl::Expr(expr, span) => {
                 let lowered = self.lower_expr(expr)?;
                 Ok(Some(Decl::Expr(lowered, span)))

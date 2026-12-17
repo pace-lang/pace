@@ -460,6 +460,43 @@ pub(crate) fn decl_to_document_symbol(
                 children: Some(children),
             })
         }
+        Decl::Extension {
+            name,
+            target_type,
+            span,
+            methods,
+            ..
+        } if is_valid(span) => {
+            let mut children = Vec::new();
+            for m in methods {
+                if let Some(mut m_sym) = decl_to_document_symbol(m, text, file_id) {
+                    m_sym.kind = SymbolKind::METHOD;
+                    children.push(m_sym);
+                }
+            }
+            let label = match name {
+                Some(n) => format!("{} on {:?}", n.name, target_type),
+                None => format!("extension on {:?}", target_type),
+            };
+            let sel_span = name.as_ref().map(|n| n.span).unwrap_or(*span);
+            #[allow(deprecated)]
+            Some(DocumentSymbol {
+                name: label,
+                detail: None,
+                kind: SymbolKind::NAMESPACE,
+                tags: None,
+                deprecated: None,
+                range: Range::new(
+                    offset_to_position(text, span.start as usize),
+                    offset_to_position(text, span.end as usize),
+                ),
+                selection_range: Range::new(
+                    offset_to_position(text, sel_span.start as usize),
+                    offset_to_position(text, sel_span.end as usize),
+                ),
+                children: Some(children),
+            })
+        }
         Decl::Let { name, span, .. } | Decl::Var { name, span, .. } if is_valid(span) =>
         {
             #[allow(deprecated)]

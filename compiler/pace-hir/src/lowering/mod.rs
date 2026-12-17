@@ -170,6 +170,7 @@ impl LoweringContext {
                     | ast::Decl::Class { annotations, .. }
                     | ast::Decl::Actor { annotations, .. }
                     | ast::Decl::Trait { annotations, .. }
+                    | ast::Decl::Extension { annotations, .. }
                     | ast::Decl::Enum { annotations, .. } => annotations.as_slice(),
                     _ => &[],
                 };

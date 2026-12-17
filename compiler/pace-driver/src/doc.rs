@@ -537,6 +537,53 @@ pub fn generate_docs(
                         members,
                     });
                 }
+                Decl::Extension {
+                    name,
+                    generic_params,
+                    target_type,
+                    with,
+                    methods,
+                    is_private,
+                    ..
+                } if !*is_private => {
+                    let ext_label = name
+                        .as_ref()
+                        .map(|n| n.name.to_string())
+                        .unwrap_or_else(|| "extension".to_string());
+                    let with_clause = if with.is_empty() {
+                        String::new()
+                    } else {
+                        let names: Vec<_> = with.iter().map(|w| w.name.as_str()).collect();
+                        format!(" with {}", names.join(", "))
+                    };
+                    let sig = format!(
+                        "extension {}{} on {}{}",
+                        name.as_ref().map(|n| n.name.as_str()).unwrap_or(""),
+                        format_generics(generic_params),
+                        format_ast_type(target_type),
+                        with_clause
+                    );
+                    let mut members = Vec::new();
+                    collect_method_members(
+                        methods,
+                        source,
+                        &module.comments,
+                        module.file_id,
+                        &mut members,
+                    );
+                    items.push(DocItem {
+                        kind: "extension".to_string(),
+                        name: ext_label,
+                        module: module_str,
+                        signature: sig,
+                        doc,
+                        file: rel_file.clone(),
+                        line,
+                        annotations,
+                        deprecated,
+                        members,
+                    });
+                }
                 Decl::Enum {
                     name,
                     generic_params,
@@ -695,6 +742,7 @@ fn extract_decl_annotations(decl: &Decl) -> (Vec<String>, Option<String>) {
         | Decl::Struct { annotations, .. }
         | Decl::Actor { annotations, .. }
         | Decl::Trait { annotations, .. }
+        | Decl::Extension { annotations, .. }
         | Decl::Enum { annotations, .. }
         | Decl::TypeAlias { annotations, .. } => annotations,
         _ => &[],

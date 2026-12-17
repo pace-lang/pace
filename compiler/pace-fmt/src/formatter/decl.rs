@@ -641,6 +641,50 @@ impl Formatter {
                 self.write_indent();
                 self.write("}\n");
             }
+            Decl::Extension {
+                name,
+                generic_params,
+                target_type,
+                with,
+                methods,
+                is_private,
+                annotations,
+                ..
+            } => {
+                self.format_annotations(annotations);
+                if !*is_private {
+                    self.write("export ");
+                }
+                self.write("extension");
+                if let Some(ext_name) = name {
+                    self.write(" ");
+                    self.write(&ext_name.name);
+                }
+                if let Some(gps) = generic_params {
+                    self.format_generic_params(gps);
+                }
+                self.write(" on ");
+                self.format_type(target_type);
+                if !with.is_empty() {
+                    self.write(" with ");
+                    for (i, w) in with.iter().enumerate() {
+                        if i > 0 {
+                            self.write(", ");
+                        }
+                        self.write(&w.name);
+                    }
+                }
+                self.write(" {\n");
+                self.indent();
+                self.in_type_body = true;
+                for m in methods {
+                    self.format_decl(m);
+                }
+                self.in_type_body = false;
+                self.dedent();
+                self.write_indent();
+                self.write("}\n");
+            }
             Decl::Enum {
                 name,
                 generic_params,

@@ -427,6 +427,13 @@ impl<'a> MirBuilder<'a> {
                     methods,
                     generic_params,
                     ..
+                }
+                | pace_hir::Decl::Extension {
+                    id: _,
+                    name: _,
+                    methods,
+                    generic_params,
+                    ..
                 } => {
                     if generic_params.is_some() {
                         continue;

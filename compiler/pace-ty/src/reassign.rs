@@ -72,7 +72,7 @@ fn reassign_decl_ids_internal(
                 reassign_decl_ids_internal(tc, m, id_map);
             }
         }
-        Decl::Trait { id, methods, .. } => {
+        Decl::Trait { id, methods, .. } | Decl::Extension { id, methods, .. } => {
             let new_id = tc.generate_id();
             id_map.insert(*id, new_id);
             *id = new_id;

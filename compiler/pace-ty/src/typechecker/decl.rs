@@ -733,6 +733,7 @@ impl TypeChecker {
                     if name.trim_start_matches('_').contains('_')
                         && name != "main"
                         && !name.ends_with("_init")
+                        && !name.as_str().starts_with("__ext_")
                     {
                         let leading: String = name.chars().take_while(|&c| c == '_').collect();
                         let rest = &name[leading.len()..];
@@ -1003,6 +1004,16 @@ impl TypeChecker {
                 // Trait methods are static mixins. They are typechecked
                 // when they are injected into a Class or Struct.
                 Ok(())
+            }
+            Decl::Extension {
+                generic_params,
+                methods,
+                ..
+            } => {
+                if generic_params.is_some() {
+                    return Ok(());
+                }
+                self.check_methods(methods)
             }
             Decl::TypeAlias {
                 generic_params, ty, ..

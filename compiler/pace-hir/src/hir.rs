@@ -194,6 +194,75 @@ impl Program {
                             }
                         }
                     }
+                } else if let Decl::Extension {
+                    id: ext_id,
+                    name: ext_name,
+                    target_type,
+                    with,
+                    methods,
+                    span,
+                    ..
+                } = decl
+                {
+                    let ext_prefix = format!("__ext_{}_", ext_id.0);
+                    for trait_name in with {
+                        if let Some(t_methods) = trait_methods.get(trait_name) {
+                            for t_method in t_methods {
+                                if let Decl::Function {
+                                    name: t_m_name,
+                                    body,
+                                    ..
+                                } = t_method
+                                {
+                                    let trait_prefix = format!("{}_", trait_name);
+                                    let actual_name = t_m_name.trim_prefix(&trait_prefix);
+                                    let has_method = methods.iter().any(|m| {
+                                        if let Decl::Function { name: m_name, .. } = m {
+                                            m_name.trim_prefix(&ext_prefix) == actual_name
+                                        } else {
+                                            false
+                                        }
+                                    });
+                                    if !has_method {
+                                        if body.statements.is_empty() {
+                                            let label = ext_name
+                                                .map(|s| format!("Extension '{}'", s))
+                                                .unwrap_or_else(|| "Extension".to_string());
+                                            reporter.report(
+                                                pace_errors::Diagnostic::error(format!(
+                                                    "{} must implement required method '{}' from Trait '{}'",
+                                                    label, actual_name, trait_name
+                                                ))
+                                                .with_span(*span),
+                                            );
+                                        } else {
+                                            let mut new_method = t_method.clone();
+                                            if let Decl::Function {
+                                                ref mut name,
+                                                ref mut params,
+                                                ..
+                                            } = new_method
+                                            {
+                                                *name = pace_span::intern(&format!(
+                                                    "{}{}",
+                                                    ext_prefix, actual_name
+                                                ));
+                                                if !params.is_empty() && params[0].1 == "self" {
+                                                    params[0].2 = target_type.clone();
+                                                }
+                                            }
+                                            Self::remap_decl_ids(
+                                                &mut new_method,
+                                                &mut next_id,
+                                                &mut self.name_spans,
+                                            );
+                                            methods.push(new_method);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -213,7 +282,8 @@ impl Program {
             Decl::Struct { id, methods, .. }
             | Decl::Class { id, methods, .. }
             | Decl::Actor { id, methods, .. }
-            | Decl::Trait { id, methods, .. } => methods
+            | Decl::Trait { id, methods, .. }
+            | Decl::Extension { id, methods, .. } => methods
                 .iter()
                 .fold(id.0, |acc, m| acc.max(Self::decl_max_id(m))),
             _ => 0,
@@ -547,6 +617,17 @@ pub enum Decl {
         annotations: Vec<HirAnnotation>,
         span: Span,
     },
+    Extension {
+        id: HirId,
+        name: Option<Symbol>,
+        generic_params: Option<GenericParams>,
+        target_type: Type,
+        with: Vec<Symbol>,
+        methods: Vec<Decl>,
+        is_private: bool,
+        annotations: Vec<HirAnnotation>,
+        span: Span,
+    },
     Enum {
         id: HirId,
         name: Symbol,
@@ -599,6 +680,7 @@ impl Decl {
             | Decl::Class { annotations, .. }
             | Decl::Actor { annotations, .. }
             | Decl::Trait { annotations, .. }
+            | Decl::Extension { annotations, .. }
             | Decl::Enum { annotations, .. }
             | Decl::TypeAlias { annotations, .. }
             | Decl::Function { annotations, .. }
@@ -625,6 +707,7 @@ impl Decl {
             | Decl::Class { span, .. }
             | Decl::Actor { span, .. }
             | Decl::Trait { span, .. }
+            | Decl::Extension { span, .. }
             | Decl::Enum { span, .. }
             | Decl::TypeAlias { span, .. }
             | Decl::Function { span, .. }
