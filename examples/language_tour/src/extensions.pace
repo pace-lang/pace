@@ -1,4 +1,4 @@
-import std.io { BytesIntoBytes, IntoBytes, StringIntoBytes }
+import std.io { IntoBytes }
 
 export trait Labelable {
     fn label() -> string

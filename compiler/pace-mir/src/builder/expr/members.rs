@@ -166,11 +166,56 @@ impl<'a> MirBuilder<'a> {
         res
     }
 
+    pub(super) fn try_build_extension_method_call(
+        &mut self,
+        obj_local: Local,
+        obj_ty: &Ty,
+        member: &pace_span::Symbol,
+        span: Option<&pace_span::Span>,
+        args: &[pace_hir::HirCallArg],
+    ) -> Option<Local> {
+        let mut ext_mangled = span
+            .and_then(|s| self.resolved_member_methods.get(s).cloned())
+            .filter(|n| n.contains("___ext_"))?;
+        if let Some(Ty::Function(ptys, _)) = self.methods_env.get(&ext_mangled)
+            && ptys.first() != Some(obj_ty)
+        {
+            let suffix = format!("_{}", member);
+            if let Some((matched_name, _)) = self.methods_env.iter().find(|(k, v)| {
+                k.contains("___ext_")
+                    && k.ends_with(&suffix)
+                    && matches!(v, Ty::Function(p, _) if p.first() == Some(obj_ty))
+            }) {
+                ext_mangled = matched_name.clone();
+            }
+        }
+        let Ty::Function(ptys, ret) = self.methods_env.get(&ext_mangled).cloned()? else {
+            return None;
+        };
+        let mut all_args = vec![obj_local];
+        for (i, pace_hir::HirCallArg { expr: arg, .. }) in args.iter().enumerate() {
+            let prev_exp = self.current_expected_ty.take();
+            if i + 1 < ptys.len() {
+                self.current_expected_ty = Some(ptys[i + 1].clone());
+            }
+            all_args.push(self.build_expr(arg));
+            self.current_expected_ty = prev_exp;
+        }
+        self.coerce_optional_args(&ptys, &mut all_args);
+        let temp = self.new_local((*ret).clone());
+        self.push_stmt(Statement::Assign(
+            Lvalue::Local(temp),
+            Rvalue::GlobalCall(ext_mangled, all_args),
+        ));
+        Some(temp)
+    }
+
     pub(super) fn build_optional_method_call(
         &mut self,
         opt_local: Local,
         inner_ty: Ty,
         member: &pace_span::Symbol,
+        span: &pace_span::Span,
         args: &[pace_hir::HirCallArg],
     ) -> Local {
         let cond = self.new_local(Ty::Bool);
@@ -196,7 +241,11 @@ impl<'a> MirBuilder<'a> {
             Rvalue::Use(opt_local),
         ));
         self.retain_if_rc(unwrapped);
-        let call_val = self.build_instance_method_on_local(unwrapped, inner_ty, member, args);
+        let call_val = self
+            .try_build_extension_method_call(unwrapped, &inner_ty, member, Some(span), args)
+            .unwrap_or_else(|| {
+                self.build_instance_method_on_local(unwrapped, inner_ty, member, args)
+            });
         let call_ty = self.locals[call_val.0 as usize].clone();
         if matches!(call_ty, Ty::Void | Ty::Never) {
             self.locals[res.0 as usize] = Ty::Void;

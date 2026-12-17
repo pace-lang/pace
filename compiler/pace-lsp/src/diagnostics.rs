@@ -320,6 +320,32 @@ pub(crate) fn collect_diagnostics(
         }
     }
 
+    let expected_errors: Vec<&str> = text
+        .lines()
+        .filter_map(|l| l.trim().strip_prefix("// expect-error:").map(str::trim))
+        .filter(|s| !s.is_empty())
+        .collect();
+    let expected_warnings: Vec<&str> = text
+        .lines()
+        .filter_map(|l| l.trim().strip_prefix("// expect-warning:").map(str::trim))
+        .filter(|s| !s.is_empty())
+        .collect();
+    if !expected_errors.is_empty() || !expected_warnings.is_empty() {
+        lsp_diags.retain(|d| {
+            if d.severity == Some(DiagnosticSeverity::ERROR)
+                && expected_errors.iter().any(|pat| d.message.contains(pat))
+            {
+                return false;
+            }
+            if d.severity == Some(DiagnosticSeverity::WARNING)
+                && expected_warnings.iter().any(|pat| d.message.contains(pat))
+            {
+                return false;
+            }
+            true
+        });
+    }
+
     lsp_diags
 }
 

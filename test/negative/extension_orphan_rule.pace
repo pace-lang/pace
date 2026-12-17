@@ -1,0 +1,10 @@
+// expect-error: orphan rule
+import std.json { JsonSerializable }
+
+extension BadOrphan on string with JsonSerializable {
+    fn toJson() -> string {
+        return self
+    }
+}
+
+fn main() {}

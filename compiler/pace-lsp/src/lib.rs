@@ -967,4 +967,108 @@ fn main() {
 
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    #[tokio::test]
+    async fn test_lsp_extension_completion_hover_and_goto() {
+        let comp_src = r#"extension StringExt on string {
+    fn shout() -> string {
+        return "${self}!"
+    }
+}
+
+fn main() {
+    let s = "hello"
+    let _b = s.
+    let _c = 0
+}
+"#;
+        let (dir1, uri1, service1) = setup_test_backend("pace_lsp_ext_comp_test", comp_src).await;
+        let backend1 = service1.inner();
+        let comp_off = comp_src.find("let _b = s.").unwrap() + "let _b = s.".len();
+        let comp_pos = diagnostics::offset_to_position(comp_src, comp_off);
+        let comp = backend1
+            .completion(CompletionParams {
+                text_document_position: TextDocumentPositionParams {
+                    text_document: TextDocumentIdentifier { uri: uri1 },
+                    position: comp_pos,
+                },
+                work_done_progress_params: Default::default(),
+                partial_result_params: Default::default(),
+                context: None,
+            })
+            .await
+            .unwrap();
+        let labels: Vec<String> = match comp {
+            Some(CompletionResponse::Array(items)) => items.into_iter().map(|i| i.label).collect(),
+            Some(CompletionResponse::List(list)) => {
+                list.items.into_iter().map(|i| i.label).collect()
+            }
+            None => vec![],
+        };
+        assert!(
+            labels.contains(&"shout".to_string()),
+            "expected extension method 'shout' in completions, got {:?}",
+            labels
+        );
+        let _ = std::fs::remove_dir_all(&dir1);
+
+        let src = r#"extension StringExt on string {
+    fn shout() -> string {
+        return "${self}!"
+    }
+}
+
+fn main() {
+    let s = "hello"
+    let _a = s.shout()
+}
+"#;
+        let (dir, uri, service) = setup_test_backend("pace_lsp_ext_test", src).await;
+        let backend = service.inner();
+
+        let call_off = src.find("s.shout").unwrap() + 3;
+        let call_pos = diagnostics::offset_to_position(src, call_off);
+        let hover = backend
+            .hover(HoverParams {
+                text_document_position_params: TextDocumentPositionParams {
+                    text_document: TextDocumentIdentifier { uri: uri.clone() },
+                    position: call_pos,
+                },
+                work_done_progress_params: Default::default(),
+            })
+            .await
+            .unwrap()
+            .expect("expected hover on extension method call");
+        let hover_text = match hover.contents {
+            HoverContents::Markup(m) => m.value,
+            HoverContents::Scalar(MarkedString::String(s)) => s,
+            _ => String::new(),
+        };
+        assert!(
+            hover_text.contains("shout"),
+            "expected 'shout' in hover, got: {}",
+            hover_text
+        );
+
+        let goto = backend
+            .goto_definition(GotoDefinitionParams {
+                text_document_position_params: TextDocumentPositionParams {
+                    text_document: TextDocumentIdentifier { uri: uri.clone() },
+                    position: call_pos,
+                },
+                work_done_progress_params: Default::default(),
+                partial_result_params: Default::default(),
+            })
+            .await
+            .unwrap()
+            .expect("expected goto_definition on extension method");
+        match goto {
+            GotoDefinitionResponse::Scalar(loc) => {
+                assert_eq!(loc.range.start.line, 1);
+            }
+            other => panic!("expected Scalar location, got {:?}", other),
+        }
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

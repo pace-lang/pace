@@ -1,0 +1,17 @@
+// expect-error: Ambiguous extension method 'dup'
+
+extension ExtOne on string {
+    fn dup() -> string {
+        return self
+    }
+}
+
+extension ExtTwo on string {
+    fn dup() -> string {
+        return self
+    }
+}
+
+fn main() {
+    let _ = "a".dup()
+}

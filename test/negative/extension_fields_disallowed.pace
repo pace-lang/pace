@@ -1,0 +1,7 @@
+// expect-error: Expected method in extension block
+
+extension BadExt on string {
+    let x: int = 1
+}
+
+fn main() {}

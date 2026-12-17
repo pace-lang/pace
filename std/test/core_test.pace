@@ -1,5 +1,5 @@
 import std.env as env
-import std.io { BytesIntoBytes, Directory, File, FileHandle, IntoBytes, StringIntoBytes }
+import std.io { Directory, File, FileHandle, IntoBytes }
 import std.math as math
 import std.os as os
 import std.path as path

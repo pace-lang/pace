@@ -26,6 +26,10 @@ export extension StringExt on string {
         return "${self}!"
     }
 
+    async fn asyncExclaim() -> Future<string> {
+        return "${self}!"
+    }
+
     static fn greet(who: string) -> string {
         return "hello ${who}"
     }
@@ -72,11 +76,16 @@ fn describeIt<T: Describable>(v: T) -> string {
     return v.describe()
 }
 
-fn main() {
+async fn main() -> Future<Unit> {
     let n = 4
     assert(n.isEven())
     assert(n.addN(3) == 7)
     assert("hi".exclaim() == "hi!")
+    assert((await "async".asyncExclaim()) == "async!")
+    let someStr: string? = "opt"
+    let noneStr: string? = null
+    assert((someStr?.exclaim() ?? "") == "opt!")
+    assert(noneStr?.exclaim() == null)
     assert(StringExt.greet("pace") == "hello pace")
     assert(ExtA("x").tag() == "A:x")
     assert(ExtB("x").tag() == "B:x")

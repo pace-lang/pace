@@ -230,11 +230,16 @@ impl<'a> MirBuilder<'a> {
                     }
                 }
             }
-        } else if let Expr::OptionalMemberAccess { object, member, .. } = callee {
+        } else if let Expr::OptionalMemberAccess {
+            object,
+            member,
+            span,
+        } = callee
+        {
             let obj_local = self.build_expr(object);
             let obj_ty = self.locals[obj_local.0 as usize].clone();
             if let Ty::Optional(inner_ty) = obj_ty {
-                return self.build_optional_method_call(obj_local, *inner_ty, member, args);
+                return self.build_optional_method_call(obj_local, *inner_ty, member, span, args);
             }
         } else if let Expr::MemberAccess { object, member, .. } = callee
             && matches!(member.as_str(), "zero" | "null" | "alloc" | "cast")
@@ -539,44 +544,19 @@ impl<'a> MirBuilder<'a> {
                 };
                 self.current_expected_ty = prev_expected;
                 let obj_ty = self.locals[obj_local.0 as usize].clone();
-                if let Some(mut ext_mangled) = self.resolved_member_methods.get(span).cloned()
-                    && ext_mangled.contains("___ext_")
+                if let Some(ext_res) =
+                    self.try_build_extension_method_call(obj_local, &obj_ty, member, Some(span), args)
                 {
-                    if let Some(Ty::Function(ptys, _)) = self.methods_env.get(&ext_mangled)
-                        && ptys.first() != Some(&obj_ty)
-                    {
-                        let suffix = format!("_{}", member);
-                        if let Some((matched_name, _)) = self.methods_env.iter().find(|(k, v)| {
-                            k.contains("___ext_")
-                                && k.ends_with(&suffix)
-                                && matches!(v, Ty::Function(p, _) if p.first() == Some(&obj_ty))
-                        }) {
-                            ext_mangled = matched_name.clone();
-                        }
-                    }
-                    if let Some(Ty::Function(ptys, ret)) =
-                        self.methods_env.get(&ext_mangled).cloned()
-                    {
-                        let mut all_args = vec![obj_local];
-                        for (i, pace_hir::HirCallArg { expr: arg, .. }) in args.iter().enumerate() {
-                            let prev_exp = self.current_expected_ty.take();
-                            if i + 1 < ptys.len() {
-                                self.current_expected_ty = Some(ptys[i + 1].clone());
-                            }
-                            all_args.push(self.build_expr(arg));
-                            self.current_expected_ty = prev_exp;
-                        }
-                        self.coerce_optional_args(&ptys, &mut all_args);
-                        let temp = self.new_local((*ret).clone());
-                        self.push_stmt(Statement::Assign(
-                            Lvalue::Local(temp),
-                            Rvalue::GlobalCall(ext_mangled, all_args),
-                        ));
-                        return temp;
-                    }
+                    return ext_res;
                 }
                 if let Ty::Optional(inner_ty) = obj_ty {
-                    return self.build_optional_method_call(obj_local, *inner_ty, member, args);
+                    return self.build_optional_method_call(
+                        obj_local,
+                        *inner_ty,
+                        member,
+                        span,
+                        args,
+                    );
                 }
                 if args.is_empty() && (member == "isEmpty" || member == "isNotEmpty") {
                     let len_fn = match &obj_ty {

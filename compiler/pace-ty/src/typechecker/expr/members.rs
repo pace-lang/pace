@@ -142,17 +142,24 @@ impl TypeChecker {
         {
             return true;
         }
+        let filter_matches = |filter: &Option<pace_hir::ImportFilter>| match filter {
+            None | Some(pace_hir::ImportFilter::Wildcard) => true,
+            Some(pace_hir::ImportFilter::Named(items)) => items.iter().any(|item| {
+                let n = item.name.as_str();
+                ext.name.as_deref() == Some(n) || ext.with_traits.iter().any(|t| t == n)
+            }),
+        };
         if scope
             .wildcard_imports
             .iter()
-            .any(|w| w.target_module == ext.module_name)
+            .any(|w| w.target_module == ext.module_name && filter_matches(&w.filter))
         {
             return true;
         }
         scope
             .aliases
             .values()
-            .any(|(target_mod, _)| target_mod == &ext.module_name)
+            .any(|(target_mod, filter)| target_mod == &ext.module_name && filter_matches(filter))
     }
 
     pub(super) fn resolve_extension_member(
