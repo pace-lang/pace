@@ -231,6 +231,88 @@ export fn splitAuthorityHostPort(authority: string) -> Result<HostPort, string> 
     return ok(HostPort(hostPort, null))
 }
 
+export class ParsedNetworkUrl {
+    var scheme: string
+    var host: string
+    var port: int
+    var path: string
+
+    fn init(scheme: string, host: string, port: int, path: string) {
+        self.scheme = scheme
+        self.host = host
+        self.port = port
+        self.path = path
+    }
+}
+
+export fn parseNetworkUrl(
+    rawUrl: string,
+    tlsScheme: string,
+    tlsDefaultPort: int,
+    plainScheme: string,
+    plainDefaultPort: int,
+    schemeErr: string,
+) -> Result<ParsedNetworkUrl, string> {
+    var cleanUrl = rawUrl
+    let hashIdx = cleanUrl.indexOf("#")
+
+    if hashIdx >= 0 {
+        cleanUrl = cleanUrl.sliceBytes(0, hashIdx)
+    }
+
+    let tlsPrefix = "${tlsScheme}://"
+    let plainPrefix = "${plainScheme}://"
+    var scheme = ""
+    var defaultPort = plainDefaultPort
+    var rest = ""
+
+    if cleanUrl.startsWith(tlsPrefix) {
+        scheme = tlsScheme
+        defaultPort = tlsDefaultPort
+        rest = cleanUrl.sliceBytes(tlsPrefix.byteLen, cleanUrl.byteLen)
+    } else if cleanUrl.startsWith(plainPrefix) {
+        scheme = plainScheme
+        defaultPort = plainDefaultPort
+        rest = cleanUrl.sliceBytes(plainPrefix.byteLen, cleanUrl.byteLen)
+    } else {
+        return error(schemeErr)
+    }
+
+    let slashIdx = rest.indexOf("/")
+    let queryIdx = rest.indexOf("?")
+    var authEnd = rest.byteLen
+
+    if slashIdx >= 0 && slashIdx < authEnd {
+        authEnd = slashIdx
+    }
+
+    if queryIdx >= 0 && queryIdx < authEnd {
+        authEnd = queryIdx
+    }
+
+    let authority = rest.sliceBytes(0, authEnd)
+
+    if authority.isEmpty {
+        return error("Missing host in URL: '${rawUrl}'")
+    }
+
+    var path = "/"
+
+    if authEnd < rest.byteLen {
+        let tail = rest.sliceBytes(authEnd, rest.byteLen)
+
+        path = if tail.startsWith("?") {
+            "/${tail}"
+        } else {
+            tail
+        }
+    }
+
+    let hp = splitAuthorityHostPort(authority)?
+    let port = hp.port ?? defaultPort
+    return ok(ParsedNetworkUrl(scheme, hp.host, port, path))
+}
+
 export let _SEND_CHUNK_BYTES = 65536
 
 export fn sendAllString(data: string, closeLabel: string, sendFn: (string) -> Result<int, string>) -> Result<Unit, string> {

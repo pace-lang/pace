@@ -236,64 +236,18 @@ export class WebSocket {
     }
 
     static fn connect(url: string, headers: Map<string, string> = {}, timeoutMs: int = 10000) -> Result<WebSocket, string> {
-        var cleanUrl = url
-        let hashIdx = cleanUrl.indexOf("#")
-
-        if hashIdx >= 0 {
-            cleanUrl = cleanUrl.sliceBytes(0, hashIdx)
-        }
-
-        var useTls = false
-        var defaultPort = 80
-        var rest = ""
-
-        if cleanUrl.startsWith("wss://") {
-            useTls = true
-            defaultPort = 443
-            rest = cleanUrl.sliceBytes(6, cleanUrl.byteLen)
-        } else {
-            if cleanUrl.startsWith("ws://") {
-                useTls = false
-                defaultPort = 80
-                rest = cleanUrl.sliceBytes(5, cleanUrl.byteLen)
-            } else {
-                return error("WebSocket URL must start with ws:// or wss://")
-            }
-        }
-
-        var slashIdx = rest.indexOf("/")
-        var queryIdx = rest.indexOf("?")
-        var authEnd = rest.byteLen
-
-        if slashIdx >= 0 && slashIdx < authEnd {
-            authEnd = slashIdx
-        }
-
-        if queryIdx >= 0 && queryIdx < authEnd {
-            authEnd = queryIdx
-        }
-
-        let authority = rest.sliceBytes(0, authEnd)
-
-        if authority.isEmpty {
-            return error("Missing host in WebSocket URL: '${url}'")
-        }
-
-        var path = "/"
-
-        if authEnd < rest.byteLen {
-            let tail = rest.sliceBytes(authEnd, rest.byteLen)
-
-            path = if tail.startsWith("?") {
-                "/${tail}"
-            } else {
-                tail
-            }
-        }
-
-        let hp = _internal.splitAuthorityHostPort(authority)?
-        let host = hp.host
-        let port = hp.port ?? defaultPort
+        let parsed = _internal.parseNetworkUrl(
+            url,
+            "wss",
+            443,
+            "ws",
+            80,
+            "WebSocket URL must start with ws:// or wss://",
+        )?
+        let useTls = parsed.scheme == "wss"
+        let host = parsed.host
+        let port = parsed.port
+        let path = parsed.path
         _internal.validateHeaderPart("WebSocket path", path)?
 
         for k in headers.keys() {

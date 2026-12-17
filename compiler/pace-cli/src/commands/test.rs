@@ -1,0 +1,486 @@
+use std::env;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use crate::project::{
+    LockOptions, get_project_info, load_dotenv_files, resolve_package_deps_for_root,
+    resolve_package_deps_for_toml,
+};
+
+pub(crate) fn is_negative_test_path(path: &Path) -> bool {
+    path.components().any(|c| c.as_os_str() == "negative")
+}
+
+pub(crate) fn should_descend_test_scan(entry: &walkdir::DirEntry) -> bool {
+    if entry.depth() == 0 || !entry.file_type().is_dir() {
+        return true;
+    }
+    let Some(name) = entry.file_name().to_str() else {
+        return true;
+    };
+    if name.starts_with('.') {
+        return false;
+    }
+    !matches!(
+        name,
+        "target" | "build" | "node_modules" | "runtime_target" | "dist" | "out"
+    )
+}
+
+pub(crate) fn discover_test_files(current_dir: &Path, filter: Option<&str>, all: bool) -> Vec<PathBuf> {
+    let mut test_files = Vec::new();
+
+    if let Some(f) = filter {
+        let candidate = PathBuf::from(f);
+        let direct = if candidate.is_absolute() {
+            candidate
+        } else {
+            current_dir.join(candidate)
+        };
+        if is_negative_test_path(&direct) {
+            return test_files;
+        }
+        if direct.is_file() {
+            test_files.push(direct);
+            return test_files;
+        }
+        if direct.is_dir() {
+            for entry in walkdir::WalkDir::new(&direct)
+                .into_iter()
+                .filter_entry(should_descend_test_scan)
+                .filter_map(|e| e.ok())
+            {
+                let path = entry.path();
+                if pace_driver::is_test_entry_file(path) && !is_negative_test_path(path) {
+                    test_files.push(path.to_path_buf());
+                }
+            }
+            test_files.sort();
+            test_files.dedup();
+            return test_files;
+        }
+    }
+
+    let search_roots = if all {
+        vec![current_dir.to_path_buf()]
+    } else if let Some(manifest_path) = pace_pkg::find_manifest(current_dir)
+        && let Some(root) = manifest_path.parent()
+    {
+        vec![root.join("test")]
+    } else {
+        vec![current_dir.join("test")]
+    };
+
+    for dir in search_roots {
+        if !dir.is_dir() {
+            continue;
+        }
+        for entry in walkdir::WalkDir::new(&dir)
+            .into_iter()
+            .filter_entry(should_descend_test_scan)
+            .filter_map(|e| e.ok())
+        {
+            let path = entry.path();
+            if pace_driver::is_test_entry_file(path) {
+                if let Some(f) = filter {
+                    if path.to_string_lossy().contains(f) {
+                        test_files.push(path.to_path_buf());
+                    }
+                } else {
+                    test_files.push(path.to_path_buf());
+                }
+            }
+        }
+    }
+
+    test_files.sort();
+    test_files.dedup();
+    test_files
+}
+
+pub(crate) async fn execute_doc_tests(
+    filter: Option<String>,
+    fail_fast: bool,
+    verbose: bool,
+    release: bool,
+    lock_opts: LockOptions,
+) -> Result<(), String> {
+    let cwd = env::current_dir().map_err(|_| "Failed to get current directory")?;
+    let (entry_file, pkg_name, mut deps, ws_root) = if let Some(f) = &filter {
+        let p = PathBuf::from(f);
+        let abs_p = if p.is_absolute() { p } else { cwd.join(p) };
+        let name = abs_p
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("module")
+            .to_string();
+        let (ws_root, d) = if let Some(manifest_path) = pace_pkg::find_manifest(&abs_p)
+            && let Some(root) = manifest_path.parent()
+        {
+            let root = root.to_path_buf();
+            let deps = resolve_package_deps_for_root(&root, true, true, lock_opts).await?;
+            (Some(root), deps)
+        } else {
+            (None, std::collections::HashMap::new())
+        };
+        (abs_p, name, d, ws_root)
+    } else {
+        let (root, project_name) = get_project_info()?;
+        let manifest_path = root.join("pace.toml");
+        let toml = pace_pkg::parse_manifest(&manifest_path)?;
+        let d = resolve_package_deps_for_toml(&root, &toml, true, true, lock_opts).await?;
+        let lib_file = root.join("src/lib.pace");
+        let main_file = root.join("src/main.pace");
+        let entry = if lib_file.exists() {
+            lib_file
+        } else if main_file.exists() {
+            main_file
+        } else {
+            return Err("Neither src/lib.pace nor src/main.pace found".to_string());
+        };
+        (entry, project_name, d, Some(root))
+    };
+
+    if let Some(root) = &ws_root {
+        let lib_file = root.join("src/lib.pace");
+        if lib_file.exists() {
+            deps.entry(pkg_name.clone()).or_insert(lib_file);
+        }
+    }
+
+    let pkg = pace_driver::doc::generate_docs(&entry_file, &pkg_name, &deps, ws_root.as_deref())?;
+    let examples = pace_driver::doc::extract_doc_examples(&pkg);
+    if examples.is_empty() {
+        println!("No doc examples found.");
+        return Ok(());
+    }
+
+    println!(
+        "\x1b[1mpace test --doc\x1b[0m v{}",
+        env!("CARGO_PKG_VERSION")
+    );
+    println!("Running {} doc example(s)...\n", examples.len());
+
+    let tmp_root =
+        pace_driver::cache::pace_temp_dir(&format!("pace-doctest-{}", std::process::id()));
+    let _ = fs::create_dir_all(&tmp_root);
+    let mut passed = 0usize;
+    let mut failed = 0usize;
+
+    for (idx, ex) in examples.iter().enumerate() {
+        let ex_file = tmp_root.join(format!("doctest_{}.pace", idx));
+        let ex_out = tmp_root.join(format!("out_{}", idx));
+        let _ = fs::create_dir_all(&ex_out);
+        if let Err(e) = fs::write(&ex_file, &ex.code) {
+            failed += 1;
+            eprintln!(
+                "  \x1b[31m✗\x1b[0m {} ({}:{}): {}",
+                ex.item_name, ex.file, ex.line, e
+            );
+            if fail_fast {
+                break;
+            }
+            continue;
+        }
+        let start = std::time::Instant::now();
+        let res = pace_driver::compile_and_capture(pace_driver::CompileOptions {
+            file_path: &ex_file,
+            output_dir: &ex_out,
+            output_name: &format!("doctest_{}", idx),
+            run: true,
+            check_only: false,
+            release,
+            dependencies: &deps,
+            is_lib: false,
+            capture_output: true,
+            workspace_root: ws_root.as_deref(),
+            check_target_file: None,
+            allow_missing_main: false,
+            cache_dir: None,
+            run_args: &[],
+            emit_c: false,
+            json_diagnostics: false,
+        });
+        let elapsed = start.elapsed();
+        match res {
+            Ok(out) => {
+                passed += 1;
+                println!(
+                    "  \x1b[32m✓\x1b[0m {} ({}:{}) ({:.1}ms)",
+                    ex.item_name,
+                    ex.file,
+                    ex.line,
+                    elapsed.as_secs_f64() * 1000.0
+                );
+                if verbose && !out.trim().is_empty() {
+                    println!("{}", out.trim_end());
+                }
+            }
+            Err(e) => {
+                failed += 1;
+                println!(
+                    "  \x1b[31m✗\x1b[0m {} ({}:{}) ({:.1}ms)\n    {}",
+                    ex.item_name,
+                    ex.file,
+                    ex.line,
+                    elapsed.as_secs_f64() * 1000.0,
+                    e.replace('\n', "\n    ")
+                );
+                if fail_fast {
+                    break;
+                }
+            }
+        }
+    }
+
+    let _ = fs::remove_dir_all(&tmp_root);
+    println!();
+    if failed > 0 {
+        println!("\x1b[31m{} failed\x1b[0m, {} passed", failed, passed);
+        return Err(format!("{} doc test(s) failed", failed));
+    }
+    println!("\x1b[32m{} passed\x1b[0m", passed);
+    Ok(())
+}
+
+pub(crate) async fn execute_test(
+    filter: Option<String>,
+    name_filter: Option<String>,
+    fail_fast: bool,
+    verbose: bool,
+    release: bool,
+    all: bool,
+    lock_opts: LockOptions,
+) -> Result<(), String> {
+    let current_dir = env::current_dir().map_err(|_| "Failed to get current directory")?;
+    let dotenv_root = pace_pkg::find_manifest(&current_dir)
+        .and_then(|p| p.parent().map(|r| r.to_path_buf()))
+        .unwrap_or_else(|| current_dir.clone());
+    load_dotenv_files(&dotenv_root);
+    if let Some(f) = &filter {
+        let candidate = PathBuf::from(f);
+        let direct = if candidate.is_absolute() {
+            candidate
+        } else {
+            current_dir.join(candidate)
+        };
+        if is_negative_test_path(&direct) {
+            return Err(format!(
+                "Cannot run negative compiler tests via `pace test`: {}",
+                f
+            ));
+        }
+    }
+    let test_files = discover_test_files(&current_dir, filter.as_deref(), all);
+
+    if test_files.is_empty() {
+        if let Some(f) = &filter {
+            return Err(format!("No test files matched filter '{}'.", f));
+        }
+        return Err("No test files (*.pace) found in test/.".to_string());
+    }
+
+    println!("\x1b[1mpace test\x1b[0m v{}", env!("CARGO_PKG_VERSION"));
+    println!("Running {} test file(s)...\n", test_files.len());
+
+    let mut passed = 0;
+    let mut failed = 0;
+    let suite_start = std::time::Instant::now();
+
+    let output_dir =
+        pace_driver::cache::pace_temp_dir(&format!("pace-test-{}", std::process::id()));
+    let _ = fs::create_dir_all(&output_dir);
+    let _guard = std::mem::DropGuard::new(output_dir.clone(), |dir| {
+        let _ = fs::remove_dir_all(&dir);
+    });
+    let test_cache_dir = pace_driver::cache::pace_cache_root().join("test");
+
+    type DepsMap = std::collections::HashMap<String, PathBuf>;
+    type DepsCache = std::sync::Arc<
+        tokio::sync::Mutex<
+            std::collections::HashMap<
+                PathBuf,
+                std::sync::Arc<tokio::sync::OnceCell<Result<DepsMap, String>>>,
+            >,
+        >,
+    >;
+    let package_deps_cache: DepsCache =
+        std::sync::Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new()));
+
+    let concurrency = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(4);
+    let semaphore = std::sync::Arc::new(tokio::sync::Semaphore::new(concurrency));
+    let aborted = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let mut join_set = tokio::task::JoinSet::new();
+
+    for (idx, test_file) in test_files.iter().enumerate() {
+        let rel_path = test_file
+            .strip_prefix(&current_dir)
+            .unwrap_or(test_file)
+            .to_path_buf();
+        let test_name = test_file
+            .file_stem()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .to_string();
+        let test_dir = test_file.parent().unwrap_or(&current_dir);
+        let test_root =
+            pace_pkg::find_manifest(test_dir).and_then(|p| p.parent().map(|r| r.to_path_buf()));
+        let deps_cache = package_deps_cache.clone();
+        let test_out_dir = output_dir.join(format!("test_{}", idx));
+        let test_cache = test_cache_dir.clone();
+        let test_file = test_file.clone();
+        let sem = semaphore.clone();
+        let aborted_flag = aborted.clone();
+        let test_run_args: Vec<String> = match &name_filter {
+            Some(pat) => vec!["--pace-test-name".to_string(), pat.clone()],
+            None => Vec::new(),
+        };
+
+        join_set.spawn(async move {
+            let Ok(_permit) = sem.acquire_owned().await else {
+                return (
+                    rel_path,
+                    Some((
+                        Err("Test runner semaphore closed".to_string()),
+                        std::time::Duration::ZERO,
+                    )),
+                );
+            };
+            if fail_fast && aborted_flag.load(std::sync::atomic::Ordering::Relaxed) {
+                return (rel_path, None);
+            }
+            let deps = if let Some(ref root) = test_root {
+                let cell = {
+                    let mut guard = deps_cache.lock().await;
+                    guard
+                        .entry(root.clone())
+                        .or_insert_with(|| std::sync::Arc::new(tokio::sync::OnceCell::new()))
+                        .clone()
+                };
+                let resolved = cell
+                    .get_or_init(|| async {
+                        resolve_package_deps_for_root(root, true, true, lock_opts).await
+                    })
+                    .await;
+                match resolved {
+                    Ok(map) => map.clone(),
+                    Err(e) => {
+                        return (rel_path, Some((Err(e.clone()), std::time::Duration::ZERO)));
+                    }
+                }
+            } else {
+                std::collections::HashMap::new()
+            };
+            let _ = fs::create_dir_all(&test_out_dir);
+            let start = std::time::Instant::now();
+            let res = tokio::task::spawn_blocking(move || {
+                pace_driver::compile_and_capture(pace_driver::CompileOptions {
+                    file_path: &test_file,
+                    output_dir: &test_out_dir,
+                    output_name: &test_name,
+                    run: true,
+                    check_only: false,
+                    release,
+                    dependencies: &deps,
+                    is_lib: false,
+                    capture_output: true,
+                    workspace_root: test_root.as_deref(),
+                    check_target_file: None,
+                    allow_missing_main: false,
+                    cache_dir: Some(&test_cache),
+                    run_args: &test_run_args,
+                    emit_c: false,
+                    json_diagnostics: false,
+                })
+            })
+            .await
+            .unwrap_or_else(|e| Err(format!("Task panicked: {}", e)));
+
+            let duration = start.elapsed();
+            if res.is_err() && fail_fast {
+                aborted_flag.store(true, std::sync::atomic::Ordering::Relaxed);
+            }
+            (rel_path, Some((res, duration)))
+        });
+    }
+
+    let mut failures: Vec<(PathBuf, String, String)> = Vec::new();
+
+    while let Some(joined) = join_set.join_next().await {
+        let (rel_path, outcome) = joined.map_err(|e| format!("Test runner join error: {}", e))?;
+        let Some((res, duration)) = outcome else {
+            continue;
+        };
+        let duration_str = format!("{:.1}ms", duration.as_secs_f64() * 1000.0);
+
+        match res {
+            Ok(stdout) => {
+                let summary_tag = stdout
+                    .lines()
+                    .rev()
+                    .find_map(|l| l.trim().strip_prefix("Summary: "))
+                    .map(|s| format!(" \x1b[2m[{}]\x1b[0m", s))
+                    .unwrap_or_default();
+                println!(
+                    "  \x1b[32m✓\x1b[0m {} \x1b[2m({})\x1b[0m{}",
+                    rel_path.display(),
+                    duration_str,
+                    summary_tag
+                );
+                if verbose && !stdout.trim().is_empty() {
+                    for line in stdout.lines() {
+                        println!("    \x1b[2m{}\x1b[0m", line);
+                    }
+                }
+                passed += 1;
+            }
+            Err(e) => {
+                println!(
+                    "  \x1b[31m✗\x1b[0m {} \x1b[2m({})\x1b[0m",
+                    rel_path.display(),
+                    duration_str
+                );
+                failures.push((rel_path, duration_str, e));
+                failed += 1;
+            }
+        }
+    }
+
+    if !failures.is_empty() {
+        eprintln!(
+            "\n\x1b[31m\x1b[1m── FAILURES ──────────────────────────────────────────────\x1b[0m"
+        );
+        for (rel_path, duration_str, err) in &failures {
+            eprintln!(
+                "\n  \x1b[31m✗\x1b[0m \x1b[1m{}\x1b[0m \x1b[2m({})\x1b[0m",
+                rel_path.display(),
+                duration_str
+            );
+            for line in err.trim_end().lines() {
+                eprintln!("    {}", line);
+            }
+        }
+    }
+
+    let total_duration = suite_start.elapsed();
+    println!();
+    if failed == 0 {
+        println!(
+            "\x1b[32m\x1b[1m{} passed\x1b[0m ({:.1}ms)",
+            passed,
+            total_duration.as_secs_f64() * 1000.0
+        );
+        Ok(())
+    } else {
+        println!(
+            "\x1b[31m\x1b[1m{} failed\x1b[0m, \x1b[32m{} passed\x1b[0m ({:.1}ms)",
+            failed,
+            passed,
+            total_duration.as_secs_f64() * 1000.0
+        );
+        Err(format!("{} test(s) failed", failed))
+    }
+}
+

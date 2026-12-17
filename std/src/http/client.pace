@@ -20,64 +20,15 @@ export class _ParsedUrl {
 }
 
 export fn _parseHttpUrl(rawUrl: string) -> Result<_ParsedUrl, string> {
-    var cleanUrl = rawUrl
-    let hashIdx = cleanUrl.indexOf("#")
-
-    if hashIdx >= 0 {
-        cleanUrl = cleanUrl.sliceBytes(0, hashIdx)
-    }
-
-    var scheme = ""
-    var defaultPort = 80
-    var rest = ""
-
-    if cleanUrl.startsWith("https://") {
-        scheme = "https"
-        defaultPort = 443
-        rest = cleanUrl.sliceBytes(8, cleanUrl.byteLen)
-    } else {
-        if cleanUrl.startsWith("http://") {
-            scheme = "http"
-            defaultPort = 80
-            rest = cleanUrl.sliceBytes(7, cleanUrl.byteLen)
-        } else {
-            return error("URL must start with http:// or https://")
-        }
-    }
-
-    let slashIdx = rest.indexOf("/")
-    let queryIdx = rest.indexOf("?")
-    var authEnd = rest.byteLen
-
-    if slashIdx >= 0 && slashIdx < authEnd {
-        authEnd = slashIdx
-    }
-
-    if queryIdx >= 0 && queryIdx < authEnd {
-        authEnd = queryIdx
-    }
-
-    let authority = rest.sliceBytes(0, authEnd)
-
-    if authority.isEmpty {
-        return error("Missing host in URL: '${rawUrl}'")
-    }
-
-    var path = "/"
-
-    if authEnd < rest.byteLen {
-        let tail = rest.sliceBytes(authEnd, rest.byteLen)
-
-        if tail.startsWith("?") {
-            path = "/${tail}"
-        } else {
-            path = tail
-        }
-    }
-
-    let hp = _internal.splitAuthorityHostPort(authority)?
-    let port = hp.port ?? defaultPort
-    return ok(_ParsedUrl(scheme, hp.host, port, path))
+    let parsed = _internal.parseNetworkUrl(
+        rawUrl,
+        "https",
+        443,
+        "http",
+        80,
+        "URL must start with http:// or https://",
+    )?
+    return ok(_ParsedUrl(parsed.scheme, parsed.host, parsed.port, parsed.path))
 }
 
 export fn _resolveRedirectUrl(parsed: _ParsedUrl, location: string) -> string {
