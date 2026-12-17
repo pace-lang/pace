@@ -602,19 +602,18 @@ pub fn compile_and_capture(opts: CompileOptions) -> Result<String, String> {
     let final_bin = if let Some((target_bin, ok_marker, _has_warn)) = cache_target {
         if fs::rename(&bin_file, &target_bin).is_ok() {
             let _ = fs::write(&ok_marker, b"");
-            if let Some(cache_dir) = opts.cache_dir {
-                if let Some(entry_id) = entry_cache_id.as_ref()
-                    && let Some(key) = cache_key_for_deps.as_ref()
-                {
-                    write_preparse_cache_deps(
-                        cache_dir,
-                        entry_id,
-                        key,
-                        &source_map,
-                        opts.release,
-                        cfg!(windows),
-                    );
-                }
+            if let Some(cache_dir) = opts.cache_dir
+                && let Some(entry_id) = entry_cache_id.as_ref()
+                && let Some(key) = cache_key_for_deps.as_ref()
+            {
+                write_preparse_cache_deps(
+                    cache_dir,
+                    entry_id,
+                    key,
+                    &source_map,
+                    opts.release,
+                    cfg!(windows),
+                );
             }
             target_bin
         } else {

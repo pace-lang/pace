@@ -20,14 +20,7 @@ export class _ParsedUrl {
 }
 
 export fn _parseHttpUrl(rawUrl: string) -> Result<_ParsedUrl, string> {
-    let parsed = _internal.parseNetworkUrl(
-        rawUrl,
-        "https",
-        443,
-        "http",
-        80,
-        "URL must start with http:// or https://",
-    )?
+    let parsed = _internal.parseNetworkUrl(rawUrl, "https", 443, "http", 80, "URL must start with http:// or https://")?
     return ok(_ParsedUrl(parsed.scheme, parsed.host, parsed.port, parsed.path))
 }
 

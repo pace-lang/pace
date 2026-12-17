@@ -3,8 +3,8 @@ trait Describable {
 }
 
 struct Point {
-    x: int
-    y: int
+    let x: int
+    let y: int
 
     fn label() -> string {
         return "inherent"
@@ -15,7 +15,6 @@ extension on int {
     fn isEven() -> bool {
         return self % 2 == 0
     }
-
     fn addN(n: int) -> int {
         return self + n
     }
@@ -25,11 +24,9 @@ export extension StringExt on string {
     fn exclaim() -> string {
         return "${self}!"
     }
-
     async fn asyncExclaim() -> Future<string> {
         return "${self}!"
     }
-
     static fn greet(who: string) -> string {
         return "hello ${who}"
     }
@@ -52,6 +49,7 @@ extension<T> on List<T> {
         if self.len >= 2 {
             return self[1]
         }
+
         return fallback
     }
 }
@@ -66,7 +64,6 @@ extension PointExt on Point {
     fn sum() -> int {
         return self.x + self.y
     }
-
     fn label() -> string {
         return "extension"
     }
@@ -81,7 +78,7 @@ async fn main() -> Future<Unit> {
     assert(n.isEven())
     assert(n.addN(3) == 7)
     assert("hi".exclaim() == "hi!")
-    assert((await "async".asyncExclaim()) == "async!")
+    assert(await "async".asyncExclaim() == "async!")
     let someStr: string? = "opt"
     let noneStr: string? = null
     assert((someStr?.exclaim() ?? "") == "opt!")

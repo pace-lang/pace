@@ -240,7 +240,7 @@ pub(crate) async fn execute_doc_tests(
                     dependencies: &deps,
                     is_lib: false,
                     capture_output: true,
-                    workspace_root: ws_root.as_deref().as_deref(),
+                    workspace_root: ws_root.as_deref(),
                     check_target_file: None,
                     allow_missing_main: false,
                     cache_dir: Some(&doctest_cache),
@@ -352,6 +352,7 @@ pub(crate) async fn execute_doc_tests(
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn execute_test(
     filter: Option<String>,
     name_filter: Option<String>,

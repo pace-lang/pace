@@ -245,14 +245,7 @@ export class ParsedNetworkUrl {
     }
 }
 
-export fn parseNetworkUrl(
-    rawUrl: string,
-    tlsScheme: string,
-    tlsDefaultPort: int,
-    plainScheme: string,
-    plainDefaultPort: int,
-    schemeErr: string,
-) -> Result<ParsedNetworkUrl, string> {
+export fn parseNetworkUrl(rawUrl: string, tlsScheme: string, tlsDefaultPort: int, plainScheme: string, plainDefaultPort: int, schemeErr: string) -> Result<ParsedNetworkUrl, string> {
     var cleanUrl = rawUrl
     let hashIdx = cleanUrl.indexOf("#")
 
@@ -270,12 +263,14 @@ export fn parseNetworkUrl(
         scheme = tlsScheme
         defaultPort = tlsDefaultPort
         rest = cleanUrl.sliceBytes(tlsPrefix.byteLen, cleanUrl.byteLen)
-    } else if cleanUrl.startsWith(plainPrefix) {
-        scheme = plainScheme
-        defaultPort = plainDefaultPort
-        rest = cleanUrl.sliceBytes(plainPrefix.byteLen, cleanUrl.byteLen)
     } else {
-        return error(schemeErr)
+        if cleanUrl.startsWith(plainPrefix) {
+            scheme = plainScheme
+            defaultPort = plainDefaultPort
+            rest = cleanUrl.sliceBytes(plainPrefix.byteLen, cleanUrl.byteLen)
+        } else {
+            return error(schemeErr)
+        }
     }
 
     let slashIdx = rest.indexOf("/")

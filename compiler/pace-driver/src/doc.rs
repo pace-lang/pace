@@ -801,7 +801,7 @@ pub fn extract_doc_examples(pkg: &DocPackage) -> Vec<DocExample> {
                         .filter(|t| !t.is_empty())
                         .collect();
                     let is_pace = tokens.is_empty() || tokens.first() == Some(&"pace");
-                    let is_ignored = tokens.iter().any(|&t| t == "ignore");
+                    let is_ignored = tokens.contains(&"ignore");
                     in_block = true;
                     include_block = is_pace && !is_ignored;
                     block_lines.clear();

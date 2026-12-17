@@ -236,14 +236,7 @@ export class WebSocket {
     }
 
     static fn connect(url: string, headers: Map<string, string> = {}, timeoutMs: int = 10000) -> Result<WebSocket, string> {
-        let parsed = _internal.parseNetworkUrl(
-            url,
-            "wss",
-            443,
-            "ws",
-            80,
-            "WebSocket URL must start with ws:// or wss://",
-        )?
+        let parsed = _internal.parseNetworkUrl(url, "wss", 443, "ws", 80, "WebSocket URL must start with ws:// or wss://")?
         let useTls = parsed.scheme == "wss"
         let host = parsed.host
         let port = parsed.port
