@@ -493,6 +493,13 @@ impl<'a> MirBuilder<'a> {
                                 is_static_method = true;
                             }
                         }
+                    } else if let Some(ext_mangled) = self.resolved_member_methods.get(span).cloned()
+                        && ext_mangled.contains("___ext_")
+                        && self.methods_env.contains_key(&ext_mangled)
+                    {
+                        is_global = true;
+                        global_name = ext_mangled;
+                        is_static_method = true;
                     }
                 }
             } else if let Expr::MemberAccess {
@@ -518,7 +525,18 @@ impl<'a> MirBuilder<'a> {
             if !is_static_method && !is_instantiation {
                 // It's an instance method
                 let prev_expected = self.current_expected_ty.take();
-                let obj_local = self.build_expr(object);
+                let obj_local = if let Expr::Call {
+                    args: wrap_args,
+                    span: wrap_span,
+                    ..
+                } = &**object
+                    && wrap_args.len() == 1
+                    && self.resolved_extension_wrappers.contains(wrap_span)
+                {
+                    self.build_expr(&wrap_args[0].expr)
+                } else {
+                    self.build_expr(object)
+                };
                 self.current_expected_ty = prev_expected;
                 let obj_ty = self.locals[obj_local.0 as usize].clone();
                 if let Some(ext_mangled) = self.resolved_member_methods.get(span).cloned()

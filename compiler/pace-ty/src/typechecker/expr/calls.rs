@@ -1780,7 +1780,7 @@ pub(super) fn infer_generic_args_from_param(
     }
 }
 
-fn ty_to_ast_type(
+pub(super) fn ty_to_ast_type(
     ty: &Ty,
     named_types: &std::collections::HashMap<String, (pace_hir::HirId, u8)>,
     span: pace_span::Span,

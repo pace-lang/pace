@@ -155,39 +155,150 @@ impl TypeChecker {
             .any(|(target_mod, _)| target_mod == &ext.module_name)
     }
 
-    fn resolve_extension_member(
+    pub(super) fn resolve_extension_member(
         &mut self,
         obj_ty: &Ty,
         member: &pace_span::Symbol,
         span: pace_span::Span,
     ) -> Result<Option<Ty>, String> {
+        self.resolve_extension_member_filtered(obj_ty, member, span, None)
+    }
+
+    pub(super) fn resolve_extension_member_for_id(
+        &mut self,
+        ext_id: pace_hir::HirId,
+        obj_ty: &Ty,
+        member: &pace_span::Symbol,
+        span: pace_span::Span,
+    ) -> Result<Ty, String> {
+        match self.resolve_extension_member_filtered(obj_ty, member, span, Some(ext_id))? {
+            Some(ty) => Ok(ty),
+            None => Err(format!(
+                "Extension has no method '{}' for type {}",
+                member,
+                self.display_ty(obj_ty)
+            )),
+        }
+    }
+
+    pub(super) fn resolve_extension_static_member(
+        &mut self,
+        ext_id: pace_hir::HirId,
+        member: &pace_span::Symbol,
+        span: pace_span::Span,
+    ) -> Result<Ty, String> {
         let member_str = member.as_str();
         let cur_mod = self.current_module.clone();
-        let mut matches: Vec<(String, Ty, pace_span::Span, Option<String>)> = Vec::new();
-
         for ext in &self.extensions {
-            if !self.is_extension_visible_in_current_module(ext) {
-                continue;
-            }
-            let Some(ref target_ty) = ext.resolved_target_ty else {
-                continue;
-            };
-            if target_ty != obj_ty {
+            if ext.id != ext_id {
                 continue;
             }
             for m in &ext.methods {
-                if m.is_static || m.short_name != member_str {
+                if !m.is_static || m.short_name != member_str {
                     continue;
                 }
                 if m.is_private && cur_mod.as_deref() != Some(ext.module_name.as_str()) {
+                    return Err(format!("Static method '{}' is private", member_str));
+                }
+                self.resolved_member_methods
+                    .insert(span, m.mangled_fn_name.clone());
+                self.used_bindings_by_name.insert(m.mangled_fn_name.clone());
+                self.definition_info.insert(span, m.span);
+                return Ok(m.fn_ty.clone());
+            }
+        }
+        Err(format!("Extension has no static method '{}'", member_str))
+    }
+
+    fn resolve_extension_member_filtered(
+        &mut self,
+        obj_ty: &Ty,
+        member: &pace_span::Symbol,
+        span: pace_span::Span,
+        only_ext_id: Option<pace_hir::HirId>,
+    ) -> Result<Option<Ty>, String> {
+        let member_str = member.as_str();
+        let cur_mod = self.current_module.clone();
+        let mut matches: Vec<(String, Ty, pace_span::Span, Option<String>)> = Vec::new();
+        let mut pending_generics: Vec<(
+            String,
+            pace_ast::Type,
+            pace_hir::GenericParams,
+            pace_span::Span,
+            Option<String>,
+        )> = Vec::new();
+
+        for ext in &self.extensions {
+            if let Some(req_id) = only_ext_id
+                && ext.id != req_id
+            {
+                continue;
+            }
+            if only_ext_id.is_none() && !self.is_extension_visible_in_current_module(ext) {
+                continue;
+            }
+            if let Some(ref target_ty) = ext.resolved_target_ty {
+                if target_ty != obj_ty {
                     continue;
                 }
-                matches.push((
-                    m.mangled_fn_name.clone(),
-                    m.fn_ty.clone(),
-                    m.span,
-                    ext.name.clone(),
-                ));
+                for m in &ext.methods {
+                    if m.is_static || m.short_name != member_str {
+                        continue;
+                    }
+                    if m.is_private && cur_mod.as_deref() != Some(ext.module_name.as_str()) {
+                        continue;
+                    }
+                    matches.push((
+                        m.mangled_fn_name.clone(),
+                        m.fn_ty.clone(),
+                        m.span,
+                        ext.name.clone(),
+                    ));
+                }
+            } else if let Some(ref gps) = ext.generic_params {
+                for m in &ext.methods {
+                    if m.is_static || m.short_name != member_str {
+                        continue;
+                    }
+                    if m.is_private && cur_mod.as_deref() != Some(ext.module_name.as_str()) {
+                        continue;
+                    }
+                    pending_generics.push((
+                        m.mangled_fn_name.clone(),
+                        ext.target_type.clone(),
+                        gps.clone(),
+                        m.span,
+                        ext.name.clone(),
+                    ));
+                }
+            }
+        }
+
+        for (template_key, target_type, gps, m_span, ext_name) in pending_generics {
+            let mut inferred = std::collections::HashMap::new();
+            super::calls::infer_generic_args_from_param(
+                &target_type,
+                obj_ty,
+                &gps,
+                &self.named_types,
+                &mut inferred,
+            );
+            if inferred.len() == gps.len() {
+                let mut ast_args = Vec::with_capacity(gps.len());
+                for (param_name, _, _) in &gps {
+                    if let Some(ty) = inferred.get(&param_name.to_string())
+                        && let Some(ast_ty) =
+                            super::calls::ty_to_ast_type(ty, &self.named_types, span)
+                    {
+                        ast_args.push(ast_ty);
+                    }
+                }
+                if ast_args.len() == gps.len()
+                    && let Ok((func_ty, mono_name)) =
+                        self.instantiate_generic_named(&template_key, &ast_args)
+                {
+                    matches.push((mono_name, func_ty, m_span, ext_name));
+                }
             }
         }
 

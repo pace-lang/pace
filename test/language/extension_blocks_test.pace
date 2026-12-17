@@ -25,6 +25,31 @@ export extension StringExt on string {
     fn exclaim() -> string {
         return "${self}!"
     }
+
+    static fn greet(who: string) -> string {
+        return "hello ${who}"
+    }
+}
+
+extension ExtA on string {
+    fn tag() -> string {
+        return "A:${self}"
+    }
+}
+
+extension ExtB on string {
+    fn tag() -> string {
+        return "B:${self}"
+    }
+}
+
+extension<T> on List<T> {
+    fn secondOr(fallback: T) -> T {
+        if self.len >= 2 {
+            return self[1]
+        }
+        return fallback
+    }
 }
 
 extension on string with Describable {
@@ -52,6 +77,11 @@ fn main() {
     assert(n.isEven())
     assert(n.addN(3) == 7)
     assert("hi".exclaim() == "hi!")
+    assert(StringExt.greet("pace") == "hello pace")
+    assert(ExtA("x").tag() == "A:x")
+    assert(ExtB("x").tag() == "B:x")
+    assert([10, 20, 30].secondOr(0) == 20)
+    assert(["only"].secondOr("none") == "none")
     assert(describeIt<string>("ok") == "str:ok")
 
     let p = Point(x: 10, y: 20)

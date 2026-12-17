@@ -601,25 +601,61 @@ impl TypeChecker {
                     ..
                 } => {
                     let mangled_ext_name = name.map(|n| format!("{}_{}", module_name, n));
-                    if generic_params.is_some() {
+                    let ext_prefix = format!("__ext_{}_", id.0);
+                    if let Some(gps) = generic_params {
+                        let mut ext_methods = Vec::new();
+                        for method in methods {
+                            if let Decl::Function {
+                                name: m_name,
+                                is_static,
+                                is_private: is_m_private,
+                                span: m_span,
+                                ..
+                            } = method
+                            {
+                                let short_method_name = m_name.trim_prefix(&ext_prefix).to_string();
+                                let template_key = format!("{}_{}", module_name, m_name);
+                                let mut template_fn = method.clone();
+                                if let Decl::Function {
+                                    generic_params: ref mut fn_gps,
+                                    ..
+                                } = template_fn
+                                {
+                                    let mut combined = gps.clone();
+                                    if let Some(existing) = fn_gps.take() {
+                                        combined.extend(existing);
+                                    }
+                                    *fn_gps = Some(combined);
+                                }
+                                self.generic_templates
+                                    .insert(template_key.clone(), template_fn);
+                                ext_methods.push(crate::typechecker::ExtensionMethodInfo {
+                                    short_name: short_method_name,
+                                    mangled_fn_name: template_key,
+                                    fn_ty: Ty::Void,
+                                    is_static: *is_static,
+                                    is_private: *is_m_private,
+                                    span: *m_span,
+                                });
+                            }
+                        }
                         self.extensions.push(crate::typechecker::ExtensionDef {
                             id: *id,
                             name: name.map(|n| n.to_string()),
                             mangled_name: mangled_ext_name,
                             module_name: module_name.to_string(),
                             is_private: *is_private,
-                            generic_params: generic_params.clone(),
+                            generic_params: Some(gps.clone()),
                             target_type: target_type.clone(),
                             resolved_target_ty: None,
                             with_traits: with.iter().map(|w| w.to_string()).collect(),
-                            methods: Vec::new(),
+                            methods: ext_methods,
                             decl: decl.clone(),
                             span: *span,
                         });
                         continue;
                     }
                     let resolved_target_ty = self.resolve_type_or_report(target_type)?;
-                    let ext_prefix = format!("__ext_{}_", id.0);
                     let mut ext_methods = Vec::new();
                     for method in methods {
                         if let Decl::Function {
@@ -669,17 +705,45 @@ impl TypeChecker {
                             });
                         }
                     }
-                    if let Some(tid) = match &resolved_target_ty {
-                        Ty::Struct(nid) | Ty::Class(nid) | Ty::Actor(nid) | Ty::Enum(nid) => {
-                            Some(*nid)
+                    if !with.is_empty() {
+                        let pkg_prefix = module_name.split('_').next().unwrap_or(module_name);
+                        let target_hir_id = match &resolved_target_ty {
+                            Ty::Struct(nid) | Ty::Class(nid) | Ty::Actor(nid) | Ty::Enum(nid) => {
+                                Some(*nid)
+                            }
+                            _ => None,
+                        };
+                        let target_is_local = target_hir_id.is_some_and(|tid| {
+                            self.named_types.iter().any(|(n, &(nid, _))| {
+                                nid == tid && (n == module_name || n.starts_with(&format!("{}_", pkg_prefix)))
+                            })
+                        });
+                        for w in with {
+                            let trait_mangled = self
+                                .module_scopes
+                                .get(module_name)
+                                .and_then(|s| s.visible_symbols.get(&w.to_string()))
+                                .cloned()
+                                .unwrap_or_else(|| format!("{}_{}", module_name, w));
+                            let trait_is_local = trait_mangled == *module_name
+                                || trait_mangled.starts_with(&format!("{}_", pkg_prefix));
+                            if !target_is_local && !trait_is_local {
+                                let msg = format!(
+                                    "Cannot implement external trait '{}' for external type {} in extension (orphan rule: either the trait or target type must be defined in the current package)",
+                                    w,
+                                    self.display_ty(&resolved_target_ty)
+                                );
+                                self.reporter
+                                    .report(Diagnostic::error(msg.clone()).with_span(*span));
+                                return Err(msg);
+                            }
                         }
-                        _ => None,
-                    } && !with.is_empty()
-                    {
-                        self.implemented_traits
-                            .entry(tid)
-                            .or_default()
-                            .extend(with.iter().map(|w| w.to_string()));
+                        if let Some(tid) = target_hir_id {
+                            self.implemented_traits
+                                .entry(tid)
+                                .or_default()
+                                .extend(with.iter().map(|w| w.to_string()));
+                        }
                     }
                     self.extensions.push(crate::typechecker::ExtensionDef {
                         id: *id,

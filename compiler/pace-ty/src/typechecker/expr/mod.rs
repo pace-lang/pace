@@ -574,6 +574,61 @@ impl TypeChecker {
                 member,
                 span,
             } => {
+                // Disambiguated extension call: `ExtName(expr).method(...)`
+                if let Expr::Call {
+                    callee,
+                    args: wrap_args,
+                    span: wrap_span,
+                    ..
+                } = &**object
+                    && wrap_args.len() == 1
+                    && let Expr::Ident(_, ext_name, _, _) = &**callee
+                {
+                    let ext_id_opt = self
+                        .current_module
+                        .as_ref()
+                        .and_then(|m| self.module_scopes.get(m))
+                        .and_then(|s| s.visible_symbols.get(&ext_name.to_string()))
+                        .and_then(|mangled| self.extension_names.get(mangled))
+                        .copied()
+                        .or_else(|| {
+                            self.current_module.as_ref().and_then(|m| {
+                                self.extension_names
+                                    .get(&format!("{}_{}", m, ext_name))
+                                    .copied()
+                            })
+                        });
+                    if let Some(ext_id) = ext_id_opt {
+                        let recv_ty = self.check_expr(&wrap_args[0].expr)?;
+                        self.resolved_extension_wrappers.insert(*wrap_span);
+                        return self.resolve_extension_member_for_id(
+                            ext_id,
+                            &recv_ty,
+                            member,
+                            *span,
+                        );
+                    }
+                }
+                // Static extension method: `ExtName.staticMethod(...)`
+                if let Expr::Ident(_, ext_name, _, _) = &**object {
+                    let ext_id_opt = self
+                        .current_module
+                        .as_ref()
+                        .and_then(|m| self.module_scopes.get(m))
+                        .and_then(|s| s.visible_symbols.get(&ext_name.to_string()))
+                        .and_then(|mangled| self.extension_names.get(mangled))
+                        .copied()
+                        .or_else(|| {
+                            self.current_module.as_ref().and_then(|m| {
+                                self.extension_names
+                                    .get(&format!("{}_{}", m, ext_name))
+                                    .copied()
+                            })
+                        });
+                    if let Some(ext_id) = ext_id_opt {
+                        return self.resolve_extension_static_member(ext_id, member, *span);
+                    }
+                }
                 // Intercept module aliases (e.g. `d.hello` where `d` is an alias for `demo_lib`)
                 if let Expr::Ident(id, name, _, _) = &**object
                     && let Some(curr) = &self.current_module

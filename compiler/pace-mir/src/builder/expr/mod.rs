@@ -81,6 +81,8 @@ impl<'a> MirBuilder<'a> {
                 fn_builder.package_version = self.package_version.clone();
                 fn_builder.resolved_type_casts = self.resolved_type_casts.clone();
                 fn_builder.resolved_member_methods = self.resolved_member_methods.clone();
+                fn_builder.resolved_extension_wrappers =
+                    self.resolved_extension_wrappers.clone();
                 fn_builder.extern_fn_names = self.extern_fn_names.clone();
 
                 let mut mir_params = Vec::new();

@@ -199,6 +199,7 @@ impl<'a> MirBuilder<'a> {
         main_builder.narrowed_ident_types = tc.narrowed_ident_types.clone();
         main_builder.resolved_type_casts = tc.resolved_type_casts.clone();
         main_builder.resolved_member_methods = tc.resolved_member_methods.clone();
+        main_builder.resolved_extension_wrappers = tc.resolved_extension_wrappers.clone();
         main_builder.extern_fn_names = extern_fn_names.clone();
         let mut _main_last_local = Local(0);
 
@@ -332,9 +333,12 @@ impl<'a> MirBuilder<'a> {
                             fn_builder.fn_param_names = tc.fn_param_names.clone();
                             fn_builder.fn_param_defaults = tc.fn_param_defaults.clone();
                             fn_builder.narrowed_ident_spans = tc.narrowed_ident_spans.clone();
+    fn_builder.resolved_extension_wrappers = tc.resolved_extension_wrappers.clone();
                             fn_builder.narrowed_ident_types = tc.narrowed_ident_types.clone();
                             fn_builder.resolved_type_casts = tc.resolved_type_casts.clone();
                             fn_builder.resolved_member_methods = tc.resolved_member_methods.clone();
+                            fn_builder.resolved_extension_wrappers =
+                                tc.resolved_extension_wrappers.clone();
                             fn_builder.extern_fn_names = extern_fn_names.clone();
                             fn_builder.package_version = pkg_ver.clone();
                             let mut mir_params = Vec::new();
@@ -586,6 +590,7 @@ fn lower_hir_function(
     fn_builder.fn_param_names = tc.fn_param_names.clone();
     fn_builder.fn_param_defaults = tc.fn_param_defaults.clone();
     fn_builder.narrowed_ident_spans = tc.narrowed_ident_spans.clone();
+    fn_builder.resolved_extension_wrappers = tc.resolved_extension_wrappers.clone();
     fn_builder.narrowed_ident_types = tc.narrowed_ident_types.clone();
     fn_builder.resolved_type_casts = tc.resolved_type_casts.clone();
     fn_builder.resolved_member_methods = tc.resolved_member_methods.clone();
