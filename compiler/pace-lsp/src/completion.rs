@@ -175,47 +175,71 @@ impl Backend {
                                     });
                                 }
                             }
-                            Decl::Function { name, .. } if seen.insert(name.to_string()) => {
+                            Decl::Function { name, span, .. } if seen.insert(name.to_string()) => {
                                 items.push(CompletionItem {
                                     label: name.to_string(),
                                     kind: Some(CompletionItemKind::FUNCTION),
+                                    documentation: crate::hover::doc_for_span(
+                                        &ide.source_map,
+                                        *span,
+                                    ),
                                     ..Default::default()
                                 });
                             }
-                            Decl::Class { name, .. } | Decl::Actor { name, .. }
+                            Decl::Class { name, span, .. } | Decl::Actor { name, span, .. }
                                 if seen.insert(name.to_string()) =>
                             {
                                 items.push(CompletionItem {
                                     label: name.to_string(),
                                     kind: Some(CompletionItemKind::CLASS),
+                                    documentation: crate::hover::doc_for_span(
+                                        &ide.source_map,
+                                        *span,
+                                    ),
                                     ..Default::default()
                                 });
                             }
-                            Decl::Struct { name, .. } if seen.insert(name.to_string()) => {
+                            Decl::Struct { name, span, .. } if seen.insert(name.to_string()) => {
                                 items.push(CompletionItem {
                                     label: name.to_string(),
                                     kind: Some(CompletionItemKind::STRUCT),
+                                    documentation: crate::hover::doc_for_span(
+                                        &ide.source_map,
+                                        *span,
+                                    ),
                                     ..Default::default()
                                 });
                             }
-                            Decl::Enum { name, .. } if seen.insert(name.to_string()) => {
+                            Decl::Enum { name, span, .. } if seen.insert(name.to_string()) => {
                                 items.push(CompletionItem {
                                     label: name.to_string(),
                                     kind: Some(CompletionItemKind::ENUM),
+                                    documentation: crate::hover::doc_for_span(
+                                        &ide.source_map,
+                                        *span,
+                                    ),
                                     ..Default::default()
                                 });
                             }
-                            Decl::Trait { name, .. } if seen.insert(name.to_string()) => {
+                            Decl::Trait { name, span, .. } if seen.insert(name.to_string()) => {
                                 items.push(CompletionItem {
                                     label: name.to_string(),
                                     kind: Some(CompletionItemKind::INTERFACE),
+                                    documentation: crate::hover::doc_for_span(
+                                        &ide.source_map,
+                                        *span,
+                                    ),
                                     ..Default::default()
                                 });
                             }
-                            Decl::TypeAlias { name, .. } if seen.insert(name.to_string()) => {
+                            Decl::TypeAlias { name, span, .. } if seen.insert(name.to_string()) => {
                                 items.push(CompletionItem {
                                     label: name.to_string(),
                                     kind: Some(CompletionItemKind::TYPE_PARAMETER),
+                                    documentation: crate::hover::doc_for_span(
+                                        &ide.source_map,
+                                        *span,
+                                    ),
                                     ..Default::default()
                                 });
                             }

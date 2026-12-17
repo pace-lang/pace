@@ -288,7 +288,7 @@ fn enrich_builtin_hover(hover_text: &str) -> (String, Option<&'static str>) {
     (hover_text.to_string(), None)
 }
 
-fn extract_doc_above_offset(src: &str, byte_offset: usize) -> Option<String> {
+pub(crate) fn extract_doc_above_offset(src: &str, byte_offset: usize) -> Option<String> {
     let prefix = src.get(..byte_offset.min(src.len()))?;
     let line_start = prefix.rfind('\n').map(|i| i + 1).unwrap_or(0);
     let before = &src[..line_start];
@@ -333,6 +333,51 @@ fn find_def_doc_at(
     let def_span = best_def?;
     let target_src = source_map.get_source(def_span.file_id)?;
     extract_doc_above_offset(target_src, def_span.start as usize)
+}
+
+pub(crate) fn doc_for_span(
+    source_map: &pace_span::SourceMap,
+    span: pace_span::Span,
+) -> Option<Documentation> {
+    let src = source_map.get_source(span.file_id)?;
+    let doc = extract_doc_above_offset(src, span.start as usize)?;
+    Some(Documentation::MarkupContent(MarkupContent {
+        kind: MarkupKind::Markdown,
+        value: doc,
+    }))
+}
+
+fn find_decl_span_by_name(hir: &pace_hir::Program, mangled_name: &str) -> Option<pace_span::Span> {
+    for module in hir.modules.values() {
+        for decl in &module.declarations {
+            match decl {
+                pace_hir::Decl::Function { name, span, .. }
+                | pace_hir::Decl::Class { name, span, .. }
+                | pace_hir::Decl::Struct { name, span, .. }
+                | pace_hir::Decl::Actor { name, span, .. }
+                | pace_hir::Decl::Enum { name, span, .. }
+                | pace_hir::Decl::Trait { name, span, .. }
+                    if name.as_str() == mangled_name =>
+                {
+                    return Some(*span);
+                }
+                pace_hir::Decl::Class { methods, .. }
+                | pace_hir::Decl::Struct { methods, .. }
+                | pace_hir::Decl::Actor { methods, .. }
+                | pace_hir::Decl::Trait { methods, .. } => {
+                    for m in methods {
+                        if let pace_hir::Decl::Function { name, span, .. } = m
+                            && name.as_str() == mangled_name
+                        {
+                            return Some(*span);
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    None
 }
 
 fn find_ast_doc_for_name(
@@ -904,9 +949,20 @@ impl Backend {
                     )
                 };
 
+                let doc = if !mangled_key.is_empty() {
+                    find_decl_span_by_name(&ide.hir, &mangled_key)
+                        .or_else(|| find_decl_span_by_name(&ide.hir, callee_text))
+                        .and_then(|dspan| doc_for_span(&ide.source_map, dspan))
+                } else if !callee_text.is_empty() {
+                    find_decl_span_by_name(&ide.hir, callee_text)
+                        .and_then(|dspan| doc_for_span(&ide.source_map, dspan))
+                } else {
+                    None
+                };
+
                 let sig_info = SignatureInformation {
                     label: fn_label,
-                    documentation: None,
+                    documentation: doc,
                     parameters: Some(param_infos),
                     active_parameter: Some(active_param),
                 };

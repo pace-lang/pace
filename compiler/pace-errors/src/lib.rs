@@ -62,6 +62,12 @@ pub struct FixSuggestion {
     pub replacement: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SecondaryLabel {
+    pub span: Span,
+    pub message: String,
+}
+
 #[derive(Debug, Clone)]
 pub struct Diagnostic {
     pub severity: Severity,
@@ -70,6 +76,7 @@ pub struct Diagnostic {
     pub hint: Option<String>,
     pub code: Option<ErrorCode>,
     pub fixes: Vec<FixSuggestion>,
+    pub secondary_labels: Vec<SecondaryLabel>,
 }
 
 impl Diagnostic {
@@ -81,6 +88,7 @@ impl Diagnostic {
             hint: None,
             code: None,
             fixes: Vec::new(),
+            secondary_labels: Vec::new(),
         }
     }
 
@@ -92,6 +100,7 @@ impl Diagnostic {
             hint: None,
             code: None,
             fixes: Vec::new(),
+            secondary_labels: Vec::new(),
         }
     }
 
@@ -120,6 +129,14 @@ impl Diagnostic {
             message: message.into(),
             span,
             replacement: replacement.into(),
+        });
+        self
+    }
+
+    pub fn with_secondary_label(mut self, span: Span, message: impl Into<String>) -> Self {
+        self.secondary_labels.push(SecondaryLabel {
+            span,
+            message: message.into(),
         });
         self
     }
@@ -154,7 +171,7 @@ impl Reporter {
     }
 
     pub fn emit_all(&self, source_map: &pace_span::SourceMap) {
-        use ariadne::{Color, Label, Report, ReportKind, Source};
+        use ariadne::{Color, Label, Report, ReportKind};
 
         for diag in &self.diagnostics {
             let kind = match diag.severity {
@@ -179,16 +196,19 @@ impl Reporter {
             let span_start = diag.span.map(|s| s.start as usize).unwrap_or(0);
             let span_end = diag.span.map(|s| s.end as usize).unwrap_or(span_start + 1);
 
-            let mut builder =
-                Report::build(kind, (file_name, span_start..span_end)).with_message(&diag.message);
+            let mut builder = Report::build(kind, (file_name.to_string(), span_start..span_end))
+                .with_message(&diag.message);
 
             if let Some(code) = &diag.code {
                 builder = builder.with_code(code.as_str());
             }
 
             if let Some(span) = diag.span {
-                let mut label = Label::new((file_name, (span.start as usize)..(span.end as usize)))
-                    .with_color(color);
+                let mut label = Label::new((
+                    file_name.to_string(),
+                    (span.start as usize)..(span.end as usize),
+                ))
+                .with_color(color);
 
                 if let Some(hint) = &diag.hint {
                     label = label.with_message(hint);
@@ -201,9 +221,26 @@ impl Reporter {
                 builder = builder.with_note(hint);
             }
 
+            let mut extra_sources: Vec<(String, String)> =
+                vec![(file_name.to_string(), source_text.to_string())];
+            for sec in &diag.secondary_labels {
+                let sec_file = source_map.get_path(sec.span.file_id).unwrap_or("unknown");
+                let sec_src = source_map.get_source(sec.span.file_id).unwrap_or("");
+                if !extra_sources.iter().any(|(p, _)| p == sec_file) {
+                    extra_sources.push((sec_file.to_string(), sec_src.to_string()));
+                }
+                let sec_start = sec.span.start as usize;
+                let sec_end = (sec.span.end as usize).max(sec_start);
+                builder = builder.with_label(
+                    Label::new((sec_file.to_string(), sec_start..sec_end))
+                        .with_color(Color::Cyan)
+                        .with_message(&sec.message),
+                );
+            }
+
             if let Err(err) = builder
                 .finish()
-                .eprint((file_name, Source::from(source_text)))
+                .eprint(ariadne::sources(extra_sources))
             {
                 eprintln!(
                     "{}: {} ({})",
@@ -332,8 +369,42 @@ impl Reporter {
                 })
                 .collect();
 
+            let labels_json: Vec<String> = diag
+                .secondary_labels
+                .iter()
+                .map(|lbl| {
+                    let (l_file, l_sl, l_sc, l_el, l_ec) =
+                        if let Some((path, sl, sc, el, ec)) = span_loc(source_map, lbl.span) {
+                            (
+                                format!("\"{}\"", escape_json(path)),
+                                sl.to_string(),
+                                sc.to_string(),
+                                el.to_string(),
+                                ec.to_string(),
+                            )
+                        } else {
+                            (
+                                "null".to_string(),
+                                "null".to_string(),
+                                "null".to_string(),
+                                "null".to_string(),
+                                "null".to_string(),
+                            )
+                        };
+                    format!(
+                        "{{\"message\":\"{}\",\"file\":{},\"start_line\":{},\"start_column\":{},\"end_line\":{},\"end_column\":{}}}",
+                        escape_json(&lbl.message),
+                        l_file,
+                        l_sl,
+                        l_sc,
+                        l_el,
+                        l_ec,
+                    )
+                })
+                .collect();
+
             items.push(format!(
-                "{{\"severity\":\"{}\",\"code\":{},\"message\":\"{}\",\"file\":{},\"line\":{},\"column\":{},\"end_line\":{},\"end_column\":{},\"hint\":{},\"fixes\":[{}]}}",
+                "{{\"severity\":\"{}\",\"code\":{},\"message\":\"{}\",\"file\":{},\"line\":{},\"column\":{},\"end_line\":{},\"end_column\":{},\"hint\":{},\"fixes\":[{}],\"labels\":[{}]}}",
                 sev,
                 code_json,
                 escape_json(&diag.message),
@@ -343,7 +414,8 @@ impl Reporter {
                 end_line_json,
                 end_col_json,
                 hint_json,
-                fixes_json.join(",")
+                fixes_json.join(","),
+                labels_json.join(",")
             ));
         }
         format!("[{}]", items.join(","))

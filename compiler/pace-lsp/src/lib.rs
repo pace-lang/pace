@@ -40,6 +40,8 @@ impl LanguageServer for Backend {
                 document_formatting_provider: Some(OneOf::Left(true)),
                 hover_provider: Some(HoverProviderCapability::Simple(true)),
                 definition_provider: Some(OneOf::Left(true)),
+                type_definition_provider: Some(TypeDefinitionProviderCapability::Simple(true)),
+                implementation_provider: Some(ImplementationProviderCapability::Simple(true)),
                 references_provider: Some(OneOf::Left(true)),
                 rename_provider: Some(OneOf::Right(RenameOptions {
                     prepare_provider: Some(true),
@@ -212,6 +214,20 @@ impl LanguageServer for Backend {
         params: GotoDefinitionParams,
     ) -> Result<Option<GotoDefinitionResponse>> {
         self.goto_definition_impl(params).await
+    }
+
+    async fn goto_type_definition(
+        &self,
+        params: tower_lsp::lsp_types::request::GotoTypeDefinitionParams,
+    ) -> Result<Option<tower_lsp::lsp_types::request::GotoTypeDefinitionResponse>> {
+        self.goto_type_definition_impl(params).await
+    }
+
+    async fn goto_implementation(
+        &self,
+        params: tower_lsp::lsp_types::request::GotoImplementationParams,
+    ) -> Result<Option<tower_lsp::lsp_types::request::GotoImplementationResponse>> {
+        self.goto_implementation_impl(params).await
     }
 
     async fn references(&self, params: ReferenceParams) -> Result<Option<Vec<Location>>> {
@@ -814,6 +830,140 @@ fn main() {
         } else {
             panic!("expected nested document symbols");
         }
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn test_lsp_type_def_implementation_import_goto_and_docs() {
+        let helper_src = "/// Helper greet.\nexport fn greet(name: string) -> string => name\n";
+        let main_src = r#"import helper
+
+trait Greeter {
+    fn hello() -> string
+}
+
+class Bot with Greeter {
+    fn hello() -> string => "hi"
+}
+
+/// Computes sum.
+fn sum(a: int, b: int) -> int => a + b
+
+fn main() {
+    let bot = Bot()
+    let s = sum(1, 2)
+    println(helper.greet("ok"))
+}
+"#;
+        let dir = std::env::temp_dir().join(format!("pace_lsp_adv_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let helper_path = dir.join("helper.pace");
+        let main_path = dir.join("main.pace");
+        std::fs::write(&helper_path, helper_src).unwrap();
+        std::fs::write(&main_path, main_src).unwrap();
+        let main_uri = Url::from_file_path(&main_path).unwrap();
+        let helper_uri = Url::from_file_path(&helper_path).unwrap();
+
+        let (service, _) = LspService::new(|client| Backend {
+            client,
+            document_map: Arc::new(Mutex::new(HashMap::new())),
+            diag_versions: Arc::new(Mutex::new(HashMap::new())),
+            last_good_text: Arc::new(Mutex::new(HashMap::new())),
+            ide_cache: Arc::new(Mutex::new(HashMap::new())),
+        });
+        let backend = service.inner();
+        backend
+            .did_open(DidOpenTextDocumentParams {
+                text_document: TextDocumentItem {
+                    uri: main_uri.clone(),
+                    language_id: "pace".to_string(),
+                    version: 1,
+                    text: main_src.to_string(),
+                },
+            })
+            .await;
+
+        // 1. Import-path goto on `import helper`
+        let import_goto = backend
+            .goto_definition(GotoDefinitionParams {
+                text_document_position_params: TextDocumentPositionParams {
+                    text_document: TextDocumentIdentifier { uri: main_uri.clone() },
+                    position: Position::new(0, 9),
+                },
+                work_done_progress_params: Default::default(),
+                partial_result_params: Default::default(),
+            })
+            .await
+            .unwrap()
+            .expect("expected import-path goto");
+        match import_goto {
+            GotoDefinitionResponse::Scalar(loc) => assert_eq!(loc.uri, helper_uri),
+            other => panic!("expected Scalar location, got {:?}", other),
+        }
+
+        // 2. typeDefinition on `bot` in `let bot = Bot()` (line 14, col 9)
+        let type_def = backend
+            .goto_type_definition(tower_lsp::lsp_types::request::GotoTypeDefinitionParams {
+                text_document_position_params: TextDocumentPositionParams {
+                    text_document: TextDocumentIdentifier { uri: main_uri.clone() },
+                    position: Position::new(14, 9),
+                },
+                work_done_progress_params: Default::default(),
+                partial_result_params: Default::default(),
+            })
+            .await
+            .unwrap()
+            .expect("expected typeDefinition for bot");
+        match type_def {
+            GotoDefinitionResponse::Scalar(loc) => assert_eq!(loc.range.start.line, 6),
+            other => panic!("expected Scalar location, got {:?}", other),
+        }
+
+        // 3. implementation on `trait Greeter` (line 2, col 7)
+        let impls = backend
+            .goto_implementation(tower_lsp::lsp_types::request::GotoImplementationParams {
+                text_document_position_params: TextDocumentPositionParams {
+                    text_document: TextDocumentIdentifier { uri: main_uri.clone() },
+                    position: Position::new(2, 7),
+                },
+                work_done_progress_params: Default::default(),
+                partial_result_params: Default::default(),
+            })
+            .await
+            .unwrap()
+            .expect("expected implementation for Greeter");
+        match impls {
+            GotoDefinitionResponse::Array(locs) => {
+                assert_eq!(locs.len(), 1);
+                assert_eq!(locs[0].range.start.line, 6);
+            }
+            other => panic!("expected Array locations, got {:?}", other),
+        }
+
+        // 4. signatureHelp on `sum(1, 2)` includes `/// Computes sum.` (line 15, col 17)
+        let sig_help = backend
+            .signature_help(SignatureHelpParams {
+                text_document_position_params: TextDocumentPositionParams {
+                    text_document: TextDocumentIdentifier { uri: main_uri.clone() },
+                    position: Position::new(15, 17),
+                },
+                work_done_progress_params: Default::default(),
+                context: None,
+            })
+            .await
+            .unwrap()
+            .expect("expected signatureHelp for sum");
+        let sig_doc = sig_help.signatures[0]
+            .documentation
+            .as_ref()
+            .expect("expected doc comment on signatureHelp");
+        let doc_str = match sig_doc {
+            Documentation::MarkupContent(m) => m.value.as_str(),
+            Documentation::String(s) => s.as_str(),
+        };
+        assert!(doc_str.contains("Computes sum."), "got: {}", doc_str);
 
         let _ = std::fs::remove_dir_all(&dir);
     }

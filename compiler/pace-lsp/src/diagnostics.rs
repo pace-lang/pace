@@ -160,6 +160,34 @@ fn to_lsp_code(code: Option<pace_errors::ErrorCode>) -> Option<NumberOrString> {
     code.map(|c| NumberOrString::String(c.as_str().to_string()))
 }
 
+fn to_lsp_related_info(
+    source_map: &pace_span::SourceMap,
+    labels: &[pace_errors::SecondaryLabel],
+) -> Option<Vec<DiagnosticRelatedInformation>> {
+    let mut infos = Vec::new();
+    for lbl in labels {
+        if let Some((path, src)) = source_map.get_file(lbl.span.file_id)
+            && let Ok(uri) = Url::from_file_path(path)
+        {
+            infos.push(DiagnosticRelatedInformation {
+                location: Location {
+                    uri,
+                    range: Range {
+                        start: offset_to_position(src, lbl.span.start as usize),
+                        end: offset_to_position(src, lbl.span.end as usize),
+                    },
+                },
+                message: lbl.message.clone(),
+            });
+        }
+    }
+    if infos.is_empty() {
+        None
+    } else {
+        Some(infos)
+    }
+}
+
 pub(crate) fn collect_diagnostics(
     uri: &str,
     text: &str,
@@ -192,6 +220,8 @@ pub(crate) fn collect_diagnostics(
             };
             let message = format_diag_message(&diag.message, diag.hint.as_deref());
             let code = to_lsp_code(diag.code);
+            let related_information =
+                to_lsp_related_info(&analysis.source_map, &diag.secondary_labels);
 
             if let Some(span) = diag.span {
                 if let Some(cf_id) = current_file_id
@@ -207,6 +237,7 @@ pub(crate) fn collect_diagnostics(
                     severity: Some(severity),
                     code,
                     message,
+                    related_information,
                     ..Default::default()
                 });
             } else {
@@ -255,6 +286,10 @@ pub(crate) fn collect_diagnostics(
                             severity: Some(severity),
                             code: to_lsp_code(diag.code),
                             message: format_diag_message(&diag.message, diag.hint.as_deref()),
+                            related_information: to_lsp_related_info(
+                                &analysis.source_map,
+                                &diag.secondary_labels,
+                            ),
                             ..Default::default()
                         });
                     }

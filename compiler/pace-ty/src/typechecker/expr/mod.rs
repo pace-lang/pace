@@ -835,10 +835,19 @@ impl TypeChecker {
                         && !is_mut
                         && was_initialized
                     {
-                        self.reporter.report(Diagnostic::error("Cannot reassign immutable variable")
-                                .with_span(*span)
-                                .with_code(ErrorCode::ImmutableAssignment)
-                                .with_hint("Declare this variable with 'var' instead of 'let' to make it mutable"));
+                        let mut d = Diagnostic::error("Cannot reassign immutable variable")
+                            .with_span(*span)
+                            .with_code(ErrorCode::ImmutableAssignment)
+                            .with_hint("Declare this variable with 'var' instead of 'let' to make it mutable");
+                        if let Some((_, _, decl_span)) =
+                            self.declared_bindings.iter().find(|(bid, _, _)| bid == id)
+                        {
+                            d = d.with_secondary_label(
+                                *decl_span,
+                                "declared as immutable 'let' here",
+                            );
+                        }
+                        self.reporter.report(d);
                     }
                 } else if let Expr::MemberAccess { object, member, .. } = &**target {
                     self.check_member_target_mutability(object, member, *span);
