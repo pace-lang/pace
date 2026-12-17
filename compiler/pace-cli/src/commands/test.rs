@@ -104,6 +104,7 @@ pub(crate) async fn execute_doc_tests(
     verbose: bool,
     release: bool,
     lock_opts: LockOptions,
+    json: bool,
 ) -> Result<(), String> {
     let cwd = env::current_dir().map_err(|_| "Failed to get current directory")?;
     let (entry_file, pkg_name, mut deps, ws_root) = if let Some(f) = &filter {
@@ -151,89 +152,197 @@ pub(crate) async fn execute_doc_tests(
     let pkg = pace_driver::doc::generate_docs(&entry_file, &pkg_name, &deps, ws_root.as_deref())?;
     let examples = pace_driver::doc::extract_doc_examples(&pkg);
     if examples.is_empty() {
-        println!("No doc examples found.");
+        if json {
+            println!(
+                "{}",
+                serde_json::json!({
+                    "passed": 0,
+                    "failed": 0,
+                    "duration_ms": 0.0,
+                    "tests": []
+                })
+            );
+        } else {
+            println!("No doc examples found.");
+        }
         return Ok(());
     }
 
-    println!(
-        "\x1b[1mpace test --doc\x1b[0m v{}",
-        env!("CARGO_PKG_VERSION")
-    );
-    println!("Running {} doc example(s)...\n", examples.len());
+    if !json {
+        println!(
+            "\x1b[1mpace test --doc\x1b[0m v{}",
+            env!("CARGO_PKG_VERSION")
+        );
+        println!("Running {} doc example(s)...\n", examples.len());
+    }
 
+    let suite_start = std::time::Instant::now();
     let tmp_root =
         pace_driver::cache::pace_temp_dir(&format!("pace-doctest-{}", std::process::id()));
     let _ = fs::create_dir_all(&tmp_root);
-    let mut passed = 0usize;
-    let mut failed = 0usize;
+    let _guard = std::mem::DropGuard::new(tmp_root.clone(), |dir| {
+        let _ = fs::remove_dir_all(&dir);
+    });
+    let doctest_cache = pace_driver::cache::pace_cache_root().join("doctest");
+    let deps = std::sync::Arc::new(deps);
+    let ws_root = std::sync::Arc::new(ws_root);
 
-    for (idx, ex) in examples.iter().enumerate() {
+    let concurrency = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(4);
+    let semaphore = std::sync::Arc::new(tokio::sync::Semaphore::new(concurrency));
+    let aborted = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let mut join_set = tokio::task::JoinSet::new();
+
+    for (idx, ex) in examples.into_iter().enumerate() {
         let ex_file = tmp_root.join(format!("doctest_{}.pace", idx));
         let ex_out = tmp_root.join(format!("out_{}", idx));
-        let _ = fs::create_dir_all(&ex_out);
-        if let Err(e) = fs::write(&ex_file, &ex.code) {
-            failed += 1;
-            eprintln!(
-                "  \x1b[31m✗\x1b[0m {} ({}:{}): {}",
-                ex.item_name, ex.file, ex.line, e
-            );
-            if fail_fast {
-                break;
+        let deps = deps.clone();
+        let ws_root = ws_root.clone();
+        let doctest_cache = doctest_cache.clone();
+        let sem = semaphore.clone();
+        let aborted_flag = aborted.clone();
+
+        join_set.spawn(async move {
+            let Ok(_permit) = sem.acquire_owned().await else {
+                return (
+                    idx,
+                    ex,
+                    Some((
+                        Err("Doc test runner semaphore closed".to_string()),
+                        std::time::Duration::ZERO,
+                    )),
+                );
+            };
+            if fail_fast && aborted_flag.load(std::sync::atomic::Ordering::Relaxed) {
+                return (idx, ex, None);
             }
-            continue;
-        }
-        let start = std::time::Instant::now();
-        let res = pace_driver::compile_and_capture(pace_driver::CompileOptions {
-            file_path: &ex_file,
-            output_dir: &ex_out,
-            output_name: &format!("doctest_{}", idx),
-            run: true,
-            check_only: false,
-            release,
-            dependencies: &deps,
-            is_lib: false,
-            capture_output: true,
-            workspace_root: ws_root.as_deref(),
-            check_target_file: None,
-            allow_missing_main: false,
-            cache_dir: None,
-            run_args: &[],
-            emit_c: false,
-            json_diagnostics: false,
+            let _ = fs::create_dir_all(&ex_out);
+            if let Err(e) = fs::write(&ex_file, &ex.code) {
+                if fail_fast {
+                    aborted_flag.store(true, std::sync::atomic::Ordering::Relaxed);
+                }
+                return (
+                    idx,
+                    ex,
+                    Some((Err(e.to_string()), std::time::Duration::ZERO)),
+                );
+            }
+            let start = std::time::Instant::now();
+            let res = tokio::task::spawn_blocking(move || {
+                pace_driver::compile_and_capture(pace_driver::CompileOptions {
+                    file_path: &ex_file,
+                    output_dir: &ex_out,
+                    output_name: &format!("doctest_{}", idx),
+                    run: true,
+                    check_only: false,
+                    release,
+                    dependencies: &deps,
+                    is_lib: false,
+                    capture_output: true,
+                    workspace_root: ws_root.as_deref().as_deref(),
+                    check_target_file: None,
+                    allow_missing_main: false,
+                    cache_dir: Some(&doctest_cache),
+                    run_args: &[],
+                    emit_c: false,
+                    json_diagnostics: false,
+                })
+            })
+            .await
+            .unwrap_or_else(|e| Err(format!("Task panicked: {}", e)));
+            let elapsed = start.elapsed();
+            if res.is_err() && fail_fast {
+                aborted_flag.store(true, std::sync::atomic::Ordering::Relaxed);
+            }
+            (idx, ex, Some((res, elapsed)))
         });
-        let elapsed = start.elapsed();
+    }
+
+    let mut passed = 0usize;
+    let mut failed = 0usize;
+    let mut json_results: Vec<(usize, serde_json::Value)> = Vec::new();
+
+    while let Some(joined) = join_set.join_next().await {
+        let (idx, ex, outcome) =
+            joined.map_err(|e| format!("Doc test runner join error: {}", e))?;
+        let Some((res, elapsed)) = outcome else {
+            continue;
+        };
+        let duration_ms = elapsed.as_secs_f64() * 1000.0;
         match res {
             Ok(out) => {
                 passed += 1;
-                println!(
-                    "  \x1b[32m✓\x1b[0m {} ({}:{}) ({:.1}ms)",
-                    ex.item_name,
-                    ex.file,
-                    ex.line,
-                    elapsed.as_secs_f64() * 1000.0
-                );
-                if verbose && !out.trim().is_empty() {
-                    println!("{}", out.trim_end());
+                if json {
+                    json_results.push((
+                        idx,
+                        serde_json::json!({
+                            "name": format!("{} ({}:{})", ex.item_name, ex.file, ex.line),
+                            "file": ex.file,
+                            "line": ex.line,
+                            "status": "passed",
+                            "duration_ms": duration_ms,
+                            "stdout": if verbose { Some(out.trim_end()) } else { None },
+                            "error": serde_json::Value::Null,
+                        }),
+                    ));
+                } else {
+                    println!(
+                        "  \x1b[32m✓\x1b[0m {} ({}:{}) ({:.1}ms)",
+                        ex.item_name, ex.file, ex.line, duration_ms
+                    );
+                    if verbose && !out.trim().is_empty() {
+                        println!("{}", out.trim_end());
+                    }
                 }
             }
             Err(e) => {
                 failed += 1;
-                println!(
-                    "  \x1b[31m✗\x1b[0m {} ({}:{}) ({:.1}ms)\n    {}",
-                    ex.item_name,
-                    ex.file,
-                    ex.line,
-                    elapsed.as_secs_f64() * 1000.0,
-                    e.replace('\n', "\n    ")
-                );
-                if fail_fast {
-                    break;
+                if json {
+                    json_results.push((
+                        idx,
+                        serde_json::json!({
+                            "name": format!("{} ({}:{})", ex.item_name, ex.file, ex.line),
+                            "file": ex.file,
+                            "line": ex.line,
+                            "status": "failed",
+                            "duration_ms": duration_ms,
+                            "error": e,
+                        }),
+                    ));
+                } else {
+                    println!(
+                        "  \x1b[31m✗\x1b[0m {} ({}:{}) ({:.1}ms)\n    {}",
+                        ex.item_name,
+                        ex.file,
+                        ex.line,
+                        duration_ms,
+                        e.replace('\n', "\n    ")
+                    );
                 }
             }
         }
     }
 
-    let _ = fs::remove_dir_all(&tmp_root);
+    let total_ms = suite_start.elapsed().as_secs_f64() * 1000.0;
+    if json {
+        json_results.sort_by_key(|(idx, _)| *idx);
+        let tests: Vec<serde_json::Value> = json_results.into_iter().map(|(_, v)| v).collect();
+        println!(
+            "{}",
+            serde_json::json!({
+                "passed": passed,
+                "failed": failed,
+                "duration_ms": total_ms,
+                "tests": tests,
+            })
+        );
+        if failed > 0 {
+            return Err(format!("{} doc test(s) failed", failed));
+        }
+        return Ok(());
+    }
+
     println!();
     if failed > 0 {
         println!("\x1b[31m{} failed\x1b[0m, {} passed", failed, passed);
@@ -251,6 +360,7 @@ pub(crate) async fn execute_test(
     release: bool,
     all: bool,
     lock_opts: LockOptions,
+    json: bool,
 ) -> Result<(), String> {
     let current_dir = env::current_dir().map_err(|_| "Failed to get current directory")?;
     let dotenv_root = pace_pkg::find_manifest(&current_dir)
@@ -280,8 +390,10 @@ pub(crate) async fn execute_test(
         return Err("No test files (*.pace) found in test/.".to_string());
     }
 
-    println!("\x1b[1mpace test\x1b[0m v{}", env!("CARGO_PKG_VERSION"));
-    println!("Running {} test file(s)...\n", test_files.len());
+    if !json {
+        println!("\x1b[1mpace test\x1b[0m v{}", env!("CARGO_PKG_VERSION"));
+        println!("Running {} test file(s)...\n", test_files.len());
+    }
 
     let mut passed = 0;
     let mut failed = 0;
@@ -407,45 +519,93 @@ pub(crate) async fn execute_test(
     }
 
     let mut failures: Vec<(PathBuf, String, String)> = Vec::new();
+    let mut json_results: Vec<(String, serde_json::Value)> = Vec::new();
 
     while let Some(joined) = join_set.join_next().await {
         let (rel_path, outcome) = joined.map_err(|e| format!("Test runner join error: {}", e))?;
         let Some((res, duration)) = outcome else {
             continue;
         };
-        let duration_str = format!("{:.1}ms", duration.as_secs_f64() * 1000.0);
+        let duration_ms = duration.as_secs_f64() * 1000.0;
+        let duration_str = format!("{:.1}ms", duration_ms);
 
         match res {
             Ok(stdout) => {
-                let summary_tag = stdout
-                    .lines()
-                    .rev()
-                    .find_map(|l| l.trim().strip_prefix("Summary: "))
-                    .map(|s| format!(" \x1b[2m[{}]\x1b[0m", s))
-                    .unwrap_or_default();
-                println!(
-                    "  \x1b[32m✓\x1b[0m {} \x1b[2m({})\x1b[0m{}",
-                    rel_path.display(),
-                    duration_str,
-                    summary_tag
-                );
-                if verbose && !stdout.trim().is_empty() {
-                    for line in stdout.lines() {
-                        println!("    \x1b[2m{}\x1b[0m", line);
+                if json {
+                    let name = rel_path.display().to_string();
+                    json_results.push((
+                        name.clone(),
+                        serde_json::json!({
+                            "name": name,
+                            "status": "passed",
+                            "duration_ms": duration_ms,
+                            "stdout": if verbose { Some(stdout.trim_end()) } else { None },
+                            "error": serde_json::Value::Null,
+                        }),
+                    ));
+                } else {
+                    let summary_tag = stdout
+                        .lines()
+                        .rev()
+                        .find_map(|l| l.trim().strip_prefix("Summary: "))
+                        .map(|s| format!(" \x1b[2m[{}]\x1b[0m", s))
+                        .unwrap_or_default();
+                    println!(
+                        "  \x1b[32m✓\x1b[0m {} \x1b[2m({})\x1b[0m{}",
+                        rel_path.display(),
+                        duration_str,
+                        summary_tag
+                    );
+                    if verbose && !stdout.trim().is_empty() {
+                        for line in stdout.lines() {
+                            println!("    \x1b[2m{}\x1b[0m", line);
+                        }
                     }
                 }
                 passed += 1;
             }
             Err(e) => {
-                println!(
-                    "  \x1b[31m✗\x1b[0m {} \x1b[2m({})\x1b[0m",
-                    rel_path.display(),
-                    duration_str
-                );
-                failures.push((rel_path, duration_str, e));
+                if json {
+                    let name = rel_path.display().to_string();
+                    json_results.push((
+                        name.clone(),
+                        serde_json::json!({
+                            "name": name,
+                            "status": "failed",
+                            "duration_ms": duration_ms,
+                            "error": e,
+                        }),
+                    ));
+                } else {
+                    println!(
+                        "  \x1b[31m✗\x1b[0m {} \x1b[2m({})\x1b[0m",
+                        rel_path.display(),
+                        duration_str
+                    );
+                    failures.push((rel_path, duration_str, e));
+                }
                 failed += 1;
             }
         }
+    }
+
+    let total_duration = suite_start.elapsed();
+    if json {
+        json_results.sort_by(|(a, _), (b, _)| a.cmp(b));
+        let tests: Vec<serde_json::Value> = json_results.into_iter().map(|(_, v)| v).collect();
+        println!(
+            "{}",
+            serde_json::json!({
+                "passed": passed,
+                "failed": failed,
+                "duration_ms": total_duration.as_secs_f64() * 1000.0,
+                "tests": tests,
+            })
+        );
+        if failed > 0 {
+            return Err(format!("{} test(s) failed", failed));
+        }
+        return Ok(());
     }
 
     if !failures.is_empty() {
@@ -464,7 +624,6 @@ pub(crate) async fn execute_test(
         }
     }
 
-    let total_duration = suite_start.elapsed();
     println!();
     if failed == 0 {
         println!(

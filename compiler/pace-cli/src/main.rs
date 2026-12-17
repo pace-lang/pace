@@ -76,6 +76,15 @@ enum Commands {
     Check {
         /// Optional path to a specific .pace file to check in script mode
         file: Option<String>,
+        /// Fail if pace.lock is missing or out of sync with pace.toml
+        #[arg(long)]
+        locked: bool,
+        /// Do not update pace.lock and do not use network access
+        #[arg(long)]
+        frozen: bool,
+        /// Resolve and verify from local cache without network access
+        #[arg(long)]
+        offline: bool,
         /// Emit diagnostics as JSON
         #[arg(long)]
         json: bool,
@@ -140,6 +149,9 @@ enum Commands {
         /// Recursively discover and run tests across all subdirectories (dev mode)
         #[arg(long)]
         all: bool,
+        /// Emit test results as JSON
+        #[arg(long)]
+        json: bool,
     },
     /// Print the toolchain version
     Version,
@@ -382,7 +394,19 @@ async fn main() {
                 fatal_exit(e);
             }
         }
-        Commands::Check { file, json, watch } => {
+        Commands::Check {
+            file,
+            locked,
+            frozen,
+            offline,
+            json,
+            watch,
+        } => {
+            let lock_opts = LockOptions {
+                locked,
+                frozen,
+                offline,
+            };
             let extra = ExtraBuildOptions {
                 emit_c: false,
                 json_diagnostics: json,
@@ -395,14 +419,13 @@ async fn main() {
                         true,
                         false,
                         &[],
-                        LockOptions::default(),
+                        lock_opts,
                         extra,
                     )
                 })
                 .await;
             } else if let Err(e) =
-                execute_build_or_run(file, false, true, false, &[], LockOptions::default(), extra)
-                    .await
+                execute_build_or_run(file, false, true, false, &[], lock_opts, extra).await
             {
                 if let Some(code) = pace_driver::parse_child_exit_code(&e) {
                     std::process::exit(code);
@@ -466,6 +489,7 @@ async fn main() {
             watch,
             doc,
             all,
+            json,
         } => {
             let lock_opts = LockOptions {
                 locked,
@@ -474,7 +498,7 @@ async fn main() {
             };
             if doc {
                 if let Err(e) =
-                    execute_doc_tests(filter, fail_fast, verbose, release, lock_opts).await
+                    execute_doc_tests(filter, fail_fast, verbose, release, lock_opts, json).await
                 {
                     if let Some(code) = pace_driver::parse_child_exit_code(&e) {
                         std::process::exit(code);
@@ -491,11 +515,14 @@ async fn main() {
                         release,
                         all,
                         lock_opts,
+                        json,
                     )
                 })
                 .await;
-            } else if let Err(e) =
-                execute_test(filter, name, fail_fast, verbose, release, all, lock_opts).await
+            } else if let Err(e) = execute_test(
+                filter, name, fail_fast, verbose, release, all, lock_opts, json,
+            )
+            .await
             {
                 if let Some(code) = pace_driver::parse_child_exit_code(&e) {
                     std::process::exit(code);
@@ -838,6 +865,35 @@ mod tests {
                 assert_eq!(args, vec!["a1", "--flag"]);
             }
             _ => panic!("expected Run"),
+        }
+    }
+
+    #[test]
+    fn test_cli_check_and_test_json_flags() {
+        let check_cli = Cli::try_parse_from(["pace", "check", "--locked", "--json"]).unwrap();
+        match check_cli.command {
+            Commands::Check {
+                locked,
+                frozen,
+                offline,
+                json,
+                ..
+            } => {
+                assert!(locked);
+                assert!(!frozen);
+                assert!(!offline);
+                assert!(json);
+            }
+            _ => panic!("expected Check"),
+        }
+
+        let test_cli = Cli::try_parse_from(["pace", "test", "--doc", "--json"]).unwrap();
+        match test_cli.command {
+            Commands::Test { doc, json, .. } => {
+                assert!(doc);
+                assert!(json);
+            }
+            _ => panic!("expected Test"),
         }
     }
 

@@ -233,9 +233,7 @@ pub fn compile_and_capture(opts: CompileOptions) -> Result<String, String> {
     if let Err(e) = tc.check_program(&hir) {
         if !opts.capture_output {
             if !tc.reporter.has_errors() {
-                let mut reporter = pace_errors::Reporter::new();
-                reporter.report(pace_errors::Diagnostic::error(e));
-                reporter.emit_all(&source_map);
+                tc.reporter.report(pace_errors::Diagnostic::error(e));
             }
             tc.reporter.diagnostics.retain(|d| {
                 !is_external_or_stdlib_warning(d, &source_map, opts.workspace_root, target_file_id)
@@ -274,7 +272,13 @@ pub fn compile_and_capture(opts: CompileOptions) -> Result<String, String> {
     }
 
     if opts.is_lib {
-        println!("Library built successfully.");
+        if opts.json_diagnostics {
+            if !had_warnings && !opts.capture_output {
+                println!("[]");
+            }
+        } else {
+            println!("Library built successfully.");
+        }
         return Ok(String::new());
     }
 
@@ -296,7 +300,11 @@ pub fn compile_and_capture(opts: CompileOptions) -> Result<String, String> {
         let c_code = codegen.generate(&mir);
         let c_file = opts.output_dir.join(format!("{}.c", opts.output_name));
         fs::write(&c_file, c_code).map_err(|e| format!("Failed to write C file: {}", e))?;
-        println!("Emitted C to {}", c_file.display());
+        if !opts.json_diagnostics {
+            println!("Emitted C to {}", c_file.display());
+        } else if !had_warnings && !opts.capture_output {
+            println!("[]");
+        }
         return Ok(String::new());
     }
 
@@ -330,7 +338,13 @@ pub fn compile_and_capture(opts: CompileOptions) -> Result<String, String> {
         fs::create_dir_all(cache_dir)
             .map_err(|e| format!("Failed to create test cache dir: {}", e))?;
         let final_bin = cache_dir.join(format!("{}{}", key, exe_suffix));
-        let tmp_bin = cache_dir.join(format!("{}.tmp.{}{}", key, std::process::id(), exe_suffix));
+        let tmp_bin = cache_dir.join(format!(
+            "{}.tmp.{}.{}{}",
+            key,
+            std::process::id(),
+            build_seq,
+            exe_suffix
+        ));
         (
             tmp_bin,
             Some((
@@ -611,16 +625,22 @@ pub fn compile_and_capture(opts: CompileOptions) -> Result<String, String> {
     };
 
     if !opts.run {
-        let file_name = opts
-            .file_path
-            .file_name()
-            .unwrap_or_default()
-            .to_string_lossy();
-        let display_bin = std::env::current_dir()
-            .ok()
-            .and_then(|cwd| final_bin.strip_prefix(&cwd).ok().map(|p| p.to_path_buf()))
-            .unwrap_or_else(|| final_bin.clone());
-        println!("build {} into {}", file_name, display_bin.display());
+        if opts.json_diagnostics {
+            if !had_warnings && !opts.capture_output {
+                println!("[]");
+            }
+        } else {
+            let file_name = opts
+                .file_path
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy();
+            let display_bin = std::env::current_dir()
+                .ok()
+                .and_then(|cwd| final_bin.strip_prefix(&cwd).ok().map(|p| p.to_path_buf()))
+                .unwrap_or_else(|| final_bin.clone());
+            println!("build {} into {}", file_name, display_bin.display());
+        }
     }
 
     let result = if opts.run {

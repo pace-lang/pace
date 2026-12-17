@@ -747,9 +747,15 @@ pub fn extract_doc_examples(pkg: &DocPackage) -> Vec<DocExample> {
             let trimmed = raw_line.trim();
             if !in_block {
                 if let Some(lang) = trimmed.strip_prefix("```") {
-                    let lang = lang.trim();
+                    let tokens: Vec<&str> = lang
+                        .split([',', ' ', '\t'])
+                        .map(str::trim)
+                        .filter(|t| !t.is_empty())
+                        .collect();
+                    let is_pace = tokens.is_empty() || tokens.first() == Some(&"pace");
+                    let is_ignored = tokens.iter().any(|&t| t == "ignore");
                     in_block = true;
-                    include_block = lang.is_empty() || lang == "pace";
+                    include_block = is_pace && !is_ignored;
                     block_lines.clear();
                 }
             } else if trimmed.starts_with("```") {
@@ -1055,5 +1061,24 @@ fn add(a: int, b: int) -> int => a + b
         assert!(examples[0].code.contains("import math_pkg"));
         assert!(examples[0].code.contains("fn main()"));
         assert!(examples[0].code.contains("let s = add(1, 2)"));
+
+        let pkg_with_ignored = DocPackage {
+            name: "math_pkg".to_string(),
+            version: None,
+            dependencies: BTreeMap::new(),
+            items: vec![DocItem {
+                kind: "function".to_string(),
+                name: "sub".to_string(),
+                module: "lib".to_string(),
+                signature: "fn sub(a: int, b: int) -> int".to_string(),
+                doc: Some("```pace,ignore\nsub(1, 2)\n```".to_string()),
+                file: "src/lib.pace".to_string(),
+                line: 10,
+                annotations: Vec::new(),
+                deprecated: None,
+                members: Vec::new(),
+            }],
+        };
+        assert!(extract_doc_examples(&pkg_with_ignored).is_empty());
     }
 }
