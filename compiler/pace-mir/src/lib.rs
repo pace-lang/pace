@@ -614,4 +614,78 @@ mod tests {
             "moved temporary Local(0) must not be released"
         );
     }
+
+    #[test]
+    fn test_extra_releases_skips_unreachable_then_branch_local_on_else_return() {
+        let local_types = std::collections::HashMap::new();
+        let class_defs = std::collections::HashMap::new();
+        let struct_defs = std::collections::HashMap::new();
+        let enum_defs = std::collections::HashMap::new();
+        let global_env = std::collections::HashMap::new();
+        let named_types = std::collections::HashMap::new();
+        let static_fields_env = std::collections::HashMap::new();
+        let methods_env = std::collections::HashMap::new();
+        let class_parents = std::collections::HashMap::new();
+        let global_functions_env = std::collections::HashMap::new();
+        let global_vars_env = std::collections::HashMap::new();
+        let resolved_global_names = std::collections::HashMap::new();
+        let empty_vtables = std::collections::HashMap::new();
+        let empty_trait_methods = std::collections::HashMap::new();
+
+        let mut builder = MirBuilder::new(
+            std::collections::HashMap::new(),
+            MirTypeEnv {
+                struct_defs: &struct_defs,
+                class_defs: &class_defs,
+                class_vtables: &empty_vtables,
+                enum_defs: &enum_defs,
+                global_env: &global_env,
+                local_types: &local_types,
+                named_types: &named_types,
+                static_fields_env: &static_fields_env,
+                methods_env: &methods_env,
+                class_parents: &class_parents,
+                global_functions_env: &global_functions_env,
+                global_vars_env: &global_vars_env,
+                resolved_global_names: &resolved_global_names,
+                trait_methods: &empty_trait_methods,
+            },
+        );
+        let cond_local = builder.new_local(pace_ty::Ty::Bool);
+        let then_only_rc = builder.new_local(pace_ty::Ty::String);
+        let else_ret = builder.new_local(pace_ty::Ty::String);
+
+        let then_bb = builder.new_block();
+        let else_bb = builder.new_block();
+
+        builder.blocks[0].terminator = Some(Terminator::Branch {
+            cond: cond_local,
+            then_block: then_bb,
+            else_block: else_bb,
+        });
+
+        builder.current_block = then_bb;
+        builder.push_stmt(Statement::Assign(
+            Lvalue::Local(then_only_rc),
+            Rvalue::Constant(Constant::String("then".to_string())),
+        ));
+        builder.blocks[then_bb.0 as usize].terminator = Some(Terminator::Return(then_only_rc));
+
+        builder.current_block = else_bb;
+        builder.push_stmt(Statement::Assign(
+            Lvalue::Local(else_ret),
+            Rvalue::Constant(Constant::String("else".to_string())),
+        ));
+        builder.blocks[else_bb.0 as usize].terminator = Some(Terminator::Return(else_ret));
+
+        let body = builder.finish(&[cond_local], &pace_ty::Ty::String);
+        let else_releases_then_local = body.blocks[else_bb.0 as usize]
+            .statements
+            .iter()
+            .any(|s| matches!(s, Statement::Release(Lvalue::Local(l)) if *l == then_only_rc));
+        assert!(
+            !else_releases_then_local,
+            "else-branch return must not emit Release for a local only assigned in then-branch"
+        );
+    }
 }

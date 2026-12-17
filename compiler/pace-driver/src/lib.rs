@@ -1431,7 +1431,7 @@ pub fn compile_and_capture(opts: CompileOptions) -> Result<String, String> {
             return Err(err);
         }
         if opts.cache_dir.is_some() {
-            prune_dir_lru(&obj_cache_dir, 512, 256 * 1024 * 1024, false);
+            prune_dir_lru(&obj_cache_dir, 512, 256 * 1024 * 1024, false, None);
         }
     }
 
@@ -1492,7 +1492,6 @@ pub fn compile_and_capture(opts: CompileOptions) -> Result<String, String> {
                         cfg!(windows),
                     );
                 }
-                prune_dir_lru(cache_dir, 256, 512 * 1024 * 1024, true);
             }
             target_bin
         } else {
@@ -1515,11 +1514,20 @@ pub fn compile_and_capture(opts: CompileOptions) -> Result<String, String> {
         println!("build {} into {}", file_name, display_bin.display());
     }
 
-    if opts.run {
-        return run_compiled_binary(&final_bin, opts.run_args, opts.capture_output);
+    let result = if opts.run {
+        run_compiled_binary(&final_bin, opts.run_args, opts.capture_output)
+    } else {
+        Ok(String::new())
+    };
+
+    if let Some(cache_dir) = opts.cache_dir
+        && !opts.check_only
+        && !effective_is_lib
+    {
+        prune_dir_lru(cache_dir, 256, 512 * 1024 * 1024, true, Some(&final_bin));
     }
 
-    Ok(String::new())
+    result
 }
 
 pub fn format_source(source: &str, file_path: &Path) -> Result<String, String> {
@@ -2042,7 +2050,7 @@ mod tests {
             fs::write(base.join(format!("u_{}.o", i)), b"1234").unwrap();
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
-        prune_dir_lru(&base, 2, 1024 * 1024, false);
+        prune_dir_lru(&base, 2, 1024 * 1024, false, None);
         let remaining = fs::read_dir(&base).unwrap().count();
         let _ = fs::remove_dir_all(&base);
         assert_eq!(remaining, 2);

@@ -494,20 +494,100 @@ impl<'a> MirBuilder<'a> {
                 extra_releases.push(local);
             }
         }
-        for i in 0..self.blocks.len() {
-            if let Some(Terminator::Return(ret_local)) = self.blocks[i].terminator {
-                let ret_has_rc = params.contains(&ret_local)
-                    && self.has_rc_ownership(&self.locals[ret_local.0 as usize]);
-                if ret_has_rc {
-                    self.blocks[i]
-                        .statements
-                        .push(Statement::Retain(Lvalue::Local(ret_local)));
+        if !extra_releases.is_empty() && !self.blocks.is_empty() {
+            let extra_set: std::collections::HashSet<Local> =
+                extra_releases.iter().copied().collect();
+            let num_blocks = self.blocks.len();
+            let mut gen_set: Vec<std::collections::HashSet<Local>> =
+                vec![std::collections::HashSet::new(); num_blocks];
+            let mut kill_set: Vec<std::collections::HashSet<Local>> =
+                vec![std::collections::HashSet::new(); num_blocks];
+
+            for (bi, block) in self.blocks.iter().enumerate() {
+                for stmt in &block.statements {
+                    match stmt {
+                        Statement::Assign(Lvalue::Local(l), _) if extra_set.contains(l) => {
+                            kill_set[bi].remove(l);
+                            gen_set[bi].insert(*l);
+                        }
+                        Statement::Release(Lvalue::Local(l)) if extra_set.contains(l) => {
+                            gen_set[bi].remove(l);
+                            kill_set[bi].insert(*l);
+                        }
+                        _ => {}
+                    }
                 }
-                for &local in &extra_releases {
-                    if local != ret_local {
+            }
+
+            let mut live_in: Vec<std::collections::HashSet<Local>> =
+                vec![std::collections::HashSet::new(); num_blocks];
+            let mut live_out: Vec<std::collections::HashSet<Local>> =
+                vec![std::collections::HashSet::new(); num_blocks];
+            let mut worklist: std::collections::VecDeque<usize> =
+                (0..num_blocks).collect();
+
+            while let Some(bi) = worklist.pop_front() {
+                let mut out = live_in[bi].clone();
+                for l in &kill_set[bi] {
+                    out.remove(l);
+                }
+                for l in &gen_set[bi] {
+                    out.insert(*l);
+                }
+                if out != live_out[bi] || live_out[bi].is_empty() && !out.is_empty() {
+                    live_out[bi] = out;
+                }
+                let succs: Vec<usize> = match &self.blocks[bi].terminator {
+                    Some(Terminator::Goto(target)) => vec![target.0 as usize],
+                    Some(Terminator::Branch {
+                        then_block,
+                        else_block,
+                        ..
+                    }) => vec![then_block.0 as usize, else_block.0 as usize],
+                    _ => Vec::new(),
+                };
+                for succ in succs {
+                    if succ < num_blocks {
+                        let mut changed = false;
+                        for &l in &live_out[bi] {
+                            if live_in[succ].insert(l) {
+                                changed = true;
+                            }
+                        }
+                        if changed {
+                            worklist.push_back(succ);
+                        }
+                    }
+                }
+            }
+
+            for i in 0..num_blocks {
+                if let Some(Terminator::Return(ret_local)) = self.blocks[i].terminator {
+                    let ret_has_rc = params.contains(&ret_local)
+                        && self.has_rc_ownership(&self.locals[ret_local.0 as usize]);
+                    if ret_has_rc {
                         self.blocks[i]
                             .statements
-                            .push(Statement::Release(Lvalue::Local(local)));
+                            .push(Statement::Retain(Lvalue::Local(ret_local)));
+                    }
+                    for &local in &extra_releases {
+                        if local != ret_local && live_out[i].contains(&local) {
+                            self.blocks[i]
+                                .statements
+                                .push(Statement::Release(Lvalue::Local(local)));
+                        }
+                    }
+                }
+            }
+        } else {
+            for i in 0..self.blocks.len() {
+                if let Some(Terminator::Return(ret_local)) = self.blocks[i].terminator {
+                    let ret_has_rc = params.contains(&ret_local)
+                        && self.has_rc_ownership(&self.locals[ret_local.0 as usize]);
+                    if ret_has_rc {
+                        self.blocks[i]
+                            .statements
+                            .push(Statement::Retain(Lvalue::Local(ret_local)));
                     }
                 }
             }

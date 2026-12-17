@@ -330,11 +330,23 @@ pub(crate) fn touch_mtime(path: &Path) {
 
 /// Evicts least-recently-used entries in `dir` once file count exceeds `max_files`
 /// or total size exceeds `max_bytes`.
-pub(crate) fn prune_dir_lru(dir: &Path, max_files: usize, max_bytes: u64, remove_ok_marker: bool) {
+///
+/// When `protected` is `Some(path)`, that file will not be evicted.
+/// When `remove_ok_marker` is true, companion `.ok` markers are removed alongside
+/// evicted binaries, and orphaned `.deps` files whose target binary no longer
+/// exists are cleaned up.
+pub(crate) fn prune_dir_lru(
+    dir: &Path,
+    max_files: usize,
+    max_bytes: u64,
+    remove_ok_marker: bool,
+    protected: Option<&Path>,
+) {
     let Ok(entries) = fs::read_dir(dir) else {
         return;
     };
     let mut files: Vec<(PathBuf, u64, std::time::SystemTime)> = Vec::new();
+    let mut deps_files: Vec<PathBuf> = Vec::new();
     let mut total_bytes = 0u64;
     for entry in entries.flatten() {
         let path = entry.path();
@@ -343,7 +355,11 @@ pub(crate) fn prune_dir_lru(dir: &Path, max_files: usize, max_bytes: u64, remove
         if name_str.starts_with(".tmp.") || name_str.contains(".tmp.") {
             continue;
         }
-        if remove_ok_marker && (name_str.ends_with(".ok") || name_str.ends_with(".deps")) {
+        if remove_ok_marker && name_str.ends_with(".ok") {
+            continue;
+        }
+        if remove_ok_marker && name_str.ends_with(".deps") {
+            deps_files.push(path);
             continue;
         }
         let Ok(meta) = entry.metadata() else {
@@ -357,20 +373,39 @@ pub(crate) fn prune_dir_lru(dir: &Path, max_files: usize, max_bytes: u64, remove
         total_bytes = total_bytes.saturating_add(len);
         files.push((path, len, mtime));
     }
-    if files.len() <= max_files && total_bytes <= max_bytes {
-        return;
-    }
-    files.sort_by_key(|(_, _, mtime)| *mtime);
-    let mut count = files.len();
-    for (path, len, _) in files {
-        if count <= max_files && total_bytes <= max_bytes {
-            break;
+    if files.len() > max_files || total_bytes > max_bytes {
+        files.sort_by_key(|(_, _, mtime)| *mtime);
+        let mut count = files.len();
+        for (path, len, _) in files {
+            if count <= max_files && total_bytes <= max_bytes {
+                break;
+            }
+            if protected.is_some_and(|p| p == path) {
+                continue;
+            }
+            if fs::remove_file(&path).is_ok() {
+                count = count.saturating_sub(1);
+                total_bytes = total_bytes.saturating_sub(len);
+                if remove_ok_marker && let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
+                    let _ = fs::remove_file(dir.join(format!("{}.ok", stem)));
+                }
+            }
         }
-        if fs::remove_file(&path).is_ok() {
-            count = count.saturating_sub(1);
-            total_bytes = total_bytes.saturating_sub(len);
-            if remove_ok_marker && let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
-                let _ = fs::remove_file(dir.join(format!("{}.ok", stem)));
+    }
+
+    if remove_ok_marker {
+        for deps_path in deps_files {
+            let Ok(content) = fs::read_to_string(&deps_path) else {
+                continue;
+            };
+            let Some(compile_key) = content.lines().next().and_then(|l| l.strip_prefix("key=")) else {
+                let _ = fs::remove_file(&deps_path);
+                continue;
+            };
+            let has_bin = dir.join(compile_key).is_file()
+                || dir.join(format!("{}.exe", compile_key)).is_file();
+            if !has_bin {
+                let _ = fs::remove_file(&deps_path);
             }
         }
     }
@@ -455,11 +490,45 @@ mod tests {
 
         // Touch old_bin so mid_bin becomes the least-recently-used entry.
         touch_mtime(&old_bin);
-        prune_dir_lru(&base, 2, 1024 * 1024, true);
+        prune_dir_lru(&base, 2, 1024 * 1024, true, None);
 
         assert!(old_bin.is_file() && old_ok.is_file());
         assert!(!mid_bin.is_file() && !mid_ok.is_file());
         assert!(new_bin.is_file() && new_ok.is_file());
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn test_prune_dir_lru_protects_target_and_cleans_orphaned_deps() {
+        let base = std::env::temp_dir().join(format!("pace_prune_deps_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(&base).unwrap();
+        let protected = base.join("key_old");
+        let mid = base.join("key_mid");
+        let newer = base.join("key_new");
+        fs::write(&protected, b"1").unwrap();
+        fs::write(base.join("key_old.ok"), b"").unwrap();
+        fs::write(base.join("entry_old.deps"), b"key=key_old\ndisk_hash=abc\n").unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        fs::write(&mid, b"2").unwrap();
+        fs::write(base.join("key_mid.ok"), b"").unwrap();
+        fs::write(base.join("entry_mid.deps"), b"key=key_mid\ndisk_hash=def\n").unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        fs::write(&newer, b"3").unwrap();
+        fs::write(base.join("key_new.ok"), b"").unwrap();
+        fs::write(base.join("entry_new.deps"), b"key=key_new\ndisk_hash=ghi\n").unwrap();
+        fs::write(base.join("orphan.deps"), b"key=missing_key\ndisk_hash=xyz\n").unwrap();
+
+        prune_dir_lru(&base, 2, 1024 * 1024, true, Some(&protected));
+
+        assert!(protected.exists(), "protected binary must not be evicted");
+        assert!(base.join("entry_old.deps").exists());
+        assert!(!mid.exists(), "unprotected older binary should be evicted");
+        assert!(!base.join("key_mid.ok").exists());
+        assert!(!base.join("entry_mid.deps").exists(), "evicted binary .deps should be removed");
+        assert!(newer.exists());
+        assert!(base.join("entry_new.deps").exists());
+        assert!(!base.join("orphan.deps").exists(), "orphaned .deps should be removed");
         let _ = fs::remove_dir_all(&base);
     }
 }
