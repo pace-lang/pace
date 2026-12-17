@@ -40,6 +40,150 @@ fn classify_semver_bump(current: &semver::Version, latest: &semver::Version) -> 
     }
 }
 
+fn format_version_diff(current: &str, target: &str, use_color: bool) -> String {
+    if target == "-" {
+        return if use_color {
+            "\x1b[2m-\x1b[0m".to_string()
+        } else {
+            "-".to_string()
+        };
+    }
+
+    if !use_color {
+        return target.to_string();
+    }
+
+    let (Ok(cur), Ok(tgt)) = (semver::Version::parse(current), semver::Version::parse(target)) else {
+        return target.to_string();
+    };
+
+    let mut suffix = String::new();
+    if !tgt.pre.is_empty() {
+        suffix.push('-');
+        suffix.push_str(tgt.pre.as_str());
+    }
+    if !tgt.build.is_empty() {
+        suffix.push('+');
+        suffix.push_str(tgt.build.as_str());
+    }
+
+    if tgt.major > cur.major {
+        format!("\x1b[1;31m{}\x1b[0m", target)
+    } else if tgt.minor > cur.minor {
+        format!("\x1b[2m{}.\x1b[0m\x1b[1;33m{}.{}{}\x1b[0m", tgt.major, tgt.minor, tgt.patch, suffix)
+    } else if tgt.patch > cur.patch {
+        format!("\x1b[2m{}.{}.\x1b[0m\x1b[1;32m{}{}\x1b[0m", tgt.major, tgt.minor, tgt.patch, suffix)
+    } else if !tgt.pre.is_empty() {
+        format!(
+            "\x1b[2m{}.{}.{}-\x1b[0m\x1b[1;36m{}\x1b[0m",
+            tgt.major,
+            tgt.minor,
+            tgt.patch,
+            &suffix[1..]
+        )
+    } else {
+        format!("\x1b[1;32m{}\x1b[0m", target)
+    }
+}
+
+struct TableCell {
+    plain_len: usize,
+    styled: String,
+}
+
+impl TableCell {
+    fn new(plain: &str, styled: String) -> Self {
+        Self {
+            plain_len: plain.chars().count(),
+            styled,
+        }
+    }
+}
+
+fn render_outdated_table(entries: &[OutdatedEntry], use_color: bool) -> String {
+    let headers = ["Package", "Current", "Update", "Latest"];
+    let mut widths: [usize; 4] = headers.map(|h| h.len());
+
+    let mut rows: Vec<[TableCell; 4]> = Vec::with_capacity(entries.len());
+    for entry in entries {
+        let (pkg_plain, pkg_styled) = if entry.kind == "direct" {
+            (entry.name.clone(), entry.name.clone())
+        } else {
+            let plain = format!("{} ({})", entry.name, entry.kind);
+            let styled = if use_color {
+                format!("{} \x1b[2m({})\x1b[0m", entry.name, entry.kind)
+            } else {
+                plain.clone()
+            };
+            (plain, styled)
+        };
+
+        let cur_cell = TableCell::new(&entry.current, entry.current.clone());
+        let upd_cell = TableCell::new(
+            &entry.compatible,
+            format_version_diff(&entry.current, &entry.compatible, use_color),
+        );
+        let lat_cell = TableCell::new(
+            &entry.latest,
+            format_version_diff(&entry.current, &entry.latest, use_color),
+        );
+        let pkg_cell = TableCell::new(&pkg_plain, pkg_styled);
+
+        let row = [pkg_cell, cur_cell, upd_cell, lat_cell];
+        for (i, cell) in row.iter().enumerate() {
+            widths[i] = widths[i].max(cell.plain_len);
+        }
+        rows.push(row);
+    }
+
+    let border = |left: &str, mid: &str, right: &str| -> String {
+        let segs: Vec<String> = widths.iter().map(|&w| "─".repeat(w + 2)).collect();
+        let line = format!("{}{}{}", left, segs.join(mid), right);
+        if use_color {
+            format!("\x1b[2m{}\x1b[0m", line)
+        } else {
+            line
+        }
+    };
+
+    let vbar = if use_color { "\x1b[2m│\x1b[0m" } else { "│" };
+
+    let format_row = |cells: &[TableCell; 4]| -> String {
+        let mut line = String::from(vbar);
+        for (i, cell) in cells.iter().enumerate() {
+            let pad = widths[i].saturating_sub(cell.plain_len);
+            line.push(' ');
+            line.push_str(&cell.styled);
+            for _ in 0..pad {
+                line.push(' ');
+            }
+            line.push(' ');
+            line.push_str(vbar);
+        }
+        line
+    };
+
+    let header_cells: [TableCell; 4] = headers.map(|h| {
+        let styled = if use_color {
+            format!("\x1b[1;94m{}\x1b[0m", h)
+        } else {
+            h.to_string()
+        };
+        TableCell::new(h, styled)
+    });
+
+    let mut out = Vec::with_capacity(rows.len() * 2 + 4);
+    out.push(border("┌", "┬", "┐"));
+    out.push(format_row(&header_cells));
+    let mid_border = border("├", "┼", "┤");
+    for row in &rows {
+        out.push(mid_border.clone());
+        out.push(format_row(row));
+    }
+    out.push(border("└", "┴", "┘"));
+    out.join("\n")
+}
+
 pub async fn list_outdated_full(
     json: bool,
     exit_code: bool,
@@ -221,31 +365,8 @@ pub async fn list_outdated_full(
         println!("Everything is up to date.");
     } else {
         use std::io::IsTerminal;
-        let use_color = std::io::stdout().is_terminal();
-        println!(
-            "{:<20} {:<12} {:<13} {:<13} {:<13} {:<10}",
-            "Package", "Kind", "Current", "Update", "Latest", "Bump"
-        );
-        println!(
-            "{:-<20} {:-<12} {:-<13} {:-<13} {:-<13} {:-<10}",
-            "", "", "", "", "", ""
-        );
-        for entry in &entries {
-            let bump_display = if use_color {
-                match entry.bump.as_str() {
-                    "major" => format!("\x1b[31m{}\x1b[0m", entry.bump),
-                    "minor" => format!("\x1b[33m{}\x1b[0m", entry.bump),
-                    "patch" => format!("\x1b[32m{}\x1b[0m", entry.bump),
-                    _ => entry.bump.clone(),
-                }
-            } else {
-                entry.bump.clone()
-            };
-            println!(
-                "{:<20} {:<12} {:<13} {:<13} {:<13} {:<10}",
-                entry.name, entry.kind, entry.current, entry.compatible, entry.latest, bump_display
-            );
-        }
+        let use_color = std::io::stdout().is_terminal() && env::var_os("NO_COLOR").is_none();
+        println!("{}", render_outdated_table(&entries, use_color));
     }
 
     if exit_code && !entries.is_empty() {
@@ -253,4 +374,94 @@ pub async fn list_outdated_full(
     }
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn format_version_diff_colors_by_semver_bump() {
+        assert_eq!(format_version_diff("1.0.0", "-", false), "-");
+        assert_eq!(format_version_diff("1.0.0", "-", true), "\x1b[2m-\x1b[0m");
+        assert_eq!(format_version_diff("1.0.0", "2.0.0", false), "2.0.0");
+        assert_eq!(
+            format_version_diff("1.0.0", "2.0.0", true),
+            "\x1b[1;31m2.0.0\x1b[0m"
+        );
+        assert_eq!(
+            format_version_diff("0.1.1", "0.2.0", true),
+            "\x1b[2m0.\x1b[0m\x1b[1;33m2.0\x1b[0m"
+        );
+        assert_eq!(
+            format_version_diff("1.167.44", "1.167.45", true),
+            "\x1b[2m1.167.\x1b[0m\x1b[1;32m45\x1b[0m"
+        );
+    }
+
+    #[test]
+    fn render_outdated_table_plain_has_no_bump_column_and_aligns() {
+        let entries = vec![
+            OutdatedEntry {
+                name: "hello_pace".to_string(),
+                kind: "direct".to_string(),
+                current: "0.1.1".to_string(),
+                compatible: "-".to_string(),
+                latest: "0.2.0".to_string(),
+                bump: "minor".to_string(),
+            },
+            OutdatedEntry {
+                name: "test_helper".to_string(),
+                kind: "dev".to_string(),
+                current: "1.2.3".to_string(),
+                compatible: "1.2.4".to_string(),
+                latest: "2.0.0".to_string(),
+                bump: "major".to_string(),
+            },
+        ];
+
+        let table = render_outdated_table(&entries, false);
+        let expected = "\
+┌───────────────────┬─────────┬────────┬────────┐
+│ Package           │ Current │ Update │ Latest │
+├───────────────────┼─────────┼────────┼────────┤
+│ hello_pace        │ 0.1.1   │ -      │ 0.2.0  │
+├───────────────────┼─────────┼────────┼────────┤
+│ test_helper (dev) │ 1.2.3   │ 1.2.4  │ 2.0.0  │
+└───────────────────┴─────────┴────────┴────────┘";
+        assert_eq!(table, expected);
+    }
+
+    #[test]
+    fn render_outdated_table_colored_preserves_alignment() {
+        let entries = vec![OutdatedEntry {
+            name: "hello_pace".to_string(),
+            kind: "direct".to_string(),
+            current: "0.1.1".to_string(),
+            compatible: "-".to_string(),
+            latest: "0.2.0".to_string(),
+            bump: "minor".to_string(),
+        }];
+
+        let table = render_outdated_table(&entries, true);
+        // Strip ANSI escape sequences and verify structure matches plain output
+        let stripped: String = {
+            let mut res = String::new();
+            let mut chars = table.chars().peekable();
+            while let Some(c) = chars.next() {
+                if c == '\x1b' {
+                    while let Some(&next) = chars.peek() {
+                        chars.next();
+                        if next == 'm' {
+                            break;
+                        }
+                    }
+                } else {
+                    res.push(c);
+                }
+            }
+            res
+        };
+        assert_eq!(stripped, render_outdated_table(&entries, false));
+    }
 }
