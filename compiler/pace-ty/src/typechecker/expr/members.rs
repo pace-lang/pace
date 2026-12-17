@@ -204,6 +204,9 @@ impl TypeChecker {
                     .insert(span, m.mangled_fn_name.clone());
                 self.used_bindings_by_name.insert(m.mangled_fn_name.clone());
                 self.definition_info.insert(span, m.span);
+                if let (Some(cur), Some(ext_name)) = (&cur_mod, &ext.name) {
+                    self.mark_import_symbol_used(cur, ext_name);
+                }
                 return Ok(m.fn_ty.clone());
             }
         }
@@ -305,11 +308,15 @@ impl TypeChecker {
         match matches.len() {
             0 => Ok(None),
             1 => {
-                let (mangled_fn_name, fn_ty, def_span, _) = matches.into_iter().next().unwrap();
+                let (mangled_fn_name, fn_ty, def_span, ext_name) =
+                    matches.into_iter().next().unwrap();
                 self.resolved_member_methods
                     .insert(span, mangled_fn_name.clone());
                 self.used_bindings_by_name.insert(mangled_fn_name);
                 self.definition_info.insert(span, def_span);
+                if let (Some(cur), Some(ename)) = (&cur_mod, &ext_name) {
+                    self.mark_import_symbol_used(cur, ename);
+                }
                 Ok(Some(fn_ty))
             }
             _ => {

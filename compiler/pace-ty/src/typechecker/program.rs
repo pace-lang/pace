@@ -824,7 +824,9 @@ impl TypeChecker {
                     }
                     self.struct_defs.insert(*id, resolved_fields);
                     self.implemented_traits
-                        .insert(*id, with.iter().map(|w| w.to_string()).collect());
+                        .entry(*id)
+                        .or_default()
+                        .extend(with.iter().map(|w| w.to_string()));
                 }
                 Decl::Class {
                     id,
@@ -861,7 +863,9 @@ impl TypeChecker {
                     }
                     self.class_defs.insert(*id, resolved_fields);
                     self.implemented_traits
-                        .insert(*id, with.iter().map(|w| w.to_string()).collect());
+                        .entry(*id)
+                        .or_default()
+                        .extend(with.iter().map(|w| w.to_string()));
                 }
                 Decl::Enum {
                     id,

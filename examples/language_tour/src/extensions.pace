@@ -1,0 +1,50 @@
+import std.io { BytesIntoBytes, IntoBytes, StringIntoBytes }
+
+export trait Labelable {
+    fn label() -> string
+}
+
+export extension StringTourExt on string with Labelable {
+    fn shout() -> string {
+        return "${self}!"
+    }
+    fn label() -> string {
+        return "str(${self})"
+    }
+    static fn joinDash(a: string, b: string) -> string {
+        return "${a}-${b}"
+    }
+}
+
+export extension ListTourExt<T> on List<T> {
+    fn firstOr(fallback: T) -> T {
+        if self.len > 0 {
+            return self[0]
+        }
+
+        return fallback
+    }
+}
+
+fn printLabel<T: Labelable>(item: T) -> Unit {
+    println("  label: ${item.label()}")
+}
+
+fn byteCount<T: IntoBytes>(value: T) -> int {
+    return value.intoBytes().len
+}
+
+/// Demonstrates Dart-style extension blocks, generics, `with Trait`, and `std.io.IntoBytes`.
+export fn runExtensionsDemo() -> Unit {
+    println("Extensions:")
+    println("  ${"pace".shout()}")
+    println("  ${StringTourExt.joinDash("v0", "2")}")
+
+    let nums = [10, 20, 30]
+    println("  firstOr: ${nums.firstOr(0)}")
+
+    printLabel<string>("ok")
+    println("  IntoBytes(\"hello\"): ${byteCount<string>("hello")}")
+    let raw = Bytes.fromString("abc")
+    println("  IntoBytes(Bytes):   ${byteCount<Bytes>(raw)}")
+}

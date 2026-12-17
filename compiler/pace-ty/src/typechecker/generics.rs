@@ -133,6 +133,9 @@ impl TypeChecker {
                                 bound_name
                             ));
                         };
+                        if let Some(cur_mod) = self.current_module.clone() {
+                            self.mark_import_symbol_used(&cur_mod, &bound_name);
+                        }
                         let prefix = format!("{}_", bound_name);
                         for t_method in &t_methods {
                             if let pace_hir::Decl::Function {

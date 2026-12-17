@@ -1,9 +1,13 @@
 import std.env as env
-import std.io { Directory, File, FileHandle }
+import std.io { BytesIntoBytes, Directory, File, FileHandle, IntoBytes, StringIntoBytes }
 import std.math as math
 import std.os as os
 import std.path as path
 import std.time as time
+
+fn byteLenOf<T: IntoBytes>(v: T) -> int {
+    return v.intoBytes().len
+}
 
 fn main() {
     test("std.math basics", () => {
@@ -129,5 +133,14 @@ fn main() {
         assertEmpty("")
         assertNotEmpty("ok")
         assertLen([1, 2, 3], 3)
+    })
+
+    test("IntoBytes extensions", () => {
+        let s = "hello"
+        assertEq(s.intoBytes().toString(), "hello")
+        let b = Bytes.fromString("ab")
+        assertEq(b.intoBytes().len, 2)
+        assertEq(byteLenOf<string>("pace"), 4)
+        assertEq(byteLenOf<Bytes>(b), 2)
     })
 }

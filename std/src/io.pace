@@ -8,6 +8,23 @@ export fn readLine() -> Result<string, string> {
     return pace_read_line()
 }
 
+/// Trait for types that can be converted into `Bytes`.
+export trait IntoBytes {
+    fn intoBytes() -> Bytes
+}
+
+export extension BytesIntoBytes on Bytes with IntoBytes {
+    fn intoBytes() -> Bytes {
+        return self
+    }
+}
+
+export extension StringIntoBytes on string with IntoBytes {
+    fn intoBytes() -> Bytes {
+        return Bytes.fromString(self)
+    }
+}
+
 /// Synchronous file system helpers.
 ///
 /// ```pace
