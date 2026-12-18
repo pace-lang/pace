@@ -415,7 +415,7 @@ fn test_collection_take_boxing_and_opt_zero_helpers() {
     assert!(code.contains("pace_list_push_take(_0,"));
     assert!(code.contains("pace_alloc(sizeof(long long), NULL)"));
     assert!(code.contains("pace_opt_int_from_boxed_ptr(pace_list_get(_0, _1))"));
-    assert!(code.contains("pace_map_new(16, 1, NULL)"));
+    assert!(code.contains("pace_map_new(0, 1, NULL)"));
     assert!(code.contains("pace_map_set_str(_5, _6, pace_float_to_ptr(_4))"));
 }
 
@@ -470,7 +470,7 @@ fn test_float_map_key_codegen() {
     let mut generator = CGenerator::new();
     let code = generator.generate(&program);
 
-    assert!(code.contains("pace_map_new(16, 2, NULL)"));
+    assert!(code.contains("pace_map_new(0, 2, NULL)"));
     assert!(code.contains("pace_map_set_float(_0, _1, pace_float_to_ptr(_2))"));
     assert!(code.contains("pace_map_get_float(_0, _1, &__found)"));
     assert!(code.contains("pace_opt_float_from_found(__p, __found)"));

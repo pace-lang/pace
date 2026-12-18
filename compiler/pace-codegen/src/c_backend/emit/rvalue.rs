@@ -845,7 +845,7 @@ impl CGenerator {
                 } else {
                     "NULL"
                 };
-                let _ = write!(&mut self.output, "pace_map_new(16, {}, {})", key_kind, dtor);
+                let _ = write!(&mut self.output, "pace_map_new(0, {}, {})", key_kind, dtor);
             }
             Rvalue::MapNewWithCap(k_ty, v_ty, cap_local) => {
                 let key_kind = match k_ty {
@@ -885,7 +885,7 @@ impl CGenerator {
                     Ty::Float => "2",
                     _ => "0",
                 };
-                let _ = write!(&mut self.output, "pace_set_new(16, {})", key_kind);
+                let _ = write!(&mut self.output, "pace_set_new(0, {})", key_kind);
             }
             Rvalue::MapGet(map_local, key_local) => {
                 let key_suffix = match &locals[key_local.0 as usize] {

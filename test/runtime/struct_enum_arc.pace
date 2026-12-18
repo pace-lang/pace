@@ -119,10 +119,30 @@ async fn runAsyncTests() -> Future<int> {
     return 1
 }
 
+fn runResultContainers() {
+    var items: List<Result<Tracked, string>> = []
+    items.push(ok(Tracked(id: 301)))
+    items.push(error("boom"))
+    var m: Map<string, Result<Tracked, string>> = {}
+    m.set("a", ok(Tracked(id: 302)))
+    m.set("b", error("bad"))
+    let first = items[0] catch {
+        Tracked(id: 0)
+    }
+    assert(first.id == 301, "list Result<Tracked, string> ok value")
+}
+
+fn testResultContainerLifecycle() {
+    let before = g_deinit_count
+    runResultContainers()
+    assert(g_deinit_count == before + 2, "all 2 Tracked inside List/Map<Result> should be deinitialized")
+}
+
 async fn main() -> Future<void> {
     testStructLifecycle()
     testEnumLifecycle()
     testResultLifecycle()
+    testResultContainerLifecycle()
     let before = g_deinit_count
     let ok_flag = await runAsyncTests()
     assert(ok_flag == 1, "async tests should succeed")

@@ -102,6 +102,40 @@ typedef struct PaceResult {
     void* error;
 } PaceResult;
 
+static inline void pace_result_deinit_ok(void* p) {
+    PaceResult* r = (PaceResult*)p;
+    if (r->is_ok && r->value) pace_release(r->value);
+}
+
+static inline void pace_result_deinit_err(void* p) {
+    PaceResult* r = (PaceResult*)p;
+    if (!r->is_ok && r->error) pace_release(r->error);
+}
+
+static inline void pace_result_deinit_both(void* p) {
+    PaceResult* r = (PaceResult*)p;
+    if (r->is_ok) {
+        if (r->value) pace_release(r->value);
+    } else {
+        if (r->error) pace_release(r->error);
+    }
+}
+
+static inline void* pace_result_box_alloc(PaceResult r, int retain_ok, int retain_err) {
+    void (*dtor)(void*) = NULL;
+    if (retain_ok && retain_err) dtor = pace_result_deinit_both;
+    else if (retain_ok) dtor = pace_result_deinit_ok;
+    else if (retain_err) dtor = pace_result_deinit_err;
+    PaceResult* box = (PaceResult*)pace_alloc(sizeof(PaceResult), dtor);
+    *box = r;
+    if (r.is_ok) {
+        if (retain_ok && r.value) pace_retain(r.value);
+    } else {
+        if (retain_err && r.error) pace_retain(r.error);
+    }
+    return box;
+}
+
 struct PaceString* pace_string_alloc(size_t len);
 struct PaceString* pace_string_new(const char* c_str);
 struct PaceString* pace_string_from_len(const char* ptr, size_t len);
