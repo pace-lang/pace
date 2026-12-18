@@ -21,9 +21,7 @@ impl TypeChecker {
 
     pub fn check_program(&mut self, program: &Program) -> Result<(), String> {
         self.name_spans = program.name_spans.clone();
-        if self.is_lib {
-            self.collect_library_exports(program);
-        }
+        self.collect_library_exports(program);
         // 0. Initialize module scopes
         for module_name in &program.module_order {
             let module = match program.modules.get(module_name) {
@@ -1177,6 +1175,9 @@ impl TypeChecker {
                 ..
             } = decl
             {
+                for trait_ident in with {
+                    self.mark_import_symbol_used(module_name, trait_ident.as_str());
+                }
                 if generic_params.is_some() {
                     continue;
                 }
@@ -1263,6 +1264,10 @@ impl TypeChecker {
                         return Err(msg);
                     }
                 }
+            } else if let Decl::Extension { with, .. } = decl {
+                for trait_ident in with {
+                    self.mark_import_symbol_used(module_name, trait_ident.as_str());
+                }
             }
         }
 
@@ -1302,6 +1307,10 @@ impl TypeChecker {
                     }
                 }
                 self.trait_methods.insert(*trait_id, sigs);
+            } else if let Decl::Extension { with, .. } = decl {
+                for trait_ident in with {
+                    self.mark_import_symbol_used(module_name, trait_ident.as_str());
+                }
             }
         }
 
@@ -1381,16 +1390,28 @@ impl TypeChecker {
     }
 
     fn collect_library_exports(&mut self, program: &Program) {
-        let lib_entry_mod = if program.modules.contains_key(&pace_span::intern("lib")) {
-            "lib"
-        } else if let Some(last) = program.module_order.last() {
-            last.as_str()
+        if self.is_lib {
+            let lib_entry_mod = if program.modules.contains_key(&pace_span::intern("lib")) {
+                "lib"
+            } else if let Some(last) = program.module_order.last() {
+                last.as_str()
+            } else {
+                return;
+            };
+            if let Some(module) = program.modules.get(&pace_span::intern(lib_entry_mod)) {
+                self.mark_module_exports(module);
+            }
         } else {
-            return;
-        };
-        let Some(module) = program.modules.get(&pace_span::intern(lib_entry_mod)) else {
-            return;
-        };
+            let entry_mod = program.module_order.last().map(|s| s.as_str());
+            for (mod_name, module) in &program.modules {
+                if Some(mod_name.as_str()) != entry_mod {
+                    self.mark_module_exports(module);
+                }
+            }
+        }
+    }
+
+    fn mark_module_exports(&mut self, module: &pace_hir::Module) {
         for decl in &module.declarations {
             match decl {
                 Decl::Function { id, is_private, .. }

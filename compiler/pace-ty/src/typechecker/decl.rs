@@ -526,7 +526,8 @@ impl TypeChecker {
                 const_fields,
                 ..
             } => {
-                if generic_params.is_some() {
+                if let Some(gp) = generic_params {
+                    self.mark_generic_params_imports_used(gp);
                     return Ok(());
                 }
                 self.env.insert(*id, Ty::Struct(*id));
@@ -582,7 +583,8 @@ impl TypeChecker {
                 const_fields,
                 ..
             } => {
-                if generic_params.is_some() {
+                if let Some(gp) = generic_params {
+                    self.mark_generic_params_imports_used(gp);
                     return Ok(());
                 }
                 self.env.insert(*id, Ty::Class(*id));
@@ -633,7 +635,8 @@ impl TypeChecker {
             Decl::Enum {
                 id, generic_params, ..
             } => {
-                if generic_params.is_some() {
+                if let Some(gp) = generic_params {
+                    self.mark_generic_params_imports_used(gp);
                     return Ok(());
                 }
                 self.env.insert(*id, Ty::Enum(*id));
@@ -695,7 +698,14 @@ impl TypeChecker {
                     self.initialized_bindings.insert(*id);
                     return Ok(());
                 }
-                if generic_params.is_some() {
+                if let Some(gp) = generic_params {
+                    self.mark_generic_params_imports_used(gp);
+                    for (_, _, pty) in params {
+                        self.mark_ast_type_imports_used(pty);
+                    }
+                    if let Some(rty) = return_type {
+                        self.mark_ast_type_imports_used(rty);
+                    }
                     self.generic_templates
                         .insert(name.to_string(), decl.clone());
                     self.generic_templates_by_id.insert(*id, name.to_string());
@@ -916,7 +926,8 @@ impl TypeChecker {
                 methods,
                 ..
             } => {
-                if generic_params.is_some() {
+                if let Some(gp) = generic_params {
+                    self.mark_generic_params_imports_used(gp);
                     return Ok(());
                 }
                 self.env.insert(*id, Ty::Actor(*id));
@@ -1001,7 +1012,8 @@ impl TypeChecker {
                 methods_res
             }
             Decl::Trait { generic_params, .. } => {
-                if generic_params.is_some() {
+                if let Some(gp) = generic_params {
+                    self.mark_generic_params_imports_used(gp);
                     return Ok(());
                 }
                 // Trait methods are static mixins. They are typechecked
@@ -1013,7 +1025,8 @@ impl TypeChecker {
                 methods,
                 ..
             } => {
-                if generic_params.is_some() {
+                if let Some(gp) = generic_params {
+                    self.mark_generic_params_imports_used(gp);
                     return Ok(());
                 }
                 self.check_methods(methods)

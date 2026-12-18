@@ -280,6 +280,48 @@ impl TypeChecker {
         }
     }
 
+    pub(super) fn mark_ast_type_imports_used(&self, ty: &pace_ast::Type) {
+        let Some(cur_mod) = self.current_module.as_deref() else {
+            return;
+        };
+        match ty {
+            pace_ast::Type::Named(ident) => {
+                let name = ident.name.as_str();
+                if let Some((alias, _)) = name.split_once('.') {
+                    self.mark_import_alias_used(cur_mod, alias);
+                } else {
+                    self.mark_import_symbol_used(cur_mod, name);
+                }
+            }
+            pace_ast::Type::Generic(base, args, _) => {
+                self.mark_ast_type_imports_used(base);
+                for arg in args {
+                    self.mark_ast_type_imports_used(arg);
+                }
+            }
+            pace_ast::Type::Optional(inner, _) | pace_ast::Type::DynTrait(inner, _) => {
+                self.mark_ast_type_imports_used(inner);
+            }
+            pace_ast::Type::Closure(params, ret, _) => {
+                for p in params {
+                    self.mark_ast_type_imports_used(p);
+                }
+                self.mark_ast_type_imports_used(ret);
+            }
+        }
+    }
+
+    pub(super) fn mark_generic_params_imports_used(&self, gp: &pace_hir::GenericParams) {
+        for (_, bounds, default_ty) in gp {
+            for b in bounds {
+                self.mark_ast_type_imports_used(b);
+            }
+            if let Some(def) = default_ty {
+                self.mark_ast_type_imports_used(def);
+            }
+        }
+    }
+
     pub(super) fn require_unsafe(
         &mut self,
         msg: String,

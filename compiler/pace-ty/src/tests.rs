@@ -2357,6 +2357,113 @@ fn main() {}
 }
 
 #[test]
+fn test_unused_export_and_trait_generic_import_false_positives() {
+    let mut sm = pace_span::SourceMap::new();
+    let traits_src = concat!(
+        "export trait Printable {\n",
+        "    fn show() -> string\n",
+        "}\n",
+        "export trait Byteable {\n",
+        "    fn size() -> int\n",
+        "}\n",
+    );
+    let helpers_src = concat!(
+        "export fn unusedLibExport() -> int { return 42 }\n",
+        "fn unusedLibPrivate() -> int { return 1 }\n",
+    );
+    let main_src = concat!(
+        "import traits { Printable, Byteable }\n",
+        "import helpers\n",
+        "class Foo with Printable {\n",
+        "    fn show() -> string { return \"foo\" }\n",
+        "}\n",
+        "fn wrap<T: Byteable>(x: T) -> T { return x }\n",
+        "fn main() {\n",
+        "    let f = Foo()\n",
+        "    println(f.show())\n",
+        "}\n",
+    );
+    let fid_t = sm.add_file("traits.pace".to_string(), traits_src.to_string());
+    let fid_h = sm.add_file("helpers.pace".to_string(), helpers_src.to_string());
+    let fid_m = sm.add_file("main.pace".to_string(), main_src.to_string());
+
+    let (ast_t, _, _) = Parser::new(Lexer::new(traits_src, fid_t)).parse_program();
+    let (ast_h, _, _) = Parser::new(Lexer::new(helpers_src, fid_h)).parse_program();
+    let (ast_m, _, _) = Parser::new(Lexer::new(main_src, fid_m)).parse_program();
+
+    let mut modules = std::collections::BTreeMap::new();
+    modules.insert(
+        pace_span::intern("traits"),
+        pace_ast::Module {
+            name: pace_span::intern("traits"),
+            file_id: fid_t,
+            declarations: ast_t,
+            comments: vec![],
+        },
+    );
+    modules.insert(
+        pace_span::intern("helpers"),
+        pace_ast::Module {
+            name: pace_span::intern("helpers"),
+            file_id: fid_h,
+            declarations: ast_h,
+            comments: vec![],
+        },
+    );
+    modules.insert(
+        pace_span::intern("main"),
+        pace_ast::Module {
+            name: pace_span::intern("main"),
+            file_id: fid_m,
+            declarations: ast_m,
+            comments: vec![],
+        },
+    );
+    let program = pace_ast::Program {
+        modules,
+        module_order: vec![
+            pace_span::intern("traits"),
+            pace_span::intern("helpers"),
+            pace_span::intern("main"),
+        ],
+        span: pace_span::Span::DUMMY,
+    };
+    let hir = LoweringContext::new().lower_program(program).unwrap();
+    let mut tc = TypeChecker::new();
+    tc.is_lib = false;
+    tc.check_program(&hir).expect("typecheck should succeed");
+
+    let unused_msgs: Vec<&str> = tc
+        .reporter
+        .diagnostics
+        .iter()
+        .filter(|d| d.code == Some(pace_errors::ErrorCode::UnusedVariable))
+        .map(|d| d.message.as_str())
+        .collect();
+
+    assert!(
+        !unused_msgs.iter().any(|m| m.contains("unusedLibExport")),
+        "exported library fn in non-entry module should not warn unused: {:?}",
+        unused_msgs
+    );
+    assert!(
+        unused_msgs.iter().any(|m| m.contains("unusedLibPrivate")),
+        "private fn in non-entry module should still warn unused: {:?}",
+        unused_msgs
+    );
+    assert!(
+        !unused_msgs.iter().any(|m| m.contains("Printable")),
+        "import used in `with Trait` should not warn unused: {:?}",
+        unused_msgs
+    );
+    assert!(
+        !unused_msgs.iter().any(|m| m.contains("Byteable")),
+        "import used in uninstantiated generic fn bound should not warn unused: {:?}",
+        unused_msgs
+    );
+}
+
+#[test]
 fn test_exact_width_types_ffi_and_conversions() {
     let check_src = |src: &str| {
         let mut sm = pace_span::SourceMap::new();
