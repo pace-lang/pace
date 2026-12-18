@@ -32,7 +32,14 @@ static void pace_list_deinit(void* obj) {
 
 PaceList* pace_list_new(size_t capacity, void (*elem_deinit)(void*)) {
     PaceList* list = (PaceList*)pace_alloc(sizeof(PaceList), pace_list_deinit);
-    if ((int64_t)capacity < 4) capacity = 4;
+    if ((int64_t)capacity <= 0) {
+        list->data = NULL;
+        list->length = 0;
+        list->capacity = 0;
+        list->elem_deinit = elem_deinit;
+        return list;
+    }
+    if (capacity < 4) capacity = 4;
     list->data = (void**)mi_malloc(capacity * sizeof(void*));
     if (!list->data) {
         pace_panic("Fatal error: out of memory in pace_list_new");

@@ -69,6 +69,14 @@ static void pace_set_resize(PaceSet* set, size_t new_cap) {
 
 PaceSet* pace_set_new(size_t capacity, int key_is_string) {
     PaceSet* set = (PaceSet*)pace_alloc(sizeof(PaceSet), pace_set_deinit);
+    if ((int64_t)capacity <= 0) {
+        set->entries = NULL;
+        set->capacity = 0;
+        set->count = 0;
+        set->tombstones = 0;
+        set->key_is_string = key_is_string;
+        return set;
+    }
     size_t cap = 16;
     while (cap < capacity) cap *= 2;
     set->entries = (PaceSetEntry*)mi_calloc(cap, sizeof(PaceSetEntry));
@@ -83,7 +91,7 @@ PaceSet* pace_set_new(size_t capacity, int key_is_string) {
 int pace_set_add_int(PaceSet* set, int64_t key) {
     if (!set) return 0;
     if ((set->count + set->tombstones + 1) * 10 >= set->capacity * 7) {
-        size_t new_cap = (set->count * 2 < set->capacity) ? set->capacity : set->capacity * 2;
+        size_t new_cap = (set->capacity == 0) ? 16 : ((set->count * 2 < set->capacity) ? set->capacity : set->capacity * 2);
         pace_set_resize(set, new_cap);
     }
     uint64_t h = hash_int(key);
@@ -145,7 +153,7 @@ int pace_set_remove_int(PaceSet* set, int64_t key) {
 int pace_set_add_str(PaceSet* set, struct PaceString* key) {
     if (!set || !key) return 0;
     if ((set->count + set->tombstones + 1) * 10 >= set->capacity * 7) {
-        size_t new_cap = (set->count * 2 < set->capacity) ? set->capacity : set->capacity * 2;
+        size_t new_cap = (set->capacity == 0) ? 16 : ((set->count * 2 < set->capacity) ? set->capacity : set->capacity * 2);
         pace_set_resize(set, new_cap);
     }
     uint64_t h = hash_str(key);

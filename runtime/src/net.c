@@ -360,7 +360,10 @@ PaceResult pace_net_send_bytes(int64_t fd, PaceBytes* bytes) {
 
 PaceResult pace_net_recv(int64_t fd, int64_t max_bytes, int64_t timeout_ms) {
     if (max_bytes <= 0) max_bytes = 4096;
-    char* buf = (char*)mi_malloc((size_t)max_bytes + 1);
+    char stack_buf[8192];
+    char* buf = (max_bytes <= (int64_t)sizeof(stack_buf))
+        ? stack_buf
+        : (char*)mi_malloc((size_t)max_bytes);
     if (!buf) {
         return (PaceResult){0, NULL, pace_string_new("Out of memory")};
     }
@@ -373,21 +376,21 @@ PaceResult pace_net_recv(int64_t fd, int64_t max_bytes, int64_t timeout_ms) {
 #endif
         if (n >= 0) {
             struct PaceString* s = pace_string_from_len(buf, (size_t)n);
-            mi_free(buf);
+            if (buf != stack_buf) mi_free(buf);
             return (PaceResult){1, s, NULL};
         }
         int err = pace_net_last_err();
         if (!pace_net_is_wouldblock(err)) {
-            mi_free(buf);
+            if (buf != stack_buf) mi_free(buf);
             return pace_net_err_str("Socket recv failed", err);
         }
         int ready = pace_net_wait_ready(sock, 0, timeout_ms);
         if (ready == 0) {
-            mi_free(buf);
+            if (buf != stack_buf) mi_free(buf);
             return (PaceResult){0, NULL, pace_string_new("Socket recv timed out")};
         }
         if (ready < 0) {
-            mi_free(buf);
+            if (buf != stack_buf) mi_free(buf);
             return pace_net_err_str("Socket recv poll failed", pace_net_last_err());
         }
     }
@@ -395,9 +398,14 @@ PaceResult pace_net_recv(int64_t fd, int64_t max_bytes, int64_t timeout_ms) {
 
 PaceResult pace_net_recv_bytes(int64_t fd, int64_t max_bytes, int64_t timeout_ms) {
     if (max_bytes <= 0) max_bytes = 4096;
-    unsigned char* buf = (unsigned char*)mi_malloc((size_t)max_bytes);
-    if (!buf) {
-        return (PaceResult){0, NULL, pace_string_new("Out of memory")};
+    unsigned char stack_buf[8192];
+    PaceBytes* direct_out = NULL;
+    unsigned char* buf = NULL;
+    if (max_bytes <= (int64_t)sizeof(stack_buf)) {
+        buf = stack_buf;
+    } else {
+        direct_out = pace_bytes_alloc_buf((size_t)max_bytes);
+        buf = pace_bytes_raw_mut(direct_out);
     }
     pace_sock_t sock = (pace_sock_t)fd;
     for (;;) {
@@ -407,22 +415,25 @@ PaceResult pace_net_recv_bytes(int64_t fd, int64_t max_bytes, int64_t timeout_ms
         ssize_t n = recv(sock, (char*)buf, (size_t)max_bytes, 0);
 #endif
         if (n >= 0) {
-            PaceBytes* out = pace_bytes_from_raw(buf, (size_t)n);
-            mi_free(buf);
+            if (direct_out) {
+                pace_bytes_set_len(direct_out, (size_t)n);
+                return (PaceResult){1, direct_out, NULL};
+            }
+            PaceBytes* out = pace_bytes_from_raw(stack_buf, (size_t)n);
             return (PaceResult){1, out, NULL};
         }
         int err = pace_net_last_err();
         if (!pace_net_is_wouldblock(err)) {
-            mi_free(buf);
+            if (direct_out) pace_release(direct_out);
             return pace_net_err_str("Socket recvBytes failed", err);
         }
         int ready = pace_net_wait_ready(sock, 0, timeout_ms);
         if (ready == 0) {
-            mi_free(buf);
+            if (direct_out) pace_release(direct_out);
             return (PaceResult){0, NULL, pace_string_new("Socket recvBytes timed out")};
         }
         if (ready < 0) {
-            mi_free(buf);
+            if (direct_out) pace_release(direct_out);
             return pace_net_err_str("Socket recvBytes poll failed", pace_net_last_err());
         }
     }

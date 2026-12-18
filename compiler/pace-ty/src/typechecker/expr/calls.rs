@@ -365,7 +365,7 @@ impl TypeChecker {
         } else if let Expr::MemberAccess { object, member, .. } = callee
             && member == "withCapacity"
             && let Expr::Ident(obj_id, obj_name, generic_args, _) = object.as_ref()
-            && (obj_name == "List" || obj_name == "Map")
+            && (obj_name == "List" || obj_name == "Map" || obj_name == "StringBuilder")
         {
             if args.len() != 1 {
                 return Err(format!(
@@ -381,6 +381,10 @@ impl TypeChecker {
                     obj_name,
                     self.display_ty(&cap_ty)
                 ));
+            }
+            if obj_name == "StringBuilder" {
+                self.local_types.insert(*obj_id, Ty::StringBuilder);
+                return Ok(Ty::StringBuilder);
             }
             let col_ty = if obj_name == "List" {
                 if let Some(gargs) = generic_args

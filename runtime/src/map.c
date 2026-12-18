@@ -84,8 +84,17 @@ static void pace_map_resize(PaceMap* map, size_t new_cap) {
 
 PaceMap* pace_map_new(size_t capacity, int key_is_string, void (*val_deinit)(void*)) {
     PaceMap* map = (PaceMap*)pace_alloc(sizeof(PaceMap), pace_map_deinit);
+    if ((int64_t)capacity <= 0) {
+        map->entries = NULL;
+        map->capacity = 0;
+        map->count = 0;
+        map->tombstones = 0;
+        map->key_is_string = key_is_string;
+        map->val_deinit = val_deinit;
+        return map;
+    }
     size_t cap = 16;
-    if ((int64_t)capacity > 16) {
+    if (capacity > 16) {
         while (cap < capacity) cap *= 2;
     }
     map->entries = (PaceMapEntry*)mi_calloc(cap, sizeof(PaceMapEntry));
@@ -103,7 +112,7 @@ PaceMap* pace_map_new(size_t capacity, int key_is_string, void (*val_deinit)(voi
 void pace_map_set_int(PaceMap* map, int64_t key, void* val) {
     if (!map) return;
     if ((map->count + map->tombstones + 1) * 10 >= map->capacity * 7) {
-        size_t new_cap = (map->count * 2 < map->capacity) ? map->capacity : map->capacity * 2;
+        size_t new_cap = (map->capacity == 0) ? 16 : ((map->count * 2 < map->capacity) ? map->capacity : map->capacity * 2);
         pace_map_resize(map, new_cap);
     }
 
@@ -194,7 +203,7 @@ void* pace_map_remove_int(PaceMap* map, int64_t key) {
 void pace_map_set_float(PaceMap* map, double key, void* val) {
     if (!map) return;
     if ((map->count + map->tombstones + 1) * 10 >= map->capacity * 7) {
-        size_t new_cap = (map->count * 2 < map->capacity) ? map->capacity : map->capacity * 2;
+        size_t new_cap = (map->capacity == 0) ? 16 : ((map->count * 2 < map->capacity) ? map->capacity : map->capacity * 2);
         pace_map_resize(map, new_cap);
     }
 
@@ -289,7 +298,7 @@ void* pace_map_remove_float(PaceMap* map, double key) {
 void pace_map_set_str(PaceMap* map, struct PaceString* key, void* val) {
     if (!map || !key) return;
     if ((map->count + map->tombstones + 1) * 10 >= map->capacity * 7) {
-        size_t new_cap = (map->count * 2 < map->capacity) ? map->capacity : map->capacity * 2;
+        size_t new_cap = (map->capacity == 0) ? 16 : ((map->count * 2 < map->capacity) ? map->capacity : map->capacity * 2);
         pace_map_resize(map, new_cap);
     }
 

@@ -340,6 +340,18 @@ PaceStringBuilder* pace_sb_new(void) {
     return sb;
 }
 
+PaceStringBuilder* pace_sb_with_capacity(int64_t cap) {
+    if (cap < 64) cap = 64;
+    PaceStringBuilder* sb = (PaceStringBuilder*)pace_alloc(sizeof(PaceStringBuilder), pace_sb_deinit);
+    sb->capacity = (size_t)cap;
+    sb->length = 0;
+    sb->owns_buf = 1;
+    sb->buf = (char*)mi_malloc(sb->capacity);
+    if (!sb->buf) pace_panic("Fatal error: out of memory in pace_sb_with_capacity");
+    sb->buf[0] = '\0';
+    return sb;
+}
+
 void pace_sb_init_stack(PaceStringBuilder* sb, char* stack_buf, size_t cap) {
     sb->buf = stack_buf;
     sb->length = 0;

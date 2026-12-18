@@ -345,10 +345,17 @@ impl<'a> MirBuilder<'a> {
         } else if let Expr::MemberAccess { object, member, .. } = callee
             && member == "withCapacity"
             && let Expr::Ident(obj_id, obj_name, _, _) = &**object
-            && (obj_name == "List" || obj_name == "Map")
+            && (obj_name == "List" || obj_name == "Map" || obj_name == "StringBuilder")
         {
             let cap_local = self.build_expr(&args[0].expr);
-            if obj_name == "List" {
+            if obj_name == "StringBuilder" {
+                let temp = self.new_local(Ty::StringBuilder);
+                self.push_stmt(Statement::Assign(
+                    Lvalue::Local(temp),
+                    Rvalue::BuiltinCall("pace_sb_with_capacity".to_string(), vec![cap_local]),
+                ));
+                return temp;
+            } else if obj_name == "List" {
                 let elem_ty = match self.local_types.get(obj_id) {
                     Some(Ty::List(inner)) => *inner.clone(),
                     _ => match &self.current_expected_ty {

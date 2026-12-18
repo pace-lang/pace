@@ -302,6 +302,7 @@ typedef struct PaceStringBuilder {
     uint8_t owns_buf;
 } PaceStringBuilder;
 PaceStringBuilder* pace_sb_new(void);
+PaceStringBuilder* pace_sb_with_capacity(int64_t cap);
 void pace_sb_init_stack(PaceStringBuilder* sb, char* stack_buf, size_t cap);
 struct PaceString* pace_sb_finish_stack(PaceStringBuilder* sb);
 void pace_sb_ensure_slow(PaceStringBuilder* sb, size_t needed);
@@ -336,6 +337,9 @@ void pace_sb_clear(PaceStringBuilder* sb);
 struct PaceBytes;
 typedef struct PaceBytes PaceBytes;
 PaceBytes* pace_bytes_new(void);
+PaceBytes* pace_bytes_alloc_buf(size_t cap);
+uint8_t* pace_bytes_raw_mut(PaceBytes* b);
+void pace_bytes_set_len(PaceBytes* b, size_t len);
 PaceBytes* pace_bytes_with_len(int64_t len);
 PaceBytes* pace_bytes_from_raw(const uint8_t* data, size_t len);
 PaceBytes* pace_bytes_from_string(struct PaceString* s);

@@ -30,11 +30,30 @@ static void pace_bytes_ensure_cap(PaceBytes* b, size_t needed) {
 
 PaceBytes* pace_bytes_new(void) {
     PaceBytes* b = (PaceBytes*)pace_alloc(sizeof(PaceBytes), pace_bytes_deinit);
-    b->capacity = 16;
+    b->capacity = 0;
     b->length = 0;
-    b->data = (uint8_t*)mi_malloc(b->capacity);
-    if (!b->data) pace_panic("Fatal error: out of memory in pace_bytes_new");
+    b->data = NULL;
     return b;
+}
+
+PaceBytes* pace_bytes_alloc_buf(size_t cap) {
+    if (cap == 0) return pace_bytes_new();
+    PaceBytes* b = (PaceBytes*)pace_alloc(sizeof(PaceBytes), pace_bytes_deinit);
+    b->capacity = cap;
+    b->length = 0;
+    b->data = (uint8_t*)mi_malloc(cap);
+    if (!b->data) pace_panic("Fatal error: out of memory in pace_bytes_alloc_buf");
+    return b;
+}
+
+uint8_t* pace_bytes_raw_mut(PaceBytes* b) {
+    return b ? b->data : NULL;
+}
+
+void pace_bytes_set_len(PaceBytes* b, size_t len) {
+    if (b && len <= b->capacity) {
+        b->length = len;
+    }
 }
 
 PaceBytes* pace_bytes_with_len(int64_t len) {

@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Performance
+- **Lazy Collection Backing Buffers & Zero-Copy Socket Reads (`pace-rt`, `pace-ty`, `pace-mir`):** Deferred `mi_malloc`/`mi_calloc` in empty `pace_list_new`, `pace_map_new`, `pace_set_new`, and `pace_bytes_new` until first insert (`data/entries = NULL, capacity = 0`), added `StringBuilder.withCapacity(cap)` (`pace_sb_with_capacity`), and eliminated temporary heap allocation + `memcpy` in `pace_net_recv` / `pace_net_recv_bytes` using an 8 KB stack buffer (or direct read into `PaceBytes` for larger reads).
 - **Exact-Deadline Reactor Sleep & `O(1)` `EPOLLET` Epoll Indexing (`pace-rt` `concurrency.c`, `net.c`):** Removed the `10 ms` idle wakeup cap in `pace_await_fiber` so timers and I/O sleep until the exact next deadline, indexed `IoWaitEntry` waiters in an `fd`-keyed hash table (`FdWaitSlot`) with a separate deadline list, and switched Linux `epoll` registration from per-op `EPOLLONESHOT` + `EPOLL_CTL_MOD` to persistent `EPOLLET` registration (with `pace_reactor_forget_fd` on `pace_net_close`).
 
 ### Fixed
@@ -59,6 +60,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Removed `finishTests()` Boilerplate (`std.test`):** `std.test` now auto-finalizes via `atexit` (`pace_test_register_finish` / `pace_test_mark_failed`), so test files no longer need `finishTests()` at the end of `main()`.
 
 ### Performance
+- **Lazy Collection Backing Buffers & Zero-Copy Socket Reads (`pace-rt`, `pace-ty`, `pace-mir`):** Deferred `mi_malloc`/`mi_calloc` in empty `pace_list_new`, `pace_map_new`, `pace_set_new`, and `pace_bytes_new` until first insert (`data/entries = NULL, capacity = 0`), added `StringBuilder.withCapacity(cap)` (`pace_sb_with_capacity`), and eliminated temporary heap allocation + `memcpy` in `pace_net_recv` / `pace_net_recv_bytes` using an 8 KB stack buffer (or direct read into `PaceBytes` for larger reads).
 - **Exact-Deadline Reactor Sleep & `O(1)` `EPOLLET` Epoll Indexing (`pace-rt` `concurrency.c`, `net.c`):** Removed the `10 ms` idle wakeup cap in `pace_await_fiber` so timers and I/O sleep until the exact next deadline, indexed `IoWaitEntry` waiters in an `fd`-keyed hash table (`FdWaitSlot`) with a separate deadline list, and switched Linux `epoll` registration from per-op `EPOLLONESHOT` + `EPOLL_CTL_MOD` to persistent `EPOLLET` registration (with `pace_reactor_forget_fd` on `pace_net_close`).
 
 ### Fixed
