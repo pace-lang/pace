@@ -126,9 +126,11 @@ fn runResultContainers() {
     var m: Map<string, Result<Tracked, string>> = {}
     m.set("a", ok(Tracked(id: 302)))
     m.set("b", error("bad"))
+
     let first = items[0] catch {
         Tracked(id: 0)
     }
+
     assert(first.id == 301, "list Result<Tracked, string> ok value")
 }
 
