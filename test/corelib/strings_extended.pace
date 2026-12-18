@@ -123,4 +123,15 @@ fn main() {
     assert(hay.slice(6, 11) == "world", "ascii mid slice")
     assert("abc".slice(1, 2) == "b", "1-byte singleton slice")
     assert("abc".slice(2, 2) == "", "empty singleton slice")
+
+    // StringBuilder.withCapacity
+    let sbCap = StringBuilder.withCapacity(256)
+    assert(sbCap.isEmpty && sbCap.toString() == "", "StringBuilder.withCapacity empty")
+    sbCap.append("hello")
+    sbCap.append(" ")
+    sbCap.append("pace")
+    assert(sbCap.toString() == "hello pace", "StringBuilder.withCapacity append")
+    let sbZero = StringBuilder.withCapacity(0)
+    sbZero.append("ok")
+    assert(sbZero.toString() == "ok", "StringBuilder.withCapacity(0)")
 }

@@ -1,3 +1,5 @@
+import std.io { IntoBytes }
+
 trait Describable {
     fn describe() -> string
 }
@@ -66,6 +68,18 @@ extension on int with Describable {
     }
 }
 
+extension on float with Describable {
+    fn describe() -> string {
+        return "float:${self}"
+    }
+}
+
+extension on bool with Describable {
+    fn describe() -> string {
+        return "bool:${self}"
+    }
+}
+
 extension PointExt on Point {
     fn sum() -> int {
         return self.x + self.y
@@ -99,6 +113,19 @@ async fn main() -> Future<Unit> {
     assert(ds.describe() == "str:hello")
     let di: dyn Describable = 42
     assert(di.describe() == "int:42")
+    let df: dyn Describable = 2.5
+    assert(df.describe() == "float:2.5")
+    let db: dyn Describable = true
+    assert(db.describe() == "bool:true")
+    let items: List<dyn Describable> = ["a", 1, 2.5, true]
+    assert(items.len == 4)
+    assert(items[0].describe() == "str:a")
+    assert(items[1].describe() == "int:1")
+    assert(items[2].describe() == "float:2.5")
+    assert(items[3].describe() == "bool:true")
+    let ib: dyn IntoBytes = "hello"
+    let ibBytes = ib.intoBytes()
+    assert(ibBytes.len == 5 && ibBytes.toString() == "hello")
 
     let p = Point(x: 10, y: 20)
     assert(p.sum() == 30)

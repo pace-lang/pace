@@ -245,4 +245,29 @@ fn main() {
     let mi: Map<int, string> = Map.withCapacity(-10)
     mi[1] = "ok"
     assert(mi.len == 1 && (mi[1] ?? "") == "ok", "Map.withCapacity negative clamped")
+
+    // Empty lazy-buffer collections before any insert
+    var emptyList: List<int> = []
+    assert(emptyList.len == 0 && emptyList.pop() == null, "empty List pop")
+    emptyList.clear()
+    assert(!emptyList.remove(1) && emptyList.clone().len == 0, "empty List remove/clone")
+    emptyList.push(99)
+    assert(emptyList.len == 1 && emptyList[0] == 99, "empty List lazy grow")
+
+    var emptyMap: Map<string, int> = {}
+    assert(emptyMap.len == 0 && !emptyMap.has("x") && emptyMap.get("x") == null, "empty Map get/has")
+    assert(emptyMap.remove("x") == null && emptyMap.keys().len == 0 && emptyMap.values().len == 0, "empty Map remove/keys/values")
+    emptyMap.clear()
+    emptyMap["x"] = 7
+    assert(emptyMap.len == 1 && (emptyMap["x"] ?? 0) == 7, "empty Map lazy grow")
+
+    var emptySet2 = Set<string>()
+    assert(emptySet2.len == 0 && !emptySet2.has("a") && !emptySet2.remove("a"), "empty Set has/remove")
+    assert(emptySet2.toList().len == 0, "empty Set toList")
+    emptySet2.clear()
+    emptySet2.add("a")
+    assert(emptySet2.len == 1 && emptySet2.has("a"), "empty Set lazy grow")
+
+    let emptyBytes = Bytes()
+    assert(emptyBytes.len == 0 && emptyBytes.toString() == "", "empty Bytes")
 }

@@ -1,0 +1,16 @@
+// expect-error: Duplicate method
+class Foo {
+
+    fn bar() -> int {
+        return 1
+    }
+
+    fn bar() -> int {
+        return 2
+    }
+}
+
+fn main() {
+    let f = Foo()
+    println(f.bar())
+}

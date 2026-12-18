@@ -440,6 +440,9 @@ impl TypeChecker {
             pace_ast::Type::Named(ident) => ident.name.as_str(),
             _ => return Err("Expected trait name after 'dyn'".to_string()),
         };
+        if let Some(m) = curr_mod {
+            self.mark_import_symbol_used(m, name);
+        }
         let resolved = curr_mod
             .and_then(|m| self.module_scopes.get(m))
             .and_then(|s| s.visible_symbols.get(name))

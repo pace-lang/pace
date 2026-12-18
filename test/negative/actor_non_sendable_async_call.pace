@@ -1,0 +1,20 @@
+// expect-error: non-Sendable
+class Bag {
+    var x: int
+}
+
+async fn takeBag(b: Bag) -> Future<int> {
+    return b.x
+}
+
+actor Worker {
+    fn work() -> int {
+        let b = Bag(x: 5)
+        return await takeBag(b)
+    }
+}
+
+fn main() {
+    let w = Worker()
+    println(w.work())
+}

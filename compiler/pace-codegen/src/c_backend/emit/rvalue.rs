@@ -576,7 +576,6 @@ impl CGenerator {
                     match src_ty {
                         Ty::Struct(sid) => format!("pace_struct_{}_box_alloc(_{})", sid.0, src.0),
                         Ty::Enum(eid) => format!("pace_enum_{}_box_alloc(_{})", eid.0, src.0),
-                        Ty::Float => format!("pace_float_to_ptr(_{})", src.0),
                         Ty::Void | Ty::Never => "NULL".to_string(),
                         _ => {
                             let c_ty = self.emit_c_type(src_ty);

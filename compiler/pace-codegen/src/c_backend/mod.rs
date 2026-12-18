@@ -1289,7 +1289,6 @@ impl CGenerator {
                             format!("*(struct pace_{}*)self_ptr", id.0)
                         }
                         Ty::Class(id) | Ty::Actor(id) => format!("(struct pace_{}*)self_ptr", id.0),
-                        Ty::Float => "pace_ptr_to_float(self_ptr)".to_string(),
                         _ => {
                             let c_ty = self.emit_c_type(cty);
                             if c_ty.contains('*') {
