@@ -2246,6 +2246,63 @@ fn main() {}
         d.message
             .contains("Actor field 'items' has non-Sendable type")
     }));
+
+    // 7. Allow calling Sendable async fn from actor method
+    let (res_async_ok, diags_async_ok) = check_src(
+        r#"
+async fn fetch(id: int) -> Future<string> { return "ok" }
+actor Worker {
+    fn work() -> string {
+        return await fetch(1)
+    }
+}
+fn main() {}
+"#,
+    );
+    assert!(
+        res_async_ok.is_ok(),
+        "expected Sendable async call in actor to pass, got {:?}",
+        diags_async_ok
+    );
+
+    // 8. Reject calling async fn with non-Sendable arg or return from actor method (and closure inside actor)
+    let (res_async_arg, diags_async_arg) = check_src(
+        r#"
+class Bag { var x: int }
+async fn takeBag(b: Bag) -> Future<int> { return b.x }
+actor Worker {
+    fn work() -> int {
+        let b = Bag(x: 5)
+        return await takeBag(b)
+    }
+}
+fn main() {}
+"#,
+    );
+    assert!(res_async_arg.is_err());
+    assert!(diags_async_arg
+        .iter()
+        .any(|d| d.message.contains("non-Sendable")));
+
+    let (res_async_ret, diags_async_ret) = check_src(
+        r#"
+async fn makeList() -> Future<List<int>> { return [1, 2] }
+actor Worker {
+    fn work() -> int {
+        let cb = () => {
+            let xs = await makeList()
+            return xs.length()
+        }
+        return cb()
+    }
+}
+fn main() {}
+"#,
+    );
+    assert!(res_async_ret.is_err());
+    assert!(diags_async_ret
+        .iter()
+        .any(|d| d.message.contains("non-Sendable")));
 }
 
 #[test]

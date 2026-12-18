@@ -25,6 +25,13 @@ actor Accumulator {
         return self.total
     }
 
+    fn sleepAndAdd(n: int) -> int {
+        await sleep(5)
+        let bonus = await delayedInner()
+        self.total = self.total + n + bonus
+        return self.total
+    }
+
     fn captureAndOpt(flag: bool) -> int? {
         var count = 0
 
@@ -146,4 +153,12 @@ async fn main() -> Future<Unit> {
     let str_box = BoxActor<string>(initial: "hello")
     str_box.set("pace")
     assert(await str_box.get() == "pace", "generic actor<string>")
+
+    // Actor worker spawning sleep + async fn fibers and awaiting them
+    let acc_fiber1 = Accumulator()
+    let acc_fiber2 = Accumulator()
+    let af1 = acc_fiber1.sleepAndAdd(1)
+    let af2 = acc_fiber2.sleepAndAdd(2)
+    assert(await af1 == 100, "actor sleepAndAdd 1")
+    assert(await af2 == 101, "actor sleepAndAdd 2")
 }

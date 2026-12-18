@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [Unreleased]
+
+### Fixed
+- **Actor-Worker Fiber Deadlock & Data Race (`pace-rt`, `pace-ty`):** Synchronized `pace_spawn_fiber()` and `pace_sleep()` calls from actor worker threads (`in_actor_worker`) through a `sched_mutex`/`sched_cs`-protected pending fiber queue drained on the main event loop thread (avoiding unsynchronized access to `ready_queue_head/tail`, `sleep_queue`, and `fiber_ctx_pool`), updated `fiber_trampoline`/`fiber_sleep_trampoline`/`win_fiber_trampoline` to signal `platform_notify_done(&fiber->is_done)`, made `PaceFiber.awaited` atomic, and enforced `Sendable` isolation on `async` calls made from actor context in `pace-ty`.
+
 ## [0.2.0] - 2026-12-17
 
 ### Added

@@ -991,7 +991,10 @@ impl TypeChecker {
                         }
                     }
                 }
+                let prev_actor = self.in_actor_context;
+                self.in_actor_context = true;
                 let methods_res = self.check_methods(methods);
+                self.in_actor_context = prev_actor;
                 if let Some(err) = sendable_err {
                     return Err(err);
                 }

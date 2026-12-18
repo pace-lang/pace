@@ -1207,6 +1207,39 @@ impl TypeChecker {
                 p_defaults.as_deref(),
                 (&fn_key, span, is_extern_call),
             )?;
+            if self.in_actor_context
+                && let Ty::Function(_, ret_ty) | Ty::Closure(_, ret_ty) = &callee_ty
+                && let Ty::Future(inner_ret) = ret_ty.as_ref()
+            {
+                for pty in effective_param_tys {
+                    if !self.is_sendable(pty) {
+                        let msg = format!(
+                            "Cannot pass non-Sendable type '{}' to async call '{}' from actor context",
+                            self.display_ty(pty),
+                            fn_key
+                        );
+                        self.reporter.report(
+                            Diagnostic::error(msg.clone())
+                                .with_span(span)
+                                .with_hint("Spawning a fiber from an actor worker crosses threads; arguments and return values must be Sendable."),
+                        );
+                        return Err(msg);
+                    }
+                }
+                if !self.is_sendable(inner_ret) {
+                    let msg = format!(
+                        "Async call '{}' from actor context returns non-Sendable type '{}'",
+                        fn_key,
+                        self.display_ty(inner_ret)
+                    );
+                    self.reporter.report(
+                        Diagnostic::error(msg.clone())
+                            .with_span(span)
+                            .with_hint("Spawning a fiber from an actor worker crosses threads; arguments and return values must be Sendable."),
+                    );
+                    return Err(msg);
+                }
+            }
             if is_extern_call {
                 for (i, arg) in args.iter().enumerate() {
                     if let Some(Ty::Closure(_, _) | Ty::Function(_, _)) = effective_param_tys.get(i)
