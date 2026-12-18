@@ -637,7 +637,12 @@ static void enqueue_pending_fiber(PaceFiber* fiber) {
         pending_fiber_tail->next = fiber;
         pending_fiber_tail = fiber;
     } else {
-        pending_fiber_head = pending_fiber_tail = fiber;
+        pending_fiber_tail = fiber;
+#ifdef _MSC_VER
+        pending_fiber_head = fiber;
+#else
+        __atomic_store_n(&pending_fiber_head, fiber, __ATOMIC_RELEASE);
+#endif
     }
     platform_wake_scheduler_locked();
     platform_sched_unlock();
@@ -1282,7 +1287,11 @@ static void drain_pending_fibers(void) {
     if (!has_pending_fibers()) return;
     platform_sched_lock();
     PaceFiber* list = pending_fiber_head;
+#ifdef _MSC_VER
     pending_fiber_head = NULL;
+#else
+    __atomic_store_n(&pending_fiber_head, NULL, __ATOMIC_RELEASE);
+#endif
     pending_fiber_tail = NULL;
     platform_sched_unlock();
     while (list) {
