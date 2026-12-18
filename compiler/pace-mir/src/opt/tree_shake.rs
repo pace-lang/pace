@@ -200,6 +200,9 @@ impl TreeShaker {
         program
             .global_vars
             .retain(|(name, _)| reachable_globals.contains(name));
+        program.trait_impls.retain(|(_, _, impl_names)| {
+            impl_names.iter().all(|name| reachable_fns.contains(name))
+        });
         let after = (
             program.functions.len(),
             program.extern_functions.len(),
