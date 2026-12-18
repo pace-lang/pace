@@ -127,13 +127,13 @@ int pace_file_exists(struct PaceString* path) {
 static int pace_read_all_stream(FILE* f, char** out_buf, size_t* out_len, int* out_err) {
     if (fseek(f, 0, SEEK_END) == 0) {
         long sz = ftell(f);
-        if (sz >= 0 && fseek(f, 0, SEEK_SET) == 0) {
+        if (sz >= 0 && fseek(f, 0, SEEK_SET) == 0 && sz > 0) {
             char* buf = (char*)mi_malloc((size_t)sz + 1);
             if (!buf) {
                 *out_err = ENOMEM;
                 return -1;
             }
-            size_t read_n = sz > 0 ? fread(buf, 1, (size_t)sz, f) : 0;
+            size_t read_n = fread(buf, 1, (size_t)sz, f);
             if (ferror(f)) {
                 *out_err = errno ? errno : EIO;
                 mi_free(buf);
