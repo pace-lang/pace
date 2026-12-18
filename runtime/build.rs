@@ -1,6 +1,7 @@
 fn main() {
     println!("cargo:rerun-if-changed=src/c_utils.c");
     println!("cargo:rerun-if-changed=src/concurrency.c");
+    println!("cargo:rerun-if-changed=src/fiber_ctx.S");
     println!("cargo:rerun-if-changed=src/collections_common.h");
     println!("cargo:rerun-if-changed=src/list.c");
     println!("cargo:rerun-if-changed=src/map.c");
@@ -31,6 +32,10 @@ fn main() {
         .file("src/stdlib_time_math.c")
         .file("src/net.c")
         .file("src/any.c");
+
+    if std::env::var_os("CARGO_CFG_TARGET_OS").as_deref() != Some(std::ffi::OsStr::new("windows")) {
+        build.file("src/fiber_ctx.S");
+    }
 
     if std::env::var_os("CARGO_CFG_TARGET_OS").as_deref() == Some(std::ffi::OsStr::new("macos"))
         && std::env::var_os("MACOSX_DEPLOYMENT_TARGET").is_none()

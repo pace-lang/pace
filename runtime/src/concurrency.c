@@ -42,11 +42,67 @@ static inline void fiber_set_awaited(volatile int* flag) {
 
 #ifndef _WIN32
 #include <pthread.h>
+#if defined(__x86_64__) || defined(_M_X64) || defined(__aarch64__)
+#define PACE_USE_ASM_CTX 1
+#if defined(__x86_64__) || defined(_M_X64)
+typedef struct PaceContext {
+    uint64_t rbx;
+    uint64_t rbp;
+    uint64_t r12;
+    uint64_t r13;
+    uint64_t r14;
+    uint64_t r15;
+    uint64_t rsp;
+    uint64_t rip;
+} PaceContext;
+#elif defined(__aarch64__)
+typedef struct PaceContext {
+    uint64_t x19, x20;
+    uint64_t x21, x22;
+    uint64_t x23, x24;
+    uint64_t x25, x26;
+    uint64_t x27, x28;
+    uint64_t x29, x30;
+    uint64_t sp;
+    uint64_t _pad;
+    uint64_t d8, d9;
+    uint64_t d10, d11;
+    uint64_t d12, d13;
+    uint64_t d14, d15;
+} PaceContext;
+#endif
+extern void pace_ctx_swap(PaceContext* from, PaceContext* to);
+static inline void pace_ctx_make(PaceContext* ctx, void* stack_top, void (*entry)(void)) {
+    memset(ctx, 0, sizeof(*ctx));
+    uintptr_t sp = (uintptr_t)stack_top & ~(uintptr_t)15;
+#if defined(__x86_64__) || defined(_M_X64)
+    sp -= sizeof(uintptr_t);
+    *(uintptr_t*)sp = 0;
+    ctx->rsp = (uint64_t)sp;
+    ctx->rip = (uint64_t)(uintptr_t)entry;
+#elif defined(__aarch64__)
+    ctx->sp = (uint64_t)sp;
+    ctx->x30 = (uint64_t)(uintptr_t)entry;
+#endif
+}
+#else
 #ifdef __APPLE__
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wdeprecated-declarations"
 #endif
 #include <ucontext.h>
+typedef ucontext_t PaceContext;
+#endif
+
+#if defined(__SANITIZE_ADDRESS__)
+#include <sanitizer/common_interface_defs.h>
+#define PACE_ASAN_FIBER 1
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer)
+#include <sanitizer/common_interface_defs.h>
+#define PACE_ASAN_FIBER 1
+#endif
+#endif
 #include <sys/mman.h>
 #include <time.h>
 #include <unistd.h>
@@ -374,10 +430,13 @@ static inline void platform_sched_unlock(void) {
 
 typedef struct PaceFiber {
 #ifndef _WIN32
-    ucontext_t* ctx;
+    PaceContext* ctx;
     void* stack;
     void* stack_base;
     size_t stack_alloc_size;
+#ifdef PACE_ASAN_FIBER
+    void* asan_fake_stack;
+#endif
 #else
     LPVOID win_fiber;
 #endif
@@ -434,7 +493,10 @@ static size_t io_wait_count = 0;
 static IoWaitEntry* io_deadline_head = NULL;
 
 #ifndef _WIN32
-static ucontext_t main_loop_ctx;
+static PaceContext main_loop_ctx;
+#ifdef PACE_ASAN_FIBER
+static void* main_asan_fake_stack = NULL;
+#endif
 #else
 static LPVOID main_loop_fiber = NULL;
 
@@ -481,7 +543,7 @@ static void register_fiber(PaceFiber* fiber) {
 #ifndef _WIN32
 #define FIBER_POOL_MAX 64
 typedef struct PooledFiberCtx {
-    ucontext_t* ctx;
+    PaceContext* ctx;
     void* stack;
     void* stack_base;
     size_t stack_alloc_size;
@@ -523,7 +585,7 @@ static void acquire_fiber_ctx(PaceFiber* fiber) {
         fiber->stack_base = pooled.stack_base;
         fiber->stack_alloc_size = pooled.stack_alloc_size;
     } else {
-        fiber->ctx = (ucontext_t*)pace_xmalloc(sizeof(ucontext_t));
+        fiber->ctx = (PaceContext*)pace_xmalloc(sizeof(PaceContext));
         alloc_guarded_fiber_stack(&fiber->stack, &fiber->stack_base, &fiber->stack_alloc_size);
     }
 }
@@ -998,7 +1060,17 @@ static inline int platform_can_run_fiber(PaceFiber* f) {
 
 static inline void platform_switch_to_fiber(PaceFiber* f) {
 #ifndef _WIN32
+#ifdef PACE_ASAN_FIBER
+    __sanitizer_start_switch_fiber(&main_asan_fake_stack, f->stack, FIBER_STACK_SIZE);
+#endif
+#ifdef PACE_USE_ASM_CTX
+    pace_ctx_swap(&main_loop_ctx, f->ctx);
+#else
     swapcontext(&main_loop_ctx, f->ctx);
+#endif
+#ifdef PACE_ASAN_FIBER
+    __sanitizer_finish_switch_fiber(main_asan_fake_stack, NULL, NULL);
+#endif
 #else
     SwitchToFiber(f->win_fiber);
 #endif
@@ -1014,7 +1086,17 @@ static inline int platform_can_yield_current(void) {
 
 static inline void platform_yield_to_main(void) {
 #ifndef _WIN32
+#ifdef PACE_ASAN_FIBER
+    __sanitizer_start_switch_fiber(&current_fiber->asan_fake_stack, NULL, 0);
+#endif
+#ifdef PACE_USE_ASM_CTX
+    pace_ctx_swap(current_fiber->ctx, &main_loop_ctx);
+#else
     swapcontext(current_fiber->ctx, &main_loop_ctx);
+#endif
+#ifdef PACE_ASAN_FIBER
+    __sanitizer_finish_switch_fiber(current_fiber->asan_fake_stack, NULL, NULL);
+#endif
 #else
     SwitchToFiber(main_loop_fiber);
 #endif
@@ -1035,7 +1117,7 @@ static int fiber_wait_still_blocked(PaceFiber* f, long long* wait_ms_io) {
     PaceFiber* w = f->waiting_on;
     if (!w || w == (void*)1 || w == (void*)2) return 0;
     if (fiber_is_done(&w->is_done)) return 0;
-    if (w->sleep_ms > 0) {
+    if (w->is_sleep == 2 && w->sleep_ms > 0) {
         long long rem = w->sleep_ms - current_time_ms();
         if (rem <= 0) return 0;
         if (wait_ms_io && (*wait_ms_io < 0 || rem < *wait_ms_io)) {
@@ -1237,30 +1319,57 @@ void pace_fiber_set_current_result(void* result) {
 
 #ifndef _WIN32
 
-// Trampoline to run fiber func (zero args to makecontext for macOS arm64 portability)
+// Trampoline to run fiber func
 static void fiber_trampoline(void) {
+#ifdef PACE_ASAN_FIBER
+    __sanitizer_finish_switch_fiber(NULL, NULL, NULL);
+#endif
     PaceFiber* fiber = current_fiber;
     fiber->func(fiber->arg);
     platform_notify_done(&fiber->is_done);
+#ifdef PACE_ASAN_FIBER
+    __sanitizer_start_switch_fiber(NULL, NULL, 0);
+#endif
+#ifdef PACE_USE_ASM_CTX
+    pace_ctx_swap(fiber->ctx, &main_loop_ctx);
+#else
     setcontext(&main_loop_ctx);
+#endif
 }
 
 static void fiber_sleep_trampoline(void) {
+#ifdef PACE_ASAN_FIBER
+    __sanitizer_finish_switch_fiber(NULL, NULL, NULL);
+#endif
     long long ms = current_fiber->sleep_ms;
     insert_sleep_entry(current_fiber, ms);
 
     // Prevent event loop from immediately re-enqueueing this fiber
     current_fiber->waiting_on = (void*)1;
-    swapcontext(current_fiber->ctx, &main_loop_ctx);
+    platform_yield_to_main();
 
     // Woken up
     current_fiber->waiting_on = NULL;
     platform_notify_done(&current_fiber->is_done);
+#ifdef PACE_ASAN_FIBER
+    __sanitizer_start_switch_fiber(NULL, NULL, 0);
+#endif
+#ifdef PACE_USE_ASM_CTX
+    pace_ctx_swap(current_fiber->ctx, &main_loop_ctx);
+#else
     setcontext(&main_loop_ctx);
+#endif
 }
 
 static void init_fiber_platform_ctx(PaceFiber* fiber) {
     acquire_fiber_ctx(fiber);
+#ifdef PACE_USE_ASM_CTX
+    pace_ctx_make(
+        fiber->ctx,
+        (char*)fiber->stack + FIBER_STACK_SIZE,
+        fiber->is_sleep ? fiber_sleep_trampoline : fiber_trampoline
+    );
+#else
     getcontext(fiber->ctx);
     fiber->ctx->uc_stack.ss_sp = fiber->stack;
     fiber->ctx->uc_stack.ss_size = FIBER_STACK_SIZE;
@@ -1270,6 +1379,7 @@ static void init_fiber_platform_ctx(PaceFiber* fiber) {
         (void (*)())(fiber->is_sleep ? fiber_sleep_trampoline : fiber_trampoline),
         0
     );
+#endif
 }
 
 #else // _WIN32
@@ -1774,6 +1884,7 @@ int pace_fiber_run_blocking(void (*fn)(void*), void (*cleanup)(void*), void* ctx
     req->refcount = 2;
     if (timeout_ms >= 0) {
         long long deadline = current_time_ms() + (timeout_ms > 0 ? timeout_ms : 1);
+        req->token.is_sleep = 2;
         req->token.sleep_ms = deadline > 0 ? deadline : 1;
     }
 #ifdef _WIN32
@@ -1820,6 +1931,6 @@ int pace_fiber_run_blocking(void (*fn)(void*), void (*cleanup)(void*), void* ctx
     return completed;
 }
 
-#ifdef __APPLE__
+#if defined(__APPLE__) && !defined(PACE_USE_ASM_CTX)
 #pragma GCC diagnostic pop
 #endif
