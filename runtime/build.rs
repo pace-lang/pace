@@ -12,6 +12,7 @@ fn main() {
     println!("cargo:rerun-if-changed=src/stdlib_process.c");
     println!("cargo:rerun-if-changed=src/stdlib_time_math.c");
     println!("cargo:rerun-if-changed=src/net.c");
+    println!("cargo:rerun-if-changed=src/http.c");
     println!("cargo:rerun-if-changed=src/any.c");
     println!("cargo:rerun-if-changed=pace_runtime.h");
 
@@ -31,6 +32,7 @@ fn main() {
         .file("src/stdlib_process.c")
         .file("src/stdlib_time_math.c")
         .file("src/net.c")
+        .file("src/http.c")
         .file("src/any.c");
 
     if std::env::var_os("CARGO_CFG_TARGET_OS").as_deref() != Some(std::ffi::OsStr::new("windows")) {

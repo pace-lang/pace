@@ -680,7 +680,7 @@ export fn _handleSingleRequest(client: TcpStream, conn: _HttpClientConn, router:
                 if err.startsWith("BODY_TOO_LARGE:") {
                     _sendSimpleError(client, 413, "Payload Too Large")
                 } else {
-                    if err.toLower().contains("timed out") || err.toLower().contains("timeout") {
+                    if err.contains("timed out") || err.contains("timeout") || err.contains("Timed out") {
                         _sendSimpleError(client, 408, "Request Timeout")
                     } else {
                         _sendSimpleError(client, 400, "Bad Request")
@@ -696,31 +696,34 @@ export fn _handleSingleRequest(client: TcpStream, conn: _HttpClientConn, router:
         return false
     }
 
-    let headLines = msg[0].split("\r\n")
-    let reqLine = headLines[0]
-    let parts = reqLine.split(" ")
-
-    if parts.len != 3 || parts[0].isEmpty || parts[1].isEmpty || !parts[2].toUpper().startsWith("HTTP/") {
+    let parsed = pace_http_parse_head(msg[0]) catch _ {
         _sendSimpleError(client, 400, "Bad Request")
         return false
     }
 
-    let method = parts[0].toUpper()
-    let target = parts[1]
-    let version = parts[2].toUpper()
-    var rawPath = target
-    var queryStr = ""
-    let qIdx = target.indexOf("?")
-
-    if qIdx >= 0 {
-        rawPath = target.sliceBytes(0, qIdx)
-        queryStr = target.sliceBytes(qIdx + 1, target.byteLen)
-    }
+    let method = parsed[0]
+    let target = parsed[1]
+    let rawPath = parsed[2]
+    let queryStr = parsed[3]
+    let version = parsed[4]
 
     let reqPath = _normalizePath(_internal.urlDecodeBytes(rawPath, false))
     let query = _internal.parseQueryMap(queryStr)
-    let headers = _parseHeaders(headLines, 1)
-    let connHdr = (headers.get("connection") ?? "").toLower()
+    let headers = HttpHeaders()
+    var hi = 5
+
+    while hi + 2 < parsed.len {
+        headers._addParsed(parsed[hi], parsed[hi + 1], parsed[hi + 2])
+        hi = hi + 3
+    }
+
+    let connRaw = headers._getLower("connection") ?? ""
+
+    let connHdr = if connRaw.isEmpty {
+        ""
+    } else {
+        connRaw.toLower()
+    }
 
     let clientWantsKeepAlive = if version == "HTTP/1.0" {
         connHdr == "keep-alive"
@@ -731,11 +734,18 @@ export fn _handleSingleRequest(client: TcpStream, conn: _HttpClientConn, router:
     let keepAlive = config.keepAlive && clientWantsKeepAlive
     let emptyParams: Map<string, string> = {}
     let req = Request(method, reqPath, target, query, emptyParams, headers, msg[1], remote)
-    let upgradeHdr = (req.header("upgrade") ?? "").toLower()
+    let upgradeRaw = headers._getLower("upgrade") ?? ""
+
+    let upgradeHdr = if upgradeRaw.isEmpty {
+        ""
+    } else {
+        upgradeRaw.toLower()
+    }
+
     var wsRejectedResp: Response? = null
 
     if upgradeHdr == "websocket" && method == "GET" && connHdr.contains("upgrade") {
-        let wsKey = req.header("sec-websocket-key") ?? ""
+        let wsKey = headers._getLower("sec-websocket-key") ?? ""
         let wsRoute = router._matchWs(req)
 
         if wsRoute != null && !wsKey.isEmpty {
@@ -769,37 +779,16 @@ export fn _handleSingleRequest(client: TcpStream, conn: _HttpClientConn, router:
     let resp = wsRejectedResp ?? router.handle(req)
     var sb = StringBuilder()
     sb.append("HTTP/1.1 ${resp.status} ${_statusReason(resp.status)}\r\n")
-    var hasContentLen = false
-    var hasTransferEnc = false
-    var hasConnection = false
-
-    for lk in resp.headers.keys() {
-        let disp = resp.headers.displayName(lk)
-
-        if !_internal.hasCrlfOrNul(disp) {
-            for v in resp.headers.getAll(lk) {
-                if !_internal.hasCrlfOrNul(v) {
-                    if lk == "content-length" {
-                        hasContentLen = true
-                    }
-
-                    if lk == "transfer-encoding" {
-                        hasTransferEnc = true
-                    }
-
-                    if lk == "connection" {
-                        hasConnection = true
-                    }
-
-                    sb.append("${disp}: ${v}\r\n")
-                }
-            }
-        }
-    }
+    let hdrFlags = resp.headers._appendFormattedTo(sb)
+    let hasContentLen = (hdrFlags & 1) != 0
+    let hasTransferEnc = (hdrFlags & 2) != 0
+    let hasConnection = (hdrFlags & 4) != 0
 
     for sc in resp.setCookies {
         if !_internal.hasCrlfOrNul(sc) {
-            sb.append("Set-Cookie: ${sc}\r\n")
+            sb.append("Set-Cookie: ")
+            sb.append(sc)
+            sb.append("\r\n")
         }
     }
 

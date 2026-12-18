@@ -1,0 +1,184 @@
+#include <ctype.h>
+#include <string.h>
+
+#include "../pace_runtime.h"
+
+static inline char pace_ascii_toupper(char c) {
+    return (c >= 'a' && c <= 'z') ? (char)(c - ('a' - 'A')) : c;
+}
+
+static inline char pace_ascii_tolower(char c) {
+    return (c >= 'A' && c <= 'Z') ? (char)(c + ('a' - 'A')) : c;
+}
+
+static struct PaceString* pace_http_upper_ascii_str(const char* s, size_t len) {
+    int needs_upper = 0;
+    for (size_t i = 0; i < len; i++) {
+        if (s[i] >= 'a' && s[i] <= 'z') {
+            needs_upper = 1;
+            break;
+        }
+    }
+    if (!needs_upper) {
+        return pace_string_from_len(s, len);
+    }
+    char stack_buf[128];
+    char* buf = (len <= sizeof(stack_buf)) ? stack_buf : (char*)mi_malloc(len);
+    if (!buf) {
+        return pace_string_from_len(s, len);
+    }
+    for (size_t i = 0; i < len; i++) {
+        buf[i] = pace_ascii_toupper(s[i]);
+    }
+    struct PaceString* out = pace_string_from_len(buf, len);
+    if (buf != stack_buf) {
+        mi_free(buf);
+    }
+    return out;
+}
+
+static struct PaceString* pace_http_lower_ascii_str(const char* s, size_t len) {
+    int needs_lower = 0;
+    for (size_t i = 0; i < len; i++) {
+        if (s[i] >= 'A' && s[i] <= 'Z') {
+            needs_lower = 1;
+            break;
+        }
+    }
+    if (!needs_lower) {
+        return pace_string_from_len(s, len);
+    }
+    char stack_buf[128];
+    char* buf = (len <= sizeof(stack_buf)) ? stack_buf : (char*)mi_malloc(len);
+    if (!buf) {
+        return pace_string_from_len(s, len);
+    }
+    for (size_t i = 0; i < len; i++) {
+        buf[i] = pace_ascii_tolower(s[i]);
+    }
+    struct PaceString* out = pace_string_from_len(buf, len);
+    if (buf != stack_buf) {
+        mi_free(buf);
+    }
+    return out;
+}
+
+PaceResult pace_http_parse_head(struct PaceString* head) {
+    if (!head || !head->data || head->length == 0) {
+        return (PaceResult){0, NULL, pace_string_new("Bad Request")};
+    }
+
+    const char* p = head->data;
+    const char* end = p + head->length;
+
+    // Locate end of request line (\r\n)
+    const char* line_end = NULL;
+    for (const char* q = p; q + 1 < end; q++) {
+        if (q[0] == '\r' && q[1] == '\n') {
+            line_end = q;
+            break;
+        }
+    }
+    const char* req_end = line_end ? line_end : end;
+
+    // Parse METHOD SP target SP version
+    const char* sp1 = (const char*)memchr(p, ' ', (size_t)(req_end - p));
+    if (!sp1 || sp1 == p) {
+        return (PaceResult){0, NULL, pace_string_new("Bad Request")};
+    }
+    const char* target_start = sp1 + 1;
+    const char* sp2 = (const char*)memchr(target_start, ' ', (size_t)(req_end - target_start));
+    if (!sp2 || sp2 == target_start) {
+        return (PaceResult){0, NULL, pace_string_new("Bad Request")};
+    }
+    const char* ver_start = sp2 + 1;
+    size_t ver_len = (size_t)(req_end - ver_start);
+    if (ver_len < 5 || memchr(ver_start, ' ', ver_len) != NULL) {
+        return (PaceResult){0, NULL, pace_string_new("Bad Request")};
+    }
+    if (pace_ascii_toupper(ver_start[0]) != 'H' ||
+        pace_ascii_toupper(ver_start[1]) != 'T' ||
+        pace_ascii_toupper(ver_start[2]) != 'T' ||
+        pace_ascii_toupper(ver_start[3]) != 'P' ||
+        ver_start[4] != '/') {
+        return (PaceResult){0, NULL, pace_string_new("Bad Request")};
+    }
+
+    size_t method_len = (size_t)(sp1 - p);
+    size_t target_len = (size_t)(sp2 - target_start);
+    const char* qmark = (const char*)memchr(target_start, '?', target_len);
+
+    PaceList* out = pace_list_new(32, pace_release);
+    struct PaceString* method_str = pace_http_upper_ascii_str(p, method_len);
+    struct PaceString* target_str = pace_string_from_len(target_start, target_len);
+    struct PaceString* raw_path_str = qmark
+        ? pace_string_from_len(target_start, (size_t)(qmark - target_start))
+        : (pace_retain(target_str), target_str);
+    struct PaceString* query_str = qmark
+        ? pace_string_from_len(qmark + 1, (size_t)(sp2 - (qmark + 1)))
+        : pace_string_from_len("", 0);
+    struct PaceString* ver_str = pace_http_upper_ascii_str(ver_start, ver_len);
+
+    pace_list_push(out, method_str);
+    pace_list_push(out, target_str);
+    pace_list_push(out, raw_path_str);
+    pace_list_push(out, query_str);
+    pace_list_push(out, ver_str);
+    pace_release(method_str);
+    pace_release(target_str);
+    pace_release(raw_path_str);
+    pace_release(query_str);
+    pace_release(ver_str);
+
+    // Parse headers
+    if (line_end) {
+        const char* cur = line_end + 2;
+        while (cur < end) {
+            const char* next_crlf = NULL;
+            for (const char* q = cur; q + 1 < end; q++) {
+                if (q[0] == '\r' && q[1] == '\n') {
+                    next_crlf = q;
+                    break;
+                }
+            }
+            const char* h_end = next_crlf ? next_crlf : end;
+            if (h_end > cur) {
+                const char* colon = (const char*)memchr(cur, ':', (size_t)(h_end - cur));
+                if (colon && colon > cur) {
+                    const char* name_end = colon;
+                    while (name_end > cur && (name_end[-1] == ' ' || name_end[-1] == '\t')) {
+                        name_end--;
+                    }
+                    const char* name_start = cur;
+                    while (name_start < name_end && (name_start[0] == ' ' || name_start[0] == '\t')) {
+                        name_start++;
+                    }
+                    if (name_end > name_start) {
+                        const char* val_start = colon + 1;
+                        while (val_start < h_end && (val_start[0] == ' ' || val_start[0] == '\t')) {
+                            val_start++;
+                        }
+                        const char* val_end = h_end;
+                        while (val_end > val_start && (val_end[-1] == ' ' || val_end[-1] == '\t')) {
+                            val_end--;
+                        }
+                        size_t nlen = (size_t)(name_end - name_start);
+                        struct PaceString* lower_k = pace_http_lower_ascii_str(name_start, nlen);
+                        struct PaceString* disp_k = pace_string_from_len(name_start, nlen);
+                        struct PaceString* val_s = pace_string_from_len(val_start, (size_t)(val_end - val_start));
+                        pace_list_push(out, lower_k);
+                        pace_list_push(out, disp_k);
+                        pace_list_push(out, val_s);
+                        pace_release(lower_k);
+                        pace_release(disp_k);
+                        pace_release(val_s);
+                    }
+                }
+            }
+            if (!next_crlf) break;
+            cur = next_crlf + 2;
+        }
+    }
+
+    return (PaceResult){1, out, NULL};
+}

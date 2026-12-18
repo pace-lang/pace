@@ -152,6 +152,77 @@ export class HttpHeaders {
 
         return out
     }
+
+    /// Inserts a pre-lowercased header triple without calling `.toLower()`.
+    fn _addParsed(lk: string, displayName: string, value: string) -> Unit {
+        let existing = self._map.get(lk)
+
+        if existing == null {
+            self._order.push(lk)
+            self._display[lk] = displayName
+            self._map[lk] = [value]
+        } else {
+            var list = existing!
+            list.push(value)
+            self._map[lk] = list
+        }
+    }
+
+    /// Returns the first value for an already-lowercased header name without calling `.toLower()`.
+    fn _getLower(lk: string) -> string? {
+        let listOpt = self._map.get(lk)
+
+        if listOpt == null {
+            return null
+        }
+
+        let list = listOpt!
+
+        if list.len == 0 {
+            return null
+        }
+
+        return list[0]
+    }
+
+    /// Appends formatted `Display-Name: value\r\n` lines in a single pass and returns bitmask
+    /// `1` (content-length) | `2` (transfer-encoding) | `4` (connection).
+    fn _appendFormattedTo(sb: StringBuilder) -> int {
+        var flags = 0
+
+        for lk in self._order {
+            let disp = self._display.get(lk) ?? lk
+
+            if !_internal.hasCrlfOrNul(disp) {
+                let listOpt = self._map.get(lk)
+
+                if listOpt != null {
+                    for v in listOpt! {
+                        if !_internal.hasCrlfOrNul(v) {
+                            if lk == "content-length" {
+                                flags = flags | 1
+                            } else {
+                                if lk == "transfer-encoding" {
+                                    flags = flags | 2
+                                } else {
+                                    if lk == "connection" {
+                                        flags = flags | 4
+                                    }
+                                }
+                            }
+
+                            sb.append(disp)
+                            sb.append(": ")
+                            sb.append(v)
+                            sb.append("\r\n")
+                        }
+                    }
+                }
+            }
+        }
+
+        return flags
+    }
 }
 
 /// HTTP client response returned by `fetch` and `HttpClient` methods.
