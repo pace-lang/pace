@@ -207,16 +207,20 @@ fn main() {
             assertErr<string, string>(File.readText(path.join([os.tempDir(), "pace_nonexistent_file_xyz_999.txt"])))
             let emptyFile = path.join([os.tempDir(), "pace_empty_test.txt"])
             assertOk<Unit, string>(File.writeText(emptyFile, ""))
+
             let emptyText = File.readText(emptyFile) catch err {
                 fail(err)
                 return
             }
+
             assertEq<string>(emptyText, "")
+
             if File.exists("/proc/self/status") {
                 let procText = File.readText("/proc/self/status") catch err {
                     fail(err)
                     return
                 }
+
                 assertTrue(procText.contains("Pid:"))
             }
         })
