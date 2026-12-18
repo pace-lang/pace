@@ -497,8 +497,12 @@ impl CGenerator {
             Rvalue::GlobalCall(name, args) => {
                 if let Some(ext) = self.extern_fns.get(name).cloned() {
                     let returns_str = ext.return_type == Ty::String;
+                    let returns_ptr = matches!(ext.return_type, Ty::Ptr(_));
                     if returns_str {
                         let _ = write!(&mut self.output, "pace_ffi_cstr_to_pace(");
+                    } else if returns_ptr {
+                        let ret_c = self.emit_c_type(&ext.return_type);
+                        let _ = write!(&mut self.output, "({})", ret_c);
                     }
                     let _ = write!(&mut self.output, "{}(", ext.c_name);
                     for (i, arg) in args.iter().enumerate() {

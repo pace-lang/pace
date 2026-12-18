@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **FFI `Ptr` Return Cast (`pace-codegen`):** Emitted explicit `(void*)` / `(T*)` casts on `extern fn` calls returning `Ptr` / `Ptr<T>` so `@header(...)` C functions returning `const void *` (such as `sqlite3_column_blob`) compile without `-Wdiscarded-qualifiers` warnings.
 - **Unused-Symbol / Unused-Import False Positives (`pace-ty`):** Suppressed `[W001]` unused-function warnings on `export`ed symbols in non-entry library modules when running/building scripts, and marked imports referenced in `with Trait` clauses and uninstantiated generic declarations/bounds as used.
 - **Duplicate-Method Diagnostic (`pace-ty`):** Report `"Duplicate method '...'"` when a class defines the same method twice instead of misleadingly reporting `"Method '...' shadows a parent method. Use '@override' annotation"`.
 - **Zero-Size Virtual Files (`pace-rt` `stdlib.c`):** Updated `pace_read_all_stream()` to fall through to the streaming read loop when `fseek`/`ftell` reports `sz == 0`, enabling `File.readText("/proc/self/status")` and similar virtual/proc files.

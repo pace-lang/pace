@@ -1117,6 +1117,7 @@ fn test_ffi_c_abi_types_and_stdlib_symbols() {
     assert!(code.contains("my_ffi_check((int64_t)_0, (bool)(_1 != 0))"));
     assert!(!code.contains("extern void* fopen("));
     assert!(!code.contains("extern void* memcpy("));
+    assert!(code.contains("(void*)fopen(pace_ffi_pace_to_cstr(_3), pace_ffi_pace_to_cstr(_3))"));
 }
 
 #[test]
