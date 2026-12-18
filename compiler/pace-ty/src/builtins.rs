@@ -184,6 +184,7 @@ pub fn lookup_pace_builtin(name: &str) -> Option<(&'static [BuiltinTy], BuiltinT
         "pace_net_resolve" => Some((P_STR, ResListStringString)),
         "pace_ws_accept_key" => Some((P_STR, String)),
         "pace_http_parse_head" => Some((P_STR, ResListStringString)),
+        "pace_http_scan_meta" => Some((P_STR, ListString)),
 
         // Cryptography (`ring`)
         "pace_crypto_sha256" => Some((P_BYTES, Bytes)),

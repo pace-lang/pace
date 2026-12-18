@@ -406,7 +406,7 @@ impl CGenerator {
                 "__async_env".to_string()
             };
             if let Some(p0) = actor_param.filter(|_| is_actor_method) {
-                if func.return_type == Ty::Void {
+                if func.return_type == Ty::Void || func.name.ends_with("_init") {
                     self.output.push_str(&format!("    pace_send_actor_message_detached((void*)_{}, __async_body_{}, {});\n    return NULL;\n", p0, c_name, env_arg));
                 } else {
                     self.output.push_str(&format!(

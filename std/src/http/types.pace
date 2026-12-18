@@ -1086,73 +1086,98 @@ export class _HttpClientConn {
 }
 
 export fn _readHttpMessage(stream: _HttpClientConn, timeoutMs: int, skipBody: bool = false, drainEof: bool = false, sendContinue: bool = false, maxHeaderBytes: int = 65536, maxBodyBytes: int = 67108864) -> Result<List<string>, string> {
+    var singleChunk = ""
+    var useBuf = false
     var buf = StringBuilder()
+    var totalLen = 0
     var headerEnd = -1
     var bodyStart = 0
 
     while headerEnd < 0 {
-        let prevLen = buf.len
+        let prevLen = totalLen
         let chunk = stream.recv(4096, timeoutMs)?
 
         if chunk.byteLen == 0 {
             break
         }
 
-        buf.append(chunk)
+        totalLen = totalLen + chunk.byteLen
 
-        if buf.len > maxHeaderBytes {
+        if totalLen > maxHeaderBytes {
             return error("HEADER_TOO_LARGE: HTTP headers exceed maximum size (${maxHeaderBytes} bytes)")
         }
 
-        if chunk.contains("\n") || prevLen > 0 {
-            let current = buf.toString()
-
-            let searchFrom = if prevLen >= 3 {
-                prevLen - 3
-            } else {
-                0
-            }
-
-            let idx = current.indexOfFrom("\r\n\r\n", searchFrom)
+        if !useBuf && prevLen == 0 {
+            let idx = chunk.indexOf("\r\n\r\n")
 
             if idx >= 0 {
+                singleChunk = chunk
                 headerEnd = idx
                 bodyStart = idx + 4
+            } else {
+                useBuf = true
+                buf.append(chunk)
+            }
+        } else {
+            if !useBuf {
+                useBuf = true
+                buf.append(singleChunk)
+            }
+
+            buf.append(chunk)
+
+            if chunk.contains("\n") || prevLen > 0 {
+                let current = buf.toString()
+
+                let searchFrom = if prevLen >= 3 {
+                    prevLen - 3
+                } else {
+                    0
+                }
+
+                let idx = current.indexOfFrom("\r\n\r\n", searchFrom)
+
+                if idx >= 0 {
+                    headerEnd = idx
+                    bodyStart = idx + 4
+                }
             }
         }
     }
 
-    if buf.len == 0 {
+    if totalLen == 0 {
         return error("EOF")
     }
-
-    let initial = buf.toString()
 
     if headerEnd < 0 {
         return error("Malformed HTTP message: missing header terminator")
     }
 
+    let initial = if useBuf {
+        buf.toString()
+    } else {
+        singleChunk
+    }
+
     let headStr = initial.sliceBytes(0, headerEnd)
-    let leftover = initial.sliceBytes(bodyStart, initial.byteLen)
+
+    let leftover = if bodyStart < initial.byteLen {
+        initial.sliceBytes(bodyStart, initial.byteLen)
+    } else {
+        ""
+    }
 
     if skipBody {
         return ok([headStr, ""])
     }
 
-    let headLines = headStr.split("\r\n")
-    let headers = _parseHeaders(headLines, 1)
+    let meta = pace_http_scan_meta(headStr)
 
-    if sendContinue {
-        let expectHdr = headers.get("expect") ?? ""
-
-        if expectHdr.toLower().contains("100-continue") {
-            let _ = stream.sendAll("HTTP/1.1 100 Continue\r\n\r\n")
-        }
+    if sendContinue && meta[0] == "1" {
+        let _ = stream.sendAll("HTTP/1.1 100 Continue\r\n\r\n")
     }
 
-    let te = headers.get("transfer-encoding") ?? ""
-
-    if te.toLower().contains("chunked") {
+    if meta[1] == "1" {
         var decoded = StringBuilder()
         var pendingSb = StringBuilder()
         pendingSb.append(leftover)
@@ -1230,11 +1255,9 @@ export fn _readHttpMessage(stream: _HttpClientConn, timeoutMs: int, skipBody: bo
         return ok([headStr, decoded.toString()])
     }
 
-    let clOpt = headers.get("content-length")
+    let clStr = meta[2]
 
-    if clOpt != null {
-        let clStr = (clOpt ?? "0").trim()
-
+    if !clStr.isEmpty {
         let cl = clStr.toInt() catch _ {
             return error("Invalid Content-Length header: '${clStr}'")
         }

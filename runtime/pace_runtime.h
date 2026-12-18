@@ -501,6 +501,7 @@ PaceResult pace_net_udp_join_multicast(int64_t fd, struct PaceString* group, str
 PaceResult pace_net_udp_leave_multicast(int64_t fd, struct PaceString* group, struct PaceString* iface);
 int pace_net_wait_fd(int64_t fd, int write_ready, int64_t timeout_ms);
 PaceResult pace_http_parse_head(struct PaceString* head);
+PaceList* pace_http_scan_meta(struct PaceString* head);
 PaceResult pace_tls_connect(struct PaceString* host, int64_t port, int64_t timeout_ms);
 PaceResult pace_tls_send(int64_t handle, struct PaceString* data);
 PaceResult pace_tls_send_bytes(int64_t handle, PaceBytes* bytes);
