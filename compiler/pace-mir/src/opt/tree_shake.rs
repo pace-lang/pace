@@ -511,4 +511,54 @@ mod tests {
         assert_eq!(prog.extern_functions.len(), 1);
         assert_eq!(prog.extern_functions[0].c_name, "c_take");
     }
+
+    #[test]
+    fn test_tree_shaker_prunes_unused_trait_impls() {
+        let mk_empty_fn = |name: &str| MirFunction {
+            name: name.to_string(),
+            params: vec![],
+            return_type: Ty::Void,
+            is_async: false,
+            is_inline: false,
+            env_layout: None,
+            body: MirBody {
+                blocks: vec![BasicBlock {
+                    statements: vec![],
+                    terminator: None,
+                }],
+                locals: vec![],
+            },
+        };
+
+        let mut prog = MirProgram {
+            extern_functions: vec![],
+            link_libs: vec![],
+            extern_consts: vec![],
+            functions: vec![mk_empty_fn("main"), mk_empty_fn("unused_into_bytes")],
+            main_body: MirBody {
+                blocks: vec![],
+                locals: vec![],
+            },
+            struct_defs: HashMap::new(),
+            class_defs: HashMap::new(),
+            actor_defs: Default::default(),
+            class_parents: Default::default(),
+            class_vtables: HashMap::new(),
+            trait_vtables: HashMap::new(),
+            trait_impls: vec![(
+                Ty::Bytes,
+                HirId(3111),
+                vec!["unused_into_bytes".to_string()],
+            )],
+            enum_defs: HashMap::new(),
+            global_vars: vec![],
+            function_modules: std::collections::HashMap::new(),
+            function_spans: std::collections::HashMap::new(),
+            thread_local_locals: std::collections::HashMap::new(),
+        };
+
+        assert!(TreeShaker::new().optimize_program(&mut prog));
+        assert!(prog.functions.iter().all(|f| f.name != "unused_into_bytes"));
+        assert!(prog.trait_impls.is_empty());
+    }
 }

@@ -1,0 +1,10 @@
+import std.http as http
+import std.io { File }
+
+fn main() {
+    // Regression test: importing std.io (which defines IntoBytes trait extensions on Bytes/string)
+    // alongside std.http without invoking dyn IntoBytes must compile & link cleanly after tree-shaking.
+    let _ = File.exists("nonexistent_file_for_tree_shake_check")
+    let headers = http.HttpHeaders({"Accept": "application/json"})
+    assert(headers.get("accept") == "application/json", "HttpHeaders should work with std.io imported")
+}

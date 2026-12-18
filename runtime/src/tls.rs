@@ -275,6 +275,7 @@ fn drive_until_traffic_or_write(
         let state = state.map_err(|e| format!("TLS error: {}", e))?;
 
         enum Action {
+            Continue,
             DoneReady,
             Closed,
             NeedRead,
@@ -302,7 +303,7 @@ fn drive_until_traffic_or_write(
                 if want_read && tls.decrypted_used < tls.decrypted.len() {
                     Action::DoneReady
                 } else {
-                    Action::NeedRead
+                    Action::Continue
                 }
             }
             ConnectionState::BlockedHandshake => Action::NeedRead,
@@ -324,6 +325,7 @@ fn drive_until_traffic_or_write(
         compact_incoming(&mut tls.incoming, &mut tls.incoming_used, discard);
 
         match action {
+            Action::Continue => {}
             Action::DoneReady => return Ok(true),
             Action::Closed => {
                 tls.closed = true;
@@ -336,6 +338,9 @@ fn drive_until_traffic_or_write(
                 write_all_nonblocking(tls.fd, &tls.outgoing[..n], deadline_ms)?;
             }
             Action::NeedRead => {
+                if discard > 0 && tls.incoming_used < tls.incoming.len() {
+                    continue;
+                }
                 if !read_more_tls(
                     tls.fd,
                     &mut tls.incoming,
