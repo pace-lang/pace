@@ -537,6 +537,47 @@ impl<'a> MirBuilder<'a> {
             }
         }
 
+        for ext in &tc.extensions {
+            let Some(cty) = &ext.resolved_target_ty else {
+                continue;
+            };
+            for trait_name in &ext.with_traits {
+                let resolved_trait_name = tc
+                    .module_scopes
+                    .get(&ext.module_name)
+                    .and_then(|s| s.visible_symbols.get(trait_name))
+                    .cloned()
+                    .unwrap_or_else(|| trait_name.clone());
+                let trait_entry = tc
+                    .trait_id_to_name
+                    .iter()
+                    .find(|(_, tm)| *tm == &resolved_trait_name || *tm == trait_name)
+                    .map(|(id, tm)| (*id, tm.clone()));
+                let Some((trait_id, trait_mangled)) = trait_entry else {
+                    continue;
+                };
+                if trait_impls
+                    .iter()
+                    .any(|(existing_ty, existing_tid, _)| existing_ty == cty && *existing_tid == trait_id)
+                {
+                    continue;
+                }
+                if let Some(methods) = tc.trait_methods.get(&trait_id) {
+                    let impl_names: Vec<String> = methods
+                        .iter()
+                        .map(|(mname, _)| {
+                            ext.methods
+                                .iter()
+                                .find(|m| !m.is_static && m.short_name == *mname)
+                                .map(|m| m.mangled_fn_name.clone())
+                                .unwrap_or_else(|| format!("{}_{}", trait_mangled, mname))
+                        })
+                        .collect();
+                    trait_impls.push((cty.clone(), trait_id, impl_names));
+                }
+            }
+        }
+
         MirProgram {
             functions,
             extern_functions,

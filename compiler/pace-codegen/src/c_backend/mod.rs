@@ -1260,14 +1260,12 @@ impl CGenerator {
             linkage
         ));
 
+        let mut emitted_vtables = std::collections::HashSet::new();
         for (cty, trait_id, impl_names) in &program.trait_impls {
-            let (tag, type_id) = match cty {
-                Ty::Struct(id) => ("PACE_ANY_STRUCT", id.0),
-                Ty::Class(id) => ("PACE_ANY_CLASS", id.0),
-                Ty::Enum(id) => ("PACE_ANY_ENUM", id.0),
-                Ty::Actor(id) => ("PACE_ANY_ACTOR", id.0),
-                _ => continue,
-            };
+            let (tag, type_id) = Self::any_tag_and_id(cty);
+            if !emitted_vtables.insert((tag, type_id, trait_id.0)) {
+                continue;
+            }
             let Some(trait_sigs) = program.trait_vtables.get(trait_id) else {
                 continue;
             };
@@ -1291,7 +1289,17 @@ impl CGenerator {
                             format!("*(struct pace_{}*)self_ptr", id.0)
                         }
                         Ty::Class(id) | Ty::Actor(id) => format!("(struct pace_{}*)self_ptr", id.0),
-                        _ => "self_ptr".to_string(),
+                        Ty::Float => "pace_ptr_to_float(self_ptr)".to_string(),
+                        _ => {
+                            let c_ty = self.emit_c_type(cty);
+                            if c_ty.contains('*') {
+                                format!("({})self_ptr", c_ty)
+                            } else if c_ty == "void" {
+                                "NULL".to_string()
+                            } else {
+                                format!("*({}*)self_ptr", c_ty)
+                            }
+                        }
                     };
                     self.output.push_str(&format!("{}({}", impl_name, self_arg));
                     for j in 0..params.len().saturating_sub(1) {
@@ -1317,14 +1325,12 @@ impl CGenerator {
             "{}const void* pace_trait_vtable_lookup(int tag, uint32_t type_id, uint32_t trait_id) {{\n",
             linkage
         ));
+        let mut emitted_lookups = std::collections::HashSet::new();
         for (cty, trait_id, _) in &program.trait_impls {
-            let (tag, type_id) = match cty {
-                Ty::Struct(id) => ("PACE_ANY_STRUCT", id.0),
-                Ty::Class(id) => ("PACE_ANY_CLASS", id.0),
-                Ty::Enum(id) => ("PACE_ANY_ENUM", id.0),
-                Ty::Actor(id) => ("PACE_ANY_ACTOR", id.0),
-                _ => continue,
-            };
+            let (tag, type_id) = Self::any_tag_and_id(cty);
+            if !emitted_lookups.insert((tag, type_id, trait_id.0)) {
+                continue;
+            }
             self.output.push_str(&format!(
                 "    if (tag == {} && type_id == {} && trait_id == {}) return (const void*)&pace_dyn_vtable_{}_{}_{};\n",
                 tag, type_id, trait_id.0, tag, type_id, trait_id.0
@@ -1469,14 +1475,12 @@ impl CGenerator {
         );
         self.output
             .push_str("void* pace_any_to_dyn(PaceAny* a, uint32_t trait_id);\n");
+        let mut emitted_extern_vtables = std::collections::HashSet::new();
         for (cty, trait_id, _) in &program.trait_impls {
-            let (tag, type_id) = match cty {
-                Ty::Struct(id) => ("PACE_ANY_STRUCT", id.0),
-                Ty::Class(id) => ("PACE_ANY_CLASS", id.0),
-                Ty::Enum(id) => ("PACE_ANY_ENUM", id.0),
-                Ty::Actor(id) => ("PACE_ANY_ACTOR", id.0),
-                _ => continue,
-            };
+            let (tag, type_id) = Self::any_tag_and_id(cty);
+            if !emitted_extern_vtables.insert((tag, type_id, trait_id.0)) {
+                continue;
+            }
             self.output.push_str(&format!(
                 "extern const struct pace_dyn_{}_vtable pace_dyn_vtable_{}_{}_{};\n",
                 trait_id.0, tag, type_id, trait_id.0

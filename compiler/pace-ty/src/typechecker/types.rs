@@ -68,17 +68,33 @@ impl TypeChecker {
                 curr = self.class_parents.get(&pid).copied();
             }
         }
-        if let Ty::DynTrait(trait_id) = target
-            && let Some(type_id) = match source {
+        if let Ty::DynTrait(trait_id) = target {
+            if let Some(type_id) = match source {
                 Ty::Struct(id) | Ty::Class(id) | Ty::Actor(id) | Ty::Enum(id) => Some(*id),
                 _ => None,
-            }
-            && self
+            } && self
                 .type_trait_ids
                 .get(&type_id)
                 .is_some_and(|traits| traits.contains(trait_id))
-        {
-            return true;
+            {
+                return true;
+            }
+            if let Some(trait_mangled) = self.trait_id_to_name.get(trait_id) {
+                let matches_ext = self.extensions.iter().any(|ext| {
+                    ext.resolved_target_ty.as_ref() == Some(source)
+                        && ext.with_traits.iter().any(|tname| {
+                            let resolved = self
+                                .module_scopes
+                                .get(&ext.module_name)
+                                .and_then(|s| s.visible_symbols.get(tname))
+                                .unwrap_or(tname);
+                            resolved == trait_mangled || tname == trait_mangled
+                        })
+                });
+                if matches_ext {
+                    return true;
+                }
+            }
         }
         false
     }

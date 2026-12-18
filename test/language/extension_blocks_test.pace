@@ -60,6 +60,12 @@ extension on string with Describable {
     }
 }
 
+extension on int with Describable {
+    fn describe() -> string {
+        return "int:${self}"
+    }
+}
+
 extension PointExt on Point {
     fn sum() -> int {
         return self.x + self.y
@@ -89,6 +95,10 @@ async fn main() -> Future<Unit> {
     assert([10, 20, 30].secondOr(0) == 20)
     assert(["only"].secondOr("none") == "none")
     assert(describeIt<string>("ok") == "str:ok")
+    let ds: dyn Describable = "hello"
+    assert(ds.describe() == "str:hello")
+    let di: dyn Describable = 42
+    assert(di.describe() == "int:42")
 
     let p = Point(x: 10, y: 20)
     assert(p.sum() == 30)

@@ -96,12 +96,12 @@ impl TreeShaker {
                         enqueue_fn(&entry.mangled_name, &mut reachable_fns, &mut fn_queue);
                     }
                 }
-                for (cty, _, impl_names) in &program.trait_impls {
+                for (cty, trait_id, impl_names) in &program.trait_impls {
                     let cid = match cty {
                         Ty::Struct(id) | Ty::Class(id) | Ty::Enum(id) | Ty::Actor(id) => Some(*id),
                         _ => None,
                     };
-                    if cid == Some(tid) {
+                    if cid == Some(tid) || (cid.is_none() && *trait_id == tid) {
                         for mname in impl_names {
                             enqueue_fn(mname, &mut reachable_fns, &mut fn_queue);
                         }
@@ -277,7 +277,7 @@ impl TreeShaker {
 
     fn collect_ty_ids(ty: &Ty, out: &mut HashSet<HirId>, queue: &mut VecDeque<HirId>) {
         match ty {
-            Ty::Struct(id) | Ty::Class(id) | Ty::Actor(id) | Ty::Enum(id) => {
+            Ty::Struct(id) | Ty::Class(id) | Ty::Actor(id) | Ty::Enum(id) | Ty::DynTrait(id) => {
                 if out.insert(*id) {
                     queue.push_back(*id);
                 }

@@ -570,11 +570,22 @@ impl CGenerator {
             }
             Rvalue::MakeDynTrait(src, src_ty, trait_id) => {
                 let (tag, type_id) = Self::any_tag_and_id(src_ty);
-                let data_expr = match src_ty {
-                    Ty::Class(_) | Ty::Actor(_) => format!("pace_retain_ptr((void*)_{})", src.0),
-                    Ty::Struct(sid) => format!("pace_struct_{}_box_alloc(_{})", sid.0, src.0),
-                    Ty::Enum(eid) => format!("pace_enum_{}_box_alloc(_{})", eid.0, src.0),
-                    _ => "NULL".to_string(),
+                let data_expr = if Self::is_refcounted_ptr(src_ty) {
+                    format!("pace_retain_ptr((void*)_{})", src.0)
+                } else {
+                    match src_ty {
+                        Ty::Struct(sid) => format!("pace_struct_{}_box_alloc(_{})", sid.0, src.0),
+                        Ty::Enum(eid) => format!("pace_enum_{}_box_alloc(_{})", eid.0, src.0),
+                        Ty::Float => format!("pace_float_to_ptr(_{})", src.0),
+                        Ty::Void | Ty::Never => "NULL".to_string(),
+                        _ => {
+                            let c_ty = self.emit_c_type(src_ty);
+                            format!(
+                                "memcpy(pace_alloc(sizeof({}), NULL), &_{}, sizeof({}))",
+                                c_ty, src.0, c_ty
+                            )
+                        }
+                    }
                 };
                 let _ = write!(
                     &mut self.output,
@@ -1248,7 +1259,7 @@ impl CGenerator {
         }
     }
 
-    fn any_tag_and_id(ty: &Ty) -> (&'static str, u32) {
+    pub(crate) fn any_tag_and_id(ty: &Ty) -> (&'static str, u32) {
         match ty {
             Ty::Void | Ty::Never => ("PACE_ANY_UNIT", 0),
             Ty::Int => ("PACE_ANY_INT", 0),
