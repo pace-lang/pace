@@ -1061,6 +1061,7 @@ impl TypeChecker {
 
             for &c_id in hierarchy.iter().rev() {
                 if let Some(methods) = class_methods.get(&c_id) {
+                    let mut seen_in_class = std::collections::HashSet::new();
                     for ResolvedMethod {
                         name: base_name,
                         ty,
@@ -1071,6 +1072,16 @@ impl TypeChecker {
                         ..
                     } in methods
                     {
+                        if !seen_in_class.insert(base_name.as_str()) {
+                            self.reporter.report(
+                                pace_errors::Diagnostic::error(format!(
+                                    "Duplicate method '{}'",
+                                    base_name
+                                ))
+                                .with_span(*span),
+                            );
+                            return Err(format!("Duplicate method '{}'", base_name));
+                        }
                         if *is_static {
                             if *is_override {
                                 self.reporter.report(

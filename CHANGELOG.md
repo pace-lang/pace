@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **Duplicate-Method Diagnostic (`pace-ty`):** Report `"Duplicate method '...'"` when a class defines the same method twice instead of misleadingly reporting `"Method '...' shadows a parent method. Use '@override' annotation"`.
 - **Zero-Size Virtual Files (`pace-rt` `stdlib.c`):** Updated `pace_read_all_stream()` to fall through to the streaming read loop when `fseek`/`ftell` reports `sz == 0`, enabling `File.readText("/proc/self/status")` and similar virtual/proc files.
 - **Actor-Worker Fiber Deadlock & Data Race (`pace-rt`, `pace-ty`):** Synchronized `pace_spawn_fiber()` and `pace_sleep()` calls from actor worker threads (`in_actor_worker`) through a `sched_mutex`/`sched_cs`-protected pending fiber queue drained on the main event loop thread (avoiding unsynchronized access to `ready_queue_head/tail`, `sleep_queue`, and `fiber_ctx_pool`), updated `fiber_trampoline`/`fiber_sleep_trampoline`/`win_fiber_trampoline` to signal `platform_notify_done(&fiber->is_done)`, made `PaceFiber.awaited` atomic, and enforced `Sendable` isolation on `async` calls made from actor context in `pace-ty`.
 

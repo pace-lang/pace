@@ -2306,6 +2306,57 @@ fn main() {}
 }
 
 #[test]
+fn test_duplicate_method_diagnostic() {
+    let mut sm = pace_span::SourceMap::new();
+    let src = r#"
+class Foo {
+    fn bar() -> int { return 1 }
+    fn bar() -> int { return 2 }
+}
+fn main() {}
+"#;
+    let fid = sm.add_file("test.pace".to_string(), src.to_string());
+    let mut p = Parser::new(Lexer::new(src, fid));
+    let (decls, pdiags, _) = p.parse_program();
+    assert!(pdiags.is_empty(), "parse error: {:?}", pdiags);
+    let mut modules = std::collections::BTreeMap::new();
+    modules.insert(
+        pace_span::intern("main"),
+        pace_ast::Module {
+            name: pace_span::intern("main"),
+            file_id: fid,
+            declarations: decls,
+            comments: vec![],
+        },
+    );
+    let prog = pace_ast::Program {
+        modules,
+        module_order: vec![pace_span::intern("main")],
+        span: pace_span::Span::DUMMY,
+    };
+    let hir = LoweringContext::new().lower_program(prog).unwrap();
+    let mut tc = TypeChecker::new();
+    let res = tc.check_program(&hir);
+    assert!(res.is_err());
+    assert!(
+        tc.reporter
+            .diagnostics
+            .iter()
+            .any(|d| d.message.contains("Duplicate method 'bar'")),
+        "expected duplicate method diagnostic, got {:?}",
+        tc.reporter.diagnostics
+    );
+    assert!(
+        !tc.reporter
+            .diagnostics
+            .iter()
+            .any(|d| d.message.contains("shadows a parent method")),
+        "should not report parent shadowing diagnostic: {:?}",
+        tc.reporter.diagnostics
+    );
+}
+
+#[test]
 fn test_exact_width_types_ffi_and_conversions() {
     let check_src = |src: &str| {
         let mut sm = pace_span::SourceMap::new();
