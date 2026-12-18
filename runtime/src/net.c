@@ -430,6 +430,7 @@ PaceResult pace_net_recv_bytes(int64_t fd, int64_t max_bytes, int64_t timeout_ms
 
 void pace_net_close(int64_t fd) {
     if (fd >= 0) {
+        pace_reactor_forget_fd((intptr_t)fd);
         pace_close_sock((pace_sock_t)fd);
     }
 }

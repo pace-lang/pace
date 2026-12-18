@@ -410,7 +410,17 @@ typedef struct IoWaitEntry {
     HANDLE wait_handle;
 #endif
     struct IoWaitEntry* next;
+    struct IoWaitEntry* deadline_next;
 } IoWaitEntry;
+
+#define FD_WAIT_BUCKETS 1024
+typedef struct FdWaitSlot {
+    intptr_t fd;
+    IoWaitEntry* readers;
+    IoWaitEntry* writers;
+    int epoll_registered;
+    struct FdWaitSlot* hash_next;
+} FdWaitSlot;
 
 static PACE_THREAD_LOCAL PaceFiber* current_fiber = NULL;
 static PACE_THREAD_LOCAL int in_actor_worker = 0;
@@ -419,7 +429,9 @@ static PaceFiber* ready_queue_tail = NULL;
 static PaceFiber* pending_fiber_head = NULL;
 static PaceFiber* pending_fiber_tail = NULL;
 static SleepEntry* sleep_queue = NULL;
-static IoWaitEntry* io_wait_head = NULL;
+static FdWaitSlot* fd_wait_buckets[FD_WAIT_BUCKETS];
+static size_t io_wait_count = 0;
+static IoWaitEntry* io_deadline_head = NULL;
 
 #ifndef _WIN32
 static ucontext_t main_loop_ctx;
@@ -581,8 +593,23 @@ static void platform_free_fiber_ctx(PaceFiber* fiber) {
 #endif
 }
 
+static void free_fd_wait_slots(void) {
+    for (size_t i = 0; i < FD_WAIT_BUCKETS; i++) {
+        FdWaitSlot* slot = fd_wait_buckets[i];
+        fd_wait_buckets[i] = NULL;
+        while (slot) {
+            FdWaitSlot* next = slot->hash_next;
+            mi_free(slot);
+            slot = next;
+        }
+    }
+    io_wait_count = 0;
+    io_deadline_head = NULL;
+}
+
 static void cleanup_all_fibers(void) {
     drain_fiber_ctx_pool();
+    free_fd_wait_slots();
 }
 
 static void enqueue_fiber(PaceFiber* fiber) {
@@ -670,79 +697,137 @@ static void pace_check_sleep_queue(void) {
     }
 }
 
+static inline size_t fd_wait_bucket(intptr_t fd) {
+    return ((uintptr_t)fd * 2654435761u) & (FD_WAIT_BUCKETS - 1);
+}
+
+static FdWaitSlot* find_fd_slot(intptr_t fd) {
+    FdWaitSlot* slot = fd_wait_buckets[fd_wait_bucket(fd)];
+    while (slot) {
+        if (slot->fd == fd) return slot;
+        slot = slot->hash_next;
+    }
+    return NULL;
+}
+
+static FdWaitSlot* get_or_create_fd_slot(intptr_t fd) {
+    size_t b = fd_wait_bucket(fd);
+    FdWaitSlot* slot = fd_wait_buckets[b];
+    while (slot) {
+        if (slot->fd == fd) return slot;
+        slot = slot->hash_next;
+    }
+    slot = (FdWaitSlot*)pace_xmalloc(sizeof(FdWaitSlot));
+    slot->fd = fd;
+    slot->readers = NULL;
+    slot->writers = NULL;
+    slot->epoll_registered = 0;
+    slot->hash_next = fd_wait_buckets[b];
+    fd_wait_buckets[b] = slot;
+    return slot;
+}
+
+static void remove_deadline_entry(IoWaitEntry* target) {
+    if (target->deadline_ms < 0) return;
+    IoWaitEntry** pp = &io_deadline_head;
+    while (*pp) {
+        if (*pp == target) {
+            *pp = target->deadline_next;
+            target->deadline_next = NULL;
+            return;
+        }
+        pp = &(*pp)->deadline_next;
+    }
+}
+
+static void remove_slot_entry(FdWaitSlot* slot, IoWaitEntry* target) {
+    IoWaitEntry** pp = target->for_write ? &slot->writers : &slot->readers;
+    while (*pp) {
+        if (*pp == target) {
+            *pp = target->next;
+            target->next = NULL;
+            io_wait_count--;
+            return;
+        }
+        pp = &(*pp)->next;
+    }
+}
+
+static void wake_slot_waiters(FdWaitSlot* slot, int for_write, int result) {
+    IoWaitEntry** head = for_write ? &slot->writers : &slot->readers;
+    IoWaitEntry* list = *head;
+    *head = NULL;
+    while (list) {
+        IoWaitEntry* e = list;
+        list = e->next;
+        e->next = NULL;
+        remove_deadline_entry(e);
+        io_wait_count--;
+        e->result = result;
+        enqueue_fiber(e->fiber);
+    }
+}
+
 static long long next_io_deadline_wait(long long max_wait_ms) {
-    if (!io_wait_head) return max_wait_ms;
+    if (!io_deadline_head) return max_wait_ms;
     long long now = current_time_ms();
     long long best = max_wait_ms;
-    IoWaitEntry* cur = io_wait_head;
+    IoWaitEntry* cur = io_deadline_head;
     while (cur) {
-        if (cur->deadline_ms >= 0) {
-            long long rem = cur->deadline_ms - now;
-            if (rem < 0) rem = 0;
-            if (best < 0 || rem < best) best = rem;
-        }
-        cur = cur->next;
+        long long rem = cur->deadline_ms - now;
+        if (rem < 0) rem = 0;
+        if (best < 0 || rem < best) best = rem;
+        cur = cur->deadline_next;
     }
     return best;
 }
 
 static void expire_io_deadlines(void) {
-    if (!io_wait_head) return;
+    if (!io_deadline_head) return;
     long long now = current_time_ms();
-    IoWaitEntry** pp = &io_wait_head;
+    IoWaitEntry** pp = &io_deadline_head;
     while (*pp) {
         IoWaitEntry* e = *pp;
-        if (e->deadline_ms >= 0 && now >= e->deadline_ms) {
-            *pp = e->next;
+        if (now >= e->deadline_ms) {
+            *pp = e->deadline_next;
+            e->deadline_next = NULL;
+            FdWaitSlot* slot = find_fd_slot(e->fd);
+            if (slot) {
+                remove_slot_entry(slot, e);
+            }
             e->result = 0;
             enqueue_fiber(e->fiber);
         } else {
-            pp = &e->next;
+            pp = &e->deadline_next;
         }
     }
 }
 
 #ifdef __linux__
-static void arm_epoll_fd(int fd) {
-    uint32_t events = 0;
-    IoWaitEntry* cur = io_wait_head;
-    while (cur) {
-        if ((int)cur->fd == fd) {
-            events |= cur->for_write ? EPOLLOUT : EPOLLIN;
-        }
-        cur = cur->next;
-    }
-    if (events == 0) {
-        epoll_ctl(reactor_epoll_fd, EPOLL_CTL_DEL, fd, NULL);
-        return;
-    }
+static void ensure_epoll_registered(FdWaitSlot* slot) {
+    if (slot->epoll_registered || reactor_epoll_fd < 0) return;
     struct epoll_event ev;
-    ev.events = events | EPOLLONESHOT;
-    ev.data.fd = fd;
-    if (epoll_ctl(reactor_epoll_fd, EPOLL_CTL_MOD, fd, &ev) < 0 && errno == ENOENT) {
-        epoll_ctl(reactor_epoll_fd, EPOLL_CTL_ADD, fd, &ev);
+    ev.events = EPOLLIN | EPOLLOUT | EPOLLRDHUP | EPOLLET;
+    ev.data.fd = (int)slot->fd;
+    if (epoll_ctl(reactor_epoll_fd, EPOLL_CTL_ADD, (int)slot->fd, &ev) == 0) {
+        slot->epoll_registered = 1;
+    } else if (errno == EEXIST) {
+        epoll_ctl(reactor_epoll_fd, EPOLL_CTL_MOD, (int)slot->fd, &ev);
+        slot->epoll_registered = 1;
     }
 }
 #elif defined(__APPLE__)
 static void arm_kqueue_fd(int fd) {
     if (reactor_kq_fd < 0) return;
-    int want_read = 0;
-    int want_write = 0;
-    IoWaitEntry* cur = io_wait_head;
-    while (cur) {
-        if ((int)cur->fd == fd) {
-            if (cur->for_write) want_write = 1;
-            else want_read = 1;
-        }
-        cur = cur->next;
-    }
+    FdWaitSlot* slot = find_fd_slot((intptr_t)fd);
+    if (!slot) return;
     struct kevent ch[2];
     int n = 0;
-    if (want_read) {
+    if (slot->readers) {
         EV_SET(&ch[n], (uintptr_t)fd, EVFILT_READ, EV_ADD | EV_ONESHOT, 0, 0, NULL);
         n++;
     }
-    if (want_write) {
+    if (slot->writers) {
         EV_SET(&ch[n], (uintptr_t)fd, EVFILT_WRITE, EV_ADD | EV_ONESHOT, 0, 0, NULL);
         n++;
     }
@@ -769,21 +854,15 @@ static void poll_io_reactor(long long max_wait_ms) {
             uint32_t rev = events[i].events;
             int has_err = (rev & EPOLLERR) != 0;
             int is_hup = (rev & (EPOLLHUP | EPOLLRDHUP)) != 0;
-            IoWaitEntry** pp = &io_wait_head;
-            while (*pp) {
-                IoWaitEntry* e = *pp;
-                if ((int)e->fd == rfd &&
-                    (has_err || is_hup ||
-                     (e->for_write && (rev & EPOLLOUT)) ||
-                     (!e->for_write && (rev & EPOLLIN)))) {
-                    *pp = e->next;
-                    e->result = has_err ? -1 : 1;
-                    enqueue_fiber(e->fiber);
-                } else {
-                    pp = &e->next;
-                }
+            FdWaitSlot* slot = find_fd_slot((intptr_t)rfd);
+            if (!slot) continue;
+            int res = has_err ? -1 : 1;
+            if ((has_err || is_hup || (rev & EPOLLIN)) && slot->readers) {
+                wake_slot_waiters(slot, 0, res);
             }
-            arm_epoll_fd(rfd);
+            if ((has_err || is_hup || (rev & EPOLLOUT)) && slot->writers) {
+                wake_slot_waiters(slot, 1, res);
+            }
         }
         expire_io_deadlines();
         return;
@@ -807,19 +886,14 @@ static void poll_io_reactor(long long max_wait_ms) {
             int rfd = (int)events[i].ident;
             int has_err = (events[i].flags & EV_ERROR) != 0;
             int is_eof = (events[i].flags & EV_EOF) != 0;
-            IoWaitEntry** pp = &io_wait_head;
-            while (*pp) {
-                IoWaitEntry* e = *pp;
-                if ((int)e->fd == rfd &&
-                    (has_err || is_eof ||
-                     (e->for_write && events[i].filter == EVFILT_WRITE) ||
-                     (!e->for_write && events[i].filter == EVFILT_READ))) {
-                    *pp = e->next;
-                    e->result = has_err ? -1 : 1;
-                    enqueue_fiber(e->fiber);
-                } else {
-                    pp = &e->next;
-                }
+            FdWaitSlot* slot = find_fd_slot((intptr_t)rfd);
+            if (!slot) continue;
+            int res = has_err ? -1 : 1;
+            if ((has_err || is_eof || events[i].filter == EVFILT_READ) && slot->readers) {
+                wake_slot_waiters(slot, 0, res);
+            }
+            if ((has_err || is_eof || events[i].filter == EVFILT_WRITE) && slot->writers) {
+                wake_slot_waiters(slot, 1, res);
             }
             arm_kqueue_fd(rfd);
         }
@@ -827,41 +901,39 @@ static void poll_io_reactor(long long max_wait_ms) {
         return;
     }
 #elif !defined(_WIN32)
-    if (io_wait_head) {
-        size_t count = 0;
-        for (IoWaitEntry* e = io_wait_head; e; e = e->next) {
-            count++;
-        }
+    if (io_wait_count > 0) {
+        size_t count = io_wait_count;
         struct pollfd stack_pfds[64];
         struct pollfd* pfds = count <= 64
             ? stack_pfds
             : (struct pollfd*)malloc(count * sizeof(struct pollfd));
         if (pfds) {
             size_t idx = 0;
-            for (IoWaitEntry* e = io_wait_head; e; e = e->next) {
-                pfds[idx].fd = (int)e->fd;
-                pfds[idx].events = e->for_write ? POLLOUT : POLLIN;
-                pfds[idx].revents = 0;
-                idx++;
+            for (size_t b = 0; b < FD_WAIT_BUCKETS && idx < count; b++) {
+                for (FdWaitSlot* slot = fd_wait_buckets[b]; slot && idx < count; slot = slot->hash_next) {
+                    if (!slot->readers && !slot->writers) continue;
+                    pfds[idx].fd = (int)slot->fd;
+                    pfds[idx].events = (slot->readers ? POLLIN : 0) | (slot->writers ? POLLOUT : 0);
+                    pfds[idx].revents = 0;
+                    idx++;
+                }
             }
-            int poll_wait = (wait_ms < 0 || wait_ms > 10) ? 10 : (int)wait_ms;
-            int n = poll(pfds, (nfds_t)count, poll_wait);
+            int poll_wait = (wait_ms < 0) ? -1 : (int)wait_ms;
+            int n = poll(pfds, (nfds_t)idx, poll_wait);
             if (n > 0) {
-                IoWaitEntry** pp = &io_wait_head;
-                size_t check_idx = 0;
-                while (*pp) {
-                    IoWaitEntry* e = *pp;
-                    short rev = pfds[check_idx++].revents;
-                    int ready = (rev & (POLLERR | POLLNVAL))
-                        || (rev & POLLHUP)
-                        || (e->for_write && (rev & POLLOUT))
-                        || (!e->for_write && (rev & POLLIN));
-                    if (ready) {
-                        *pp = e->next;
-                        e->result = (rev & (POLLERR | POLLNVAL)) ? -1 : 1;
-                        enqueue_fiber(e->fiber);
-                    } else {
-                        pp = &e->next;
+                for (size_t i = 0; i < idx; i++) {
+                    short rev = pfds[i].revents;
+                    if (!rev) continue;
+                    FdWaitSlot* slot = find_fd_slot((intptr_t)pfds[i].fd);
+                    if (!slot) continue;
+                    int has_err = (rev & (POLLERR | POLLNVAL)) != 0;
+                    int is_hup = (rev & POLLHUP) != 0;
+                    int res = has_err ? -1 : 1;
+                    if ((has_err || is_hup || (rev & POLLIN)) && slot->readers) {
+                        wake_slot_waiters(slot, 0, res);
+                    }
+                    if ((has_err || is_hup || (rev & POLLOUT)) && slot->writers) {
+                        wake_slot_waiters(slot, 1, res);
                     }
                 }
             }
@@ -874,38 +946,29 @@ static void poll_io_reactor(long long max_wait_ms) {
     }
 #else
     ensure_win_iocp();
-    if (reactor_iocp && io_wait_head) {
+    if (reactor_iocp && io_wait_count > 0) {
         DWORD iocp_wait = (wait_ms < 0) ? INFINITE : (DWORD)wait_ms;
         DWORD bytes = 0;
         ULONG_PTR key = 0;
         LPOVERLAPPED ov = NULL;
         if (GetQueuedCompletionStatus(reactor_iocp, &bytes, &key, &ov, iocp_wait) && key != 0) {
             SOCKET ready_sock = (SOCKET)key;
-            WSAPOLLFD pfd;
-            pfd.fd = ready_sock;
-            pfd.events = 0;
-            pfd.revents = 0;
-            for (IoWaitEntry* e = io_wait_head; e; e = e->next) {
-                if ((SOCKET)e->fd == ready_sock) {
-                    pfd.events |= e->for_write ? POLLOUT : POLLIN;
-                }
-            }
-            if (pfd.events != 0 && WSAPoll(&pfd, 1, 0) > 0) {
-                IoWaitEntry** pp = &io_wait_head;
-                while (*pp) {
-                    IoWaitEntry* e = *pp;
+            FdWaitSlot* slot = find_fd_slot((intptr_t)ready_sock);
+            if (slot) {
+                WSAPOLLFD pfd;
+                pfd.fd = ready_sock;
+                pfd.events = (slot->readers ? POLLIN : 0) | (slot->writers ? POLLOUT : 0);
+                pfd.revents = 0;
+                if (pfd.events != 0 && WSAPoll(&pfd, 1, 0) > 0) {
                     SHORT rev = pfd.revents;
-                    int ready = (SOCKET)e->fd == ready_sock &&
-                        ((rev & (POLLERR | POLLNVAL))
-                         || (rev & POLLHUP)
-                         || (e->for_write && (rev & POLLOUT))
-                         || (!e->for_write && (rev & POLLIN)));
-                    if (ready) {
-                        *pp = e->next;
-                        e->result = (rev & (POLLERR | POLLNVAL)) ? -1 : 1;
-                        enqueue_fiber(e->fiber);
-                    } else {
-                        pp = &e->next;
+                    int has_err = (rev & (POLLERR | POLLNVAL)) != 0;
+                    int is_hup = (rev & POLLHUP) != 0;
+                    int res = has_err ? -1 : 1;
+                    if ((has_err || is_hup || (rev & POLLIN)) && slot->readers) {
+                        wake_slot_waiters(slot, 0, res);
+                    }
+                    if ((has_err || is_hup || (rev & POLLOUT)) && slot->writers) {
+                        wake_slot_waiters(slot, 1, res);
                     }
                 }
             }
@@ -915,7 +978,7 @@ static void poll_io_reactor(long long max_wait_ms) {
     }
 #endif
     if (wait_ms > 0) {
-        pace_time_sleep_ms(wait_ms > 10 ? 10 : wait_ms);
+        pace_time_sleep_ms(wait_ms);
     }
     expire_io_deadlines();
 }
@@ -1010,7 +1073,7 @@ void* pace_await_fiber(void* fiber_ptr) {
                                 wait_ms = sleep_queue->wakeup_time_ms - current_time_ms();
                                 if (wait_ms < 0) wait_ms = 0;
                             }
-                            if (io_wait_head) {
+                            if (io_wait_count > 0) {
                                 poll_io_reactor(wait_ms);
                             } else {
                                 platform_wait_cond_epoch(blocked_epoch, wait_ms);
@@ -1031,23 +1094,27 @@ void* pace_await_fiber(void* fiber_ptr) {
                     } else if (next_f->waiting_on != (void*)1 && next_f->waiting_on != (void*)2) {
                         enqueue_fiber(next_f);
                     }
-                } else if (io_wait_head) {
+                } else if (io_wait_count > 0) {
                     long long wait_ms = -1;
                     if (sleep_queue) {
                         wait_ms = sleep_queue->wakeup_time_ms - current_time_ms();
                         if (wait_ms < 0) wait_ms = 0;
                     }
-                    poll_io_reactor(wait_ms > 10 || wait_ms < 0 ? 10 : wait_ms);
+                    poll_io_reactor(wait_ms);
                 } else if (sleep_queue) {
                     long long now = current_time_ms();
                     long long sleep_time = sleep_queue->wakeup_time_ms - now;
                     if (sleep_time > 0) {
-                        platform_wait_cond(&target->is_done, sleep_time > 10 ? 10 : sleep_time);
+                        uint64_t ep = platform_read_sched_epoch();
+                        drain_pending_fibers();
+                        if (!ready_queue_head && io_wait_count == 0 && !fiber_is_done(&target->is_done)) {
+                            platform_wait_cond_epoch(ep, sleep_time);
+                        }
                     }
                 } else {
                     uint64_t ep = platform_read_sched_epoch();
                     drain_pending_fibers();
-                    if (!ready_queue_head && !sleep_queue && !io_wait_head && !fiber_is_done(&target->is_done)) {
+                    if (!ready_queue_head && !sleep_queue && io_wait_count == 0 && !fiber_is_done(&target->is_done)) {
                         platform_wait_cond_epoch(ep, -1);
                     }
                 }
@@ -1071,7 +1138,7 @@ void pace_event_loop_run(void) {
     PaceFiber* first_blocked = NULL;
     uint64_t blocked_epoch = 0;
     drain_pending_fibers();
-    while (ready_queue_head || sleep_queue || io_wait_head || has_pending_fibers()) {
+    while (ready_queue_head || sleep_queue || io_wait_count > 0 || has_pending_fibers()) {
         drain_pending_fibers();
         pace_check_sleep_queue();
 
@@ -1088,7 +1155,7 @@ void pace_event_loop_run(void) {
                         wait_ms = sleep_queue->wakeup_time_ms - current_time_ms();
                         if (wait_ms < 0) wait_ms = 0;
                     }
-                    if (io_wait_head) {
+                    if (io_wait_count > 0) {
                         poll_io_reactor(wait_ms);
                     } else {
                         platform_wait_cond_epoch(blocked_epoch, wait_ms);
@@ -1111,7 +1178,7 @@ void pace_event_loop_run(void) {
             } else if (f->waiting_on != (void*)1 && f->waiting_on != (void*)2) {
                 enqueue_fiber(f);
             }
-        } else if (io_wait_head) {
+        } else if (io_wait_count > 0) {
             long long wait_ms = -1;
             if (sleep_queue) {
                 wait_ms = sleep_queue->wakeup_time_ms - current_time_ms();
@@ -1515,6 +1582,17 @@ void pace_fiber_yield_ms(int64_t ms) {
     }
 }
 
+void pace_reactor_forget_fd(intptr_t fd) {
+    FdWaitSlot* slot = find_fd_slot(fd);
+    if (!slot) return;
+#ifdef __linux__
+    if (slot->epoll_registered && reactor_epoll_fd >= 0) {
+        epoll_ctl(reactor_epoll_fd, EPOLL_CTL_DEL, (int)fd, NULL);
+    }
+#endif
+    slot->epoll_registered = 0;
+}
+
 int pace_fiber_wait_io(intptr_t fd, int for_write, int64_t timeout_ms) {
 #ifdef _WIN32
     ensure_main_fiber();
@@ -1529,11 +1607,24 @@ int pace_fiber_wait_io(intptr_t fd, int for_write, int64_t timeout_ms) {
         entry.for_write = for_write;
         entry.deadline_ms = (timeout_ms >= 0) ? (current_time_ms() + timeout_ms) : -1;
         entry.result = 0;
-        entry.next = io_wait_head;
-        io_wait_head = &entry;
+        entry.next = NULL;
+        entry.deadline_next = NULL;
+        FdWaitSlot* slot = get_or_create_fd_slot(fd);
+        if (for_write) {
+            entry.next = slot->writers;
+            slot->writers = &entry;
+        } else {
+            entry.next = slot->readers;
+            slot->readers = &entry;
+        }
+        io_wait_count++;
+        if (entry.deadline_ms >= 0) {
+            entry.deadline_next = io_deadline_head;
+            io_deadline_head = &entry;
+        }
 #ifdef __linux__
         if (reactor_epoll_fd >= 0) {
-            arm_epoll_fd((int)fd);
+            ensure_epoll_registered(slot);
         }
 #elif defined(__APPLE__)
         if (reactor_kq_fd >= 0) {

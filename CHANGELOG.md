@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Performance
+- **Exact-Deadline Reactor Sleep & `O(1)` `EPOLLET` Epoll Indexing (`pace-rt` `concurrency.c`, `net.c`):** Removed the `10 ms` idle wakeup cap in `pace_await_fiber` so timers and I/O sleep until the exact next deadline, indexed `IoWaitEntry` waiters in an `fd`-keyed hash table (`FdWaitSlot`) with a separate deadline list, and switched Linux `epoll` registration from per-op `EPOLLONESHOT` + `EPOLL_CTL_MOD` to persistent `EPOLLET` registration (with `pace_reactor_forget_fd` on `pace_net_close`).
+
 ### Fixed
 - **FFI `Ptr` Return Cast (`pace-codegen`):** Emitted explicit `(void*)` / `(T*)` casts on `extern fn` calls returning `Ptr` / `Ptr<T>` so `@header(...)` C functions returning `const void *` (such as `sqlite3_column_blob`) compile without `-Wdiscarded-qualifiers` warnings.
 - **Unused-Symbol / Unused-Import False Positives (`pace-ty`):** Suppressed `[W001]` unused-function warnings on `export`ed symbols in non-entry library modules when running/building scripts, and marked imports referenced in `with Trait` clauses and uninstantiated generic declarations/bounds as used.
@@ -54,6 +57,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 - **Removed `finishTests()` Boilerplate (`std.test`):** `std.test` now auto-finalizes via `atexit` (`pace_test_register_finish` / `pace_test_mark_failed`), so test files no longer need `finishTests()` at the end of `main()`.
+
+### Performance
+- **Exact-Deadline Reactor Sleep & `O(1)` `EPOLLET` Epoll Indexing (`pace-rt` `concurrency.c`, `net.c`):** Removed the `10 ms` idle wakeup cap in `pace_await_fiber` so timers and I/O sleep until the exact next deadline, indexed `IoWaitEntry` waiters in an `fd`-keyed hash table (`FdWaitSlot`) with a separate deadline list, and switched Linux `epoll` registration from per-op `EPOLLONESHOT` + `EPOLL_CTL_MOD` to persistent `EPOLLET` registration (with `pace_reactor_forget_fd` on `pace_net_close`).
 
 ### Fixed
 - **Windows MSVC Runtime Compatibility (`pace-rt`):** Guarded `__builtin_expect` via `PACE_UNLIKELY` in `pace_runtime.h` to fix `LNK2019` unresolved external symbol errors when building `pace_rt.lib` with MSVC `cl.exe`.
