@@ -413,4 +413,21 @@ async fn main() -> Future<Unit> {
 
     await testAsync("std.http loopback HttpServer, HttpClient keep-alive, chunked, mount, and fetch", () => _testHttpLoopback())
     await testAsync("std.ws loopback WebSocket connect and close", () => _testWsLoopback())
+    await testAsync("std.http HttpServer.serve() wakes immediately on close()", () => _testServeCloseWakeup())
+}
+
+async fn _serveForever(srv: HttpServer) -> Future<bool> {
+    let res = srv.serve()
+    return res.isOk()
+}
+
+async fn _testServeCloseWakeup() -> Future<Unit> {
+    let router = HttpRouter()
+    let srv = HttpServer.listen("127.0.0.1", 0, router)!
+    assertEq(srv.config.acceptPollMs, -1)
+    let f = _serveForever(srv)
+    sleep(20)
+    srv.close()
+    let exitedCleanly = await f
+    assertTrue(exitedCleanly)
 }

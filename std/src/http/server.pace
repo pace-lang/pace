@@ -23,7 +23,7 @@ export class HttpServerConfig {
     var noDelay: bool
 
     /// Creates an `HttpServerConfig` with sensible HTTP/1.1 defaults.
-    fn init(host: string = "127.0.0.1", port: int = 8080, readTimeoutMs: int = 5000, maxHeaderBytes: int = 65536, maxBodyBytes: int = 67108864, keepAlive: bool = true, acceptPollMs: int = 100, shutdownTimeoutMs: int = 1000, noDelay: bool = true) {
+    fn init(host: string = "127.0.0.1", port: int = 8080, readTimeoutMs: int = 5000, maxHeaderBytes: int = 65536, maxBodyBytes: int = 67108864, keepAlive: bool = true, acceptPollMs: int = -1, shutdownTimeoutMs: int = 1000, noDelay: bool = true) {
         self.host = host
         self.port = port
         self.readTimeoutMs = readTimeoutMs

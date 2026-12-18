@@ -1031,6 +1031,20 @@ void pace_event_loop_init(void) {
 #endif
 }
 
+static int fiber_wait_still_blocked(PaceFiber* f, long long* wait_ms_io) {
+    PaceFiber* w = f->waiting_on;
+    if (!w || w == (void*)1 || w == (void*)2) return 0;
+    if (fiber_is_done(&w->is_done)) return 0;
+    if (w->sleep_ms > 0) {
+        long long rem = w->sleep_ms - current_time_ms();
+        if (rem <= 0) return 0;
+        if (wait_ms_io && (*wait_ms_io < 0 || rem < *wait_ms_io)) {
+            *wait_ms_io = rem;
+        }
+    }
+    return 1;
+}
+
 void* pace_await_fiber(void* fiber_ptr) {
     if (!fiber_ptr) return NULL;
 #ifdef _WIN32
@@ -1067,7 +1081,7 @@ void* pace_await_fiber(void* fiber_ptr) {
                 pace_check_sleep_queue();
                 PaceFiber* next_f = dequeue_fiber();
                 if (platform_can_run_fiber(next_f)) {
-                    if (next_f->waiting_on && next_f->waiting_on != (void*)1 && next_f->waiting_on != (void*)2 && !fiber_is_done(&next_f->waiting_on->is_done)) {
+                    if (fiber_wait_still_blocked(next_f, NULL)) {
                         enqueue_fiber(next_f);
                         if (!first_blocked) {
                             first_blocked = next_f;
@@ -1078,6 +1092,7 @@ void* pace_await_fiber(void* fiber_ptr) {
                                 wait_ms = sleep_queue->wakeup_time_ms - current_time_ms();
                                 if (wait_ms < 0) wait_ms = 0;
                             }
+                            fiber_wait_still_blocked(next_f, &wait_ms);
                             if (io_wait_count > 0) {
                                 poll_io_reactor(wait_ms);
                             } else {
@@ -1149,7 +1164,7 @@ void pace_event_loop_run(void) {
 
         PaceFiber* f = dequeue_fiber();
         if (f) {
-            if (f->waiting_on && f->waiting_on != (void*)1 && f->waiting_on != (void*)2 && !fiber_is_done(&f->waiting_on->is_done)) {
+            if (fiber_wait_still_blocked(f, NULL)) {
                 enqueue_fiber(f);
                 if (!first_blocked) {
                     first_blocked = f;
@@ -1160,6 +1175,7 @@ void pace_event_loop_run(void) {
                         wait_ms = sleep_queue->wakeup_time_ms - current_time_ms();
                         if (wait_ms < 0) wait_ms = 0;
                     }
+                    fiber_wait_still_blocked(f, &wait_ms);
                     if (io_wait_count > 0) {
                         poll_io_reactor(wait_ms);
                     } else {
@@ -1600,6 +1616,8 @@ void pace_reactor_forget_fd(intptr_t fd) {
     }
 #endif
     slot->epoll_registered = 0;
+    wake_slot_waiters(slot, 0, -1);
+    wake_slot_waiters(slot, 1, -1);
 }
 
 int pace_fiber_wait_io(intptr_t fd, int for_write, int64_t timeout_ms) {
@@ -1675,6 +1693,131 @@ int pace_fiber_wait_io(intptr_t fd, int for_write, int64_t timeout_ms) {
 
 int pace_in_fiber(void) {
     return (!in_actor_worker && platform_can_yield_current()) ? 1 : 0;
+}
+
+typedef struct PaceBlockingReq {
+    PaceFiber token;
+    void (*fn)(void*);
+    void (*cleanup)(void*);
+    void* ctx;
+#ifdef _WIN32
+    CRITICAL_SECTION mu;
+#else
+    pthread_mutex_t mu;
+#endif
+    int refcount;
+    int abandoned;
+} PaceBlockingReq;
+
+static void blocking_req_release(PaceBlockingReq* req, int run_cleanup) {
+    int free_now = 0;
+    int do_cleanup = 0;
+#ifdef _WIN32
+    EnterCriticalSection(&req->mu);
+    if (run_cleanup && req->abandoned && req->cleanup) {
+        do_cleanup = 1;
+    }
+    req->refcount--;
+    free_now = (req->refcount == 0);
+    LeaveCriticalSection(&req->mu);
+#else
+    pthread_mutex_lock(&req->mu);
+    if (run_cleanup && req->abandoned && req->cleanup) {
+        do_cleanup = 1;
+    }
+    req->refcount--;
+    free_now = (req->refcount == 0);
+    pthread_mutex_unlock(&req->mu);
+#endif
+    if (do_cleanup) {
+        req->cleanup(req->ctx);
+    }
+    if (free_now) {
+#ifdef _WIN32
+        DeleteCriticalSection(&req->mu);
+#else
+        pthread_mutex_destroy(&req->mu);
+#endif
+        mi_free(req);
+    }
+}
+
+#ifdef _WIN32
+static DWORD WINAPI blocking_req_worker(LPVOID arg) {
+#else
+static void* blocking_req_worker(void* arg) {
+#endif
+    PaceBlockingReq* req = (PaceBlockingReq*)arg;
+    req->fn(req->ctx);
+    platform_notify_done(&req->token.is_done);
+    blocking_req_release(req, 1);
+#ifdef _WIN32
+    return 0;
+#else
+    return NULL;
+#endif
+}
+
+int pace_fiber_run_blocking(void (*fn)(void*), void (*cleanup)(void*), void* ctx, int64_t timeout_ms) {
+    if (!current_fiber || !platform_can_yield_current()) {
+        fn(ctx);
+        return 1;
+    }
+#if defined(__linux__) || defined(__APPLE__)
+    pthread_once(&reactor_once, init_reactor);
+#endif
+    PaceBlockingReq* req = (PaceBlockingReq*)pace_xmalloc(sizeof(PaceBlockingReq));
+    memset(req, 0, sizeof(PaceBlockingReq));
+    req->fn = fn;
+    req->cleanup = cleanup;
+    req->ctx = ctx;
+    req->refcount = 2;
+    if (timeout_ms >= 0) {
+        long long deadline = current_time_ms() + (timeout_ms > 0 ? timeout_ms : 1);
+        req->token.sleep_ms = deadline > 0 ? deadline : 1;
+    }
+#ifdef _WIN32
+    InitializeCriticalSection(&req->mu);
+    HANDLE h = CreateThread(NULL, 0, blocking_req_worker, req, 0, NULL);
+    if (!h) {
+        DeleteCriticalSection(&req->mu);
+        mi_free(req);
+        fn(ctx);
+        return 1;
+    }
+    CloseHandle(h);
+#else
+    pthread_mutex_init(&req->mu, NULL);
+    pthread_attr_t attr;
+    pthread_attr_init(&attr);
+    pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+    pthread_t th;
+    int rc = pthread_create(&th, &attr, blocking_req_worker, req);
+    pthread_attr_destroy(&attr);
+    if (rc != 0) {
+        pthread_mutex_destroy(&req->mu);
+        mi_free(req);
+        fn(ctx);
+        return 1;
+    }
+#endif
+    current_fiber->waiting_on = &req->token;
+    platform_yield_to_main();
+    current_fiber->waiting_on = NULL;
+    int completed = fiber_is_done(&req->token.is_done) ? 1 : 0;
+    if (!completed) {
+#ifdef _WIN32
+        EnterCriticalSection(&req->mu);
+        req->abandoned = 1;
+        LeaveCriticalSection(&req->mu);
+#else
+        pthread_mutex_lock(&req->mu);
+        req->abandoned = 1;
+        pthread_mutex_unlock(&req->mu);
+#endif
+    }
+    blocking_req_release(req, 0);
+    return completed;
 }
 
 #ifdef __APPLE__

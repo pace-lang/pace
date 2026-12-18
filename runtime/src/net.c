@@ -1,6 +1,9 @@
 #if !defined(_WIN32) && !defined(__APPLE__)
 #define _POSIX_C_SOURCE 200809L
 #define _DEFAULT_SOURCE
+#ifdef __linux__
+#define _GNU_SOURCE
+#endif
 #endif
 
 #include <errno.h>
@@ -151,6 +154,13 @@ static int pace_net_wait_ready(pace_sock_t fd, int for_write, int64_t timeout_ms
             }
             int io_res = pace_fiber_wait_io((intptr_t)fd, for_write, rem);
             if (io_res != 1) {
+                if (io_res < 0) {
+#ifdef _WIN32
+                    WSASetLastError(WSAENOTSOCK);
+#else
+                    errno = EBADF;
+#endif
+                }
                 return io_res;
             }
         }
@@ -161,11 +171,75 @@ int pace_net_wait_fd(int64_t fd, int write_ready, int64_t timeout_ms) {
     return pace_net_wait_ready((pace_sock_t)fd, write_ready, timeout_ms);
 }
 
+typedef struct PaceGaiReq {
+    char* host;
+    char* port;
+    struct addrinfo hints;
+    struct addrinfo* res;
+    int gai;
+} PaceGaiReq;
+
+static void pace_gai_worker(void* arg) {
+    PaceGaiReq* req = (PaceGaiReq*)arg;
+    req->gai = getaddrinfo(req->host, req->port, &req->hints, &req->res);
+}
+
+static void pace_gai_cleanup(void* arg) {
+    PaceGaiReq* req = (PaceGaiReq*)arg;
+    if (req->res) freeaddrinfo(req->res);
+    if (req->host) mi_free(req->host);
+    if (req->port) mi_free(req->port);
+    mi_free(req);
+}
+
+static int pace_net_getaddrinfo_async(
+    const char* host,
+    const char* port,
+    const struct addrinfo* hints,
+    struct addrinfo** out_res,
+    int* out_gai,
+    int64_t timeout_ms
+) {
+    if (!pace_in_fiber()) {
+        *out_gai = getaddrinfo(host, port, hints, out_res);
+        return 1;
+    }
+    PaceGaiReq* req = (PaceGaiReq*)mi_calloc(1, sizeof(PaceGaiReq));
+    if (!req) {
+        *out_gai = EAI_MEMORY;
+        *out_res = NULL;
+        return 1;
+    }
+    if (host) {
+        size_t hlen = strlen(host);
+        req->host = (char*)mi_malloc(hlen + 1);
+        if (req->host) memcpy(req->host, host, hlen + 1);
+    }
+    if (port) {
+        size_t plen = strlen(port);
+        req->port = (char*)mi_malloc(plen + 1);
+        if (req->port) memcpy(req->port, port, plen + 1);
+    }
+    req->hints = *hints;
+    int completed = pace_fiber_run_blocking(pace_gai_worker, pace_gai_cleanup, req, timeout_ms);
+    if (!completed) {
+        *out_res = NULL;
+        *out_gai = EAI_AGAIN;
+        return 0;
+    }
+    *out_res = req->res;
+    *out_gai = req->gai;
+    req->res = NULL;
+    pace_gai_cleanup(req);
+    return 1;
+}
+
 PaceResult pace_net_tcp_connect(struct PaceString* host, int64_t port, int64_t timeout_ms) {
     pace_net_init_once();
     if (!host || !host->data || port < 0 || port > 65535) {
         return (PaceResult){0, NULL, pace_string_new("Invalid host or port")};
     }
+    int64_t start = pace_time_monotonic_ms();
     char port_str[16];
     snprintf(port_str, sizeof(port_str), "%lld", (long long)port);
     struct addrinfo hints;
@@ -173,13 +247,25 @@ PaceResult pace_net_tcp_connect(struct PaceString* host, int64_t port, int64_t t
     hints.ai_family = AF_UNSPEC;
     hints.ai_socktype = SOCK_STREAM;
     struct addrinfo* res = NULL;
-    int gai = getaddrinfo(host->data, port_str, &hints, &res);
+    int gai = 0;
+    if (!pace_net_getaddrinfo_async(host->data, port_str, &hints, &res, &gai, timeout_ms)) {
+        return pace_net_err_str("TCP connect failed", ETIMEDOUT);
+    }
     if (gai != 0 || !res) {
         return (PaceResult){0, NULL, pace_string_new(gai_strerror(gai))};
     }
     pace_sock_t sock = PACE_INVALID_SOCK;
     int last_err = ECONNREFUSED;
     for (struct addrinfo* p = res; p != NULL; p = p->ai_next) {
+        int64_t rem = timeout_ms;
+        if (timeout_ms >= 0) {
+            int64_t elapsed = pace_time_monotonic_ms() - start;
+            rem = timeout_ms - elapsed;
+            if (rem <= 0) {
+                last_err = ETIMEDOUT;
+                break;
+            }
+        }
         sock = socket(p->ai_family, p->ai_socktype, p->ai_protocol);
         if (sock == PACE_INVALID_SOCK) {
             last_err = pace_net_last_err();
@@ -192,7 +278,7 @@ PaceResult pace_net_tcp_connect(struct PaceString* host, int64_t port, int64_t t
         }
         int err = pace_net_last_err();
         if (pace_net_is_wouldblock(err)) {
-            int ready = pace_net_wait_ready(sock, 1, timeout_ms);
+            int ready = pace_net_wait_ready(sock, 1, rem);
             if (ready > 0) {
                 int so_err = 0;
                 socklen_t len = sizeof(so_err);
@@ -266,11 +352,21 @@ PaceResult pace_net_tcp_listen(struct PaceString* host, int64_t port, int64_t ba
 PaceResult pace_net_tcp_accept(int64_t listener_fd, int64_t timeout_ms) {
     pace_sock_t lfd = (pace_sock_t)listener_fd;
     for (;;) {
+#ifdef __linux__
+        pace_sock_t cfd = accept4(lfd, NULL, NULL, SOCK_NONBLOCK | SOCK_CLOEXEC);
+        if (cfd != PACE_INVALID_SOCK) {
+            return (PaceResult){1, (void*)(intptr_t)cfd, NULL};
+        }
+#else
         pace_sock_t cfd = accept(lfd, NULL, NULL);
         if (cfd != PACE_INVALID_SOCK) {
             pace_net_set_nonblocking(cfd);
+#ifndef _WIN32
+            fcntl(cfd, F_SETFD, FD_CLOEXEC);
+#endif
             return (PaceResult){1, (void*)(intptr_t)cfd, NULL};
         }
+#endif
         int err = pace_net_last_err();
         if (!pace_net_is_wouldblock(err)) {
             return pace_net_err_str("TCP accept failed", err);
@@ -597,7 +693,8 @@ PaceResult pace_net_resolve(struct PaceString* host) {
     hints.ai_family = AF_UNSPEC;
     hints.ai_socktype = SOCK_STREAM;
     struct addrinfo* res = NULL;
-    int gai = getaddrinfo(host->data, NULL, &hints, &res);
+    int gai = 0;
+    pace_net_getaddrinfo_async(host->data, NULL, &hints, &res, &gai, -1);
     if (gai != 0 || !res) {
         return (PaceResult){0, NULL, pace_string_new(gai_strerror(gai))};
     }

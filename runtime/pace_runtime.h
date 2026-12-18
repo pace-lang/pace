@@ -474,6 +474,7 @@ void pace_fiber_yield_ms(int64_t ms);
 int pace_fiber_wait_io(intptr_t fd, int for_write, int64_t timeout_ms);
 void pace_reactor_forget_fd(intptr_t fd);
 int pace_in_fiber(void);
+int pace_fiber_run_blocking(void (*fn)(void*), void (*cleanup)(void*), void* ctx, int64_t timeout_ms);
 PaceResult pace_net_tcp_connect(struct PaceString* host, int64_t port, int64_t timeout_ms);
 PaceResult pace_net_tcp_listen(struct PaceString* host, int64_t port, int64_t backlog);
 PaceResult pace_net_tcp_accept(int64_t listener_fd, int64_t timeout_ms);
