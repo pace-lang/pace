@@ -448,18 +448,7 @@ async fn main() {
                 offline,
             };
             if watch {
-                watch_loop(|| {
-                    execute_build_or_run(
-                        file.clone(),
-                        true,
-                        false,
-                        release,
-                        &args,
-                        lock_opts,
-                        ExtraBuildOptions::default(),
-                    )
-                })
-                .await;
+                project::watch_run_loop(file, release, args, lock_opts).await;
             } else if let Err(e) = execute_build_or_run(
                 file,
                 true,

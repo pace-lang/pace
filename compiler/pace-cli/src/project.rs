@@ -128,6 +128,177 @@ where
     }
 }
 
+fn stop_watch_child(child: &mut Option<std::process::Child>) {
+    if let Some(mut c) = child.take() {
+        let _ = c.kill();
+        let _ = c.wait();
+    }
+}
+
+fn spawn_watch_child(bin_path: &Path, run_args: &[String]) -> Option<std::process::Child> {
+    match std::process::Command::new(bin_path).args(run_args).spawn() {
+        Ok(child) => Some(child),
+        Err(e) => {
+            eprintln!("[watch] Failed to launch {}: {}", bin_path.display(), e);
+            None
+        }
+    }
+}
+
+async fn build_and_restart(
+    child: &mut Option<std::process::Child>,
+    file: Option<String>,
+    release: bool,
+    run_args: &[String],
+    lock_opts: LockOptions,
+) -> Result<(), String> {
+    let bin_path = execute_build_for_watch(file, release, lock_opts).await?;
+    stop_watch_child(child);
+    *child = spawn_watch_child(&bin_path, run_args);
+    Ok(())
+}
+
+pub(crate) async fn watch_run_loop(
+    file: Option<String>,
+    release: bool,
+    run_args: Vec<String>,
+    lock_opts: LockOptions,
+) {
+    let root = env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+    let mut prev = collect_watch_snapshot(&root);
+    let mut child: Option<std::process::Child> = None;
+
+    if let Err(e) = build_and_restart(&mut child, file.clone(), release, &run_args, lock_opts).await
+    {
+        eprintln!("{}", e);
+    }
+    println!(
+        "\n[watch] Watching for changes in {} (Ctrl+C to stop)...",
+        root.display()
+    );
+
+    let ctrl_c = tokio::signal::ctrl_c();
+    tokio::pin!(ctrl_c);
+    loop {
+        tokio::select! {
+            _ = &mut ctrl_c => {
+                stop_watch_child(&mut child);
+                let tmp = pace_driver::cache::pace_temp_dir(&format!("pace-watch-{}", std::process::id()));
+                let _ = fs::remove_dir_all(&tmp);
+                break;
+            }
+            _ = tokio::time::sleep(std::time::Duration::from_millis(350)) => {
+                if let Some(c) = child.as_mut()
+                    && let Ok(Some(_)) = c.try_wait()
+                {
+                    child = None;
+                }
+                let curr = collect_watch_snapshot(&root);
+                if curr != prev {
+                    prev = curr;
+                    println!("\n[watch] Change detected, rebuilding...");
+                    if let Err(e) = build_and_restart(
+                        &mut child,
+                        file.clone(),
+                        release,
+                        &run_args,
+                        lock_opts,
+                    )
+                    .await
+                    {
+                        eprintln!("{}", e);
+                    }
+                }
+            }
+        }
+    }
+}
+
+async fn execute_build_for_watch(
+    file: Option<String>,
+    release: bool,
+    lock_opts: LockOptions,
+) -> Result<PathBuf, String> {
+    let (target_file, name, pkg_root, deps, is_lib, env_root) = if let Some(f) = file {
+        let p = PathBuf::from(&f);
+        let name = p
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .ok_or("Invalid file name")?
+            .to_string();
+        let cwd = env::current_dir().map_err(|_| "Failed to get current directory")?;
+        let abs_p = if p.is_absolute() { p } else { cwd.join(&p) };
+        let (pkg_root, deps) = if let Some(manifest_path) = pace_pkg::find_manifest(&abs_p)
+            && let Some(root) = manifest_path.parent()
+        {
+            let root = root.to_path_buf();
+            let deps = resolve_package_deps_for_root(&root, true, false, lock_opts).await?;
+            (Some(root), deps)
+        } else {
+            (None, std::collections::HashMap::new())
+        };
+        let is_lib = abs_p.file_name().and_then(|n| n.to_str()) == Some("lib.pace");
+        if is_lib {
+            return Err(
+                "Cannot run a library file (src/lib.pace); use `pace build` or `pace test`."
+                    .to_string(),
+            );
+        }
+        let env_root = pkg_root.clone().unwrap_or(cwd);
+        (abs_p, name, pkg_root, deps, false, env_root)
+    } else {
+        let (root, project_name) = get_project_info()?;
+        let manifest_path = root.join("pace.toml");
+        let toml = pace_pkg::parse_manifest(&manifest_path)?;
+        let dependencies = resolve_package_deps_for_toml(&root, &toml, true, false, lock_opts).await?;
+        let main_file = root.join("src/main.pace");
+        if !main_file.exists() {
+            return Err(
+                "Cannot run a library package (no src/main.pace found; use `pace build` or `pace test`)."
+                    .to_string(),
+            );
+        }
+        (
+            main_file,
+            project_name,
+            Some(root.clone()),
+            dependencies,
+            false,
+            root,
+        )
+    };
+
+    let output_dir = pace_driver::cache::pace_temp_dir(&format!("pace-watch-{}", std::process::id()));
+    let _ = fs::create_dir_all(&output_dir);
+    load_dotenv_files(&env_root);
+
+    pace_driver::compile_file(pace_driver::CompileOptions {
+        file_path: &target_file,
+        output_dir: &output_dir,
+        output_name: &name,
+        run: false,
+        check_only: false,
+        release,
+        dependencies: &deps,
+        is_lib,
+        capture_output: false,
+        workspace_root: pkg_root.as_deref(),
+        check_target_file: None,
+        allow_missing_main: false,
+        cache_dir: None,
+        run_args: &[],
+        emit_c: false,
+        json_diagnostics: false,
+    })?;
+
+    let bin_name = if cfg!(windows) {
+        format!("{}.exe", name)
+    } else {
+        name
+    };
+    Ok(output_dir.join(bin_name))
+}
+
 pub(crate) async fn execute_build_or_run(
     file: Option<String>,
     run: bool,
