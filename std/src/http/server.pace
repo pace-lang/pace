@@ -324,8 +324,6 @@ export class _HttpRoute {
 }
 
 export fn _matchRouteSegments(pSegs: List<string>, aSegs: List<string>) -> Map<string, string>? {
-    var params: Map<string, string> = {}
-
     if pSegs.len > 0 && pSegs[pSegs.len - 1] == "*" {
         let prefixLen = pSegs.len - 1
 
@@ -333,6 +331,7 @@ export fn _matchRouteSegments(pSegs: List<string>, aSegs: List<string>) -> Map<s
             return null
         }
 
+        var params: Map<string, string> = {}
         var i = 0
 
         while i < prefixLen {
@@ -369,14 +368,14 @@ export fn _matchRouteSegments(pSegs: List<string>, aSegs: List<string>) -> Map<s
         return null
     }
 
+    var hasParams = false
     var i = 0
 
     while i < pSegs.len {
         let p = pSegs[i]
 
         if p.startsWith(":") {
-            let key = p.sliceBytes(1, p.byteLen)
-            params[key] = aSegs[i]
+            hasParams = true
         } else {
             if p != aSegs[i] {
                 return null
@@ -384,6 +383,22 @@ export fn _matchRouteSegments(pSegs: List<string>, aSegs: List<string>) -> Map<s
         }
 
         i = i + 1
+    }
+
+    var params: Map<string, string> = {}
+
+    if hasParams {
+        var k = 0
+
+        while k < pSegs.len {
+            let p = pSegs[k]
+
+            if p.startsWith(":") {
+                params[p.sliceBytes(1, p.byteLen)] = aSegs[k]
+            }
+
+            k = k + 1
+        }
     }
 
     return params
