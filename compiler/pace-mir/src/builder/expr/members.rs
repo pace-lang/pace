@@ -192,15 +192,14 @@ impl<'a> MirBuilder<'a> {
         let Ty::Function(ptys, ret) = self.methods_env.get(&ext_mangled).cloned()? else {
             return None;
         };
+        let (param_names, param_defaults) = self.lookup_fn_param_info(&ext_mangled, true);
         let mut all_args = vec![obj_local];
-        for (i, pace_hir::HirCallArg { expr: arg, .. }) in args.iter().enumerate() {
-            let prev_exp = self.current_expected_ty.take();
-            if i + 1 < ptys.len() {
-                self.current_expected_ty = Some(ptys[i + 1].clone());
-            }
-            all_args.push(self.build_expr(arg));
-            self.current_expected_ty = prev_exp;
-        }
+        all_args.extend(self.build_ordered_call_args(
+            args,
+            param_names.as_deref(),
+            param_defaults.as_deref(),
+            ptys.get(1..).unwrap_or(&[]),
+        ));
         self.coerce_optional_args(&ptys, &mut all_args);
         let temp = self.new_local((*ret).clone());
         self.push_stmt(Statement::Assign(

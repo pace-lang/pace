@@ -478,10 +478,26 @@ impl<'a> MirBuilder<'a> {
 
         if self.blocks[current_bb].terminator.is_none() {
             let temp = self.new_local(ret_ty.clone());
-            self.blocks[current_bb].statements.push(Statement::Assign(
-                Lvalue::Local(temp),
-                Rvalue::Constant(Constant::Int("0".to_string())),
-            ));
+            if matches!(
+                ret_ty,
+                Ty::Int
+                    | Ty::Float
+                    | Ty::Bool
+                    | Ty::Int8
+                    | Ty::Int16
+                    | Ty::Int32
+                    | Ty::Int64
+                    | Ty::UInt8
+                    | Ty::UInt16
+                    | Ty::UInt32
+                    | Ty::UInt64
+                    | Ty::Float32
+            ) {
+                self.blocks[current_bb].statements.push(Statement::Assign(
+                    Lvalue::Local(temp),
+                    Rvalue::Constant(Constant::Int("0".to_string())),
+                ));
+            }
             self.blocks[current_bb].terminator = Some(Terminator::Return(temp));
         }
 
