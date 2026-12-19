@@ -1702,6 +1702,7 @@ static DWORD WINAPI worker_thread_main(LPVOID arg) {
             pace_release_fast(actor);
         }
     }
+    pace_event_loop_cleanup();
 #ifndef _WIN32
     return NULL;
 #else
