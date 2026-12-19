@@ -110,7 +110,7 @@ impl CGenerator {
     fn collect_value_deps(ty: &Ty, deps: &mut Vec<pace_hir::HirId>) {
         match ty {
             Ty::Struct(id) | Ty::Enum(id) => deps.push(*id),
-            Ty::Optional(inner) if !Self::is_boxed_collection_ty(inner) => {
+            Ty::Optional(inner) => {
                 Self::collect_value_deps(inner, deps);
             }
             _ => {}
@@ -635,16 +635,39 @@ impl CGenerator {
                 let mut s = format!("{}{{ PaceResult __r = {}; ", indent, expr);
                 if ok_rc && err_rc {
                     s.push_str(&format!(
-                        "if (__r.is_ok) {{ {}(__r.value); }} else {{ {}(__r.error); }} }}\n",
+                        "if (__r.is_ok == 1) {{ {}(__r.value); }} else if (__r.is_ok == 0) {{ {}(__r.error); }} }}\n",
                         op, op
                     ));
                 } else if ok_rc {
-                    s.push_str(&format!("if (__r.is_ok) {{ {}(__r.value); }} }}\n", op));
+                    s.push_str(&format!("if (__r.is_ok == 1) {{ {}(__r.value); }} }}\n", op));
                 } else {
-                    s.push_str(&format!("if (!__r.is_ok) {{ {}(__r.error); }} }}\n", op));
+                    s.push_str(&format!("if (__r.is_ok == 0) {{ {}(__r.error); }} }}\n", op));
                 }
                 s
             }
+            Ty::Optional(inner) if Self::is_unboxed_value_opt(ty) => match inner.as_ref() {
+                Ty::Struct(id) if self.ty_has_rc_ownership(inner) => {
+                    let op = if is_retain {
+                        "retain_val"
+                    } else {
+                        "release_val"
+                    };
+                    format!(
+                        "{}if ({}.has_value) {{ pace_struct_{}_{}({}.value); }}\n",
+                        indent, expr, id.0, op, expr
+                    )
+                }
+                Ty::Enum(id) if self.ty_has_rc_ownership(inner) => {
+                    let op = if is_retain {
+                        "retain_val"
+                    } else {
+                        "release_val"
+                    };
+                    format!("{}pace_enum_{}_{}({});\n", indent, id.0, op, expr)
+                }
+                Ty::Result(_, _) => self.emit_val_rc_op(expr, inner, is_retain, indent),
+                _ => String::new(),
+            },
             _ => String::new(),
         }
     }
@@ -775,6 +798,9 @@ impl CGenerator {
         self.output.push_str("static inline PaceOptBool pace_opt_bool_from_found(void* p, int found) { return found ? (PaceOptBool){1, (long long)(intptr_t)p} : (PaceOptBool){0, 0}; }\n");
         self.output.push_str("static inline PaceOptBool pace_opt_bool_from_boxed_ptr(void* p) { return p ? (PaceOptBool){1, *(long long*)p} : (PaceOptBool){0, 0}; }\n");
         self.output.push_str("static inline PaceOptBool pace_opt_bool_from_boxed_ptr_take(void* p) { PaceOptBool r = p ? (PaceOptBool){1, *(long long*)p} : (PaceOptBool){0, 0}; if (p) pace_release(p); return r; }\n");
+        self.output.push_str("static inline void* pace_opt_bool_to_ptr(PaceOptBool o) { return o.has_value ? (void*)(intptr_t)(o.value ? 2 : 1) : NULL; }\n");
+        self.output.push_str("static inline PaceOptBool pace_opt_bool_from_niche_ptr(void* p) { return p ? (PaceOptBool){1, ((intptr_t)p - 1) != 0} : (PaceOptBool){0, 0}; }\n");
+        self.output.push_str("static inline PaceOptBool pace_opt_bool_from_niche_found(void* p, int found) { return (found && p) ? (PaceOptBool){1, ((intptr_t)p - 1) != 0} : (PaceOptBool){0, 0}; }\n");
         self.output.push_str("static inline double pace_unbox_float_take(void* p) { double v = *(double*)p; pace_release(p); return v; }\n");
         self.output.push_str("static inline void pace_list_push_take(struct PaceList* l, void* p) { pace_list_push(l, p); pace_release(p); }\n");
         self.output.push_str("static inline void pace_list_set_take(struct PaceList* l, long long i, void* p) { pace_list_set(l, i, p); pace_release(p); }\n");
@@ -829,7 +855,11 @@ impl CGenerator {
                     self.output
                         .push_str(&format!("    {} {};\n", self.emit_c_type(fty), fname));
                 }
-                self.output.push_str("};\n\n");
+                self.output.push_str("};\n");
+                self.output.push_str(&format!(
+                    "typedef struct PaceOpt_struct_{} {{ int has_value; struct pace_{} value; }} PaceOpt_struct_{};\n\n",
+                    id.0, id.0, id.0
+                ));
                 if fields.iter().any(|f| self.ty_has_rc_ownership(&f.ty)) {
                     self.output.push_str(&format!(
                         "static inline void pace_struct_{}_retain_val(struct pace_{} val) {{\n",
@@ -1606,12 +1636,29 @@ impl CGenerator {
             Ty::Optional(inner) if matches!(inner.as_ref(), Ty::Bytes) => {
                 format!("pace_bytes_eq({}, {})", lhs, rhs)
             }
-            Ty::Optional(inner) if Self::is_boxed_collection_ty(inner) => {
-                let deref_eq =
-                    self.emit_value_eq_expr(inner, &format!("(*{})", lhs), &format!("(*{})", rhs));
+            Ty::Optional(inner) if Self::is_opt_struct(ty).is_some() => {
+                let inner_eq = self.emit_value_eq_expr(
+                    inner,
+                    &format!("{}.value", lhs),
+                    &format!("{}.value", rhs),
+                );
                 format!(
-                    "(({} == NULL && {} == NULL) || ({} != NULL && {} != NULL && {}))",
-                    lhs, rhs, lhs, rhs, deref_eq
+                    "({}.has_value == {}.has_value && (!{}.has_value || {}))",
+                    lhs, rhs, lhs, inner_eq
+                )
+            }
+            Ty::Optional(inner) if Self::is_opt_enum(ty).is_some() => {
+                let inner_eq = self.emit_value_eq_expr(inner, lhs, rhs);
+                format!(
+                    "(({}.tag == -1 && {}.tag == -1) || ({}.tag != -1 && {}.tag != -1 && {}))",
+                    lhs, rhs, lhs, rhs, inner_eq
+                )
+            }
+            Ty::Optional(inner) if Self::is_opt_result(ty) => {
+                let _ = inner;
+                format!(
+                    "({}.is_ok == {}.is_ok && ({}.is_ok == -1 || ({}.is_ok == 1 ? {}.value == {}.value : {}.error == {}.error)))",
+                    lhs, rhs, lhs, lhs, lhs, rhs, lhs, rhs
                 )
             }
             _ => format!("({} == {})", lhs, rhs),

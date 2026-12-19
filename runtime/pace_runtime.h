@@ -104,19 +104,19 @@ typedef struct PaceResult {
 
 static inline void pace_result_deinit_ok(void* p) {
     PaceResult* r = (PaceResult*)p;
-    if (r->is_ok && r->value) pace_release_fast(r->value);
+    if (r->is_ok == 1 && r->value) pace_release_fast(r->value);
 }
 
 static inline void pace_result_deinit_err(void* p) {
     PaceResult* r = (PaceResult*)p;
-    if (!r->is_ok && r->error) pace_release_fast(r->error);
+    if (r->is_ok == 0 && r->error) pace_release_fast(r->error);
 }
 
 static inline void pace_result_deinit_both(void* p) {
     PaceResult* r = (PaceResult*)p;
-    if (r->is_ok) {
+    if (r->is_ok == 1) {
         if (r->value) pace_release_fast(r->value);
-    } else {
+    } else if (r->is_ok == 0) {
         if (r->error) pace_release_fast(r->error);
     }
 }
@@ -128,9 +128,9 @@ static inline void* pace_result_box_alloc(PaceResult r, int retain_ok, int retai
     else if (retain_err) dtor = pace_result_deinit_err;
     PaceResult* box = (PaceResult*)pace_alloc(sizeof(PaceResult), dtor);
     *box = r;
-    if (r.is_ok) {
+    if (r.is_ok == 1) {
         if (retain_ok && r.value) pace_retain_fast(r.value);
-    } else {
+    } else if (r.is_ok == 0) {
         if (retain_err && r.error) pace_retain_fast(r.error);
     }
     return box;
@@ -207,13 +207,19 @@ typedef struct PaceSet PaceSet;
 
 PaceList* pace_list_new(size_t capacity, void (*elem_deinit)(void*));
 void pace_list_push(PaceList* list, void* val);
+void pace_list_push_opt(PaceList* list, int has_val, void* val);
 void* pace_list_pop(PaceList* list);
+void* pace_list_pop_opt(PaceList* list, int* has_val);
 void* pace_list_get(PaceList* list, int64_t index);
+void* pace_list_get_opt(PaceList* list, int64_t index, int* has_val);
 void pace_list_set(PaceList* list, int64_t index, void* val);
+void pace_list_set_opt(PaceList* list, int64_t index, int has_val, void* val);
 int64_t pace_list_len(PaceList* list);
 void pace_list_clear(PaceList* list);
 void pace_list_insert(PaceList* list, int64_t index, void* val);
+void pace_list_insert_opt(PaceList* list, int64_t index, int has_val, void* val);
 void* pace_list_remove_at(PaceList* list, int64_t index);
+void* pace_list_remove_at_opt(PaceList* list, int64_t index, int* has_val);
 int pace_list_contains_int(PaceList* list, int64_t val);
 int pace_list_contains_float(PaceList* list, double val);
 int pace_list_contains_str(PaceList* list, struct PaceString* val);
@@ -254,17 +260,26 @@ struct PaceString* pace_list_join(PaceList* list, struct PaceString* sep);
 
 PaceMap* pace_map_new(size_t capacity, int key_is_string, void (*val_deinit)(void*));
 void pace_map_set_int(PaceMap* map, int64_t key, void* val);
+void pace_map_set_int_opt(PaceMap* map, int64_t key, int has_val, void* val);
 void* pace_map_get_int(PaceMap* map, int64_t key, int* found);
+void* pace_map_get_int_opt(PaceMap* map, int64_t key, int* found, int* has_val);
 int pace_map_has_int(PaceMap* map, int64_t key);
 void* pace_map_remove_int(PaceMap* map, int64_t key);
+void* pace_map_remove_int_opt(PaceMap* map, int64_t key, int* has_val);
 void pace_map_set_float(PaceMap* map, double key, void* val);
+void pace_map_set_float_opt(PaceMap* map, double key, int has_val, void* val);
 void* pace_map_get_float(PaceMap* map, double key, int* found);
+void* pace_map_get_float_opt(PaceMap* map, double key, int* found, int* has_val);
 int pace_map_has_float(PaceMap* map, double key);
 void* pace_map_remove_float(PaceMap* map, double key);
+void* pace_map_remove_float_opt(PaceMap* map, double key, int* has_val);
 void pace_map_set_str(PaceMap* map, struct PaceString* key, void* val);
+void pace_map_set_str_opt(PaceMap* map, struct PaceString* key, int has_val, void* val);
 void* pace_map_get_str(PaceMap* map, struct PaceString* key, int* found);
+void* pace_map_get_str_opt(PaceMap* map, struct PaceString* key, int* found, int* has_val);
 int pace_map_has_str(PaceMap* map, struct PaceString* key);
 void* pace_map_remove_str(PaceMap* map, struct PaceString* key);
+void* pace_map_remove_str_opt(PaceMap* map, struct PaceString* key, int* has_val);
 int64_t pace_map_len(PaceMap* map);
 void pace_map_clear(PaceMap* map);
 PaceList* pace_map_keys(PaceMap* map);

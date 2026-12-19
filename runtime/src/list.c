@@ -9,10 +9,40 @@
 
 typedef struct PaceList {
     void** data;
+    uint8_t* opt_present;
     size_t length;
     size_t capacity;
     void (*elem_deinit)(void*);
 } PaceList;
+
+static void pace_list_ensure_opt_present(PaceList* list) {
+    if (list->opt_present) return;
+    if (list->capacity == 0) return;
+    list->opt_present = (uint8_t*)mi_malloc(list->capacity * sizeof(uint8_t));
+    if (!list->opt_present) {
+        pace_panic("Fatal error: out of memory in pace_list_ensure_opt_present");
+    }
+    for (size_t i = 0; i < list->length; i++) {
+        list->opt_present[i] = 1;
+    }
+}
+
+static void pace_list_grow(PaceList* list) {
+    size_t new_cap = list->capacity < 4 ? 4 : list->capacity * 2;
+    void** new_data = (void**)mi_realloc(list->data, new_cap * sizeof(void*));
+    if (!new_data) {
+        pace_panic("Fatal error: out of memory in pace_list_grow");
+    }
+    list->data = new_data;
+    if (list->opt_present) {
+        uint8_t* new_present = (uint8_t*)mi_realloc(list->opt_present, new_cap * sizeof(uint8_t));
+        if (!new_present) {
+            pace_panic("Fatal error: out of memory in pace_list_grow");
+        }
+        list->opt_present = new_present;
+    }
+    list->capacity = new_cap;
+}
 
 static void pace_list_deinit(void* obj) {
     if (!obj) return;
@@ -28,10 +58,15 @@ static void pace_list_deinit(void* obj) {
         mi_free(list->data);
         list->data = NULL;
     }
+    if (list->opt_present) {
+        mi_free(list->opt_present);
+        list->opt_present = NULL;
+    }
 }
 
 PaceList* pace_list_new(size_t capacity, void (*elem_deinit)(void*)) {
     PaceList* list = (PaceList*)pace_alloc(sizeof(PaceList), pace_list_deinit);
+    list->opt_present = NULL;
     if ((int64_t)capacity <= 0) {
         list->data = NULL;
         list->length = 0;
@@ -53,23 +88,44 @@ PaceList* pace_list_new(size_t capacity, void (*elem_deinit)(void*)) {
 void pace_list_push(PaceList* list, void* val) {
     if (!list) return;
     if (list->length >= list->capacity) {
-        size_t new_cap = list->capacity < 4 ? 4 : list->capacity * 2;
-        void** new_data = (void**)mi_realloc(list->data, new_cap * sizeof(void*));
-        if (!new_data) {
-            pace_panic("Fatal error: out of memory in pace_list_push");
-        }
-        list->data = new_data;
-        list->capacity = new_cap;
+        pace_list_grow(list);
     }
     if (list->elem_deinit && val) {
         pace_retain(val);
     }
+    if (list->opt_present) {
+        list->opt_present[list->length] = 1;
+    }
     list->data[list->length++] = val;
+}
+
+void pace_list_push_opt(PaceList* list, int has_val, void* val) {
+    if (!list) return;
+    if (list->length >= list->capacity) {
+        pace_list_grow(list);
+    }
+    if (!has_val && !list->opt_present) {
+        pace_list_ensure_opt_present(list);
+    }
+    if (list->opt_present) {
+        list->opt_present[list->length] = has_val ? 1 : 0;
+    }
+    list->data[list->length++] = has_val ? val : NULL;
 }
 
 void* pace_list_pop(PaceList* list) {
     if (!list || list->length == 0) return NULL;
     return list->data[--list->length];
+}
+
+void* pace_list_pop_opt(PaceList* list, int* has_val) {
+    if (!list || list->length == 0) {
+        if (has_val) *has_val = 0;
+        return NULL;
+    }
+    size_t idx = --list->length;
+    if (has_val) *has_val = list->opt_present ? list->opt_present[idx] : 1;
+    return list->data[idx];
 }
 
 void* pace_list_get(PaceList* list, int64_t index) {
@@ -78,6 +134,19 @@ void* pace_list_get(PaceList* list, int64_t index) {
         pace_panic("List index out of bounds");
     }
     return list->data[(size_t)index];
+}
+
+void* pace_list_get_opt(PaceList* list, int64_t index, int* has_val) {
+    if (!list) {
+        if (has_val) *has_val = 0;
+        return NULL;
+    }
+    if (index < 0 || (size_t)index >= list->length) {
+        pace_panic("List index out of bounds");
+    }
+    size_t idx = (size_t)index;
+    if (has_val) *has_val = list->opt_present ? list->opt_present[idx] : 1;
+    return list->data[idx];
 }
 
 void pace_list_set(PaceList* list, int64_t index, void* val) {
@@ -92,6 +161,24 @@ void pace_list_set(PaceList* list, int64_t index, void* val) {
         if (old) list->elem_deinit(old);
     } else {
         list->data[(size_t)index] = val;
+    }
+    if (list->opt_present) {
+        list->opt_present[(size_t)index] = 1;
+    }
+}
+
+void pace_list_set_opt(PaceList* list, int64_t index, int has_val, void* val) {
+    if (!list) return;
+    if (index < 0 || (size_t)index >= list->length) {
+        pace_panic("List index out of bounds");
+    }
+    if (!has_val && !list->opt_present) {
+        pace_list_ensure_opt_present(list);
+    }
+    size_t idx = (size_t)index;
+    list->data[idx] = has_val ? val : NULL;
+    if (list->opt_present) {
+        list->opt_present[idx] = has_val ? 1 : 0;
     }
 }
 
@@ -118,21 +205,45 @@ void pace_list_insert(PaceList* list, int64_t index, void* val) {
         pace_panic("List insert index out of bounds");
     }
     if (list->length >= list->capacity) {
-        size_t new_cap = list->capacity < 4 ? 4 : list->capacity * 2;
-        void** new_data = (void**)mi_realloc(list->data, new_cap * sizeof(void*));
-        if (!new_data) {
-            pace_panic("Fatal error: out of memory in pace_list_insert");
-        }
-        list->data = new_data;
-        list->capacity = new_cap;
+        pace_list_grow(list);
     }
     for (size_t i = list->length; i > (size_t)index; i--) {
         list->data[i] = list->data[i - 1];
+        if (list->opt_present) {
+            list->opt_present[i] = list->opt_present[i - 1];
+        }
     }
     if (list->elem_deinit && val) {
         pace_retain(val);
     }
     list->data[(size_t)index] = val;
+    if (list->opt_present) {
+        list->opt_present[(size_t)index] = 1;
+    }
+    list->length++;
+}
+
+void pace_list_insert_opt(PaceList* list, int64_t index, int has_val, void* val) {
+    if (!list) return;
+    if (index < 0 || (size_t)index > list->length) {
+        pace_panic("List insert index out of bounds");
+    }
+    if (list->length >= list->capacity) {
+        pace_list_grow(list);
+    }
+    if (!has_val && !list->opt_present) {
+        pace_list_ensure_opt_present(list);
+    }
+    for (size_t i = list->length; i > (size_t)index; i--) {
+        list->data[i] = list->data[i - 1];
+        if (list->opt_present) {
+            list->opt_present[i] = list->opt_present[i - 1];
+        }
+    }
+    list->data[(size_t)index] = has_val ? val : NULL;
+    if (list->opt_present) {
+        list->opt_present[(size_t)index] = has_val ? 1 : 0;
+    }
     list->length++;
 }
 
@@ -144,6 +255,30 @@ void* pace_list_remove_at(PaceList* list, int64_t index) {
     void* removed = list->data[(size_t)index];
     for (size_t i = (size_t)index; i + 1 < list->length; i++) {
         list->data[i] = list->data[i + 1];
+        if (list->opt_present) {
+            list->opt_present[i] = list->opt_present[i + 1];
+        }
+    }
+    list->length--;
+    return removed;
+}
+
+void* pace_list_remove_at_opt(PaceList* list, int64_t index, int* has_val) {
+    if (!list) {
+        if (has_val) *has_val = 0;
+        return NULL;
+    }
+    if (index < 0 || (size_t)index >= list->length) {
+        pace_panic("List removeAt index out of bounds");
+    }
+    size_t idx = (size_t)index;
+    void* removed = list->data[idx];
+    if (has_val) *has_val = list->opt_present ? list->opt_present[idx] : 1;
+    for (size_t i = idx; i + 1 < list->length; i++) {
+        list->data[i] = list->data[i + 1];
+        if (list->opt_present) {
+            list->opt_present[i] = list->opt_present[i + 1];
+        }
     }
     list->length--;
     return removed;
@@ -203,10 +338,10 @@ int pace_list_contains_ptr(PaceList* list, void* val) {
 int64_t pace_list_index_of_opt_int(PaceList* list, int has_val, int64_t val) {
     if (!list) return -1;
     for (size_t i = 0; i < list->length; i++) {
-        void* elem = list->data[i];
+        int elem_has = list->opt_present ? list->opt_present[i] : 1;
         if (!has_val) {
-            if (!elem) return (int64_t)i;
-        } else if (elem && *(int64_t*)elem == val) {
+            if (!elem_has) return (int64_t)i;
+        } else if (elem_has && (int64_t)(intptr_t)list->data[i] == val) {
             return (int64_t)i;
         }
     }
@@ -216,11 +351,14 @@ int64_t pace_list_index_of_opt_int(PaceList* list, int has_val, int64_t val) {
 int64_t pace_list_index_of_opt_float(PaceList* list, int has_val, double val) {
     if (!list) return -1;
     for (size_t i = 0; i < list->length; i++) {
-        void* elem = list->data[i];
+        int elem_has = list->opt_present ? list->opt_present[i] : 1;
         if (!has_val) {
-            if (!elem) return (int64_t)i;
-        } else if (elem && *(double*)elem == val) {
-            return (int64_t)i;
+            if (!elem_has) return (int64_t)i;
+        } else if (elem_has) {
+            double elem = 0.0;
+            uintptr_t u = (uintptr_t)list->data[i];
+            memcpy(&elem, &u, sizeof(double));
+            if (elem == val) return (int64_t)i;
         }
     }
     return -1;
@@ -242,8 +380,14 @@ PaceList* pace_list_slice(PaceList* list, int64_t start, int64_t end) {
     if (end < start) end = start;
     size_t count = (size_t)(end - start);
     PaceList* out = pace_list_new(count < 4 ? 4 : count, list->elem_deinit);
-    for (size_t i = (size_t)start; i < (size_t)end; i++) {
-        pace_list_push(out, list->data[i]);
+    if (list->opt_present) {
+        for (size_t i = (size_t)start; i < (size_t)end; i++) {
+            pace_list_push_opt(out, list->opt_present[i], list->data[i]);
+        }
+    } else {
+        for (size_t i = (size_t)start; i < (size_t)end; i++) {
+            pace_list_push(out, list->data[i]);
+        }
     }
     return out;
 }
@@ -251,8 +395,14 @@ PaceList* pace_list_slice(PaceList* list, int64_t start, int64_t end) {
 PaceList* pace_list_reversed(PaceList* list) {
     if (!list) return pace_list_new(4, NULL);
     PaceList* out = pace_list_new(list->length < 4 ? 4 : list->length, list->elem_deinit);
-    for (size_t i = list->length; i > 0; i--) {
-        pace_list_push(out, list->data[i - 1]);
+    if (list->opt_present) {
+        for (size_t i = list->length; i > 0; i--) {
+            pace_list_push_opt(out, list->opt_present[i - 1], list->data[i - 1]);
+        }
+    } else {
+        for (size_t i = list->length; i > 0; i--) {
+            pace_list_push(out, list->data[i - 1]);
+        }
     }
     return out;
 }
@@ -292,6 +442,11 @@ void pace_list_reverse(PaceList* list) {
         void* tmp = list->data[i];
         list->data[i] = list->data[j];
         list->data[j] = tmp;
+        if (list->opt_present) {
+            uint8_t tmpp = list->opt_present[i];
+            list->opt_present[i] = list->opt_present[j];
+            list->opt_present[j] = tmpp;
+        }
         i++;
         j--;
     }
@@ -336,39 +491,90 @@ void pace_list_sort_str(PaceList* list) {
     qsort(list->data, list->length, sizeof(void*), pace_cmp_str);
 }
 
-static int pace_cmp_opt_int(const void* a, const void* b) {
-    const int64_t* pa = (const int64_t*)(*(void* const*)a);
-    const int64_t* pb = (const int64_t*)(*(void* const*)b);
-    if (!pa && !pb) return 0;
-    if (!pa) return -1;
-    if (!pb) return 1;
-    return (*pa > *pb) - (*pa < *pb);
-}
-
-static int pace_cmp_opt_float(const void* a, const void* b) {
-    const double* pa = (const double*)(*(void* const*)a);
-    const double* pb = (const double*)(*(void* const*)b);
-    if (!pa && !pb) return 0;
-    if (!pa) return -1;
-    if (!pb) return 1;
-    return (*pa > *pb) - (*pa < *pb);
-}
-
 void pace_list_sort_opt_int(PaceList* list) {
     if (!list || list->length <= 1) return;
-    qsort(list->data, list->length, sizeof(void*), pace_cmp_opt_int);
+    if (!list->opt_present) {
+        pace_list_sort_int(list);
+        return;
+    }
+    for (size_t i = 1; i < list->length; i++) {
+        uint8_t hp = list->opt_present[i];
+        void* dp = list->data[i];
+        int64_t vp = (int64_t)(intptr_t)dp;
+        size_t j = i;
+        while (j > 0) {
+            uint8_t hj = list->opt_present[j - 1];
+            if (!hj && hp) break;
+            if (!hp && hj) {
+                list->opt_present[j] = hj;
+                list->data[j] = list->data[j - 1];
+                j--;
+                continue;
+            }
+            if (hp && hj && (int64_t)(intptr_t)list->data[j - 1] > vp) {
+                list->opt_present[j] = hj;
+                list->data[j] = list->data[j - 1];
+                j--;
+                continue;
+            }
+            break;
+        }
+        list->opt_present[j] = hp;
+        list->data[j] = dp;
+    }
 }
 
 void pace_list_sort_opt_float(PaceList* list) {
     if (!list || list->length <= 1) return;
-    qsort(list->data, list->length, sizeof(void*), pace_cmp_opt_float);
+    if (!list->opt_present) {
+        pace_list_sort_float(list);
+        return;
+    }
+    for (size_t i = 1; i < list->length; i++) {
+        uint8_t hp = list->opt_present[i];
+        void* dp = list->data[i];
+        double vp = 0.0;
+        uintptr_t up = (uintptr_t)dp;
+        memcpy(&vp, &up, sizeof(double));
+        size_t j = i;
+        while (j > 0) {
+            uint8_t hj = list->opt_present[j - 1];
+            if (!hj && hp) break;
+            if (!hp && hj) {
+                list->opt_present[j] = hj;
+                list->data[j] = list->data[j - 1];
+                j--;
+                continue;
+            }
+            if (hp && hj) {
+                double vj = 0.0;
+                uintptr_t uj = (uintptr_t)list->data[j - 1];
+                memcpy(&vj, &uj, sizeof(double));
+                if (vj > vp) {
+                    list->opt_present[j] = hj;
+                    list->data[j] = list->data[j - 1];
+                    j--;
+                    continue;
+                }
+            }
+            break;
+        }
+        list->opt_present[j] = hp;
+        list->data[j] = dp;
+    }
 }
 
 PaceList* pace_list_clone(PaceList* list) {
     if (!list) return pace_list_new(4, NULL);
     PaceList* out = pace_list_new(list->length < 4 ? 4 : list->length, list->elem_deinit);
-    for (size_t i = 0; i < list->length; i++) {
-        pace_list_push(out, list->data[i]);
+    if (list->opt_present) {
+        for (size_t i = 0; i < list->length; i++) {
+            pace_list_push_opt(out, list->opt_present[i], list->data[i]);
+        }
+    } else {
+        for (size_t i = 0; i < list->length; i++) {
+            pace_list_push(out, list->data[i]);
+        }
     }
     return out;
 }
@@ -379,11 +585,20 @@ PaceList* pace_list_concat(PaceList* a, PaceList* b) {
     void (*deinit)(void*) = a ? a->elem_deinit : (b ? b->elem_deinit : NULL);
     size_t total = len_a + len_b;
     PaceList* out = pace_list_new(total < 4 ? 4 : total, deinit);
-    for (size_t i = 0; i < len_a; i++) {
-        pace_list_push(out, a->data[i]);
-    }
-    for (size_t i = 0; i < len_b; i++) {
-        pace_list_push(out, b->data[i]);
+    if ((a && a->opt_present) || (b && b->opt_present)) {
+        for (size_t i = 0; i < len_a; i++) {
+            pace_list_push_opt(out, a->opt_present ? a->opt_present[i] : 1, a->data[i]);
+        }
+        for (size_t i = 0; i < len_b; i++) {
+            pace_list_push_opt(out, b->opt_present ? b->opt_present[i] : 1, b->data[i]);
+        }
+    } else {
+        for (size_t i = 0; i < len_a; i++) {
+            pace_list_push(out, a->data[i]);
+        }
+        for (size_t i = 0; i < len_b; i++) {
+            pace_list_push(out, b->data[i]);
+        }
     }
     return out;
 }

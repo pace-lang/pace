@@ -411,10 +411,9 @@ fn test_collection_take_boxing_and_opt_zero_helpers() {
     let mut generator = CGenerator::new();
     let code = generator.generate(&program);
 
-    assert!(code.contains("pace_list_new(_1, (void (*)(void*))pace_release)"));
-    assert!(code.contains("pace_list_push_take(_0,"));
-    assert!(code.contains("pace_alloc(sizeof(long long), NULL)"));
-    assert!(code.contains("pace_opt_int_from_boxed_ptr(pace_list_get(_0, _1))"));
+    assert!(code.contains("pace_list_new(_1, NULL)"));
+    assert!(code.contains("pace_list_push_opt(_0, _2.has_value, (void*)(intptr_t)_2.value)"));
+    assert!(code.contains("pace_list_get_opt(_0, _1, &__has)"));
     assert!(code.contains("pace_map_new(0, 1, NULL)"));
     assert!(code.contains("pace_map_set_str(_5, _6, pace_float_to_ptr(_4))"));
 }
@@ -1639,4 +1638,122 @@ fn test_exact_width_c_types_emission() {
         code.contains("int16_t c_call(int32_t, uint64_t, float);"),
         "missing exact-width extern fn prototype"
     );
+}
+
+#[test]
+fn test_unboxed_result_struct_enum_and_bool_opt_in_containers() {
+    use pace_hir::HirId;
+    use pace_mir::Statement;
+    use pace_ty::ResolvedField;
+    use std::collections::HashMap;
+
+    let sid = HirId(10);
+    let eid = HirId(20);
+    let mut struct_defs = HashMap::new();
+    struct_defs.insert(
+        sid,
+        vec![ResolvedField {
+            name: "x".to_string(),
+            ty: Ty::Int,
+            is_mut: false,
+            is_private: false,
+        }],
+    );
+    let mut enum_defs = HashMap::new();
+    enum_defs.insert(eid, vec![("A".to_string(), None), ("B".to_string(), None)]);
+
+    let res_ty = Ty::Result(Box::new(Ty::Int), Box::new(Ty::String));
+    let main_body = MirBody {
+        locals: vec![
+            Ty::Struct(sid),                                     // _0
+            Ty::Optional(Box::new(Ty::Struct(sid))),             // _1
+            Ty::Enum(eid),                                       // _2
+            Ty::Optional(Box::new(Ty::Enum(eid))),               // _3
+            res_ty.clone(),                                      // _4
+            Ty::Optional(Box::new(res_ty)),                      // _5
+            Ty::Bool,                                            // _6
+            Ty::List(Box::new(Ty::Optional(Box::new(Ty::Bool)))), // _7
+            Ty::Optional(Box::new(Ty::Bool)),                    // _8
+            Ty::Int,                                             // _9
+            Ty::Void,                                            // _10
+            Ty::Optional(Box::new(Ty::Void)),                    // _11 null
+        ],
+        blocks: vec![BasicBlock {
+            statements: vec![
+                // Wrap struct, enum, result into optionals without heap allocation
+                Statement::Assign(Lvalue::Local(Local(1)), Rvalue::Use(Local(0))),
+                Statement::Assign(Lvalue::Local(Local(3)), Rvalue::Use(Local(2))),
+                Statement::Assign(Lvalue::Local(Local(5)), Rvalue::Use(Local(4))),
+                // Assign null
+                Statement::Assign(Lvalue::Local(Local(1)), Rvalue::Use(Local(11))),
+                Statement::Assign(Lvalue::Local(Local(3)), Rvalue::Use(Local(11))),
+                Statement::Assign(Lvalue::Local(Local(5)), Rvalue::Use(Local(11))),
+                // OptionIsSome
+                Statement::Assign(Lvalue::Local(Local(6)), Rvalue::OptionIsSome(Local(1))),
+                Statement::Assign(Lvalue::Local(Local(6)), Rvalue::OptionIsSome(Local(3))),
+                Statement::Assign(Lvalue::Local(Local(6)), Rvalue::OptionIsSome(Local(5))),
+                // List<Bool?> unboxed niche
+                Statement::Assign(
+                    Lvalue::Local(Local(7)),
+                    Rvalue::ListNew(Ty::Optional(Box::new(Ty::Bool)), Local(9)),
+                ),
+                Statement::Assign(
+                    Lvalue::Local(Local(10)),
+                    Rvalue::BuiltinCall("pace_list_push".to_string(), vec![Local(7), Local(8)]),
+                ),
+                Statement::Assign(Lvalue::Local(Local(8)), Rvalue::ListGet(Local(7), Local(9))),
+            ],
+            terminator: None,
+        }],
+    };
+
+    let program = MirProgram {
+        extern_functions: vec![],
+        link_libs: vec![],
+        extern_consts: vec![],
+        functions: vec![],
+        main_body,
+        struct_defs,
+        class_defs: Default::default(),
+        class_vtables: Default::default(),
+        trait_vtables: Default::default(),
+        trait_impls: Default::default(),
+        enum_defs,
+        actor_defs: Default::default(),
+        class_parents: Default::default(),
+        global_vars: vec![],
+        function_modules: HashMap::new(),
+        function_spans: HashMap::new(),
+        thread_local_locals: HashMap::new(),
+    };
+
+    let code = CGenerator::new().generate(&program);
+
+    // Value-struct optional for Struct?
+    assert!(code.contains("typedef struct PaceOpt_struct_10 { int has_value; struct pace_10 value; } PaceOpt_struct_10;"));
+    assert!(code.contains("PaceOpt_struct_10 _1 = {0, {0}};"));
+    assert!(code.contains("_1 = (PaceOpt_struct_10){1, _0};"));
+    assert!(code.contains("_1 = (PaceOpt_struct_10){0, {0}};"));
+    assert!(code.contains("_6 = _1.has_value;"));
+    assert!(!code.contains("pace_struct_10_box_alloc(_0)"));
+
+    // Niche-optimized Enum? (tag == -1)
+    assert!(code.contains("struct pace_20 _3 = {-1};"));
+    assert!(code.contains("_3 = _2;"));
+    assert!(code.contains("_3 = (struct pace_20){-1};"));
+    assert!(code.contains("_6 = (_3.tag != -1);"));
+    assert!(!code.contains("pace_enum_20_box_alloc(_2)"));
+
+    // Niche-optimized Result? (is_ok == -1)
+    assert!(code.contains("PaceResult _5 = {-1, NULL, NULL};"));
+    assert!(code.contains("_5 = _4;"));
+    assert!(code.contains("_5 = (PaceResult){-1, NULL, NULL};"));
+    assert!(code.contains("_6 = (_5.is_ok != -1);"));
+    assert!(!code.contains("pace_result_box_alloc(_4"));
+
+    // Niche-optimized Bool? in List<Bool?>
+    assert!(code.contains("pace_list_new(_9, NULL)"));
+    assert!(code.contains("pace_list_push(_7, pace_opt_bool_to_ptr(_8))"));
+    assert!(code.contains("pace_opt_bool_from_niche_ptr(pace_list_get(_7, _9))"));
+    assert!(!code.contains("pace_list_push_take(_7"));
 }

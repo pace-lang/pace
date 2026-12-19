@@ -9,6 +9,7 @@ typedef struct PaceMapEntry {
     void* key;
     void* val;
     uint8_t state;
+    uint8_t opt_has_val;
 } PaceMapEntry;
 
 typedef struct PaceMap {
@@ -109,6 +110,100 @@ PaceMap* pace_map_new(size_t capacity, int key_is_string, void (*val_deinit)(voi
     return map;
 }
 
+void pace_map_set_int_opt(PaceMap* map, int64_t key, int has_val, void* val) {
+    if (!map) return;
+    if ((map->count + map->tombstones + 1) * 10 >= map->capacity * 7) {
+        size_t new_cap = (map->capacity == 0) ? 16 : ((map->count * 2 < map->capacity) ? map->capacity : map->capacity * 2);
+        pace_map_resize(map, new_cap);
+    }
+
+    uint64_t h = hash_int(key);
+    uint64_t mask = (uint64_t)(map->capacity - 1);
+    size_t idx = (size_t)(h & mask);
+    int64_t first_tombstone = -1;
+
+    while (1) {
+        PaceMapEntry* e = &map->entries[idx];
+        if (e->state == MAP_STATE_EMPTY) {
+            size_t target_idx = (first_tombstone != -1) ? (size_t)first_tombstone : idx;
+            if (first_tombstone != -1) {
+                map->tombstones--;
+            }
+            map->entries[target_idx].hash = h;
+            map->entries[target_idx].key = (void*)(intptr_t)key;
+            map->entries[target_idx].val = has_val ? val : NULL;
+            map->entries[target_idx].state = MAP_STATE_OCCUPIED;
+            map->entries[target_idx].opt_has_val = has_val ? 1 : 0;
+            map->count++;
+            return;
+        } else if (e->state == MAP_STATE_TOMBSTONE) {
+            if (first_tombstone == -1) {
+                first_tombstone = (int64_t)idx;
+            }
+        } else if (e->state == MAP_STATE_OCCUPIED && e->hash == h && (int64_t)(intptr_t)e->key == key) {
+            e->val = has_val ? val : NULL;
+            e->opt_has_val = has_val ? 1 : 0;
+            return;
+        }
+        idx = (idx + 1) & mask;
+    }
+}
+
+void* pace_map_get_int_opt(PaceMap* map, int64_t key, int* found, int* has_val) {
+    if (!map || map->count == 0) {
+        if (found) *found = 0;
+        if (has_val) *has_val = 0;
+        return NULL;
+    }
+    uint64_t h = hash_int(key);
+    uint64_t mask = (uint64_t)(map->capacity - 1);
+    size_t idx = (size_t)(h & mask);
+
+    while (1) {
+        PaceMapEntry* e = &map->entries[idx];
+        if (e->state == MAP_STATE_EMPTY) {
+            if (found) *found = 0;
+            if (has_val) *has_val = 0;
+            return NULL;
+        }
+        if (e->state == MAP_STATE_OCCUPIED && e->hash == h && (int64_t)(intptr_t)e->key == key) {
+            if (found) *found = 1;
+            if (has_val) *has_val = e->opt_has_val;
+            return e->val;
+        }
+        idx = (idx + 1) & mask;
+    }
+}
+
+void* pace_map_remove_int_opt(PaceMap* map, int64_t key, int* has_val) {
+    if (!map || map->count == 0) {
+        if (has_val) *has_val = 0;
+        return NULL;
+    }
+    uint64_t h = hash_int(key);
+    uint64_t mask = (uint64_t)(map->capacity - 1);
+    size_t idx = (size_t)(h & mask);
+
+    while (1) {
+        PaceMapEntry* e = &map->entries[idx];
+        if (e->state == MAP_STATE_EMPTY) {
+            if (has_val) *has_val = 0;
+            return NULL;
+        }
+        if (e->state == MAP_STATE_OCCUPIED && e->hash == h && (int64_t)(intptr_t)e->key == key) {
+            e->state = MAP_STATE_TOMBSTONE;
+            if (has_val) *has_val = e->opt_has_val;
+            void* removed = e->val;
+            e->val = NULL;
+            e->opt_has_val = 0;
+            map->count--;
+            map->tombstones++;
+            return removed;
+        }
+        idx = (idx + 1) & mask;
+    }
+}
+
 void pace_map_set_int(PaceMap* map, int64_t key, void* val) {
     if (!map) return;
     if ((map->count + map->tombstones + 1) * 10 >= map->capacity * 7) {
@@ -133,6 +228,7 @@ void pace_map_set_int(PaceMap* map, int64_t key, void* val) {
             map->entries[target_idx].key = (void*)(intptr_t)key;
             map->entries[target_idx].val = val;
             map->entries[target_idx].state = MAP_STATE_OCCUPIED;
+            map->entries[target_idx].opt_has_val = 1;
             map->count++;
             return;
         } else if (e->state == MAP_STATE_TOMBSTONE) {
@@ -200,6 +296,100 @@ void* pace_map_remove_int(PaceMap* map, int64_t key) {
     }
 }
 
+void pace_map_set_float_opt(PaceMap* map, double key, int has_val, void* val) {
+    if (!map) return;
+    if ((map->count + map->tombstones + 1) * 10 >= map->capacity * 7) {
+        size_t new_cap = (map->capacity == 0) ? 16 : ((map->count * 2 < map->capacity) ? map->capacity : map->capacity * 2);
+        pace_map_resize(map, new_cap);
+    }
+
+    uint64_t h = hash_float(key);
+    uint64_t mask = (uint64_t)(map->capacity - 1);
+    size_t idx = (size_t)(h & mask);
+    int64_t first_tombstone = -1;
+
+    while (1) {
+        PaceMapEntry* e = &map->entries[idx];
+        if (e->state == MAP_STATE_EMPTY) {
+            size_t target_idx = (first_tombstone != -1) ? (size_t)first_tombstone : idx;
+            if (first_tombstone != -1) {
+                map->tombstones--;
+            }
+            map->entries[target_idx].hash = h;
+            map->entries[target_idx].key = pace_map_float_to_ptr(key);
+            map->entries[target_idx].val = has_val ? val : NULL;
+            map->entries[target_idx].state = MAP_STATE_OCCUPIED;
+            map->entries[target_idx].opt_has_val = has_val ? 1 : 0;
+            map->count++;
+            return;
+        } else if (e->state == MAP_STATE_TOMBSTONE) {
+            if (first_tombstone == -1) {
+                first_tombstone = (int64_t)idx;
+            }
+        } else if (e->state == MAP_STATE_OCCUPIED && e->hash == h && pace_map_ptr_to_float(e->key) == key) {
+            e->val = has_val ? val : NULL;
+            e->opt_has_val = has_val ? 1 : 0;
+            return;
+        }
+        idx = (idx + 1) & mask;
+    }
+}
+
+void* pace_map_get_float_opt(PaceMap* map, double key, int* found, int* has_val) {
+    if (!map || map->count == 0) {
+        if (found) *found = 0;
+        if (has_val) *has_val = 0;
+        return NULL;
+    }
+    uint64_t h = hash_float(key);
+    uint64_t mask = (uint64_t)(map->capacity - 1);
+    size_t idx = (size_t)(h & mask);
+
+    while (1) {
+        PaceMapEntry* e = &map->entries[idx];
+        if (e->state == MAP_STATE_EMPTY) {
+            if (found) *found = 0;
+            if (has_val) *has_val = 0;
+            return NULL;
+        }
+        if (e->state == MAP_STATE_OCCUPIED && e->hash == h && pace_map_ptr_to_float(e->key) == key) {
+            if (found) *found = 1;
+            if (has_val) *has_val = e->opt_has_val;
+            return e->val;
+        }
+        idx = (idx + 1) & mask;
+    }
+}
+
+void* pace_map_remove_float_opt(PaceMap* map, double key, int* has_val) {
+    if (!map || map->count == 0) {
+        if (has_val) *has_val = 0;
+        return NULL;
+    }
+    uint64_t h = hash_float(key);
+    uint64_t mask = (uint64_t)(map->capacity - 1);
+    size_t idx = (size_t)(h & mask);
+
+    while (1) {
+        PaceMapEntry* e = &map->entries[idx];
+        if (e->state == MAP_STATE_EMPTY) {
+            if (has_val) *has_val = 0;
+            return NULL;
+        }
+        if (e->state == MAP_STATE_OCCUPIED && e->hash == h && pace_map_ptr_to_float(e->key) == key) {
+            e->state = MAP_STATE_TOMBSTONE;
+            if (has_val) *has_val = e->opt_has_val;
+            void* removed = e->val;
+            e->val = NULL;
+            e->opt_has_val = 0;
+            map->count--;
+            map->tombstones++;
+            return removed;
+        }
+        idx = (idx + 1) & mask;
+    }
+}
+
 void pace_map_set_float(PaceMap* map, double key, void* val) {
     if (!map) return;
     if ((map->count + map->tombstones + 1) * 10 >= map->capacity * 7) {
@@ -225,6 +415,7 @@ void pace_map_set_float(PaceMap* map, double key, void* val) {
             map->entries[target_idx].key = pace_map_float_to_ptr(key);
             map->entries[target_idx].val = val;
             map->entries[target_idx].state = MAP_STATE_OCCUPIED;
+            map->entries[target_idx].opt_has_val = 1;
             map->count++;
             return;
         } else if (e->state == MAP_STATE_TOMBSTONE) {
@@ -295,6 +486,104 @@ void* pace_map_remove_float(PaceMap* map, double key) {
     }
 }
 
+void pace_map_set_str_opt(PaceMap* map, struct PaceString* key, int has_val, void* val) {
+    if (!map || !key) return;
+    if ((map->count + map->tombstones + 1) * 10 >= map->capacity * 7) {
+        size_t new_cap = (map->capacity == 0) ? 16 : ((map->count * 2 < map->capacity) ? map->capacity : map->capacity * 2);
+        pace_map_resize(map, new_cap);
+    }
+
+    uint64_t h = hash_str(key);
+    uint64_t mask = (uint64_t)(map->capacity - 1);
+    size_t idx = (size_t)(h & mask);
+    int64_t first_tombstone = -1;
+
+    while (1) {
+        PaceMapEntry* e = &map->entries[idx];
+        if (e->state == MAP_STATE_EMPTY) {
+            size_t target_idx = (first_tombstone != -1) ? (size_t)first_tombstone : idx;
+            if (first_tombstone != -1) {
+                map->tombstones--;
+            }
+            pace_retain(key);
+            map->entries[target_idx].hash = h;
+            map->entries[target_idx].key = key;
+            map->entries[target_idx].val = has_val ? val : NULL;
+            map->entries[target_idx].state = MAP_STATE_OCCUPIED;
+            map->entries[target_idx].opt_has_val = has_val ? 1 : 0;
+            map->count++;
+            return;
+        } else if (e->state == MAP_STATE_TOMBSTONE) {
+            if (first_tombstone == -1) {
+                first_tombstone = (int64_t)idx;
+            }
+        } else if (e->state == MAP_STATE_OCCUPIED && e->hash == h && pace_string_equals((struct PaceString*)e->key, key)) {
+            e->val = has_val ? val : NULL;
+            e->opt_has_val = has_val ? 1 : 0;
+            return;
+        }
+        idx = (idx + 1) & mask;
+    }
+}
+
+void* pace_map_get_str_opt(PaceMap* map, struct PaceString* key, int* found, int* has_val) {
+    if (!map || !key || map->count == 0) {
+        if (found) *found = 0;
+        if (has_val) *has_val = 0;
+        return NULL;
+    }
+    uint64_t h = hash_str(key);
+    uint64_t mask = (uint64_t)(map->capacity - 1);
+    size_t idx = (size_t)(h & mask);
+
+    while (1) {
+        PaceMapEntry* e = &map->entries[idx];
+        if (e->state == MAP_STATE_EMPTY) {
+            if (found) *found = 0;
+            if (has_val) *has_val = 0;
+            return NULL;
+        }
+        if (e->state == MAP_STATE_OCCUPIED && e->hash == h && pace_string_equals((struct PaceString*)e->key, key)) {
+            if (found) *found = 1;
+            if (has_val) *has_val = e->opt_has_val;
+            return e->val;
+        }
+        idx = (idx + 1) & mask;
+    }
+}
+
+void* pace_map_remove_str_opt(PaceMap* map, struct PaceString* key, int* has_val) {
+    if (!map || !key || map->count == 0) {
+        if (has_val) *has_val = 0;
+        return NULL;
+    }
+    uint64_t h = hash_str(key);
+    uint64_t mask = (uint64_t)(map->capacity - 1);
+    size_t idx = (size_t)(h & mask);
+
+    while (1) {
+        PaceMapEntry* e = &map->entries[idx];
+        if (e->state == MAP_STATE_EMPTY) {
+            if (has_val) *has_val = 0;
+            return NULL;
+        }
+        if (e->state == MAP_STATE_OCCUPIED && e->hash == h && pace_string_equals((struct PaceString*)e->key, key)) {
+            e->state = MAP_STATE_TOMBSTONE;
+            if (has_val) *has_val = e->opt_has_val;
+            void* old_key = e->key;
+            void* removed = e->val;
+            e->key = NULL;
+            e->val = NULL;
+            e->opt_has_val = 0;
+            map->count--;
+            map->tombstones++;
+            if (old_key) pace_release(old_key);
+            return removed;
+        }
+        idx = (idx + 1) & mask;
+    }
+}
+
 void pace_map_set_str(PaceMap* map, struct PaceString* key, void* val) {
     if (!map || !key) return;
     if ((map->count + map->tombstones + 1) * 10 >= map->capacity * 7) {
@@ -320,6 +609,7 @@ void pace_map_set_str(PaceMap* map, struct PaceString* key, void* val) {
             map->entries[target_idx].key = key;
             map->entries[target_idx].val = val;
             map->entries[target_idx].state = MAP_STATE_OCCUPIED;
+            map->entries[target_idx].opt_has_val = 1;
             map->count++;
             return;
         } else if (e->state == MAP_STATE_TOMBSTONE) {

@@ -291,12 +291,21 @@ impl CGenerator {
                         {
                             let loc_ty = &func.body.locals[local.0 as usize];
                             if matches!(loc_ty, Ty::Optional(inner) if **inner == Ty::Void) {
-                                self.output.push_str("    return NULL;\n");
+                                let c_ret = self.emit_c_type(&func.return_type);
+                                let default_val = self.emit_c_default_val(&func.return_type);
+                                self.output
+                                    .push_str(&format!("    return ({}){};\n", c_ret, default_val));
                             } else if !matches!(loc_ty, Ty::Optional(_))
                                 && Self::is_boxed_collection_ty(loc_ty)
                             {
-                                let boxed = self.emit_box_for_collection(*local, loc_ty);
-                                self.output.push_str(&format!("    return {};\n", boxed));
+                                if let Some(sid) = Self::is_opt_struct(&func.return_type) {
+                                    self.output.push_str(&format!(
+                                        "    return (PaceOpt_struct_{}){{1, _{}}};\n",
+                                        sid.0, local.0
+                                    ));
+                                } else {
+                                    self.output.push_str(&format!("    return _{};\n", local.0));
+                                }
                             } else {
                                 self.output.push_str(&format!("    return _{};\n", local.0));
                             }
@@ -599,6 +608,45 @@ impl CGenerator {
                                 let _ = write!(&mut self.output, " = ({})", c_dest_ty);
                                 self.generate_rvalue(rval, locals, None);
                                 self.output.push_str(";\n");
+                            } else if let Ty::Optional(inner) = dest_ty
+                                && Self::is_boxed_collection_ty(inner)
+                            {
+                                let inner_c_ty = self.emit_c_type(inner);
+                                let default_val = self.emit_c_default_val(dest_ty);
+                                self.output.push_str("{ void* __aw = ");
+                                self.generate_rvalue(rval, locals, None);
+                                self.output.push_str("; if (__aw) { ");
+                                self.generate_lvalue(lval, locals);
+                                if let Some(sid) = Self::is_opt_struct(dest_ty) {
+                                    let _ = writeln!(
+                                        &mut self.output,
+                                        " = (PaceOpt_struct_{}){{1, *({}*)__aw}};",
+                                        sid.0, inner_c_ty
+                                    );
+                                } else {
+                                    let _ = writeln!(
+                                        &mut self.output,
+                                        " = *({}*)__aw;",
+                                        inner_c_ty
+                                    );
+                                }
+                                if self.ty_has_rc_ownership(dest_ty) {
+                                    let mut lval_expr = String::new();
+                                    let prev_len = self.output.len();
+                                    self.generate_lvalue(lval, locals);
+                                    lval_expr.push_str(&self.output[prev_len..]);
+                                    self.output.truncate(prev_len);
+                                    let retain_code =
+                                        self.emit_val_rc_op(&lval_expr, dest_ty, true, "    ");
+                                    self.output.push_str(&retain_code);
+                                }
+                                self.output.push_str("    pace_release(__aw); } else { ");
+                                self.generate_lvalue(lval, locals);
+                                let _ = writeln!(
+                                    &mut self.output,
+                                    " = ({}){}; }} }}",
+                                    c_dest_ty, default_val
+                                );
                             } else if Self::is_boxed_collection_ty(dest_ty)
                                 || Self::is_primitive_opt(dest_ty).is_some()
                                 || matches!(dest_ty, Ty::Float | Ty::Result(_, _))
@@ -645,6 +693,37 @@ impl CGenerator {
                                     c_dest_ty
                                 );
                                 continue;
+                            } else if let Ty::Optional(inner) = dest_ty
+                                && Self::is_boxed_collection_ty(inner)
+                            {
+                                let c_dest_ty = self.emit_c_type(dest_ty);
+                                let inner_c_ty = self.emit_c_type(inner);
+                                let default_val = self.emit_c_default_val(dest_ty);
+                                self.output.push_str("{ void* __box = ");
+                                self.generate_rvalue(rval, locals, None);
+                                self.output.push_str("; if (__box) { ");
+                                self.generate_lvalue(lval, locals);
+                                if let Some(sid) = Self::is_opt_struct(dest_ty) {
+                                    let _ = writeln!(
+                                        &mut self.output,
+                                        " = (PaceOpt_struct_{}){{1, *({}*)__box}};",
+                                        sid.0, inner_c_ty
+                                    );
+                                } else {
+                                    let _ = writeln!(
+                                        &mut self.output,
+                                        " = *({}*)__box;",
+                                        inner_c_ty
+                                    );
+                                }
+                                self.output.push_str(" pace_release(__box); } else { ");
+                                self.generate_lvalue(lval, locals);
+                                let _ = writeln!(
+                                    &mut self.output,
+                                    " = ({}){}; }} }}",
+                                    c_dest_ty, default_val
+                                );
+                                continue;
                             }
                         }
                         let resolved_lval_ty = self.resolve_lvalue_ty(lval, locals);
@@ -656,53 +735,156 @@ impl CGenerator {
                                 "PaceOptBool" => "pace_opt_bool_from_found",
                                 _ => "pace_opt_int_from_found",
                             };
+                            let is_niche_bool = opt_name == "PaceOptBool";
                             if let Rvalue::MapGet(map_local, key_local) = rval {
-                                let is_boxed_elem = matches!(&locals[map_local.0 as usize], Ty::Map(_, e) if Self::is_primitive_opt(e).is_some());
-                                if !is_boxed_elem {
-                                    let key_suffix = match &locals[key_local.0 as usize] {
-                                        Ty::String => "str",
-                                        Ty::Float => "float",
-                                        _ => "int",
+                                let is_opt_if_elem = !is_niche_bool
+                                    && matches!(&locals[map_local.0 as usize], Ty::Map(_, e) if Self::is_opt_int_or_float(e));
+                                let key_suffix = match &locals[key_local.0 as usize] {
+                                    Ty::String => "str",
+                                    Ty::Float => "float",
+                                    _ => "int",
+                                };
+                                if is_opt_if_elem {
+                                    let val_expr = if opt_name == "PaceOptFloat" {
+                                        "pace_ptr_to_float(__p)"
+                                    } else {
+                                        "(long long)(intptr_t)__p"
                                     };
                                     let _ = write!(
                                         &mut self.output,
-                                        "    {{ int __found = 0; void* __p = pace_map_get_{}(_{}, _{}, &__found); ",
+                                        "    {{ int __found = 0; int __has = 0; void* __p = pace_map_get_{}_opt(_{}, _{}, &__found, &__has); ",
                                         key_suffix, map_local.0, key_local.0
                                     );
                                     self.generate_lvalue(lval, locals);
                                     let _ = writeln!(
                                         &mut self.output,
-                                        " = {}(__p, __found); }}",
-                                        found_helper
+                                        " = (__found && __has) ? ({}){{1, {}}} : ({}){{0, 0}}; }}",
+                                        opt_name, val_expr, opt_name
                                     );
                                     continue;
                                 }
+                                let found_fn = if is_niche_bool
+                                    && matches!(&locals[map_local.0 as usize], Ty::Map(_, e) if Self::is_opt_bool(e))
+                                {
+                                    "pace_opt_bool_from_niche_found"
+                                } else {
+                                    found_helper
+                                };
+                                let _ = write!(
+                                    &mut self.output,
+                                    "    {{ int __found = 0; void* __p = pace_map_get_{}(_{}, _{}, &__found); ",
+                                    key_suffix, map_local.0, key_local.0
+                                );
+                                self.generate_lvalue(lval, locals);
+                                let _ = writeln!(
+                                    &mut self.output,
+                                    " = {}(__p, __found); }}",
+                                    found_fn
+                                );
+                                continue;
                             } else if let Rvalue::BuiltinCall(name, args) = rval
                                 && (name == "pace_list_pop" || name == "pace_list_remove_at")
                                 && let Some(list_local) = args.first()
                             {
-                                let is_boxed_elem = matches!(&locals[list_local.0 as usize], Ty::List(e) if Self::is_primitive_opt(e).is_some());
-                                if !is_boxed_elem {
+                                let is_opt_if_elem = !is_niche_bool
+                                    && matches!(&locals[list_local.0 as usize], Ty::List(e) if Self::is_opt_int_or_float(e));
+                                if is_opt_if_elem {
+                                    let val_expr = if opt_name == "PaceOptFloat" {
+                                        "pace_ptr_to_float(__p)"
+                                    } else {
+                                        "(long long)(intptr_t)__p"
+                                    };
                                     if name == "pace_list_pop" {
                                         let _ = write!(
                                             &mut self.output,
-                                            "    {{ int __has = pace_list_len(_{}) > 0; void* __p = __has ? pace_list_pop(_{}) : NULL; ",
-                                            list_local.0, list_local.0
-                                        );
-                                        self.generate_lvalue(lval, locals);
-                                        let _ = writeln!(
-                                            &mut self.output,
-                                            " = {}(__p, __has); }}",
-                                            found_helper
+                                            "    {{ int __has = 0; void* __p = pace_list_pop_opt(_{}, &__has); ",
+                                            list_local.0
                                         );
                                     } else {
-                                        self.generate_lvalue(lval, locals);
-                                        let _ = write!(&mut self.output, " = {}(", found_helper);
-                                        self.generate_rvalue(rval, locals, None);
-                                        self.output.push_str(", 1);\n");
+                                        let _ = write!(
+                                            &mut self.output,
+                                            "    {{ int __has = 0; void* __p = pace_list_remove_at_opt(_{}, _{}, &__has); ",
+                                            list_local.0, args[1].0
+                                        );
                                     }
+                                    self.generate_lvalue(lval, locals);
+                                    let _ = writeln!(
+                                        &mut self.output,
+                                        " = __has ? ({}){{1, {}}} : ({}){{0, 0}}; }}",
+                                        opt_name, val_expr, opt_name
+                                    );
                                     continue;
                                 }
+                                let found_fn = if is_niche_bool
+                                    && matches!(&locals[list_local.0 as usize], Ty::List(e) if Self::is_opt_bool(e))
+                                {
+                                    "pace_opt_bool_from_niche_found"
+                                } else {
+                                    found_helper
+                                };
+                                if name == "pace_list_pop" {
+                                    let _ = write!(
+                                        &mut self.output,
+                                        "    {{ int __has = pace_list_len(_{}) > 0; void* __p = __has ? pace_list_pop(_{}) : NULL; ",
+                                        list_local.0, list_local.0
+                                    );
+                                    self.generate_lvalue(lval, locals);
+                                    let _ = writeln!(
+                                        &mut self.output,
+                                        " = {}(__p, __has); }}",
+                                        found_fn
+                                    );
+                                } else {
+                                    self.generate_lvalue(lval, locals);
+                                    let _ = write!(&mut self.output, " = {}(", found_fn);
+                                    self.generate_rvalue(rval, locals, None);
+                                    self.output.push_str(", 1);\n");
+                                }
+                                continue;
+                            } else if let Rvalue::ListGet(list_local, idx_local) = rval
+                                && !is_niche_bool
+                                && matches!(&locals[list_local.0 as usize], Ty::List(e) if Self::is_opt_int_or_float(e))
+                            {
+                                let val_expr = if opt_name == "PaceOptFloat" {
+                                    "pace_ptr_to_float(__p)"
+                                } else {
+                                    "(long long)(intptr_t)__p"
+                                };
+                                let _ = write!(
+                                    &mut self.output,
+                                    "    {{ int __has = 0; void* __p = pace_list_get_opt(_{}, _{}, &__has); ",
+                                    list_local.0, idx_local.0
+                                );
+                                self.generate_lvalue(lval, locals);
+                                let _ = writeln!(
+                                    &mut self.output,
+                                    " = __has ? ({}){{1, {}}} : ({}){{0, 0}}; }}",
+                                    opt_name, val_expr, opt_name
+                                );
+                                continue;
+                            } else if let Rvalue::BuiltinCall(name, args) = rval
+                                && name.starts_with("pace_map_remove_")
+                                && args.len() == 2
+                                && !is_niche_bool
+                                && matches!(&locals[args[0].0 as usize], Ty::Map(_, e) if Self::is_opt_int_or_float(e))
+                            {
+                                let val_expr = if opt_name == "PaceOptFloat" {
+                                    "pace_ptr_to_float(__p)"
+                                } else {
+                                    "(long long)(intptr_t)__p"
+                                };
+                                let _ = write!(
+                                    &mut self.output,
+                                    "    {{ int __has = 0; void* __p = {}_opt(_{}, _{}, &__has); ",
+                                    name, args[0].0, args[1].0
+                                );
+                                self.generate_lvalue(lval, locals);
+                                let _ = writeln!(
+                                    &mut self.output,
+                                    " = __has ? ({}){{1, {}}} : ({}){{0, 0}}; }}",
+                                    opt_name, val_expr, opt_name
+                                );
+                                continue;
                             }
                         }
                         self.generate_lvalue(lval, locals);
@@ -755,11 +937,7 @@ impl CGenerator {
                                         }
                                         "PaceOptBool" => {
                                             if is_boxed_elem {
-                                                if is_take {
-                                                    "pace_opt_bool_from_boxed_ptr_take"
-                                                } else {
-                                                    "pace_opt_bool_from_boxed_ptr"
-                                                }
+                                                "pace_opt_bool_from_niche_ptr"
                                             } else {
                                                 "pace_opt_bool_from_ptr"
                                             }
@@ -807,11 +985,24 @@ impl CGenerator {
                                     let src_ty = &locals[src.0 as usize];
                                     if matches!(src_ty, Ty::Optional(inner) if **inner == Ty::Void)
                                     {
-                                        let _ = writeln!(&mut self.output, "NULL;");
+                                        let c_dest = self.emit_c_type(dest_ty);
+                                        let default_val = self.emit_c_default_val(dest_ty);
+                                        let _ = writeln!(
+                                            &mut self.output,
+                                            "({}){};",
+                                            c_dest, default_val
+                                        );
                                         continue;
                                     } else if Self::is_boxed_collection_ty(src_ty) {
-                                        let boxed = self.emit_box_for_collection(*src, src_ty);
-                                        let _ = writeln!(&mut self.output, "{};", boxed);
+                                        if let Some(sid) = Self::is_opt_struct(dest_ty) {
+                                            let _ = writeln!(
+                                                &mut self.output,
+                                                "(PaceOpt_struct_{}){{1, _{}}};",
+                                                sid.0, src.0
+                                            );
+                                        } else {
+                                            let _ = writeln!(&mut self.output, "_{};", src.0);
+                                        }
                                         continue;
                                     }
                                 }
@@ -828,9 +1019,14 @@ impl CGenerator {
                                 && matches!(rval, Rvalue::Use(_))
                             {
                                 if let Rvalue::Use(src) = rval
-                                    && matches!(&locals[src.0 as usize], Ty::Optional(inner) if Self::is_boxed_collection_ty(inner))
+                                    && let src_ty = &locals[src.0 as usize]
+                                    && Self::is_unboxed_value_opt(src_ty)
                                 {
-                                    let _ = writeln!(&mut self.output, "*_{};", src.0);
+                                    if Self::is_opt_struct(src_ty).is_some() {
+                                        let _ = writeln!(&mut self.output, "_{}.value;", src.0);
+                                    } else {
+                                        let _ = writeln!(&mut self.output, "_{};", src.0);
+                                    }
                                     continue;
                                 }
                             } else if let Ty::Class(dest_id) = dest_ty
@@ -866,6 +1062,39 @@ impl CGenerator {
                                     continue;
                                 } else if Self::is_boxed_collection_ty(dest_ty) {
                                     let _ = write!(&mut self.output, "*({}*)", c_dest_ty);
+                                } else if let Ty::Optional(inner) = dest_ty
+                                    && Self::is_boxed_collection_ty(inner)
+                                {
+                                    let inner_c_ty = self.emit_c_type(inner);
+                                    let default_val = self.emit_c_default_val(dest_ty);
+                                    let is_take = matches!(
+                                        rval,
+                                        Rvalue::BuiltinCall(name, _)
+                                            if name == "pace_list_pop"
+                                                || name == "pace_list_remove_at"
+                                                || name.starts_with("pace_map_remove_")
+                                    );
+                                    self.output.push_str("({ void* __opt_p = ");
+                                    self.generate_rvalue(rval, locals, None);
+                                    if let Some(sid) = Self::is_opt_struct(dest_ty) {
+                                        let _ = write!(
+                                            &mut self.output,
+                                            "; {} __opt_r = __opt_p ? (PaceOpt_struct_{}){{1, *({}*)__opt_p}} : ({}){};",
+                                            c_dest_ty, sid.0, inner_c_ty, c_dest_ty, default_val
+                                        );
+                                    } else {
+                                        let _ = write!(
+                                            &mut self.output,
+                                            "; {} __opt_r = __opt_p ? *({}*)__opt_p : ({}){};",
+                                            c_dest_ty, inner_c_ty, c_dest_ty, default_val
+                                        );
+                                    }
+                                    if is_take {
+                                        self.output
+                                            .push_str(" if (__opt_p) pace_release(__opt_p);");
+                                    }
+                                    self.output.push_str(" __opt_r; });\n");
+                                    continue;
                                 } else if !c_dest_ty.contains('*') {
                                     let _ = write!(&mut self.output, "({})(intptr_t)", c_dest_ty);
                                 } else {
@@ -880,21 +1109,37 @@ impl CGenerator {
                     self.output.push_str(";\n");
                 }
                 Statement::Retain(lval) => match self.resolve_lvalue_ty(lval, locals) {
-                    Some(Ty::Struct(id)) if self.ty_has_rc_ownership(&Ty::Struct(id)) => {
-                        let _ = write!(&mut self.output, "    pace_struct_{}_retain_val(", id.0);
-                        self.generate_lvalue(lval, locals);
-                        self.output.push_str(");\n");
+                    Some(Ty::Struct(id)) => {
+                        if self.ty_has_rc_ownership(&Ty::Struct(id)) {
+                            let _ = write!(&mut self.output, "    pace_struct_{}_retain_val(", id.0);
+                            self.generate_lvalue(lval, locals);
+                            self.output.push_str(");\n");
+                        }
                     }
-                    Some(Ty::Enum(id)) if self.ty_has_rc_ownership(&Ty::Enum(id)) => {
-                        let _ = write!(&mut self.output, "    pace_enum_{}_retain_val(", id.0);
-                        self.generate_lvalue(lval, locals);
-                        self.output.push_str(");\n");
+                    Some(Ty::Enum(id)) => {
+                        if self.ty_has_rc_ownership(&Ty::Enum(id)) {
+                            let _ = write!(&mut self.output, "    pace_enum_{}_retain_val(", id.0);
+                            self.generate_lvalue(lval, locals);
+                            self.output.push_str(");\n");
+                        }
                     }
-                    Some(Ty::Result(ok, err))
+                    Some(Ty::Result(ok, err)) => {
                         if Self::is_result_payload_arc_ptr(&ok)
-                            || Self::is_result_payload_arc_ptr(&err) =>
-                    {
-                        self.emit_result_rc_op(lval, locals, &ok, &err, true);
+                            || Self::is_result_payload_arc_ptr(&err)
+                        {
+                            self.emit_result_rc_op(lval, locals, &ok, &err, true);
+                        }
+                    }
+                    Some(ref ty) if Self::is_unboxed_value_opt(ty) => {
+                        if self.ty_has_rc_ownership(ty) {
+                            let mut expr = String::new();
+                            let prev_len = self.output.len();
+                            self.generate_lvalue(lval, locals);
+                            expr.push_str(&self.output[prev_len..]);
+                            self.output.truncate(prev_len);
+                            let code = self.emit_val_rc_op(&expr, ty, true, "    ");
+                            self.output.push_str(&code);
+                        }
                     }
                     Some(Ty::Weak(_)) => {
                         self.output.push_str("    pace_weak_retain(");
@@ -917,21 +1162,38 @@ impl CGenerator {
                     }
                 },
                 Statement::Release(lval) => match self.resolve_lvalue_ty(lval, locals) {
-                    Some(Ty::Struct(id)) if self.ty_has_rc_ownership(&Ty::Struct(id)) => {
-                        let _ = write!(&mut self.output, "    pace_struct_{}_release_val(", id.0);
-                        self.generate_lvalue(lval, locals);
-                        self.output.push_str(");\n");
+                    Some(Ty::Struct(id)) => {
+                        if self.ty_has_rc_ownership(&Ty::Struct(id)) {
+                            let _ =
+                                write!(&mut self.output, "    pace_struct_{}_release_val(", id.0);
+                            self.generate_lvalue(lval, locals);
+                            self.output.push_str(");\n");
+                        }
                     }
-                    Some(Ty::Enum(id)) if self.ty_has_rc_ownership(&Ty::Enum(id)) => {
-                        let _ = write!(&mut self.output, "    pace_enum_{}_release_val(", id.0);
-                        self.generate_lvalue(lval, locals);
-                        self.output.push_str(");\n");
+                    Some(Ty::Enum(id)) => {
+                        if self.ty_has_rc_ownership(&Ty::Enum(id)) {
+                            let _ = write!(&mut self.output, "    pace_enum_{}_release_val(", id.0);
+                            self.generate_lvalue(lval, locals);
+                            self.output.push_str(");\n");
+                        }
                     }
-                    Some(Ty::Result(ok, err))
+                    Some(Ty::Result(ok, err)) => {
                         if Self::is_result_payload_arc_ptr(&ok)
-                            || Self::is_result_payload_arc_ptr(&err) =>
-                    {
-                        self.emit_result_rc_op(lval, locals, &ok, &err, false);
+                            || Self::is_result_payload_arc_ptr(&err)
+                        {
+                            self.emit_result_rc_op(lval, locals, &ok, &err, false);
+                        }
+                    }
+                    Some(ref ty) if Self::is_unboxed_value_opt(ty) => {
+                        if self.ty_has_rc_ownership(ty) {
+                            let mut expr = String::new();
+                            let prev_len = self.output.len();
+                            self.generate_lvalue(lval, locals);
+                            expr.push_str(&self.output[prev_len..]);
+                            self.output.truncate(prev_len);
+                            let code = self.emit_val_rc_op(&expr, ty, false, "    ");
+                            self.output.push_str(&code);
+                        }
                     }
                     Some(Ty::Weak(_)) => {
                         self.output.push_str("    pace_weak_release(");
@@ -1002,19 +1264,19 @@ impl CGenerator {
         if ok_rc && err_rc {
             let _ = writeln!(
                 &mut self.output,
-                "if (__r.is_ok) {{ {}(__r.value); }} else {{ {}(__r.error); }} }}",
+                "if (__r.is_ok == 1) {{ {}(__r.value); }} else if (__r.is_ok == 0) {{ {}(__r.error); }} }}",
                 op, op
             );
         } else if ok_rc {
             let _ = writeln!(
                 &mut self.output,
-                "if (__r.is_ok) {{ {}(__r.value); }} }}",
+                "if (__r.is_ok == 1) {{ {}(__r.value); }} }}",
                 op
             );
         } else {
             let _ = writeln!(
                 &mut self.output,
-                "if (!__r.is_ok) {{ {}(__r.error); }} }}",
+                "if (__r.is_ok == 0) {{ {}(__r.error); }} }}",
                 op
             );
         }

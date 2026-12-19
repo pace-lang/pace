@@ -7,11 +7,58 @@ impl CGenerator {
         matches!(ty, Ty::Struct(_) | Ty::Enum(_) | Ty::Result(_, _))
     }
 
+    pub(super) fn is_opt_int_or_float(ty: &Ty) -> bool {
+        matches!(ty, Ty::Optional(inner) if matches!(inner.as_ref(), Ty::Int | Ty::Float))
+    }
+
+    pub(super) fn is_opt_bool(ty: &Ty) -> bool {
+        matches!(ty, Ty::Optional(inner) if matches!(inner.as_ref(), Ty::Bool))
+    }
+
+    pub(super) fn is_opt_struct(ty: &Ty) -> Option<pace_hir::HirId> {
+        if let Ty::Optional(inner) = ty
+            && let Ty::Struct(id) = inner.as_ref()
+        {
+            Some(*id)
+        } else {
+            None
+        }
+    }
+
+    pub(super) fn is_opt_enum(ty: &Ty) -> Option<pace_hir::HirId> {
+        if let Ty::Optional(inner) = ty
+            && let Ty::Enum(id) = inner.as_ref()
+        {
+            Some(*id)
+        } else {
+            None
+        }
+    }
+
+    pub(super) fn is_opt_result(ty: &Ty) -> bool {
+        matches!(ty, Ty::Optional(inner) if matches!(inner.as_ref(), Ty::Result(_, _)))
+    }
+
+    pub(super) fn is_unboxed_value_opt(ty: &Ty) -> bool {
+        matches!(ty, Ty::Optional(inner) if Self::is_boxed_collection_ty(inner))
+    }
+
     pub(super) fn is_freshly_boxed_in_collection(ty: &Ty) -> bool {
-        Self::is_boxed_collection_ty(ty) || Self::is_primitive_opt(ty).is_some()
+        Self::is_boxed_collection_ty(ty) || Self::is_unboxed_value_opt(ty)
+    }
+
+    pub(super) fn emit_opt_raw_val_ptr(local: pace_mir::Local, ty: &Ty) -> String {
+        if matches!(ty, Ty::Optional(inner) if matches!(inner.as_ref(), Ty::Float)) {
+            format!("pace_float_to_ptr(_{}.value)", local.0)
+        } else {
+            format!("(void*)(intptr_t)_{}.value", local.0)
+        }
     }
 
     pub(super) fn emit_box_for_collection(&self, local: pace_mir::Local, ty: &Ty) -> String {
+        if Self::is_opt_bool(ty) {
+            return format!("pace_opt_bool_to_ptr(_{})", local.0);
+        }
         if let Some(opt_name) = Self::is_primitive_opt(ty) {
             if opt_name == "PaceOptFloat" {
                 return format!(
@@ -23,6 +70,31 @@ impl CGenerator {
                 "(_{}.has_value ? memcpy(pace_alloc(sizeof(long long), NULL), &_{}.value, sizeof(long long)) : NULL)",
                 local.0, local.0
             );
+        }
+        if let Ty::Optional(inner) = ty {
+            match inner.as_ref() {
+                Ty::Struct(id) => {
+                    return format!(
+                        "(_{}.has_value ? pace_struct_{}_box_alloc(_{}.value) : NULL)",
+                        local.0, id.0, local.0
+                    );
+                }
+                Ty::Enum(id) => {
+                    return format!(
+                        "(_{}.tag != -1 ? pace_enum_{}_box_alloc(_{}) : NULL)",
+                        local.0, id.0, local.0
+                    );
+                }
+                Ty::Result(ok_ty, err_ty) => {
+                    let retain_ok = i32::from(Self::is_result_payload_arc_ptr(ok_ty));
+                    let retain_err = i32::from(Self::is_result_payload_arc_ptr(err_ty));
+                    return format!(
+                        "(_{}.is_ok != -1 ? pace_result_box_alloc(_{}, {}, {}) : NULL)",
+                        local.0, local.0, retain_ok, retain_err
+                    );
+                }
+                _ => {}
+            }
         }
         let c_ty = self.emit_c_type(ty);
         if c_ty.contains('*') {
@@ -102,9 +174,6 @@ impl CGenerator {
                 Ty::Class(_)
                     | Ty::Actor(_)
                     | Ty::DynTrait(_)
-                    | Ty::Struct(_)
-                    | Ty::Enum(_)
-                    | Ty::Result(_, _)
                     | Ty::String
                     | Ty::List(_)
                     | Ty::Map(_, _)
@@ -131,6 +200,7 @@ impl CGenerator {
     pub(super) fn is_result_payload_arc_ptr(ty: &Ty) -> bool {
         Self::is_class_deinit_release_ty(ty)
             || Self::is_boxed_collection_ty(ty)
+            || Self::is_unboxed_value_opt(ty)
             || Self::is_primitive_opt(ty).is_some()
             || matches!(ty, Ty::Float)
     }
@@ -153,6 +223,31 @@ impl CGenerator {
     }
 
     pub(super) fn emit_box_for_ptr(&self, local: pace_mir::Local, ty: &Ty) -> String {
+        if let Ty::Optional(inner) = ty {
+            match inner.as_ref() {
+                Ty::Struct(id) => {
+                    return format!(
+                        "(_{}.has_value ? pace_struct_{}_box_alloc(_{}.value) : NULL)",
+                        local.0, id.0, local.0
+                    );
+                }
+                Ty::Enum(id) => {
+                    return format!(
+                        "(_{}.tag != -1 ? pace_enum_{}_box_alloc(_{}) : NULL)",
+                        local.0, id.0, local.0
+                    );
+                }
+                Ty::Result(ok_ty, err_ty) => {
+                    let retain_ok = i32::from(Self::is_result_payload_arc_ptr(ok_ty));
+                    let retain_err = i32::from(Self::is_result_payload_arc_ptr(err_ty));
+                    return format!(
+                        "(_{}.is_ok != -1 ? pace_result_box_alloc(_{}, {}, {}) : NULL)",
+                        local.0, local.0, retain_ok, retain_err
+                    );
+                }
+                _ => {}
+            }
+        }
         let c_ty = self.emit_c_type(ty);
         if c_ty == "void" {
             "NULL".to_string()
@@ -186,10 +281,13 @@ impl CGenerator {
         if let Some(opt_name) = Self::is_primitive_opt(ty) {
             return opt_name.to_string();
         }
-        if let Ty::Optional(inner) = ty
-            && Self::is_boxed_collection_ty(inner)
-        {
-            return format!("{}*", self.emit_c_type(inner));
+        if let Ty::Optional(inner) = ty {
+            match inner.as_ref() {
+                Ty::Struct(id) => return format!("PaceOpt_struct_{}", id.0),
+                Ty::Enum(id) => return format!("struct pace_{}", id.0),
+                Ty::Result(_, _) => return "PaceResult".to_string(),
+                _ => {}
+            }
         }
         match ty {
             Ty::Int | Ty::Bool => "long long".to_string(),
@@ -243,10 +341,13 @@ impl CGenerator {
         if Self::is_primitive_opt(ty).is_some() {
             return "{0, 0}".to_string();
         }
-        if let Ty::Optional(inner) = ty
-            && Self::is_boxed_collection_ty(inner)
-        {
-            return "NULL".to_string();
+        if let Ty::Optional(inner) = ty {
+            match inner.as_ref() {
+                Ty::Struct(_) => return "{0, {0}}".to_string(),
+                Ty::Enum(_) => return "{-1}".to_string(),
+                Ty::Result(_, _) => return "{-1, NULL, NULL}".to_string(),
+                _ => {}
+            }
         }
         match ty {
             Ty::Int
