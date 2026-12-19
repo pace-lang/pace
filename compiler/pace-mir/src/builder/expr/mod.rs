@@ -81,8 +81,7 @@ impl<'a> MirBuilder<'a> {
                 fn_builder.package_version = self.package_version.clone();
                 fn_builder.resolved_type_casts = self.resolved_type_casts.clone();
                 fn_builder.resolved_member_methods = self.resolved_member_methods.clone();
-                fn_builder.resolved_extension_wrappers =
-                    self.resolved_extension_wrappers.clone();
+                fn_builder.resolved_extension_wrappers = self.resolved_extension_wrappers.clone();
                 fn_builder.extern_fn_names = self.extern_fn_names.clone();
 
                 let mut mir_params = Vec::new();
@@ -1726,23 +1725,22 @@ impl<'a> MirBuilder<'a> {
                 set_local
             }
             Expr::Tuple(elements, span) => {
-                let expected_elems =
-                    if let Some(Ty::Struct(id)) = &self.current_expected_ty {
-                        self.struct_defs.get(id).and_then(|fields| {
-                            if fields.len() == elements.len()
-                                && fields
-                                    .iter()
-                                    .enumerate()
-                                    .all(|(i, f)| f.name == format!("_{}", i))
-                            {
-                                Some(fields.iter().map(|f| f.ty.clone()).collect::<Vec<_>>())
-                            } else {
-                                None
-                            }
-                        })
-                    } else {
-                        None
-                    };
+                let expected_elems = if let Some(Ty::Struct(id)) = &self.current_expected_ty {
+                    self.struct_defs.get(id).and_then(|fields| {
+                        if fields.len() == elements.len()
+                            && fields
+                                .iter()
+                                .enumerate()
+                                .all(|(i, f)| f.name == format!("_{}", i))
+                        {
+                            Some(fields.iter().map(|f| f.ty.clone()).collect::<Vec<_>>())
+                        } else {
+                            None
+                        }
+                    })
+                } else {
+                    None
+                };
                 let mut elem_locals = Vec::with_capacity(elements.len());
                 let mut elem_tys = Vec::with_capacity(elements.len());
                 for (i, e) in elements.iter().enumerate() {

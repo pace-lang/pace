@@ -2280,9 +2280,11 @@ fn main() {}
 "#,
     );
     assert!(res_async_arg.is_err());
-    assert!(diags_async_arg
-        .iter()
-        .any(|d| d.message.contains("non-Sendable")));
+    assert!(
+        diags_async_arg
+            .iter()
+            .any(|d| d.message.contains("non-Sendable"))
+    );
 
     let (res_async_ret, diags_async_ret) = check_src(
         r#"
@@ -2300,9 +2302,11 @@ fn main() {}
 "#,
     );
     assert!(res_async_ret.is_err());
-    assert!(diags_async_ret
-        .iter()
-        .any(|d| d.message.contains("non-Sendable")));
+    assert!(
+        diags_async_ret
+            .iter()
+            .any(|d| d.message.contains("non-Sendable"))
+    );
 }
 
 #[test]

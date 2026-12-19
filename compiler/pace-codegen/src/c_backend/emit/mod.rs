@@ -624,11 +624,8 @@ impl CGenerator {
                                         sid.0, inner_c_ty
                                     );
                                 } else {
-                                    let _ = writeln!(
-                                        &mut self.output,
-                                        " = *({}*)__aw;",
-                                        inner_c_ty
-                                    );
+                                    let _ =
+                                        writeln!(&mut self.output, " = *({}*)__aw;", inner_c_ty);
                                 }
                                 if self.ty_has_rc_ownership(dest_ty) {
                                     let mut lval_expr = String::new();
@@ -710,11 +707,8 @@ impl CGenerator {
                                         sid.0, inner_c_ty
                                     );
                                 } else {
-                                    let _ = writeln!(
-                                        &mut self.output,
-                                        " = *({}*)__box;",
-                                        inner_c_ty
-                                    );
+                                    let _ =
+                                        writeln!(&mut self.output, " = *({}*)__box;", inner_c_ty);
                                 }
                                 self.output.push_str(" pace_release(__box); } else { ");
                                 self.generate_lvalue(lval, locals);
@@ -776,11 +770,8 @@ impl CGenerator {
                                     key_suffix, map_local.0, key_local.0
                                 );
                                 self.generate_lvalue(lval, locals);
-                                let _ = writeln!(
-                                    &mut self.output,
-                                    " = {}(__p, __found); }}",
-                                    found_fn
-                                );
+                                let _ =
+                                    writeln!(&mut self.output, " = {}(__p, __found); }}", found_fn);
                                 continue;
                             } else if let Rvalue::BuiltinCall(name, args) = rval
                                 && (name == "pace_list_pop" || name == "pace_list_remove_at")
@@ -1112,7 +1103,8 @@ impl CGenerator {
                 Statement::Retain(lval) => match self.resolve_lvalue_ty(lval, locals) {
                     Some(Ty::Struct(id)) => {
                         if self.ty_has_rc_ownership(&Ty::Struct(id)) {
-                            let _ = write!(&mut self.output, "    pace_struct_{}_retain_val(", id.0);
+                            let _ =
+                                write!(&mut self.output, "    pace_struct_{}_retain_val(", id.0);
                             self.generate_lvalue(lval, locals);
                             self.output.push_str(");\n");
                         }

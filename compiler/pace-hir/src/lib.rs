@@ -212,7 +212,11 @@ enum Status {
 }
 "#;
         let hir = parse_and_lower(source).expect("Lowering with @derive failed");
-        let decls = &hir.modules.get(&pace_span::intern("test")).unwrap().declarations;
+        let decls = &hir
+            .modules
+            .get(&pace_span::intern("test"))
+            .unwrap()
+            .declarations;
 
         // Point should have synthesized Point_equals and Point_toString
         match &decls[0] {

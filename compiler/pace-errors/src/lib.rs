@@ -238,10 +238,7 @@ impl Reporter {
                 );
             }
 
-            if let Err(err) = builder
-                .finish()
-                .eprint(ariadne::sources(extra_sources))
-            {
+            if let Err(err) = builder.finish().eprint(ariadne::sources(extra_sources)) {
                 eprintln!(
                     "{}: {} ({})",
                     match diag.severity {

@@ -80,7 +80,11 @@ fn detect_fast_linker_with(
     is_windows: bool,
     is_macos: bool,
 ) -> Option<&'static str> {
-    if release || is_windows || is_macos || is_tcc_compiler(compiler) || !is_clang_compiler(compiler)
+    if release
+        || is_windows
+        || is_macos
+        || is_tcc_compiler(compiler)
+        || !is_clang_compiler(compiler)
     {
         return None;
     }
@@ -998,8 +1002,8 @@ mod tests {
         fs::write(base.join("ld.lld"), "").unwrap();
 
         let path_var = base.as_os_str();
-        let (dev_cc, _) = resolve_c_compiler_for_with(None, Some(path_var), false, false, false)
-            .expect("dev cc");
+        let (dev_cc, _) =
+            resolve_c_compiler_for_with(None, Some(path_var), false, false, false).expect("dev cc");
         assert_eq!(dev_cc, base.join("clang"));
 
         let (rel_cc, _) = resolve_c_compiler_for_with(None, Some(path_var), false, false, true)
@@ -1031,7 +1035,13 @@ mod tests {
             None
         );
         assert_eq!(
-            detect_fast_linker_with(Path::new("/usr/bin/tcc"), Some(path_var), false, false, false),
+            detect_fast_linker_with(
+                Path::new("/usr/bin/tcc"),
+                Some(path_var),
+                false,
+                false,
+                false
+            ),
             None
         );
 

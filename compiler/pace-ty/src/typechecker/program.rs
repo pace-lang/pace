@@ -716,7 +716,8 @@ impl TypeChecker {
                             self.env.insert(*m_id, fn_ty.clone());
                             self.methods_env
                                 .insert(method_mangled_name.clone(), fn_ty.clone());
-                            self.global_spans.insert(method_mangled_name.clone(), *m_span);
+                            self.global_spans
+                                .insert(method_mangled_name.clone(), *m_span);
                             ext_methods.push(crate::typechecker::ExtensionMethodInfo {
                                 short_name: short_method_name,
                                 mangled_fn_name: method_mangled_name,
@@ -737,7 +738,9 @@ impl TypeChecker {
                         };
                         let target_is_local = target_hir_id.is_some_and(|tid| {
                             self.named_types.iter().any(|(n, &(nid, _))| {
-                                nid == tid && (n == module_name || n.starts_with(&format!("{}_", pkg_prefix)))
+                                nid == tid
+                                    && (n == module_name
+                                        || n.starts_with(&format!("{}_", pkg_prefix)))
                             })
                         });
                         for w in with {

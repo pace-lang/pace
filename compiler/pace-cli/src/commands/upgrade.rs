@@ -4,8 +4,7 @@ pub(crate) fn execute_upgrade() -> Result<(), String> {
     println!("Upgrading Pace toolchain from GitHub...");
     #[cfg(windows)]
     let status = {
-        let ps_cmd =
-            "irm https://pacelang.dev/install.ps1 | iex";
+        let ps_cmd = "irm https://pacelang.dev/install.ps1 | iex";
         Command::new("powershell")
             .args([
                 "-NoProfile",

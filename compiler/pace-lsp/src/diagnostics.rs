@@ -181,11 +181,7 @@ fn to_lsp_related_info(
             });
         }
     }
-    if infos.is_empty() {
-        None
-    } else {
-        Some(infos)
-    }
+    if infos.is_empty() { None } else { Some(infos) }
 }
 
 pub(crate) fn collect_diagnostics(

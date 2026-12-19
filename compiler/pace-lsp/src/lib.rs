@@ -889,7 +889,9 @@ fn main() {
         let import_goto = backend
             .goto_definition(GotoDefinitionParams {
                 text_document_position_params: TextDocumentPositionParams {
-                    text_document: TextDocumentIdentifier { uri: main_uri.clone() },
+                    text_document: TextDocumentIdentifier {
+                        uri: main_uri.clone(),
+                    },
                     position: Position::new(0, 9),
                 },
                 work_done_progress_params: Default::default(),
@@ -907,7 +909,9 @@ fn main() {
         let type_def = backend
             .goto_type_definition(tower_lsp::lsp_types::request::GotoTypeDefinitionParams {
                 text_document_position_params: TextDocumentPositionParams {
-                    text_document: TextDocumentIdentifier { uri: main_uri.clone() },
+                    text_document: TextDocumentIdentifier {
+                        uri: main_uri.clone(),
+                    },
                     position: Position::new(14, 9),
                 },
                 work_done_progress_params: Default::default(),
@@ -925,7 +929,9 @@ fn main() {
         let impls = backend
             .goto_implementation(tower_lsp::lsp_types::request::GotoImplementationParams {
                 text_document_position_params: TextDocumentPositionParams {
-                    text_document: TextDocumentIdentifier { uri: main_uri.clone() },
+                    text_document: TextDocumentIdentifier {
+                        uri: main_uri.clone(),
+                    },
                     position: Position::new(2, 7),
                 },
                 work_done_progress_params: Default::default(),
@@ -946,7 +952,9 @@ fn main() {
         let sig_help = backend
             .signature_help(SignatureHelpParams {
                 text_document_position_params: TextDocumentPositionParams {
-                    text_document: TextDocumentIdentifier { uri: main_uri.clone() },
+                    text_document: TextDocumentIdentifier {
+                        uri: main_uri.clone(),
+                    },
                     position: Position::new(15, 17),
                 },
                 work_done_progress_params: Default::default(),

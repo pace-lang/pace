@@ -398,7 +398,8 @@ pub(crate) fn prune_dir_lru(
             let Ok(content) = fs::read_to_string(&deps_path) else {
                 continue;
             };
-            let Some(compile_key) = content.lines().next().and_then(|l| l.strip_prefix("key=")) else {
+            let Some(compile_key) = content.lines().next().and_then(|l| l.strip_prefix("key="))
+            else {
                 let _ = fs::remove_file(&deps_path);
                 continue;
             };
@@ -500,7 +501,8 @@ mod tests {
 
     #[test]
     fn test_prune_dir_lru_protects_target_and_cleans_orphaned_deps() {
-        let base = std::env::temp_dir().join(format!("pace_prune_deps_test_{}", std::process::id()));
+        let base =
+            std::env::temp_dir().join(format!("pace_prune_deps_test_{}", std::process::id()));
         let _ = fs::remove_dir_all(&base);
         fs::create_dir_all(&base).unwrap();
         let protected = base.join("key_old");
@@ -517,7 +519,11 @@ mod tests {
         fs::write(&newer, b"3").unwrap();
         fs::write(base.join("key_new.ok"), b"").unwrap();
         fs::write(base.join("entry_new.deps"), b"key=key_new\ndisk_hash=ghi\n").unwrap();
-        fs::write(base.join("orphan.deps"), b"key=missing_key\ndisk_hash=xyz\n").unwrap();
+        fs::write(
+            base.join("orphan.deps"),
+            b"key=missing_key\ndisk_hash=xyz\n",
+        )
+        .unwrap();
 
         prune_dir_lru(&base, 2, 1024 * 1024, true, Some(&protected));
 
@@ -525,10 +531,16 @@ mod tests {
         assert!(base.join("entry_old.deps").exists());
         assert!(!mid.exists(), "unprotected older binary should be evicted");
         assert!(!base.join("key_mid.ok").exists());
-        assert!(!base.join("entry_mid.deps").exists(), "evicted binary .deps should be removed");
+        assert!(
+            !base.join("entry_mid.deps").exists(),
+            "evicted binary .deps should be removed"
+        );
         assert!(newer.exists());
         assert!(base.join("entry_new.deps").exists());
-        assert!(!base.join("orphan.deps").exists(), "orphaned .deps should be removed");
+        assert!(
+            !base.join("orphan.deps").exists(),
+            "orphaned .deps should be removed"
+        );
         let _ = fs::remove_dir_all(&base);
     }
 }

@@ -67,4 +67,3 @@ pub fn format_file(file_path: &Path, write: bool) -> Result<bool, String> {
 
     Ok(changed)
 }
-

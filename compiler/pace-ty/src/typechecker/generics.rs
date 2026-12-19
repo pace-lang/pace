@@ -176,7 +176,9 @@ impl TypeChecker {
                                 } else {
                                     m_params.as_slice()
                                 };
-                                if effective_m_params != t_param_tys.as_slice() || *m_ret != t_ret_ty {
+                                if effective_m_params != t_param_tys.as_slice()
+                                    || *m_ret != t_ret_ty
+                                {
                                     return Err(format!(
                                         "Type {} does not implement required trait {} (signature mismatch on '{}')",
                                         self.display_ty(&arg_ty),

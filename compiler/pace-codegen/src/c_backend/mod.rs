@@ -639,9 +639,15 @@ impl CGenerator {
                         op, op
                     ));
                 } else if ok_rc {
-                    s.push_str(&format!("if (__r.is_ok == 1) {{ {}(__r.value); }} }}\n", op));
+                    s.push_str(&format!(
+                        "if (__r.is_ok == 1) {{ {}(__r.value); }} }}\n",
+                        op
+                    ));
                 } else {
-                    s.push_str(&format!("if (__r.is_ok == 0) {{ {}(__r.error); }} }}\n", op));
+                    s.push_str(&format!(
+                        "if (__r.is_ok == 0) {{ {}(__r.error); }} }}\n",
+                        op
+                    ));
                 }
                 s
             }

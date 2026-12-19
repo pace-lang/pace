@@ -173,7 +173,9 @@ pub fn lookup_pace_builtin(name: &str) -> Option<(&'static [BuiltinTy], BuiltinT
         "pace_arena_reset" | "pace_arena_free" => Some((P_INT, Void)),
         "pace_net_close" | "pace_tls_close" => Some((P_INT, Void)),
         "pace_net_tcp_connect" | "pace_tls_connect" => Some((P_STR_INT_INT, ResIntString)),
-        "pace_net_tcp_listen" | "pace_net_tcp_listen_reuseport" => Some((P_STR_INT_INT, ResIntString)),
+        "pace_net_tcp_listen" | "pace_net_tcp_listen_reuseport" => {
+            Some((P_STR_INT_INT, ResIntString))
+        }
         "pace_net_tcp_accept" => Some((P_INT_INT, ResIntString)),
         "pace_net_local_port" => Some((P_INT, ResIntString)),
         "pace_net_peer_addr" => Some((P_INT, ResStringString)),

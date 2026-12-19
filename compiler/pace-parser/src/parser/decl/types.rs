@@ -330,10 +330,7 @@ impl<'a> Parser<'a> {
         let mut next_tok = || loop {
             match la.next() {
                 Some(Ok(tok))
-                    if matches!(
-                        tok.kind,
-                        TokenKind::Comment(_) | TokenKind::DocComment(_)
-                    ) => {}
+                    if matches!(tok.kind, TokenKind::Comment(_) | TokenKind::DocComment(_)) => {}
                 Some(Ok(tok)) => return Some(tok),
                 Some(Err(_)) => continue,
                 None => return None,
@@ -364,8 +361,9 @@ impl<'a> Parser<'a> {
                 s
             }
             _ => {
-                return Err(Diagnostic::error("Expected 'extension'")
-                    .with_span(self.current_span()));
+                return Err(
+                    Diagnostic::error("Expected 'extension'").with_span(self.current_span())
+                );
             }
         };
 
@@ -424,11 +422,8 @@ impl<'a> Parser<'a> {
                         is_async = true;
                     }
                     if self.check(&TokenKind::Fn) {
-                        let mut func = self.parse_fn_decl(
-                            is_field_private,
-                            is_async,
-                            self.current_span(),
-                        )?;
+                        let mut func =
+                            self.parse_fn_decl(is_field_private, is_async, self.current_span())?;
                         if let Decl::Function {
                             ref mut is_static,
                             ref mut annotations,

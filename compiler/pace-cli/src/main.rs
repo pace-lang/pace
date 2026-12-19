@@ -326,7 +326,6 @@ enum Commands {
     },
 }
 
-
 pub(crate) use commands::test::*;
 pub(crate) use project::*;
 
@@ -413,15 +412,7 @@ async fn main() {
             };
             if watch {
                 watch_loop(|| {
-                    execute_build_or_run(
-                        file.clone(),
-                        false,
-                        true,
-                        false,
-                        &[],
-                        lock_opts,
-                        extra,
-                    )
+                    execute_build_or_run(file.clone(), false, true, false, &[], lock_opts, extra)
                 })
                 .await;
             } else if let Err(e) =

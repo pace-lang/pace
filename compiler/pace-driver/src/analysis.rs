@@ -889,4 +889,3 @@ pub fn analyze_file_in_context(
         is_lib: file_is_lib,
     })
 }
-

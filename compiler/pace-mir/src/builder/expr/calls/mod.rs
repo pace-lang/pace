@@ -461,9 +461,10 @@ impl<'a> MirBuilder<'a> {
                         }
                     } else if let Ty::Enum(eid) = ty {
                         let is_variant = is_type_name
-                            || self.enum_defs.get(eid).is_some_and(|variants| {
-                                variants.iter().any(|v| v.name == *member)
-                            });
+                            || self
+                                .enum_defs
+                                .get(eid)
+                                .is_some_and(|variants| variants.iter().any(|v| v.name == *member));
                         if is_variant {
                             is_global = true;
                             global_name = member.to_string();
@@ -511,7 +512,8 @@ impl<'a> MirBuilder<'a> {
                                 is_static_method = true;
                             }
                         }
-                    } else if let Some(ext_mangled) = self.resolved_member_methods.get(span).cloned()
+                    } else if let Some(ext_mangled) =
+                        self.resolved_member_methods.get(span).cloned()
                         && ext_mangled.contains("___ext_")
                         && self.methods_env.contains_key(&ext_mangled)
                     {
@@ -557,9 +559,13 @@ impl<'a> MirBuilder<'a> {
                 };
                 self.current_expected_ty = prev_expected;
                 let obj_ty = self.locals[obj_local.0 as usize].clone();
-                if let Some(ext_res) =
-                    self.try_build_extension_method_call(obj_local, &obj_ty, member, Some(span), args)
-                {
+                if let Some(ext_res) = self.try_build_extension_method_call(
+                    obj_local,
+                    &obj_ty,
+                    member,
+                    Some(span),
+                    args,
+                ) {
                     return ext_res;
                 }
                 if let Some(mono_name) = self.resolved_member_methods.get(span).cloned()
@@ -592,13 +598,8 @@ impl<'a> MirBuilder<'a> {
                     }
                 }
                 if let Ty::Optional(inner_ty) = obj_ty {
-                    return self.build_optional_method_call(
-                        obj_local,
-                        *inner_ty,
-                        member,
-                        span,
-                        args,
-                    );
+                    return self
+                        .build_optional_method_call(obj_local, *inner_ty, member, span, args);
                 }
                 if args.is_empty() && (member == "isEmpty" || member == "isNotEmpty") {
                     let len_fn = match &obj_ty {

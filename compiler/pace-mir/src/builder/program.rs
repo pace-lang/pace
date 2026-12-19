@@ -337,7 +337,8 @@ impl<'a> MirBuilder<'a> {
                             fn_builder.fn_param_names = tc.fn_param_names.clone();
                             fn_builder.fn_param_defaults = tc.fn_param_defaults.clone();
                             fn_builder.narrowed_ident_spans = tc.narrowed_ident_spans.clone();
-    fn_builder.resolved_extension_wrappers = tc.resolved_extension_wrappers.clone();
+                            fn_builder.resolved_extension_wrappers =
+                                tc.resolved_extension_wrappers.clone();
                             fn_builder.narrowed_ident_types = tc.narrowed_ident_types.clone();
                             fn_builder.resolved_type_casts = tc.resolved_type_casts.clone();
                             fn_builder.resolved_member_methods = tc.resolved_member_methods.clone();
@@ -560,10 +561,9 @@ impl<'a> MirBuilder<'a> {
                 let Some((trait_id, trait_mangled)) = trait_entry else {
                     continue;
                 };
-                if trait_impls
-                    .iter()
-                    .any(|(existing_ty, existing_tid, _)| existing_ty == cty && *existing_tid == trait_id)
-                {
+                if trait_impls.iter().any(|(existing_ty, existing_tid, _)| {
+                    existing_ty == cty && *existing_tid == trait_id
+                }) {
                     continue;
                 }
                 if let Some(methods) = tc.trait_methods.get(&trait_id) {

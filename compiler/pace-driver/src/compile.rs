@@ -658,7 +658,6 @@ pub fn compile_and_capture(opts: CompileOptions) -> Result<String, String> {
     result
 }
 
-
 pub(crate) fn is_std_relevant_header_line(line: &str) -> bool {
     let t = line.trim();
     if t.is_empty()
@@ -710,4 +709,3 @@ fn acquire_cc_permit() -> CcPermit {
     *avail -= 1;
     CcPermit { state }
 }
-

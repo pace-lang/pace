@@ -922,10 +922,7 @@ impl LoweringContext {
                         new_defaults.extend(param_defaults);
                         let m_decl = ast::Decl::Function {
                             name: ast::Ident {
-                                name: pace_span::intern(&format!(
-                                    "__ext_{}_{}",
-                                    id.0, m_name.name
-                                )),
+                                name: pace_span::intern(&format!("__ext_{}_{}", id.0, m_name.name)),
                                 span: m_name.span,
                             },
                             generic_params: m_generic_params,

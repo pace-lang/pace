@@ -55,9 +55,9 @@ impl EscapeAnalyzer {
             .functions
             .iter()
             .filter(|f| {
-                f.env_layout.as_ref().is_some_and(|layout| {
-                    layout.iter().any(|(_, ty)| Self::is_arc_release_ty(ty))
-                })
+                f.env_layout
+                    .as_ref()
+                    .is_some_and(|layout| layout.iter().any(|(_, ty)| Self::is_arc_release_ty(ty)))
             })
             .map(|f| f.name.clone())
             .collect();
@@ -1917,14 +1917,14 @@ mod tests {
         };
         let main_body = MirBody {
             locals: vec![
-                Ty::Int,                                // _0
+                Ty::Int,                                       // _0
                 Ty::Closure(vec![Ty::Int], Box::new(Ty::Int)), // _1 non-escaping closure
-                Ty::Int,                                // _2 call result
-                Ty::String,                             // _3 RC capture
-                Ty::Closure(vec![], Box::new(Ty::Int)), // _4 non-escaping RC closure
-                Ty::Ptr(Box::new(Ty::Int)),             // _5 non-escaping box
-                Ty::Ptr(Box::new(Ty::Int)),             // _6 escaping box
-                Ty::Int,                                // _7 box get result
+                Ty::Int,                                       // _2 call result
+                Ty::String,                                    // _3 RC capture
+                Ty::Closure(vec![], Box::new(Ty::Int)),        // _4 non-escaping RC closure
+                Ty::Ptr(Box::new(Ty::Int)),                    // _5 non-escaping box
+                Ty::Ptr(Box::new(Ty::Int)),                    // _6 escaping box
+                Ty::Int,                                       // _7 box get result
             ],
             blocks: vec![BasicBlock {
                 statements: vec![
@@ -1941,16 +1941,10 @@ mod tests {
                         Lvalue::Local(Local(4)),
                         Rvalue::MakeClosure("__closure_rc".to_string(), vec![Local(3)]),
                     ),
-                    Statement::Assign(
-                        Lvalue::Local(Local(2)),
-                        Rvalue::Call(Local(4), vec![]),
-                    ),
+                    Statement::Assign(Lvalue::Local(Local(2)), Rvalue::Call(Local(4), vec![])),
                     Statement::Release(Lvalue::Local(Local(4))),
                     Statement::Assign(Lvalue::Local(Local(5)), Rvalue::BoxNew(Local(0))),
-                    Statement::Assign(
-                        Lvalue::Local(Local(7)),
-                        Rvalue::BoxGet(Local(5), Ty::Int),
-                    ),
+                    Statement::Assign(Lvalue::Local(Local(7)), Rvalue::BoxGet(Local(5), Ty::Int)),
                     Statement::BoxSet(Local(5), Local(2)),
                     Statement::Release(Lvalue::Local(Local(5))),
                     // Escaping box (returned)

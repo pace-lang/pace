@@ -1665,18 +1665,18 @@ fn test_unboxed_result_struct_enum_and_bool_opt_in_containers() {
     let res_ty = Ty::Result(Box::new(Ty::Int), Box::new(Ty::String));
     let main_body = MirBody {
         locals: vec![
-            Ty::Struct(sid),                                     // _0
-            Ty::Optional(Box::new(Ty::Struct(sid))),             // _1
-            Ty::Enum(eid),                                       // _2
-            Ty::Optional(Box::new(Ty::Enum(eid))),               // _3
-            res_ty.clone(),                                      // _4
-            Ty::Optional(Box::new(res_ty)),                      // _5
-            Ty::Bool,                                            // _6
+            Ty::Struct(sid),                                      // _0
+            Ty::Optional(Box::new(Ty::Struct(sid))),              // _1
+            Ty::Enum(eid),                                        // _2
+            Ty::Optional(Box::new(Ty::Enum(eid))),                // _3
+            res_ty.clone(),                                       // _4
+            Ty::Optional(Box::new(res_ty)),                       // _5
+            Ty::Bool,                                             // _6
             Ty::List(Box::new(Ty::Optional(Box::new(Ty::Bool)))), // _7
-            Ty::Optional(Box::new(Ty::Bool)),                    // _8
-            Ty::Int,                                             // _9
-            Ty::Void,                                            // _10
-            Ty::Optional(Box::new(Ty::Void)),                    // _11 null
+            Ty::Optional(Box::new(Ty::Bool)),                     // _8
+            Ty::Int,                                              // _9
+            Ty::Void,                                             // _10
+            Ty::Optional(Box::new(Ty::Void)),                     // _11 null
         ],
         blocks: vec![BasicBlock {
             statements: vec![

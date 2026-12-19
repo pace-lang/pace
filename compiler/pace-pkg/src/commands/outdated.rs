@@ -53,7 +53,10 @@ fn format_version_diff(current: &str, target: &str, use_color: bool) -> String {
         return target.to_string();
     }
 
-    let (Ok(cur), Ok(tgt)) = (semver::Version::parse(current), semver::Version::parse(target)) else {
+    let (Ok(cur), Ok(tgt)) = (
+        semver::Version::parse(current),
+        semver::Version::parse(target),
+    ) else {
         return target.to_string();
     };
 
@@ -70,9 +73,15 @@ fn format_version_diff(current: &str, target: &str, use_color: bool) -> String {
     if tgt.major > cur.major {
         format!("\x1b[1;31m{}\x1b[0m", target)
     } else if tgt.minor > cur.minor {
-        format!("\x1b[2m{}.\x1b[0m\x1b[1;33m{}.{}{}\x1b[0m", tgt.major, tgt.minor, tgt.patch, suffix)
+        format!(
+            "\x1b[2m{}.\x1b[0m\x1b[1;33m{}.{}{}\x1b[0m",
+            tgt.major, tgt.minor, tgt.patch, suffix
+        )
     } else if tgt.patch > cur.patch {
-        format!("\x1b[2m{}.{}.\x1b[0m\x1b[1;32m{}{}\x1b[0m", tgt.major, tgt.minor, tgt.patch, suffix)
+        format!(
+            "\x1b[2m{}.{}.\x1b[0m\x1b[1;32m{}{}\x1b[0m",
+            tgt.major, tgt.minor, tgt.patch, suffix
+        )
     } else if !tgt.pre.is_empty() {
         format!(
             "\x1b[2m{}.{}.{}-\x1b[0m\x1b[1;36m{}\x1b[0m",
@@ -146,7 +155,11 @@ fn render_outdated_table(entries: &[OutdatedEntry], use_color: bool) -> String {
         }
     };
 
-    let vbar = if use_color { "\x1b[2m│\x1b[0m" } else { "│" };
+    let vbar = if use_color {
+        "\x1b[2m│\x1b[0m"
+    } else {
+        "│"
+    };
 
     let format_row = |cells: &[TableCell; 4]| -> String {
         let mut line = String::from(vbar);

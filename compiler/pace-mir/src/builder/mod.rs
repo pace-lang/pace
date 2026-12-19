@@ -549,8 +549,7 @@ impl<'a> MirBuilder<'a> {
                 vec![std::collections::HashSet::new(); num_blocks];
             let mut live_out: Vec<std::collections::HashSet<Local>> =
                 vec![std::collections::HashSet::new(); num_blocks];
-            let mut worklist: std::collections::VecDeque<usize> =
-                (0..num_blocks).collect();
+            let mut worklist: std::collections::VecDeque<usize> = (0..num_blocks).collect();
 
             while let Some(bi) = worklist.pop_front() {
                 let mut out = live_in[bi].clone();

@@ -250,7 +250,8 @@ async fn execute_build_for_watch(
         let (root, project_name) = get_project_info()?;
         let manifest_path = root.join("pace.toml");
         let toml = pace_pkg::parse_manifest(&manifest_path)?;
-        let dependencies = resolve_package_deps_for_toml(&root, &toml, true, false, lock_opts).await?;
+        let dependencies =
+            resolve_package_deps_for_toml(&root, &toml, true, false, lock_opts).await?;
         let main_file = root.join("src/main.pace");
         if !main_file.exists() {
             return Err(
@@ -268,7 +269,8 @@ async fn execute_build_for_watch(
         )
     };
 
-    let output_dir = pace_driver::cache::pace_temp_dir(&format!("pace-watch-{}", std::process::id()));
+    let output_dir =
+        pace_driver::cache::pace_temp_dir(&format!("pace-watch-{}", std::process::id()));
     let _ = fs::create_dir_all(&output_dir);
     load_dotenv_files(&env_root);
 
@@ -567,4 +569,3 @@ pub(crate) async fn resolve_package_deps_for_toml(
     }
     Ok(deps)
 }
-

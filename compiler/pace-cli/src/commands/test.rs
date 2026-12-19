@@ -27,7 +27,11 @@ pub(crate) fn should_descend_test_scan(entry: &walkdir::DirEntry) -> bool {
     )
 }
 
-pub(crate) fn discover_test_files(current_dir: &Path, filter: Option<&str>, all: bool) -> Vec<PathBuf> {
+pub(crate) fn discover_test_files(
+    current_dir: &Path,
+    filter: Option<&str>,
+    all: bool,
+) -> Vec<PathBuf> {
     let mut test_files = Vec::new();
 
     if let Some(f) = filter {
@@ -643,4 +647,3 @@ pub(crate) async fn execute_test(
         Err(format!("{} test(s) failed", failed))
     }
 }
-

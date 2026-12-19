@@ -259,7 +259,7 @@ impl Devirtualizer {
                                 | Rvalue::ListNew(_, l)
                                 | Rvalue::MapNewWithCap(_, _, l)
                                 | Rvalue::BoxNew(l)
-            | Rvalue::StackBoxNew(l)
+                                | Rvalue::StackBoxNew(l)
                                 | Rvalue::BoxAny(l)
                                 | Rvalue::UnboxAny(l, _)
                                 | Rvalue::AnyIs(l, _)

@@ -94,8 +94,12 @@ impl LoweringContext {
                                     continue;
                                 }
                                 let fn_name = intern(&format!("{}_equals", name.as_str()));
-                                let m =
-                                    self.build_struct_equals(fn_name, self_ty.clone(), fields, dspan);
+                                let m = self.build_struct_equals(
+                                    fn_name,
+                                    self_ty.clone(),
+                                    fields,
+                                    dspan,
+                                );
                                 methods.push(m);
                             }
                             DeriveKind::ToString => {
@@ -275,7 +279,12 @@ impl LoweringContext {
         {
             let args = gps
                 .iter()
-                .map(|(p_name, _, _)| Type::Named(Ident { name: *p_name, span }))
+                .map(|(p_name, _, _)| {
+                    Type::Named(Ident {
+                        name: *p_name,
+                        span,
+                    })
+                })
                 .collect();
             Type::Generic(Box::new(base), args, span)
         } else {
@@ -330,7 +339,10 @@ impl LoweringContext {
             id: fn_id,
             name: fn_name,
             generic_params: None,
-            params: vec![(self_id, self_sym, self_ty.clone()), (other_id, other_sym, self_ty)],
+            params: vec![
+                (self_id, self_sym, self_ty.clone()),
+                (other_id, other_sym, self_ty),
+            ],
             param_defaults: vec![None, None],
             return_type: Some(Type::Named(Ident {
                 name: intern("bool"),
@@ -425,7 +437,10 @@ impl LoweringContext {
             id: fn_id,
             name: fn_name,
             generic_params: None,
-            params: vec![(self_id, self_sym, self_ty.clone()), (other_id, other_sym, self_ty)],
+            params: vec![
+                (self_id, self_sym, self_ty.clone()),
+                (other_id, other_sym, self_ty),
+            ],
             param_defaults: vec![None, None],
             return_type: Some(Type::Named(Ident {
                 name: intern("bool"),
@@ -663,7 +678,8 @@ impl LoweringContext {
         });
 
         for f in fields {
-            let (skip, key) = Self::json_field_meta(f).unwrap_or((false, f.name.as_str().to_string()));
+            let (skip, key) =
+                Self::json_field_meta(f).unwrap_or((false, f.name.as_str().to_string()));
             if skip {
                 continue;
             }
@@ -765,7 +781,8 @@ impl LoweringContext {
 
         let mut ctor_args = Vec::new();
         for f in fields {
-            let (skip, key) = Self::json_field_meta(f).unwrap_or((false, f.name.as_str().to_string()));
+            let (skip, key) =
+                Self::json_field_meta(f).unwrap_or((false, f.name.as_str().to_string()));
             if skip {
                 continue;
             }
@@ -827,11 +844,7 @@ impl LoweringContext {
                         body: CatchBody::Block(Block {
                             statements: vec![Stmt::Return(
                                 Some(make_err(
-                                    format!(
-                                        "Missing field '{}' on {}",
-                                        key,
-                                        struct_name.as_str()
-                                    ),
+                                    format!("Missing field '{}' on {}", key, struct_name.as_str()),
                                     err_id,
                                 )),
                                 span,
@@ -873,11 +886,7 @@ impl LoweringContext {
                         body: CatchBody::Block(Block {
                             statements: vec![Stmt::Return(
                                 Some(make_err(
-                                    format!(
-                                        "Missing field '{}' on {}",
-                                        key,
-                                        struct_name.as_str()
-                                    ),
+                                    format!("Missing field '{}' on {}", key, struct_name.as_str()),
                                     err_id,
                                 )),
                                 span,
@@ -900,11 +909,7 @@ impl LoweringContext {
                     body: CatchBody::Block(Block {
                         statements: vec![Stmt::Return(
                             Some(make_err(
-                                format!(
-                                    "Invalid field '{}' on {}",
-                                    key,
-                                    struct_name.as_str()
-                                ),
+                                format!("Invalid field '{}' on {}", key, struct_name.as_str()),
                                 err_cast_id,
                             )),
                             span,

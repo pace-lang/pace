@@ -42,7 +42,10 @@ fn span_to_location(source_map: &pace_span::SourceMap, span: pace_span::Span) ->
 fn import_module_path_at_offset(text: &str, offset: usize) -> Option<String> {
     let off = offset.min(text.len());
     let line_start = text[..off].rfind('\n').map(|i| i + 1).unwrap_or(0);
-    let line_end = text[off..].find('\n').map(|i| off + i).unwrap_or(text.len());
+    let line_end = text[off..]
+        .find('\n')
+        .map(|i| off + i)
+        .unwrap_or(text.len());
     let line = text[line_start..line_end].trim();
     let rest = line.strip_prefix("import ")?.trim();
     let raw_path = if let Some(after_from) = rest.split(" from ").nth(1) {
@@ -67,7 +70,9 @@ fn resolve_import_location(
     module_path: &str,
 ) -> Option<Location> {
     let rel_slash = module_path.replace('.', "/");
-    let std_suffix = module_path.strip_prefix("std.").map(|s| s.replace('.', "/"));
+    let std_suffix = module_path
+        .strip_prefix("std.")
+        .map(|s| s.replace('.', "/"));
     for (_, path) in source_map.iter_files() {
         let norm = path.replace('\\', "/");
         let matches_direct = norm.ends_with(&format!("/{}.pace", rel_slash))
@@ -105,7 +110,10 @@ fn unwrap_named_type_id(ty: &pace_ty::Ty) -> Option<pace_hir::HirId> {
     }
 }
 
-fn find_type_decl_span_by_id(hir: &pace_hir::Program, target_id: pace_hir::HirId) -> Option<pace_span::Span> {
+fn find_type_decl_span_by_id(
+    hir: &pace_hir::Program,
+    target_id: pace_hir::HirId,
+) -> Option<pace_span::Span> {
     for module in hir.modules.values() {
         for decl in &module.declarations {
             let (id, span) = match decl {
@@ -246,11 +254,7 @@ impl Backend {
         if let Some(ide) = self.analyze_for_ide(&uri, true).await {
             let offset = find_node::position_to_offset(&ide.text, position);
             if let Some(id) = find_ident_or_decl_at_offset(&ide.hir, &ide.tc, ide.file_id, offset)
-                && let Some(ty) = ide
-                    .tc
-                    .local_types
-                    .get(&id)
-                    .or_else(|| ide.tc.env.get(&id))
+                && let Some(ty) = ide.tc.local_types.get(&id).or_else(|| ide.tc.env.get(&id))
                 && let Some(type_id) = unwrap_named_type_id(ty)
                 && let Some(decl_span) = find_type_decl_span_by_id(&ide.hir, type_id)
                 && let Some(loc) = span_to_location(&ide.source_map, decl_span)
@@ -279,11 +283,7 @@ impl Backend {
             if let Some(id) = find_ident_or_decl_at_offset(&ide.hir, &ide.tc, ide.file_id, offset) {
                 if let Some(name) = ide.tc.resolved_global_names.get(&id) {
                     trait_name = Some(name.clone());
-                } else if let Some(ty) = ide
-                    .tc
-                    .local_types
-                    .get(&id)
-                    .or_else(|| ide.tc.env.get(&id))
+                } else if let Some(ty) = ide.tc.local_types.get(&id).or_else(|| ide.tc.env.get(&id))
                     && let Some(tid) = unwrap_named_type_id(ty)
                 {
                     trait_name = find_type_name_by_id(&ide.hir, tid);

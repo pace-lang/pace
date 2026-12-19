@@ -601,12 +601,8 @@ impl TypeChecker {
                     if let Some(ext_id) = ext_id_opt {
                         let recv_ty = self.check_expr(&wrap_args[0].expr)?;
                         self.resolved_extension_wrappers.insert(*wrap_span);
-                        return self.resolve_extension_member_for_id(
-                            ext_id,
-                            &recv_ty,
-                            member,
-                            *span,
-                        );
+                        return self
+                            .resolve_extension_member_for_id(ext_id, &recv_ty, member, *span);
                     }
                 }
                 // Static extension method: `ExtName.staticMethod(...)`
@@ -1364,23 +1360,22 @@ impl TypeChecker {
                 Ok(Ty::Set(Box::new(final_elem)))
             }
             Expr::Tuple(elements, span) => {
-                let expected_elems =
-                    if let Some(Ty::Struct(id)) = &self.current_expected_ty {
-                        self.struct_defs.get(id).and_then(|fields| {
-                            if fields.len() == elements.len()
-                                && fields
-                                    .iter()
-                                    .enumerate()
-                                    .all(|(i, f)| f.name == format!("_{}", i))
-                            {
-                                Some(fields.iter().map(|f| f.ty.clone()).collect::<Vec<_>>())
-                            } else {
-                                None
-                            }
-                        })
-                    } else {
-                        None
-                    };
+                let expected_elems = if let Some(Ty::Struct(id)) = &self.current_expected_ty {
+                    self.struct_defs.get(id).and_then(|fields| {
+                        if fields.len() == elements.len()
+                            && fields
+                                .iter()
+                                .enumerate()
+                                .all(|(i, f)| f.name == format!("_{}", i))
+                        {
+                            Some(fields.iter().map(|f| f.ty.clone()).collect::<Vec<_>>())
+                        } else {
+                            None
+                        }
+                    })
+                } else {
+                    None
+                };
                 let mut elem_tys = Vec::with_capacity(elements.len());
                 for (i, elem) in elements.iter().enumerate() {
                     let prev_exp = self.current_expected_ty.take();
