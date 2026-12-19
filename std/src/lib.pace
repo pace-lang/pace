@@ -8,6 +8,7 @@ export import io
 export import json
 export import log
 export import math
+export import mem
 export import net
 export import os
 export import path

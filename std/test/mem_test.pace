@@ -1,0 +1,39 @@
+import std.mem { Arena }
+
+fn main() {
+    test("allocates, tracks usage, resets, and frees", () => {
+        let arena = Arena(256)
+        assertEq(arena.used(), 0)
+        assertTrue(arena.capacity() >= 256)
+
+        unsafe {
+            let p1 = Ptr<int>.cast(arena.alloc(sizeOf<int>(), alignOf<int>()))
+            p1.write(123456)
+            assertEq(p1.read(), 123456)
+
+            let p2 = Ptr<int>.cast(arena.alloc(sizeOf<int>(), alignOf<int>()))
+            p2.write(789012)
+            assertEq(p1.read(), 123456)
+            assertEq(p2.read(), 789012)
+        }
+
+        assertTrue(arena.used() >= 16)
+        arena.reset()
+        assertEq(arena.used(), 0)
+        assertTrue(arena.capacity() >= 256)
+
+        // Idempotent manual free
+        arena.free()
+        arena.free()
+        assertEq(arena.capacity(), 0)
+    })
+
+    test("grows across chained blocks for large allocations", () => {
+        let arena = Arena(256)
+        let _big = arena.alloc(1024, 16)
+        assertTrue(arena.capacity() >= 1024)
+        assertTrue(arena.used() >= 1024)
+        arena.reset()
+        assertEq(arena.used(), 0)
+    })
+}

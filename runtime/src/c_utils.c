@@ -45,6 +45,136 @@ void pace_raw_free(void* ptr) {
     mi_free(ptr);
 }
 
+typedef struct PaceArenaBlock {
+    struct PaceArenaBlock* next;
+    size_t cap;
+    size_t used;
+    uint8_t data[];
+} PaceArenaBlock;
+
+typedef struct PaceArena {
+    PaceArenaBlock* head;
+    PaceArenaBlock* current;
+    size_t default_block_size;
+    size_t total_cap;
+    size_t total_used;
+} PaceArena;
+
+static PaceArenaBlock* pace_arena_block_new(size_t cap) {
+    if (cap < 256) cap = 256;
+    PaceArenaBlock* b = (PaceArenaBlock*)mi_malloc(sizeof(PaceArenaBlock) + cap);
+    if (!b) {
+        pace_panic("Fatal error: out of memory in pace_arena_block_new");
+    }
+    b->next = NULL;
+    b->cap = cap;
+    b->used = 0;
+    return b;
+}
+
+int64_t pace_arena_new(int64_t initial_cap) {
+    size_t cap = initial_cap > 0 ? (size_t)initial_cap : 65536;
+    PaceArena* arena = (PaceArena*)mi_malloc(sizeof(PaceArena));
+    if (!arena) {
+        pace_panic("Fatal error: out of memory in pace_arena_new");
+    }
+    PaceArenaBlock* first = pace_arena_block_new(cap);
+    arena->head = first;
+    arena->current = first;
+    arena->default_block_size = first->cap;
+    arena->total_cap = first->cap;
+    arena->total_used = 0;
+    return (int64_t)(intptr_t)arena;
+}
+
+void* pace_arena_alloc(int64_t handle, int64_t size, int64_t align) {
+    if (handle == 0) {
+        pace_panic("Attempted to allocate from freed Arena");
+    }
+    if (size <= 0) {
+        size = 1;
+    }
+    size_t a = (align > 0) ? (size_t)align : 8;
+    // Round align up to a power of two if needed.
+    if ((a & (a - 1)) != 0) {
+        size_t p = 1;
+        while (p < a) p <<= 1;
+        a = p;
+    }
+    size_t sz = (size_t)size;
+    PaceArena* arena = (PaceArena*)(intptr_t)handle;
+
+    PaceArenaBlock* cur = arena->current;
+    while (cur) {
+        uintptr_t base = (uintptr_t)(cur->data + cur->used);
+        size_t misalign = (size_t)(base & (a - 1));
+        size_t pad = misalign ? (a - misalign) : 0;
+        if (cur->used + pad + sz <= cur->cap) {
+            uint8_t* ptr = cur->data + cur->used + pad;
+            cur->used += pad + sz;
+            arena->total_used += pad + sz;
+            arena->current = cur;
+            return ptr;
+        }
+        cur = cur->next;
+    }
+
+    size_t next_cap = arena->default_block_size;
+    if (next_cap < sz + a) {
+        next_cap = sz + a;
+    }
+    PaceArenaBlock* nb = pace_arena_block_new(next_cap);
+    PaceArenaBlock* tail = arena->head;
+    while (tail->next) tail = tail->next;
+    tail->next = nb;
+    arena->total_cap += nb->cap;
+    arena->current = nb;
+
+    uintptr_t base = (uintptr_t)nb->data;
+    size_t misalign = (size_t)(base & (a - 1));
+    size_t pad = misalign ? (a - misalign) : 0;
+    uint8_t* ptr = nb->data + pad;
+    nb->used = pad + sz;
+    arena->total_used += pad + sz;
+    return ptr;
+}
+
+void pace_arena_reset(int64_t handle) {
+    if (handle == 0) return;
+    PaceArena* arena = (PaceArena*)(intptr_t)handle;
+    PaceArenaBlock* b = arena->head;
+    while (b) {
+        b->used = 0;
+        b = b->next;
+    }
+    arena->current = arena->head;
+    arena->total_used = 0;
+}
+
+void pace_arena_free(int64_t handle) {
+    if (handle == 0) return;
+    PaceArena* arena = (PaceArena*)(intptr_t)handle;
+    PaceArenaBlock* b = arena->head;
+    while (b) {
+        PaceArenaBlock* next = b->next;
+        mi_free(b);
+        b = next;
+    }
+    mi_free(arena);
+}
+
+int64_t pace_arena_used(int64_t handle) {
+    if (handle == 0) return 0;
+    PaceArena* arena = (PaceArena*)(intptr_t)handle;
+    return (int64_t)arena->total_used;
+}
+
+int64_t pace_arena_capacity(int64_t handle) {
+    if (handle == 0) return 0;
+    PaceArena* arena = (PaceArena*)(intptr_t)handle;
+    return (int64_t)arena->total_cap;
+}
+
 #ifdef _WIN32
 #include <windows.h>
 #else

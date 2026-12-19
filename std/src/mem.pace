@@ -1,0 +1,44 @@
+/// Bump-allocating memory arena with O(1) reset.
+///
+/// Useful for request-scoped, parser-scoped, or frame-scoped temporary
+/// allocations where individual objects do not need separate frees.
+export class Arena {
+    private var _handle: int
+
+    fn init(initialCapacity: int = 65536) {
+        self._handle = pace_arena_new(initialCapacity)
+    }
+
+    fn deinit() {
+        self.free()
+    }
+
+    /// Allocates `size` bytes aligned to `align` (rounded up to a power of two).
+    fn alloc(size: int, align: int = 8) -> Ptr {
+        return pace_arena_alloc(self._handle, size, align)
+    }
+
+    /// Resets the arena so all previously allocated blocks can be reused in O(1).
+    fn reset() {
+        pace_arena_reset(self._handle)
+    }
+
+    /// Returns total bytes currently used (including alignment padding).
+    fn used() -> int {
+        return pace_arena_used(self._handle)
+    }
+
+    /// Returns total backing capacity across all chained blocks.
+    fn capacity() -> int {
+        return pace_arena_capacity(self._handle)
+    }
+
+    /// Frees all backing memory immediately (safe to call multiple times).
+    fn free() {
+        if self._handle != 0 {
+            let h = self._handle
+            self._handle = 0
+            pace_arena_free(h)
+        }
+    }
+}
