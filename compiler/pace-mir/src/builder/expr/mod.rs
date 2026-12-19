@@ -1725,6 +1725,55 @@ impl<'a> MirBuilder<'a> {
                 }
                 set_local
             }
+            Expr::Tuple(elements, span) => {
+                let expected_elems =
+                    if let Some(Ty::Struct(id)) = &self.current_expected_ty {
+                        self.struct_defs.get(id).and_then(|fields| {
+                            if fields.len() == elements.len()
+                                && fields
+                                    .iter()
+                                    .enumerate()
+                                    .all(|(i, f)| f.name == format!("_{}", i))
+                            {
+                                Some(fields.iter().map(|f| f.ty.clone()).collect::<Vec<_>>())
+                            } else {
+                                None
+                            }
+                        })
+                    } else {
+                        None
+                    };
+                let mut elem_locals = Vec::with_capacity(elements.len());
+                let mut elem_tys = Vec::with_capacity(elements.len());
+                for (i, e) in elements.iter().enumerate() {
+                    let prev = self.current_expected_ty.take();
+                    if let Some(ref exp_list) = expected_elems {
+                        self.current_expected_ty = Some(exp_list[i].clone());
+                    }
+                    let l = self.build_expr(e);
+                    self.current_expected_ty = prev;
+                    let final_l = if let Some(ref exp_list) = expected_elems {
+                        self.coerce_to_ty(l, &exp_list[i])
+                    } else {
+                        l
+                    };
+                    elem_tys.push(self.locals[final_l.0 as usize].clone());
+                    elem_locals.push(final_l);
+                }
+                let sig = pace_ty::TypeChecker::tuple_sig(&elem_tys);
+                let tuple_id = self
+                    .named_types
+                    .get(&sig)
+                    .map(|&(id, _)| id)
+                    .unwrap_or_else(|| panic!("Missing tuple struct for {} at {:?}", sig, span));
+                let ty = Ty::Struct(tuple_id);
+                let temp = self.new_local(ty.clone());
+                self.push_stmt(Statement::Assign(
+                    Lvalue::Local(temp),
+                    Rvalue::Instantiate(ty, elem_locals),
+                ));
+                temp
+            }
             Expr::Index {
                 target,
                 index,

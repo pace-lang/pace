@@ -1363,6 +1363,45 @@ impl TypeChecker {
                 self.validate_hashable_collection_key(&final_elem, "Set")?;
                 Ok(Ty::Set(Box::new(final_elem)))
             }
+            Expr::Tuple(elements, span) => {
+                let expected_elems =
+                    if let Some(Ty::Struct(id)) = &self.current_expected_ty {
+                        self.struct_defs.get(id).and_then(|fields| {
+                            if fields.len() == elements.len()
+                                && fields
+                                    .iter()
+                                    .enumerate()
+                                    .all(|(i, f)| f.name == format!("_{}", i))
+                            {
+                                Some(fields.iter().map(|f| f.ty.clone()).collect::<Vec<_>>())
+                            } else {
+                                None
+                            }
+                        })
+                    } else {
+                        None
+                    };
+                let mut elem_tys = Vec::with_capacity(elements.len());
+                for (i, elem) in elements.iter().enumerate() {
+                    let prev_exp = self.current_expected_ty.take();
+                    if let Some(ref exp_list) = expected_elems {
+                        self.current_expected_ty = Some(exp_list[i].clone());
+                    }
+                    let elem_ty = self.check_expr(elem)?;
+                    self.current_expected_ty = prev_exp;
+                    let final_ty = if let Some(ref exp_list) = expected_elems
+                        && self.is_assignable(&exp_list[i], &elem_ty)
+                    {
+                        exp_list[i].clone()
+                    } else {
+                        elem_ty
+                    };
+                    elem_tys.push(final_ty);
+                }
+                let id = self.ensure_tuple_struct(&elem_tys);
+                self.resolved_tuple_ids.insert(*span, id);
+                Ok(Ty::Struct(id))
+            }
             Expr::Is { expr, ty, span } => {
                 self.resolve_cast_target(expr, ty, *span)?;
                 Ok(Ty::Bool)

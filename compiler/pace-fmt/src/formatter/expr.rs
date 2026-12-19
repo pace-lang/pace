@@ -112,12 +112,28 @@ impl Formatter {
             Expr::MemberAccess { object, member, .. } => {
                 self.format_expr_paren(object, Self::is_low_prec_expr(object));
                 self.write(".");
-                self.write(&member.name);
+                let name = member.name.as_str();
+                if let Some(idx) = name.strip_prefix('_')
+                    && !idx.is_empty()
+                    && idx.bytes().all(|b| b.is_ascii_digit())
+                {
+                    self.write(idx);
+                } else {
+                    self.write(name);
+                }
             }
             Expr::OptionalMemberAccess { object, member, .. } => {
                 self.format_expr_paren(object, Self::is_low_prec_expr(object));
                 self.write("?.");
-                self.write(&member.name);
+                let name = member.name.as_str();
+                if let Some(idx) = name.strip_prefix('_')
+                    && !idx.is_empty()
+                    && idx.bytes().all(|b| b.is_ascii_digit())
+                {
+                    self.write(idx);
+                } else {
+                    self.write(name);
+                }
             }
             Expr::Call { callee, args, .. } => {
                 self.format_expr_paren(callee, Self::is_low_prec_expr(callee));
@@ -311,6 +327,16 @@ impl Formatter {
                     self.format_expr(elem);
                 }
                 self.write("}");
+            }
+            Expr::Tuple(elements, _) => {
+                self.write("(");
+                for (i, elem) in elements.iter().enumerate() {
+                    if i > 0 {
+                        self.write(", ");
+                    }
+                    self.format_expr(elem);
+                }
+                self.write(")");
             }
             Expr::Index { target, index, .. } => {
                 self.format_expr_paren(target, Self::is_low_prec_expr(target));

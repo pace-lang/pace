@@ -424,6 +424,18 @@ impl TypeChecker {
                 let ret_ty = self.get_type_with_context(ret, curr_mod, subst, visited)?;
                 Ok(Ty::Closure(param_tys, Box::new(ret_ty)))
             }
+            pace_ast::Type::Tuple(elems, _) => {
+                let mut elem_tys = Vec::with_capacity(elems.len());
+                for e in elems {
+                    elem_tys.push(self.get_type_with_context(e, curr_mod, subst, visited)?);
+                }
+                let sig = Self::tuple_sig(&elem_tys);
+                if let Some(&id) = self.tuple_structs.get(&sig) {
+                    Ok(Ty::Struct(id))
+                } else {
+                    Err(format!("Tuple type not yet registered: {}", sig))
+                }
+            }
             pace_ast::Type::DynTrait(inner, _) => {
                 let trait_id = self.resolve_trait_hir_id(inner, curr_mod)?;
                 Ok(Ty::DynTrait(trait_id))
@@ -818,6 +830,14 @@ impl TypeChecker {
                 }
                 let ret_ty = self.resolve_type(ret)?;
                 Ok(Ty::Closure(param_tys, Box::new(ret_ty)))
+            }
+            pace_ast::Type::Tuple(elems, _) => {
+                let mut elem_tys = Vec::with_capacity(elems.len());
+                for e in elems {
+                    elem_tys.push(self.resolve_type(e)?);
+                }
+                let id = self.ensure_tuple_struct(&elem_tys);
+                Ok(Ty::Struct(id))
             }
             pace_ast::Type::DynTrait(inner, _) => {
                 let trait_id = self.resolve_trait_hir_id(inner, self.current_module.as_deref())?;

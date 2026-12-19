@@ -71,6 +71,23 @@ impl Formatter {
                 }
                 self.newline();
             }
+            Stmt::TupleDestructure {
+                names,
+                is_mut,
+                value,
+                ..
+            } => {
+                self.write(if *is_mut { "var (" } else { "let (" });
+                for (i, n) in names.iter().enumerate() {
+                    if i > 0 {
+                        self.write(", ");
+                    }
+                    self.write(&n.name);
+                }
+                self.write(") = ");
+                self.format_expr(value);
+                self.newline();
+            }
             Stmt::ExprStmt(expr, _) => {
                 self.format_expr(expr);
                 self.newline();

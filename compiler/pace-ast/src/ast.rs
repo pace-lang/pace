@@ -227,6 +227,7 @@ pub enum Type {
     Generic(Box<Type>, Vec<Type>, Span),
     Optional(Box<Type>, Span),
     Closure(Vec<Type>, Box<Type>, Span),
+    Tuple(Vec<Type>, Span),
     DynTrait(Box<Type>, Span),
 }
 
@@ -237,6 +238,7 @@ impl Type {
             Type::Generic(_, _, span) => *span,
             Type::Optional(_, span) => *span,
             Type::Closure(_, _, span) => *span,
+            Type::Tuple(_, span) => *span,
             Type::DynTrait(_, span) => *span,
         }
     }
@@ -260,6 +262,12 @@ pub enum Stmt {
         name: Ident,
         ty: Option<Type>,
         value: Option<Expr>,
+        span: Span,
+    },
+    TupleDestructure {
+        names: Vec<Ident>,
+        is_mut: bool,
+        value: Expr,
         span: Span,
     },
     ExprStmt(Expr, Span),
@@ -363,6 +371,7 @@ pub enum Expr {
         span: Span,
     },
     ListLiteral(Vec<Expr>, Span),
+    Tuple(Vec<Expr>, Span),
     MapLiteral(Vec<(Expr, Expr)>, Span),
     SetLiteral(Vec<Expr>, Span),
     Index {
@@ -511,6 +520,7 @@ impl Expr {
             Expr::Is { span, .. } | Expr::AsOpt { span, .. } => *span,
             Expr::Catch { span, .. } => *span,
             Expr::ListLiteral(_, span) => *span,
+            Expr::Tuple(_, span) => *span,
             Expr::MapLiteral(_, span) => *span,
             Expr::SetLiteral(_, span) => *span,
             Expr::Index { span, .. } => *span,
@@ -552,6 +562,7 @@ impl Stmt {
             Stmt::Return(_, span) => *span,
             Stmt::Break(span) | Stmt::Continue(span) | Stmt::Defer(_, span) => *span,
             Stmt::For { span, .. } => *span,
+            Stmt::TupleDestructure { span, .. } => *span,
         }
     }
 }

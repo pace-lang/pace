@@ -1,0 +1,17 @@
+fn divmod(a: int, b: int) -> (int, int) {
+    return (a / b, a % b)
+}
+
+export fn runTuplesDemo() {
+    let pair = (42, "pace")
+    println("Tuple fields: ${pair.0}, ${pair.1}")
+
+    let (q, r) = divmod(17, 5)
+    println("divmod(17, 5): q=${q}, r=${r}")
+
+    let (_, second) = ("ignored", 99)
+    println("Wildcard destructure: second=${second}")
+
+    let items: List<(int, string)> = [(1, "one"), (2, "two")]
+    println("Tuple list[1]: (${items[1].0}, ${items[1].1})")
+}

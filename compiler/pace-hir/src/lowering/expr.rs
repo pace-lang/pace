@@ -320,6 +320,13 @@ impl LoweringContext {
                 }
                 Ok(Expr::SetLiteral(lowered, span))
             }
+            ast::Expr::Tuple(elements, span) => {
+                let mut lowered = Vec::new();
+                for e in elements {
+                    lowered.push(self.lower_expr(e)?);
+                }
+                Ok(Expr::Tuple(lowered, span))
+            }
             ast::Expr::Index { target, index, span } => {
                 let lowered_target = self.lower_expr(*target)?;
                 let lowered_index = self.lower_expr(*index)?;

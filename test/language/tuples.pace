@@ -1,0 +1,60 @@
+fn divmod(a: int, b: int) -> (int, int) {
+    return (a / b, a % b)
+}
+
+fn pairInfo(name: string, score: int) -> (string, int, bool) {
+    return (name, score, score >= 50)
+}
+
+fn main() {
+    // Basic tuple literal and indexed field access
+    let t = (42, "hello")
+    assert(t.0 == 42)
+    assert(t.1 == "hello")
+
+    // Explicit tuple type annotation
+    let typed: (int, string, bool) = (7, "pace", true)
+    assert(typed.0 == 7)
+    assert(typed.1 == "pace")
+    assert(typed.2 == true)
+
+    // Destructuring with let and var
+    let (q, r) = divmod(17, 5)
+    assert(q == 3)
+    assert(r == 2)
+
+    var (label, pts, passed) = pairInfo("alice", 85)
+    assert(label == "alice")
+    assert(pts == 85)
+    assert(passed == true)
+    pts = 95
+    assert(pts == 95)
+
+    // Wildcard discard
+    let (_, second) = (10, 20)
+    assert(second == 20)
+
+    // Equality
+    assert((1, "a") == (1, "a"))
+    assert((1, "a") != (2, "a"))
+
+    // Optional tuple
+    let maybeT: (int, string)? = (99, "ok")
+    assert(maybeT != null)
+    let (n, s) = maybeT
+    assert(n == 99)
+    assert(s == "ok")
+
+    let noneT: (int, string)? = null
+    assert(noneT == null)
+
+    // Tuple inside List
+    let items: List<(int, string)> = [(1, "one"), (2, "two")]
+    assert(items.len() == 2)
+    assert(items[0].0 == 1)
+    assert(items[0].1 == "one")
+    assert(items[1].0 == 2)
+    assert(items[1].1 == "two")
+
+    println("tuples ok")
+}

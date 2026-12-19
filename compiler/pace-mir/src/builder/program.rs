@@ -871,6 +871,11 @@ fn collect_captures_and_mutations_in_expr(
         pace_hir::Expr::Is { expr, .. } | pace_hir::Expr::AsOpt { expr, .. } => {
             collect_captures_and_mutations_in_expr(expr, out, mutated)
         }
+        pace_hir::Expr::Tuple(elems, _) => {
+            for e in elems {
+                collect_captures_and_mutations_in_expr(e, out, mutated);
+            }
+        }
         pace_hir::Expr::IntLiteral(_, _)
         | pace_hir::Expr::FloatLiteral(_, _)
         | pace_hir::Expr::BoolLiteral(_, _)

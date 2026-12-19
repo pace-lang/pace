@@ -51,6 +51,51 @@ impl LoweringContext {
                         span,
                     });
                 }
+                ast::Stmt::TupleDestructure {
+                    names,
+                    is_mut,
+                    value,
+                    span,
+                } => {
+                    let lowered_val = self.lower_expr(value)?;
+                    let tmp_id = self.generate_id();
+                    let tmp_sym = pace_span::intern(&format!("__tuple_{}", tmp_id.0));
+                    self.bind_local(tmp_sym, tmp_id);
+                    statements.push(Stmt::Let {
+                        id: tmp_id,
+                        name: tmp_sym,
+                        ty: None,
+                        value: Some(lowered_val),
+                        span,
+                    });
+                    for (idx, ident) in names.into_iter().enumerate() {
+                        let id = self.generate_id();
+                        self.name_spans.insert(id, ident.span);
+                        self.bind_local(ident.name, id);
+                        let member_access = Expr::MemberAccess {
+                            object: Box::new(Expr::Ident(tmp_id, tmp_sym, None, ident.span)),
+                            member: pace_span::intern(&format!("_{}", idx)),
+                            span: ident.span,
+                        };
+                        if is_mut {
+                            statements.push(Stmt::Var {
+                                id,
+                                name: ident.name,
+                                ty: None,
+                                value: Some(member_access),
+                                span: ident.span,
+                            });
+                        } else {
+                            statements.push(Stmt::Let {
+                                id,
+                                name: ident.name,
+                                ty: None,
+                                value: Some(member_access),
+                                span: ident.span,
+                            });
+                        }
+                    }
+                }
                 ast::Stmt::ExprStmt(expr, span) => {
                     statements.push(Stmt::ExprStmt(self.lower_expr(expr)?, span));
                 }

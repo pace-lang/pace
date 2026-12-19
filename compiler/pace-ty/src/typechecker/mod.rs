@@ -114,6 +114,9 @@ pub struct TypeChecker {
     pub static_fields_privacy: HashMap<String, bool>, // format: "{class_name}_{field_name}"
     pub const_env: HashMap<String, Ty>,
     pub named_types: HashMap<String, (HirId, u8)>, // maps mangled name to (HirId, 0=struct, 1=class, 2=enum)
+    pub tuple_structs: HashMap<String, HirId>,
+    pub next_tuple_id: u32,
+    pub resolved_tuple_ids: HashMap<pace_span::Span, HirId>,
     pub type_aliases: HashMap<String, (Option<pace_hir::GenericParams>, pace_ast::Type, String)>,
     pub(super) alias_type_params: HashMap<String, Ty>,
     pub(super) expanding_aliases: Vec<String>,
@@ -199,6 +202,9 @@ impl TypeChecker {
             static_fields_privacy: HashMap::new(),
             const_env: HashMap::new(),
             named_types: HashMap::new(),
+            tuple_structs: HashMap::new(),
+            next_tuple_id: 2_000_000,
+            resolved_tuple_ids: HashMap::new(),
             type_aliases: HashMap::new(),
             alias_type_params: HashMap::new(),
             expanding_aliases: Vec::new(),
@@ -256,6 +262,55 @@ impl TypeChecker {
         }
     }
 
+    pub fn tuple_sig(elem_tys: &[Ty]) -> String {
+        let mut sig = String::from("__Tuple");
+        for ty in elem_tys {
+            sig.push('_');
+            let raw = format!("{:?}", ty);
+            for ch in raw.chars() {
+                if ch.is_ascii_alphanumeric() {
+                    sig.push(ch);
+                } else {
+                    sig.push('_');
+                }
+            }
+        }
+        sig
+    }
+
+    pub fn ensure_tuple_struct(&mut self, elem_tys: &[Ty]) -> HirId {
+        let sig = Self::tuple_sig(elem_tys);
+        if let Some(&id) = self.tuple_structs.get(&sig) {
+            return id;
+        }
+        let id = HirId(self.next_tuple_id);
+        self.next_tuple_id += 1;
+        let fields: Vec<ResolvedField> = elem_tys
+            .iter()
+            .enumerate()
+            .map(|(i, ty)| ResolvedField {
+                name: format!("_{}", i),
+                ty: ty.clone(),
+                is_mut: false,
+                is_private: false,
+            })
+            .collect();
+        self.struct_defs.insert(id, fields);
+        self.named_types.insert(sig.clone(), (id, 0));
+        self.resolved_global_names.insert(id, sig.clone());
+        let nice_display = format!(
+            "({})",
+            elem_tys
+                .iter()
+                .map(|t| self.display_ty(t))
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
+        self.display_names.insert(sig.clone(), nice_display);
+        self.tuple_structs.insert(sig, id);
+        id
+    }
+
     pub(super) fn push_env_scope(&self) -> usize {
         self.env_undo.len()
     }
@@ -301,6 +356,11 @@ impl TypeChecker {
             }
             pace_ast::Type::Optional(inner, _) | pace_ast::Type::DynTrait(inner, _) => {
                 self.mark_ast_type_imports_used(inner);
+            }
+            pace_ast::Type::Tuple(elems, _) => {
+                for e in elems {
+                    self.mark_ast_type_imports_used(e);
+                }
             }
             pace_ast::Type::Closure(params, ret, _) => {
                 for p in params {

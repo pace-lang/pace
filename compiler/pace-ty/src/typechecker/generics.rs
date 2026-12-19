@@ -664,6 +664,10 @@ pub fn substitute_type(
             let sub_params = params.iter().map(|p| substitute_type(p, mapping)).collect();
             pace_ast::Type::Closure(sub_params, Box::new(substitute_type(ret, mapping)), *span)
         }
+        pace_ast::Type::Tuple(elems, span) => {
+            let sub_elems = elems.iter().map(|e| substitute_type(e, mapping)).collect();
+            pace_ast::Type::Tuple(sub_elems, *span)
+        }
         pace_ast::Type::DynTrait(inner, span) => {
             pace_ast::Type::DynTrait(Box::new(substitute_type(inner, mapping)), *span)
         }
@@ -828,6 +832,11 @@ fn substitute_types_in_expr(
         pace_hir::Expr::Is { expr, ty, .. } | pace_hir::Expr::AsOpt { expr, ty, .. } => {
             *ty = substitute_type(ty, mapping);
             substitute_types_in_expr(expr, mapping);
+        }
+        pace_hir::Expr::Tuple(elems, _) => {
+            for e in elems {
+                substitute_types_in_expr(e, mapping);
+            }
         }
         pace_hir::Expr::IntLiteral(_, _)
         | pace_hir::Expr::FloatLiteral(_, _)

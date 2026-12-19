@@ -840,6 +840,16 @@ impl Formatter {
                 self.write(") -> ");
                 self.format_type(ret);
             }
+            Type::Tuple(elems, _) => {
+                self.write("(");
+                for (i, e) in elems.iter().enumerate() {
+                    if i > 0 {
+                        self.write(", ");
+                    }
+                    self.format_type(e);
+                }
+                self.write(")");
+            }
             Type::DynTrait(inner, _) => {
                 self.write("dyn ");
                 self.format_type(inner);

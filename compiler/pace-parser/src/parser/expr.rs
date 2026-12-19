@@ -35,6 +35,17 @@ impl<'a> Parser<'a> {
                         self.advance();
                         ident
                     }
+                    Some(Token {
+                        kind: TokenKind::Int(n),
+                        span,
+                    }) => {
+                        let ident = Ident {
+                            name: pace_span::intern(&format!("_{}", n)),
+                            span: *span,
+                        };
+                        self.advance();
+                        ident
+                    }
                     _ => {
                         return Err(Diagnostic::error("Expected member name after '.' or '?.'")
                             .with_span(self.current_span()));
@@ -627,9 +638,22 @@ impl<'a> Parser<'a> {
             }
             TokenKind::Null => Ok(Expr::Null(tok.span)),
             TokenKind::LParen => {
-                let expr = self.parse_expr()?;
-                let _rparen = self.expect(TokenKind::RParen)?;
-                Ok(expr) // For now, we drop the span of the parens to keep AST simple, or we could add Expr::Paren. But returning the inner expr is fine.
+                let first = self.parse_expr()?;
+                if self.check(&TokenKind::Comma) {
+                    let mut elems = vec![first];
+                    while self.check(&TokenKind::Comma) {
+                        self.advance();
+                        if self.check(&TokenKind::RParen) {
+                            break;
+                        }
+                        elems.push(self.parse_expr()?);
+                    }
+                    let rparen = self.expect(TokenKind::RParen)?;
+                    Ok(Expr::Tuple(elems, tok.span.merge(rparen.span)))
+                } else {
+                    let _rparen = self.expect(TokenKind::RParen)?;
+                    Ok(first)
+                }
             }
             _ => Err(Diagnostic::error(format!(
                 "Unexpected {} in expression",

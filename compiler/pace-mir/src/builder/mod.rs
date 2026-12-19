@@ -119,6 +119,14 @@ pub(super) fn resolve_ast_type(
             let r_ty = resolve_ast_type(named_types, ret)?;
             Some(Ty::Closure(p_tys?, Box::new(r_ty)))
         }
+        pace_ast::Type::Tuple(elems, _) => {
+            let elem_tys: Option<Vec<Ty>> = elems
+                .iter()
+                .map(|e| resolve_ast_type(named_types, e))
+                .collect();
+            let sig = pace_ty::TypeChecker::tuple_sig(&elem_tys?);
+            named_types.get(&sig).map(|&(id, _)| Ty::Struct(id))
+        }
         pace_ast::Type::DynTrait(_, _) => None,
     }
 }

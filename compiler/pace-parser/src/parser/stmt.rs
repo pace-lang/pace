@@ -36,10 +36,67 @@ impl<'a> Parser<'a> {
     }
 
     pub(crate) fn parse_stmt(&mut self) -> Result<Stmt, Diagnostic> {
-        if self.check(&TokenKind::Let) {
-            let start_tok = self.expect(TokenKind::Let)?;
+        if self.check(&TokenKind::Let) || self.check(&TokenKind::Var) {
+            let is_mut = self.check(&TokenKind::Var);
+            let start_tok = self.expect(if is_mut {
+                TokenKind::Var
+            } else {
+                TokenKind::Let
+            })?;
+            if self.check(&TokenKind::LParen) {
+                self.advance();
+                let mut names = Vec::new();
+                while !self.check(&TokenKind::RParen) && self.current.is_some() {
+                    let n_tok = self.current.take().ok_or_else(|| {
+                        Diagnostic::error("Expected identifier in tuple destructuring")
+                            .with_span(self.current_span())
+                    })?;
+                    match n_tok.kind {
+                        TokenKind::Ident(n) => names.push(Ident {
+                            name: pace_span::intern(n),
+                            span: n_tok.span,
+                        }),
+                        _ => {
+                            return Err(Diagnostic::error(
+                                "Expected identifier in tuple destructuring",
+                            )
+                            .with_span(n_tok.span));
+                        }
+                    }
+                    self.advance();
+                    if self.check(&TokenKind::Comma) {
+                        self.advance();
+                    } else {
+                        break;
+                    }
+                }
+                let _rparen = self.expect(TokenKind::RParen)?;
+                if names.len() < 2 {
+                    return Err(Diagnostic::error(
+                        "Tuple destructuring requires at least two bindings",
+                    )
+                    .with_span(start_tok.span));
+                }
+                self.expect(TokenKind::Eq)?;
+                let value = self.parse_expr()?;
+                let span = start_tok.span.merge(value.span());
+                if self.check(&TokenKind::Semi) {
+                    self.advance();
+                }
+                return Ok(Stmt::TupleDestructure {
+                    names,
+                    is_mut,
+                    value,
+                    span,
+                });
+            }
             let name_tok = self.current.take().ok_or_else(|| {
-                Diagnostic::error("Expected identifier after 'let'").with_span(self.current_span())
+                Diagnostic::error(if is_mut {
+                    "Expected identifier after 'var'"
+                } else {
+                    "Expected identifier after 'let'"
+                })
+                .with_span(self.current_span())
             })?;
             let name = match name_tok.kind {
                 TokenKind::Ident(n) => Ident {
@@ -47,8 +104,12 @@ impl<'a> Parser<'a> {
                     span: name_tok.span,
                 },
                 _ => {
-                    return Err(Diagnostic::error("Expected identifier after 'let'")
-                        .with_span(self.current_span()));
+                    return Err(Diagnostic::error(if is_mut {
+                        "Expected identifier after 'var'"
+                    } else {
+                        "Expected identifier after 'let'"
+                    })
+                    .with_span(self.current_span()));
                 }
             };
             self.advance();
@@ -63,9 +124,9 @@ impl<'a> Parser<'a> {
             let span_end = if self.check(&TokenKind::Eq) {
                 self.advance();
                 let expr = self.parse_expr()?;
-                let end = expr.span();
+                let s = expr.span();
                 value = Some(expr);
-                end
+                s
             } else {
                 if ty.is_none() {
                     return Err(Diagnostic::error(
@@ -76,59 +137,25 @@ impl<'a> Parser<'a> {
                 start_tok.span
             };
 
-            let span = start_tok.span.merge(span_end);
-            Ok(Stmt::Let {
-                name,
-                ty,
-                value,
-                span,
-            })
-        } else if self.check(&TokenKind::Var) {
-            let start_tok = self.expect(TokenKind::Var)?;
-            let name_tok = self.current.take().ok_or_else(|| {
-                Diagnostic::error("Expected identifier after 'var'").with_span(self.current_span())
-            })?;
-            let name = match name_tok.kind {
-                TokenKind::Ident(n) => Ident {
-                    name: pace_span::intern(n),
-                    span: name_tok.span,
-                },
-                _ => {
-                    return Err(Diagnostic::error("Expected identifier after 'var'")
-                        .with_span(self.current_span()));
-                }
-            };
-            self.advance();
-            let ty = if self.check(&TokenKind::Colon) {
+            if self.check(&TokenKind::Semi) {
                 self.advance();
-                Some(self.parse_type()?)
-            } else {
-                None
-            };
-
-            let mut value = None;
-            let span_end = if self.check(&TokenKind::Eq) {
-                self.advance();
-                let expr = self.parse_expr()?;
-                let end = expr.span();
-                value = Some(expr);
-                end
-            } else {
-                if ty.is_none() {
-                    return Err(Diagnostic::error(
-                        "Type annotation is required when an initializer is omitted",
-                    )
-                    .with_span(self.current_span()));
-                }
-                start_tok.span
-            };
+            }
 
             let span = start_tok.span.merge(span_end);
-            Ok(Stmt::Var {
-                name,
-                ty,
-                value,
-                span,
+            Ok(if is_mut {
+                Stmt::Var {
+                    name,
+                    ty,
+                    value,
+                    span,
+                }
+            } else {
+                Stmt::Let {
+                    name,
+                    ty,
+                    value,
+                    span,
+                }
             })
         } else if self.check(&TokenKind::Return) {
             let start_tok = self.expect(TokenKind::Return)?;

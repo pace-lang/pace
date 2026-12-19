@@ -419,7 +419,10 @@ impl Program {
                 Self::remap_expr_ids(target, id_map, next_id);
                 Self::remap_expr_ids(index, id_map, next_id);
             }
-            Expr::ListLiteral(items, _) | Expr::InterpolatedString(items, _) => {
+            Expr::ListLiteral(items, _)
+            | Expr::SetLiteral(items, _)
+            | Expr::Tuple(items, _)
+            | Expr::InterpolatedString(items, _) => {
                 for item in items {
                     Self::remap_expr_ids(item, id_map, next_id);
                 }
@@ -815,6 +818,7 @@ pub enum Expr {
     ListLiteral(Vec<Expr>, Span),
     MapLiteral(Vec<(Expr, Expr)>, Span),
     SetLiteral(Vec<Expr>, Span),
+    Tuple(Vec<Expr>, Span),
     Index {
         target: Box<Expr>,
         index: Box<Expr>,
@@ -915,6 +919,7 @@ impl Expr {
             Expr::ListLiteral(_, span) => *span,
             Expr::MapLiteral(_, span) => *span,
             Expr::SetLiteral(_, span) => *span,
+            Expr::Tuple(_, span) => *span,
             Expr::Index { span, .. } => *span,
             Expr::OptionalIndex { span, .. } => *span,
             Expr::Unary { span, .. } => *span,

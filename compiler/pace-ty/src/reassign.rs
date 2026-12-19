@@ -259,7 +259,9 @@ pub fn reassign_expr_ids(
                 pace_hir::CatchBody::Block(b) => reassign_block_ids(tc, b, id_map),
             }
         }
-        Expr::ListLiteral(elements, _) | Expr::SetLiteral(elements, _) => {
+        Expr::ListLiteral(elements, _)
+        | Expr::SetLiteral(elements, _)
+        | Expr::Tuple(elements, _) => {
             for elem in elements {
                 reassign_expr_ids(tc, elem, id_map);
             }

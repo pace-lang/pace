@@ -174,10 +174,11 @@ impl<'a> Parser<'a> {
                 let ret = self.parse_type()?;
                 let span = lparen.span.merge(ret.span());
                 Type::Closure(params, Box::new(ret), span)
-            } else if params.len() == 1
-                && let Some(single) = params.into_iter().next()
-            {
-                single
+            } else if params.len() == 1 {
+                params.into_iter().next().unwrap()
+            } else if params.len() >= 2 {
+                let span = lparen.span.merge(rparen.span);
+                Type::Tuple(params, span)
             } else {
                 return Err(
                     Diagnostic::error("Expected '->' after closure parameter types")
