@@ -169,6 +169,95 @@ impl TypeChecker {
                     }
                 }
             }
+        } else if let Expr::MemberAccess {
+            object,
+            member,
+            span: callee_span,
+        }
+        | Expr::OptionalMemberAccess {
+            object,
+            member,
+            span: callee_span,
+        } = callee
+            && let Ok(obj_ty) = self.check_expr(object)
+            && let Some(hir_id) = match match &obj_ty {
+                Ty::Optional(inner)
+                    if matches!(callee, Expr::OptionalMemberAccess { .. })
+                        || Self::is_optional_chain_expr(object) =>
+                {
+                    inner.as_ref()
+                }
+                other => other,
+            } {
+                Ty::Class(id) | Ty::Struct(id) | Ty::Actor(id) => Some(*id),
+                _ => None,
+            }
+            && let Some(template_key) = {
+                let mut found = None;
+                let mut curr_id = Some(hir_id);
+                while let Some(cid) = curr_id {
+                    let cname = self
+                        .named_types
+                        .iter()
+                        .find(|(_, (nid, _))| *nid == cid)
+                        .map(|(n, _)| n.as_str())
+                        .unwrap_or("");
+                    let key = format!("{}_{}", cname, member);
+                    if self.generic_templates.contains_key(&key) {
+                        found = Some(key);
+                        break;
+                    }
+                    curr_id = self.class_parents.get(&cid).copied();
+                }
+                found
+            }
+        {
+            let template = self.generic_templates.get(&template_key).unwrap().clone();
+            if let pace_hir::Decl::Function {
+                generic_params,
+                params,
+                ..
+            } = template
+            {
+                let generic_params = generic_params.unwrap_or_default();
+                let mut inferred_args = std::collections::HashMap::new();
+                // Skip leading `self` parameter when matching call arguments.
+                let param_offset = usize::from(
+                    params
+                        .first()
+                        .is_some_and(|(_, pn, _)| pn.as_str() == "self"),
+                );
+                for (i, pace_hir::HirCallArg { expr: arg_expr, .. }) in args.iter().enumerate() {
+                    if i + param_offset < params.len() {
+                        let arg_ty = self.check_expr(arg_expr)?;
+                        let (_, _, param_ty) = &params[i + param_offset];
+                        infer_generic_args_from_param(
+                            param_ty,
+                            &arg_ty,
+                            &generic_params,
+                            &self.named_types,
+                            &mut inferred_args,
+                        );
+                    }
+                }
+                let mut ast_args = Vec::new();
+                for (param_name, _, _) in &generic_params {
+                    if let Some(ty) = inferred_args.get(&param_name.to_string())
+                        && let Some(ast_ty) = ty_to_ast_type(ty, &self.named_types, span)
+                    {
+                        ast_args.push(ast_ty);
+                    }
+                }
+                if ast_args.len() == generic_params.len()
+                    && let Ok((func_ty, mono_name)) =
+                        self.instantiate_generic_named(&template_key, &ast_args)
+                {
+                    self.resolved_member_methods
+                        .insert(*callee_span, mono_name.clone());
+                    self.used_bindings_by_name.insert(mono_name);
+                    generic_instantiation = Some(func_ty);
+                }
+            }
         } else if let Expr::MemberAccess { object, member, .. }
         | Expr::OptionalMemberAccess { object, member, .. } = callee
             && matches!(member.as_str(), "len" | "isEmpty" | "isNotEmpty")

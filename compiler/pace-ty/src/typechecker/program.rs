@@ -378,6 +378,7 @@ impl TypeChecker {
                     for method in methods {
                         if let Decl::Function {
                             name: m_name,
+                            generic_params: m_gps,
                             params,
                             param_defaults,
                             return_type,
@@ -386,6 +387,16 @@ impl TypeChecker {
                             ..
                         } = method
                         {
+                            let short_method_name = m_name.trim_prefix(&format!("{}_", name));
+                            let method_mangled_name =
+                                format!("{}_{}", mangled_name, short_method_name);
+                            if m_gps.is_some() {
+                                self.generic_templates
+                                    .insert(method_mangled_name.clone(), method.clone());
+                                self.generic_templates_by_id
+                                    .insert(*m_id, method_mangled_name);
+                                continue;
+                            }
                             let mut param_tys = Vec::new();
                             let mut param_names = Vec::new();
                             for (_, p_name, pty) in params {
@@ -408,9 +419,6 @@ impl TypeChecker {
                             } else {
                                 Ty::Void
                             };
-                            let short_method_name = m_name.trim_prefix(&format!("{}_", name));
-                            let method_mangled_name =
-                                format!("{}_{}", mangled_name, short_method_name);
                             self.resolved_global_names
                                 .insert(*m_id, method_mangled_name.clone());
                             self.fn_param_names
@@ -472,6 +480,7 @@ impl TypeChecker {
                     for method in methods {
                         if let Decl::Function {
                             name: m_name,
+                            generic_params: m_gps,
                             params,
                             param_defaults,
                             return_type,
@@ -480,6 +489,16 @@ impl TypeChecker {
                             ..
                         } = method
                         {
+                            let short_method_name = m_name.trim_prefix(&format!("{}_", name));
+                            let method_mangled_name =
+                                format!("{}_{}", mangled_name, short_method_name);
+                            if m_gps.is_some() {
+                                self.generic_templates
+                                    .insert(method_mangled_name.clone(), method.clone());
+                                self.generic_templates_by_id
+                                    .insert(*m_id, method_mangled_name);
+                                continue;
+                            }
                             let mut param_tys = Vec::new();
                             let mut param_names = Vec::new();
                             for (_, p_name, pty) in params {
@@ -502,9 +521,6 @@ impl TypeChecker {
                             } else {
                                 Ty::Void
                             };
-                            let short_method_name = m_name.trim_prefix(&format!("{}_", name));
-                            let method_mangled_name =
-                                format!("{}_{}", mangled_name, short_method_name);
                             self.resolved_global_names
                                 .insert(*m_id, method_mangled_name.clone());
                             self.fn_param_names
@@ -536,6 +552,7 @@ impl TypeChecker {
                     for method in methods {
                         if let Decl::Function {
                             name: m_name,
+                            generic_params: m_gps,
                             params,
                             param_defaults,
                             return_type,
@@ -544,6 +561,16 @@ impl TypeChecker {
                             ..
                         } = method
                         {
+                            let short_method_name = m_name.trim_prefix(&format!("{}_", name));
+                            let method_mangled_name =
+                                format!("{}_{}", mangled_name, short_method_name);
+                            if m_gps.is_some() {
+                                self.generic_templates
+                                    .insert(method_mangled_name.clone(), method.clone());
+                                self.generic_templates_by_id
+                                    .insert(*m_id, method_mangled_name);
+                                continue;
+                            }
                             let mut param_tys = Vec::new();
                             let mut param_names = Vec::new();
                             for (_, p_name, pty) in params {
@@ -566,9 +593,6 @@ impl TypeChecker {
                             } else {
                                 Ty::Void
                             };
-                            let short_method_name = m_name.trim_prefix(&format!("{}_", name));
-                            let method_mangled_name =
-                                format!("{}_{}", mangled_name, short_method_name);
                             self.resolved_global_names
                                 .insert(*m_id, method_mangled_name.clone());
                             self.fn_param_names

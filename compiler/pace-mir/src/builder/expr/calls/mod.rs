@@ -556,6 +556,34 @@ impl<'a> MirBuilder<'a> {
                 {
                     return ext_res;
                 }
+                if let Some(mono_name) = self.resolved_member_methods.get(span).cloned()
+                    && !mono_name.contains("___ext_")
+                    && let Some(Ty::Function(ptys, ret)) = self.methods_env.get(&mono_name).cloned()
+                    && let Ty::Class(cid) | Ty::Struct(cid) | Ty::Actor(cid) = obj_ty
+                {
+                    let in_vtable = self
+                        .class_vtables
+                        .get(&cid)
+                        .is_some_and(|vt| vt.iter().any(|e| e.mangled_name == mono_name));
+                    if !in_vtable {
+                        let (param_names, param_defaults) =
+                            self.lookup_fn_param_info(&mono_name, true);
+                        let mut all_args = vec![obj_local];
+                        all_args.extend(self.build_ordered_call_args(
+                            args,
+                            param_names.as_deref(),
+                            param_defaults.as_deref(),
+                            ptys.get(1..).unwrap_or(&[]),
+                        ));
+                        self.coerce_optional_args(&ptys, &mut all_args);
+                        let temp = self.new_local((*ret).clone());
+                        self.push_stmt(Statement::Assign(
+                            Lvalue::Local(temp),
+                            Rvalue::GlobalCall(mono_name, all_args),
+                        ));
+                        return temp;
+                    }
+                }
                 if let Ty::Optional(inner_ty) = obj_ty {
                     return self.build_optional_method_call(
                         obj_local,

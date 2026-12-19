@@ -321,6 +321,7 @@ impl<'a> MirBuilder<'a> {
                         if let pace_hir::Decl::Function {
                             name,
                             id: func_id,
+                            generic_params: m_gps,
                             params,
                             return_type,
                             body,
@@ -328,6 +329,9 @@ impl<'a> MirBuilder<'a> {
                             ..
                         } = method
                         {
+                            if m_gps.is_some() {
+                                continue;
+                            }
                             let mut fn_builder =
                                 MirBuilder::new(global_fns.clone(), MirTypeEnv::from_tc(tc));
                             fn_builder.fn_param_names = tc.fn_param_names.clone();
@@ -615,6 +619,7 @@ fn lower_hir_function(
     let pace_hir::Decl::Function {
         name,
         id: func_id,
+        generic_params,
         params,
         return_type,
         body,
@@ -625,6 +630,9 @@ fn lower_hir_function(
     else {
         return;
     };
+    if generic_params.is_some() {
+        return;
+    }
 
     let fn_is_inline = annotations.iter().any(|a| a.name.as_str() == "inline");
     let mut fn_builder = MirBuilder::new(global_fns.clone(), MirTypeEnv::from_tc(tc));

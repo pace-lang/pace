@@ -404,8 +404,10 @@ impl TypeChecker {
             self.used_bindings_by_name.insert(name.to_string());
             let mut param_tys = Vec::new();
             let mut param_names = Vec::new();
-            for (_, p_name, ty) in params {
-                param_tys.push(self.resolve_type(ty)?);
+            for (p_id, p_name, ty) in params {
+                let p_ty = self.resolve_type(ty)?;
+                self.local_types.insert(*p_id, p_ty.clone());
+                param_tys.push(p_ty);
                 param_names.push(p_name.to_string());
             }
             self.fn_param_names.insert(name.to_string(), param_names);
