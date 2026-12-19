@@ -433,11 +433,24 @@ impl CGenerator {
                         | "pace_list_index_of_opt_float"
                 ) && args.len() == 2
                 {
-                    let _ = write!(
-                        &mut self.output,
-                        "{}(_{}, _{}.has_value, _{}.value)",
-                        name, args[0].0, args[1].0, args[1].0
-                    );
+                    if Self::is_opt_bool(&locals[args[1].0 as usize]) {
+                        let ptr_fn = if name == "pace_list_contains_opt_int" {
+                            "pace_list_contains_ptr"
+                        } else {
+                            "pace_list_index_of_ptr"
+                        };
+                        let _ = write!(
+                            &mut self.output,
+                            "{}(_{}, pace_opt_bool_to_ptr(_{}))",
+                            ptr_fn, args[0].0, args[1].0
+                        );
+                    } else {
+                        let _ = write!(
+                            &mut self.output,
+                            "{}(_{}, _{}.has_value, _{}.value)",
+                            name, args[0].0, args[1].0, args[1].0
+                        );
+                    }
                     return;
                 } else if name == "pace_await_fiber" {
                     let _ = write!(&mut self.output, "pace_await_fiber((void*)_{})", args[0].0);

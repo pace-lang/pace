@@ -744,6 +744,15 @@ void* pace_map_bucket_val(PaceMap* map, int64_t idx) {
     return map->entries[(size_t)idx].val;
 }
 
+void* pace_map_bucket_val_opt(PaceMap* map, int64_t idx, int* has_val) {
+    if (!map || idx < 0 || (size_t)idx >= map->capacity) {
+        if (has_val) *has_val = 0;
+        return NULL;
+    }
+    if (has_val) *has_val = map->entries[(size_t)idx].opt_has_val;
+    return map->entries[(size_t)idx].val;
+}
+
 static void pace_map_insert_raw(PaceMap* dst, void* key, void* val) {
     if (dst->key_is_string == 1) {
         pace_map_set_str(dst, (struct PaceString*)key, val);

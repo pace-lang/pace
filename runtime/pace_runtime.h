@@ -288,6 +288,7 @@ int64_t pace_map_capacity(PaceMap* map);
 int pace_map_bucket_occupied(PaceMap* map, int64_t idx);
 void* pace_map_bucket_key(PaceMap* map, int64_t idx);
 void* pace_map_bucket_val(PaceMap* map, int64_t idx);
+void* pace_map_bucket_val_opt(PaceMap* map, int64_t idx, int* has_val);
 PaceMap* pace_map_clone(PaceMap* map);
 PaceMap* pace_map_merge(PaceMap* a, PaceMap* b);
 

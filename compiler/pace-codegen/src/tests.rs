@@ -1836,8 +1836,8 @@ fn test_stack_closure_stack_box_and_mi_async_env() {
     ));
     assert!(code.contains("static inline void __Env___stack_cb_deinit_closure(PaceClosure* c)"));
     assert!(code.contains("&(long long){ _0 }"));
-    assert!(code.contains("mi_malloc(sizeof(struct __AsyncEnv_async_worker))"));
-    assert!(code.contains("mi_free(__async_env);"));
+    assert!(code.contains("pace_raw_calloc(1, sizeof(struct __AsyncEnv_async_worker))"));
+    assert!(code.contains("pace_raw_free(__async_env);"));
     assert!(!code.contains(")malloc(sizeof(struct __AsyncEnv_async_worker))"));
     assert!(!code.contains("    free(__async_env);"));
 }
