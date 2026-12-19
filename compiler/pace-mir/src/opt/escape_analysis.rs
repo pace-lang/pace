@@ -51,6 +51,42 @@ impl EscapeAnalyzer {
             changed = true;
         }
 
+        let closure_env_has_rc: HashSet<String> = program
+            .functions
+            .iter()
+            .filter(|f| {
+                f.env_layout.as_ref().is_some_and(|layout| {
+                    layout.iter().any(|(_, ty)| Self::is_arc_release_ty(ty))
+                })
+            })
+            .map(|f| f.name.clone())
+            .collect();
+
+        for func in &mut program.functions {
+            if Self::promote_closures_in_body(
+                &mut func.body,
+                &summaries,
+                program.class_vtables.values(),
+                &closure_env_has_rc,
+            ) {
+                changed = true;
+            }
+            if Self::promote_boxes_in_body(&mut func.body) {
+                changed = true;
+            }
+        }
+        if Self::promote_closures_in_body(
+            &mut program.main_body,
+            &summaries,
+            program.class_vtables.values(),
+            &closure_env_has_rc,
+        ) {
+            changed = true;
+        }
+        if Self::promote_boxes_in_body(&mut program.main_body) {
+            changed = true;
+        }
+
         // Always use atomic ARC for heap objects; non-atomic thread-local ARC is unsound
         // across indirect aliases, containers, closures, and async/actor boundaries.
         program.thread_local_locals.clear();
@@ -312,8 +348,10 @@ impl EscapeAnalyzer {
             | Rvalue::Instantiate(_, args)
             | Rvalue::StackInstantiate(_, args)
             | Rvalue::InstantiateEnum(_, _, args)
-            | Rvalue::MakeClosure(_, args) => args.iter().any(|a| set.contains(a)),
+            | Rvalue::MakeClosure(_, args)
+            | Rvalue::StackMakeClosure(_, args) => args.iter().any(|a| set.contains(a)),
             Rvalue::BoxNew(l)
+            | Rvalue::StackBoxNew(l)
             | Rvalue::MapNewWithCap(_, _, l)
             | Rvalue::BoxGet(l, _)
             | Rvalue::BoxAny(l)
@@ -646,6 +684,475 @@ impl EscapeAnalyzer {
             }
         }
         changed
+    }
+
+    fn is_arc_release_ty(ty: &Ty) -> bool {
+        match ty {
+            Ty::Class(_)
+            | Ty::Actor(_)
+            | Ty::DynTrait(_)
+            | Ty::String
+            | Ty::List(_)
+            | Ty::Map(_, _)
+            | Ty::Set(_)
+            | Ty::StringBuilder
+            | Ty::Bytes
+            | Ty::Any
+            | Ty::Closure(_, _)
+            | Ty::Future(_)
+            | Ty::Weak(_) => true,
+            Ty::Optional(inner) => matches!(
+                inner.as_ref(),
+                Ty::Void
+                    | Ty::Class(_)
+                    | Ty::Actor(_)
+                    | Ty::DynTrait(_)
+                    | Ty::String
+                    | Ty::List(_)
+                    | Ty::Map(_, _)
+                    | Ty::Set(_)
+                    | Ty::StringBuilder
+                    | Ty::Bytes
+                    | Ty::Any
+                    | Ty::Closure(_, _)
+                    | Ty::Future(_)
+                    | Ty::Weak(_)
+            ),
+            _ => false,
+        }
+    }
+
+    fn collect_strict_use_aliases(
+        body: &MirBody,
+        root: Local,
+        def_counts: &HashMap<Local, usize>,
+    ) -> Option<HashSet<Local>> {
+        if def_counts.get(&root).copied().unwrap_or(0) != 1 {
+            return None;
+        }
+        let mut aliases = HashSet::from([root]);
+        loop {
+            let mut added = false;
+            for block in &body.blocks {
+                for stmt in &block.statements {
+                    if let Statement::Assign(Lvalue::Local(dst), Rvalue::Use(src)) = stmt
+                        && aliases.contains(src)
+                    {
+                        if def_counts.get(dst).copied().unwrap_or(0) != 1 {
+                            return None;
+                        }
+                        if aliases.insert(*dst) {
+                            added = true;
+                        }
+                    }
+                }
+            }
+            if !added {
+                break;
+            }
+        }
+        Some(aliases)
+    }
+
+    fn aliases_used_outside_block(body: &MirBody, bi: usize, aliases: &HashSet<Local>) -> bool {
+        for (obi, block) in body.blocks.iter().enumerate() {
+            if obi == bi {
+                continue;
+            }
+            for stmt in &block.statements {
+                let hits = match stmt {
+                    Statement::Assign(lval, rval) => {
+                        let lhits = match lval {
+                            Lvalue::Local(l)
+                            | Lvalue::FieldAccess(l, _)
+                            | Lvalue::EnumFieldAccess(l, _, _) => aliases.contains(l),
+                        };
+                        lhits || Self::rvalue_uses_any(rval, aliases)
+                    }
+                    Statement::GlobalWrite(_, l) => aliases.contains(l),
+                    Statement::BoxSet(cell, val) => aliases.contains(cell) || aliases.contains(val),
+                    Statement::Retain(_) | Statement::Release(_) | Statement::Line(_) => false,
+                };
+                if hits {
+                    return true;
+                }
+            }
+            if let Some(term) = &block.terminator {
+                let thits = match term {
+                    Terminator::Return(l) => aliases.contains(l),
+                    Terminator::Branch { cond, .. } => aliases.contains(cond),
+                    Terminator::Goto(_) => false,
+                };
+                if thits {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    /// Promotes non-escaping `MakeClosure` allocations to `StackMakeClosure`,
+    /// eliminating both `PaceClosure` and `__Env_*` heap allocations.
+    fn promote_closures_in_body<'a>(
+        body: &mut MirBody,
+        summaries: &HashMap<String, Vec<bool>>,
+        vtables: impl Iterator<Item = &'a Vec<pace_ty::VTableEntry>> + Clone,
+        closure_env_has_rc: &HashSet<String>,
+    ) -> bool {
+        let mut def_counts: HashMap<Local, usize> = HashMap::new();
+        let mut candidates: Vec<(usize, usize, Local, String)> = Vec::new();
+        for (bi, block) in body.blocks.iter().enumerate() {
+            for (si, stmt) in block.statements.iter().enumerate() {
+                if let Statement::Assign(Lvalue::Local(dst), rval) = stmt {
+                    *def_counts.entry(*dst).or_insert(0) += 1;
+                    if let Rvalue::MakeClosure(name, _) = rval {
+                        candidates.push((bi, si, *dst, name.clone()));
+                    }
+                }
+            }
+        }
+
+        let mut stack_sites: HashSet<(usize, usize)> = HashSet::new();
+        let mut elide_rc_locals: HashSet<Local> = HashSet::new();
+        let mut deinit_closure_locals: HashMap<Local, String> = HashMap::new();
+
+        for (bi, si, cand, func_name) in candidates {
+            let Some(aliases) = Self::collect_strict_use_aliases(body, cand, &def_counts) else {
+                continue;
+            };
+            if Self::block_in_cycle(body, bi)
+                && Self::aliases_used_outside_block(body, bi, &aliases)
+            {
+                continue;
+            }
+
+            let mut escapes = false;
+            'escape_scan: for block in &body.blocks {
+                for stmt in &block.statements {
+                    match stmt {
+                        Statement::GlobalWrite(_, l) if aliases.contains(l) => {
+                            escapes = true;
+                            break 'escape_scan;
+                        }
+                        Statement::BoxSet(cell, val)
+                            if aliases.contains(cell) || aliases.contains(val) =>
+                        {
+                            escapes = true;
+                            break 'escape_scan;
+                        }
+                        Statement::Assign(lval, rval) => {
+                            if matches!(
+                                lval,
+                                Lvalue::FieldAccess(_, _) | Lvalue::EnumFieldAccess(_, _, _)
+                            ) && Self::rvalue_uses_any(rval, &aliases)
+                            {
+                                escapes = true;
+                                break 'escape_scan;
+                            }
+                            match rval {
+                                Rvalue::Use(_)
+                                | Rvalue::OptionIsSome(_)
+                                | Rvalue::BinaryOp(
+                                    pace_ast::BinaryOp::EqEq | pace_ast::BinaryOp::NotEq,
+                                    _,
+                                    _,
+                                ) => {}
+                                Rvalue::Call(_callee, args) => {
+                                    // Direct invocation of the closure as callee does not escape it;
+                                    // passing the closure as an argument to another closure may escape it.
+                                    if args.iter().any(|a| aliases.contains(a)) {
+                                        escapes = true;
+                                        break 'escape_scan;
+                                    }
+                                }
+                                Rvalue::GlobalCall(name, args) => {
+                                    if let Some(ps) = summaries.get(name) {
+                                        for (idx, a) in args.iter().enumerate() {
+                                            if aliases.contains(a)
+                                                && !ps.get(idx).copied().unwrap_or(false)
+                                            {
+                                                escapes = true;
+                                                break 'escape_scan;
+                                            }
+                                        }
+                                    } else if args.iter().any(|a| aliases.contains(a)) {
+                                        escapes = true;
+                                        break 'escape_scan;
+                                    }
+                                }
+                                Rvalue::VirtualCall(vidx, obj, args) => {
+                                    let mut obj_safe = true;
+                                    let mut arg_safe = vec![true; args.len()];
+                                    let mut found_any = false;
+                                    for vt in vtables.clone() {
+                                        if let Some(entry) = vt.get(*vidx) {
+                                            found_any = true;
+                                            if let Some(ps) = summaries.get(&entry.mangled_name) {
+                                                if !ps.first().copied().unwrap_or(false) {
+                                                    obj_safe = false;
+                                                }
+                                                for (i, s) in arg_safe.iter_mut().enumerate() {
+                                                    if !ps.get(i + 1).copied().unwrap_or(false) {
+                                                        *s = false;
+                                                    }
+                                                }
+                                            } else {
+                                                obj_safe = false;
+                                                arg_safe.fill(false);
+                                            }
+                                        }
+                                    }
+                                    if !found_any {
+                                        obj_safe = false;
+                                        arg_safe.fill(false);
+                                    }
+                                    if aliases.contains(obj) && !obj_safe {
+                                        escapes = true;
+                                        break 'escape_scan;
+                                    }
+                                    for (i, a) in args.iter().enumerate() {
+                                        if aliases.contains(a) && !arg_safe[i] {
+                                            escapes = true;
+                                            break 'escape_scan;
+                                        }
+                                    }
+                                }
+                                other => {
+                                    if Self::rvalue_uses_any(other, &aliases) {
+                                        escapes = true;
+                                        break 'escape_scan;
+                                    }
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                if let Some(Terminator::Return(l)) = &block.terminator
+                    && aliases.contains(l)
+                {
+                    escapes = true;
+                    break 'escape_scan;
+                }
+            }
+
+            if !escapes {
+                let mut has_retain = false;
+                let mut released_aliases: HashSet<Local> = HashSet::new();
+                for block in &body.blocks {
+                    for stmt in &block.statements {
+                        match stmt {
+                            Statement::Retain(Lvalue::Local(l)) if aliases.contains(l) => {
+                                has_retain = true;
+                            }
+                            Statement::Release(Lvalue::Local(l)) if aliases.contains(l) => {
+                                released_aliases.insert(*l);
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+                if !has_retain && released_aliases.len() <= 1 {
+                    stack_sites.insert((bi, si));
+                    if closure_env_has_rc.contains(&func_name) {
+                        for l in released_aliases {
+                            deinit_closure_locals.insert(l, func_name.clone());
+                        }
+                    } else {
+                        elide_rc_locals.extend(aliases);
+                    }
+                }
+            }
+        }
+
+        if stack_sites.is_empty() {
+            return false;
+        }
+        for (bi, si) in stack_sites {
+            if let Statement::Assign(_, rval) = &mut body.blocks[bi].statements[si]
+                && let Rvalue::MakeClosure(name, caps) = std::mem::replace(
+                    rval,
+                    Rvalue::Constant(crate::mir::Constant::Int("0".to_string())),
+                )
+            {
+                *rval = Rvalue::StackMakeClosure(name, caps);
+            }
+        }
+        if !deinit_closure_locals.is_empty() {
+            let void_local = Local(body.locals.len() as u32);
+            body.locals.push(Ty::Void);
+            for block in &mut body.blocks {
+                for stmt in &mut block.statements {
+                    if let Statement::Release(Lvalue::Local(l)) = stmt
+                        && let Some(func_name) = deinit_closure_locals.get(l)
+                    {
+                        *stmt = Statement::Assign(
+                            Lvalue::Local(void_local),
+                            Rvalue::GlobalCall(
+                                format!("__Env_{}_deinit_closure", func_name),
+                                vec![*l],
+                            ),
+                        );
+                    }
+                }
+            }
+        }
+        if !elide_rc_locals.is_empty() {
+            for block in &mut body.blocks {
+                block.statements.retain(|stmt| match stmt {
+                    Statement::Retain(Lvalue::Local(l)) | Statement::Release(Lvalue::Local(l)) => {
+                        !elide_rc_locals.contains(l)
+                    }
+                    _ => true,
+                });
+            }
+        }
+        true
+    }
+
+    /// Promotes non-escaping `BoxNew` cells to `StackBoxNew` when all uses are local
+    /// `BoxGet` / `BoxSet` (or `Use` aliases).
+    fn promote_boxes_in_body(body: &mut MirBody) -> bool {
+        let mut def_counts: HashMap<Local, usize> = HashMap::new();
+        let mut candidates: Vec<(usize, usize, Local, Local)> = Vec::new();
+        for (bi, block) in body.blocks.iter().enumerate() {
+            for (si, stmt) in block.statements.iter().enumerate() {
+                if let Statement::Assign(Lvalue::Local(dst), rval) = stmt {
+                    *def_counts.entry(*dst).or_insert(0) += 1;
+                    if let Rvalue::BoxNew(src) = rval {
+                        candidates.push((bi, si, *dst, *src));
+                    }
+                }
+            }
+        }
+
+        let mut stack_sites: HashSet<(usize, usize)> = HashSet::new();
+        let mut elide_rc_locals: HashSet<Local> = HashSet::new();
+        let mut deinit_box_locals: HashSet<Local> = HashSet::new();
+
+        for (bi, si, cand, src) in candidates {
+            let Some(aliases) = Self::collect_strict_use_aliases(body, cand, &def_counts) else {
+                continue;
+            };
+            if Self::block_in_cycle(body, bi)
+                && Self::aliases_used_outside_block(body, bi, &aliases)
+            {
+                continue;
+            }
+
+            let mut escapes = false;
+            'escape_scan: for block in &body.blocks {
+                for stmt in &block.statements {
+                    match stmt {
+                        Statement::GlobalWrite(_, l) if aliases.contains(l) => {
+                            escapes = true;
+                            break 'escape_scan;
+                        }
+                        Statement::BoxSet(_cell, val) if aliases.contains(val) => {
+                            escapes = true;
+                            break 'escape_scan;
+                        }
+                        Statement::Assign(lval, rval) => {
+                            if matches!(
+                                lval,
+                                Lvalue::FieldAccess(_, _) | Lvalue::EnumFieldAccess(_, _, _)
+                            ) && Self::rvalue_uses_any(rval, &aliases)
+                            {
+                                escapes = true;
+                                break 'escape_scan;
+                            }
+                            match rval {
+                                Rvalue::Use(_) | Rvalue::BoxGet(_, _) => {}
+                                other => {
+                                    if Self::rvalue_uses_any(other, &aliases) {
+                                        escapes = true;
+                                        break 'escape_scan;
+                                    }
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                if let Some(Terminator::Return(l)) = &block.terminator
+                    && aliases.contains(l)
+                {
+                    escapes = true;
+                    break 'escape_scan;
+                }
+            }
+
+            if !escapes {
+                let mut has_retain = false;
+                let mut released_aliases: HashSet<Local> = HashSet::new();
+                for block in &body.blocks {
+                    for stmt in &block.statements {
+                        match stmt {
+                            Statement::Retain(Lvalue::Local(l)) if aliases.contains(l) => {
+                                has_retain = true;
+                            }
+                            Statement::Release(Lvalue::Local(l)) if aliases.contains(l) => {
+                                released_aliases.insert(*l);
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+                if !has_retain && released_aliases.len() <= 1 {
+                    stack_sites.insert((bi, si));
+                    let src_is_rc = body
+                        .locals
+                        .get(src.0 as usize)
+                        .is_some_and(Self::is_arc_release_ty);
+                    if src_is_rc {
+                        deinit_box_locals.extend(released_aliases);
+                    } else {
+                        elide_rc_locals.extend(aliases);
+                    }
+                }
+            }
+        }
+
+        if stack_sites.is_empty() {
+            return false;
+        }
+        for (bi, si) in stack_sites {
+            if let Statement::Assign(_, rval) = &mut body.blocks[bi].statements[si]
+                && let Rvalue::BoxNew(src) = std::mem::replace(
+                    rval,
+                    Rvalue::Constant(crate::mir::Constant::Int("0".to_string())),
+                )
+            {
+                *rval = Rvalue::StackBoxNew(src);
+            }
+        }
+        if !deinit_box_locals.is_empty() {
+            let void_local = Local(body.locals.len() as u32);
+            body.locals.push(Ty::Void);
+            for block in &mut body.blocks {
+                for stmt in &mut block.statements {
+                    if let Statement::Release(Lvalue::Local(l)) = stmt
+                        && deinit_box_locals.contains(l)
+                    {
+                        *stmt = Statement::Assign(
+                            Lvalue::Local(void_local),
+                            Rvalue::GlobalCall("pace_box_rc_deinit".to_string(), vec![*l]),
+                        );
+                    }
+                }
+            }
+        }
+        if !elide_rc_locals.is_empty() {
+            for block in &mut body.blocks {
+                block.statements.retain(|stmt| match stmt {
+                    Statement::Retain(Lvalue::Local(l)) | Statement::Release(Lvalue::Local(l)) => {
+                        !elide_rc_locals.contains(l)
+                    }
+                    _ => true,
+                });
+            }
+        }
+        true
     }
 
     fn block_in_cycle(body: &MirBody, start: usize) -> bool {
@@ -1374,5 +1881,109 @@ mod tests {
             prog.thread_local_locals.is_empty(),
             "thread_local_locals must remain empty so all heap ARC stays atomic"
         );
+    }
+
+    #[test]
+    fn test_promotes_non_escaping_closure_and_box_to_stack() {
+        let closure_fn = MirFunction {
+            name: "__closure_add".to_string(),
+            params: vec![Local(0)],
+            return_type: Ty::Int,
+            is_async: false,
+            is_inline: false,
+            env_layout: Some(vec![(Local(0), Ty::Int)]),
+            body: MirBody {
+                locals: vec![Ty::Int],
+                blocks: vec![BasicBlock {
+                    statements: vec![],
+                    terminator: Some(Terminator::Return(Local(0))),
+                }],
+            },
+        };
+        let rc_closure_fn = MirFunction {
+            name: "__closure_rc".to_string(),
+            params: vec![],
+            return_type: Ty::Int,
+            is_async: false,
+            is_inline: false,
+            env_layout: Some(vec![(Local(0), Ty::String)]),
+            body: MirBody {
+                locals: vec![Ty::Int],
+                blocks: vec![BasicBlock {
+                    statements: vec![],
+                    terminator: Some(Terminator::Return(Local(0))),
+                }],
+            },
+        };
+        let main_body = MirBody {
+            locals: vec![
+                Ty::Int,                                // _0
+                Ty::Closure(vec![Ty::Int], Box::new(Ty::Int)), // _1 non-escaping closure
+                Ty::Int,                                // _2 call result
+                Ty::String,                             // _3 RC capture
+                Ty::Closure(vec![], Box::new(Ty::Int)), // _4 non-escaping RC closure
+                Ty::Ptr(Box::new(Ty::Int)),             // _5 non-escaping box
+                Ty::Ptr(Box::new(Ty::Int)),             // _6 escaping box
+                Ty::Int,                                // _7 box get result
+            ],
+            blocks: vec![BasicBlock {
+                statements: vec![
+                    Statement::Assign(
+                        Lvalue::Local(Local(1)),
+                        Rvalue::MakeClosure("__closure_add".to_string(), vec![Local(0)]),
+                    ),
+                    Statement::Assign(
+                        Lvalue::Local(Local(2)),
+                        Rvalue::Call(Local(1), vec![Local(0)]),
+                    ),
+                    Statement::Release(Lvalue::Local(Local(1))),
+                    Statement::Assign(
+                        Lvalue::Local(Local(4)),
+                        Rvalue::MakeClosure("__closure_rc".to_string(), vec![Local(3)]),
+                    ),
+                    Statement::Assign(
+                        Lvalue::Local(Local(2)),
+                        Rvalue::Call(Local(4), vec![]),
+                    ),
+                    Statement::Release(Lvalue::Local(Local(4))),
+                    Statement::Assign(Lvalue::Local(Local(5)), Rvalue::BoxNew(Local(0))),
+                    Statement::Assign(
+                        Lvalue::Local(Local(7)),
+                        Rvalue::BoxGet(Local(5), Ty::Int),
+                    ),
+                    Statement::BoxSet(Local(5), Local(2)),
+                    Statement::Release(Lvalue::Local(Local(5))),
+                    // Escaping box (returned)
+                    Statement::Assign(Lvalue::Local(Local(6)), Rvalue::BoxNew(Local(0))),
+                ],
+                terminator: Some(Terminator::Return(Local(6))),
+            }],
+        };
+
+        let mut prog = make_trivial_program(vec![closure_fn, rc_closure_fn], main_body);
+        assert!(EscapeAnalyzer::new().optimize_program(&mut prog));
+
+        let stmts = &prog.main_body.blocks[0].statements;
+        assert!(stmts.iter().any(|s| matches!(
+            s,
+            Statement::Assign(Lvalue::Local(Local(1)), Rvalue::StackMakeClosure(n, _)) if n == "__closure_add"
+        )));
+        assert!(stmts.iter().any(|s| matches!(
+            s,
+            Statement::Assign(Lvalue::Local(Local(4)), Rvalue::StackMakeClosure(n, _)) if n == "__closure_rc"
+        )));
+        assert!(stmts.iter().any(|s| matches!(
+            s,
+            Statement::Assign(_, Rvalue::GlobalCall(n, args))
+                if n == "__Env___closure_rc_deinit_closure" && args == &vec![Local(4)]
+        )));
+        assert!(stmts.iter().any(|s| matches!(
+            s,
+            Statement::Assign(Lvalue::Local(Local(5)), Rvalue::StackBoxNew(Local(0)))
+        )));
+        assert!(stmts.iter().any(|s| matches!(
+            s,
+            Statement::Assign(Lvalue::Local(Local(6)), Rvalue::BoxNew(Local(0)))
+        )));
     }
 }

@@ -238,7 +238,9 @@ impl TreeShaker {
                         reachable_globals.insert(name.clone());
                     }
                     Statement::Assign(_, rval) => match rval {
-                        Rvalue::GlobalCall(name, _) | Rvalue::MakeClosure(name, _) => {
+                        Rvalue::GlobalCall(name, _)
+                        | Rvalue::MakeClosure(name, _)
+                        | Rvalue::StackMakeClosure(name, _) => {
                             reachable_externs.insert(name.clone());
                             if fn_map.contains_key(name.as_str())
                                 && reachable_fns.insert(name.clone())

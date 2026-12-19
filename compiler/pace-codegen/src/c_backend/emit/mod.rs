@@ -70,7 +70,7 @@ impl CGenerator {
                     self.output
                         .push_str("    void* __env = __async_env->__env;\n");
                 }
-                self.output.push_str("    free(__async_env);\n");
+                self.output.push_str("    mi_free(__async_env);\n");
             }
         } else {
             self.output.push_str(&format!("{} {}(", ret_ty_str, c_name));
@@ -395,7 +395,7 @@ impl CGenerator {
                     .push_str(&format!("    pace_retain((void*)_{});\n", p0));
                 format!("(void*)_{}", p0)
             } else {
-                self.output.push_str(&format!("    struct __AsyncEnv_{}* __async_env = (struct __AsyncEnv_{}*)malloc(sizeof(struct __AsyncEnv_{}));\n", c_name, c_name, c_name));
+                self.output.push_str(&format!("    struct __AsyncEnv_{}* __async_env = (struct __AsyncEnv_{}*)mi_malloc(sizeof(struct __AsyncEnv_{}));\n", c_name, c_name, c_name));
                 for param in func.params.iter() {
                     let ty = &func.body.locals[param.0 as usize];
                     self.output

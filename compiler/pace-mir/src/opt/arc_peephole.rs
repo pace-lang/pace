@@ -78,6 +78,7 @@ impl ArcPeephole {
             | Rvalue::MakeDynTrait(l, _, _)
             | Rvalue::OptionIsSome(l)
             | Rvalue::BoxNew(l)
+            | Rvalue::StackBoxNew(l)
             | Rvalue::BoxGet(l, _)
             | Rvalue::ListNew(_, l)
             | Rvalue::MapNewWithCap(_, _, l)
@@ -102,7 +103,8 @@ impl ArcPeephole {
             | Rvalue::Instantiate(_, args)
             | Rvalue::StackInstantiate(_, args)
             | Rvalue::InstantiateEnum(_, _, args)
-            | Rvalue::MakeClosure(_, args) => args.contains(&target),
+            | Rvalue::MakeClosure(_, args)
+            | Rvalue::StackMakeClosure(_, args) => args.contains(&target),
             Rvalue::Constant(_)
             | Rvalue::GlobalRead(_)
             | Rvalue::MapNew(_, _)

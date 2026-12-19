@@ -876,6 +876,29 @@ impl CGenerator {
                     );
                 }
             }
+            Rvalue::StackMakeClosure(func_name, captured_locals) => {
+                let env_struct_name = format!("__Env_{}", func_name);
+                if captured_locals.is_empty() {
+                    let _ = write!(
+                        &mut self.output,
+                        "&(PaceClosure){{ .func = (void*){}, .env = NULL }}",
+                        func_name
+                    );
+                } else {
+                    let _ = write!(
+                        &mut self.output,
+                        "&(PaceClosure){{ .func = (void*){}, .env = &(struct {}){{ ",
+                        func_name, env_struct_name
+                    );
+                    for (i, arg) in captured_locals.iter().enumerate() {
+                        if i > 0 {
+                            self.output.push_str(", ");
+                        }
+                        let _ = write!(&mut self.output, "_{}", arg.0);
+                    }
+                    self.output.push_str(" } }");
+                }
+            }
             Rvalue::SizeOf(ty) => {
                 if *ty == Ty::Void {
                     self.output.push_str("(int64_t)0");
@@ -1112,6 +1135,11 @@ impl CGenerator {
                     "memcpy(pace_alloc(sizeof({}), {}), &_{}, sizeof({}))",
                     c_ty, dtor, src.0, c_ty
                 );
+            }
+            Rvalue::StackBoxNew(src) => {
+                let src_ty = &locals[src.0 as usize];
+                let c_ty = self.emit_c_type(src_ty);
+                let _ = write!(&mut self.output, "&({}){{ _{} }}", c_ty, src.0);
             }
             Rvalue::BoxGet(cell, ty) => {
                 let c_ty = self.emit_c_type(ty);

@@ -260,6 +260,7 @@ impl MirInliner {
             | Rvalue::ListNew(_, l)
             | Rvalue::MapNewWithCap(_, _, l)
             | Rvalue::BoxNew(l)
+            | Rvalue::StackBoxNew(l)
             | Rvalue::BoxAny(l)
             | Rvalue::UnboxAny(l, _)
             | Rvalue::AnyIs(l, _)
@@ -288,7 +289,8 @@ impl MirInliner {
             | Rvalue::Instantiate(_, args)
             | Rvalue::StackInstantiate(_, args)
             | Rvalue::InstantiateEnum(_, _, args)
-            | Rvalue::MakeClosure(_, args) => {
+            | Rvalue::MakeClosure(_, args)
+            | Rvalue::StackMakeClosure(_, args) => {
                 for a in args {
                     s(a);
                 }

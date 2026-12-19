@@ -994,6 +994,10 @@ impl CGenerator {
                             .push_str(&format!("    pace_release(env->_{});\n", local.0));
                     }
                     self.output.push_str("}\n");
+                    self.output.push_str(&format!(
+                        "static inline void __Env_{}_deinit_closure(PaceClosure* c) {{\n    if (c && c->env) __Env_{}_deinit(c->env);\n}}\n",
+                        func.name, func.name
+                    ));
                 }
                 self.output.push('\n');
             }

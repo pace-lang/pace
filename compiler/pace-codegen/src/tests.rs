@@ -1757,3 +1757,87 @@ fn test_unboxed_result_struct_enum_and_bool_opt_in_containers() {
     assert!(code.contains("pace_opt_bool_from_niche_ptr(pace_list_get(_7, _9))"));
     assert!(!code.contains("pace_list_push_take(_7"));
 }
+
+#[test]
+fn test_stack_closure_stack_box_and_mi_async_env() {
+    use pace_mir::{MirFunction, Statement};
+
+    let closure_fn = MirFunction {
+        name: "__stack_cb".to_string(),
+        params: vec![Local(0)],
+        return_type: Ty::Int,
+        is_async: false,
+        is_inline: false,
+        env_layout: Some(vec![(Local(1), Ty::String)]),
+        body: MirBody {
+            locals: vec![Ty::Int, Ty::String],
+            blocks: vec![BasicBlock {
+                statements: vec![],
+                terminator: Some(Terminator::Return(Local(0))),
+            }],
+        },
+    };
+    let async_fn = MirFunction {
+        name: "async_worker".to_string(),
+        params: vec![Local(0)],
+        return_type: Ty::Future(Box::new(Ty::Int)),
+        is_async: true,
+        is_inline: false,
+        env_layout: None,
+        body: MirBody {
+            locals: vec![Ty::Int],
+            blocks: vec![BasicBlock {
+                statements: vec![],
+                terminator: Some(Terminator::Return(Local(0))),
+            }],
+        },
+    };
+    let main_body = MirBody {
+        locals: vec![
+            Ty::Int,                                       // _0
+            Ty::String,                                    // _1
+            Ty::Closure(vec![Ty::Int], Box::new(Ty::Int)), // _2
+            Ty::Ptr(Box::new(Ty::Int)),                    // _3
+        ],
+        blocks: vec![BasicBlock {
+            statements: vec![
+                Statement::Assign(
+                    Lvalue::Local(Local(2)),
+                    Rvalue::StackMakeClosure("__stack_cb".to_string(), vec![Local(1)]),
+                ),
+                Statement::Assign(Lvalue::Local(Local(3)), Rvalue::StackBoxNew(Local(0))),
+            ],
+            terminator: None,
+        }],
+    };
+    let program = MirProgram {
+        extern_functions: vec![],
+        link_libs: vec![],
+        extern_consts: vec![],
+        functions: vec![closure_fn, async_fn],
+        main_body,
+        struct_defs: Default::default(),
+        class_defs: Default::default(),
+        class_vtables: Default::default(),
+        trait_vtables: Default::default(),
+        trait_impls: Default::default(),
+        enum_defs: Default::default(),
+        actor_defs: Default::default(),
+        class_parents: Default::default(),
+        global_vars: vec![],
+        function_modules: std::collections::HashMap::new(),
+        function_spans: std::collections::HashMap::new(),
+        thread_local_locals: std::collections::HashMap::new(),
+    };
+
+    let code = CGenerator::new().generate(&program);
+    assert!(code.contains(
+        "&(PaceClosure){ .func = (void*)__stack_cb, .env = &(struct __Env___stack_cb){ _1 } }"
+    ));
+    assert!(code.contains("static inline void __Env___stack_cb_deinit_closure(PaceClosure* c)"));
+    assert!(code.contains("&(long long){ _0 }"));
+    assert!(code.contains("mi_malloc(sizeof(struct __AsyncEnv_async_worker))"));
+    assert!(code.contains("mi_free(__async_env);"));
+    assert!(!code.contains(")malloc(sizeof(struct __AsyncEnv_async_worker))"));
+    assert!(!code.contains("    free(__async_env);"));
+}

@@ -194,7 +194,9 @@ impl Devirtualizer {
                 for stmt in &block.statements {
                     if let Statement::Assign(Lvalue::Local(dst), rval) = stmt {
                         *def_counts.entry(*dst).or_insert(0) += 1;
-                        if let Rvalue::MakeClosure(name, captures) = rval {
+                        if let Rvalue::MakeClosure(name, captures)
+                        | Rvalue::StackMakeClosure(name, captures) = rval
+                        {
                             if captures.is_empty() && eligible.contains(name) {
                                 local_to_fn.insert(*dst, name.clone());
                             } else {
@@ -237,7 +239,8 @@ impl Devirtualizer {
                                         mark_bad(*a, &local_to_fn, eligible);
                                     }
                                 }
-                                Rvalue::MakeClosure(_, args) => {
+                                Rvalue::MakeClosure(_, args)
+                                | Rvalue::StackMakeClosure(_, args) => {
                                     for a in args {
                                         mark_bad(*a, &local_to_fn, eligible);
                                     }
@@ -256,6 +259,7 @@ impl Devirtualizer {
                                 | Rvalue::ListNew(_, l)
                                 | Rvalue::MapNewWithCap(_, _, l)
                                 | Rvalue::BoxNew(l)
+            | Rvalue::StackBoxNew(l)
                                 | Rvalue::BoxAny(l)
                                 | Rvalue::UnboxAny(l, _)
                                 | Rvalue::AnyIs(l, _)
@@ -337,8 +341,10 @@ impl Devirtualizer {
             let mut local_to_fn: HashMap<Local, String> = HashMap::new();
             for block in &body.blocks {
                 for stmt in &block.statements {
-                    if let Statement::Assign(Lvalue::Local(dst), Rvalue::MakeClosure(name, _)) =
-                        stmt
+                    if let Statement::Assign(
+                        Lvalue::Local(dst),
+                        Rvalue::MakeClosure(name, _) | Rvalue::StackMakeClosure(name, _),
+                    ) = stmt
                         && eligible_fns.contains(name)
                     {
                         local_to_fn.insert(*dst, name.clone());
@@ -459,6 +465,7 @@ impl DceOptimizer {
                 | Rvalue::StackInstantiate(_, _)
                 | Rvalue::InstantiateEnum(_, _, _)
                 | Rvalue::MakeClosure(_, _)
+                | Rvalue::StackMakeClosure(_, _)
         )
     }
 
@@ -524,6 +531,7 @@ impl DceOptimizer {
             | Rvalue::ListNew(_, l)
             | Rvalue::MapNewWithCap(_, _, l)
             | Rvalue::BoxNew(l)
+            | Rvalue::StackBoxNew(l)
             | Rvalue::BoxAny(l)
             | Rvalue::UnboxAny(l, _)
             | Rvalue::AnyIs(l, _)
@@ -563,7 +571,8 @@ impl DceOptimizer {
             | Rvalue::Instantiate(_, args)
             | Rvalue::StackInstantiate(_, args)
             | Rvalue::InstantiateEnum(_, _, args)
-            | Rvalue::MakeClosure(_, args) => {
+            | Rvalue::MakeClosure(_, args)
+            | Rvalue::StackMakeClosure(_, args) => {
                 used.extend(args.iter().copied());
             }
             Rvalue::Constant(_)
