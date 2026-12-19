@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-19
+
 ### Added
 - **Tuples `(A, B)` & Destructuring (`pace-ast`, `pace-parser`, `pace-hir`, `pace-ty`, `pace-mir`, `pace-fmt`, `pace-lsp`, `pace-driver`):** Added tuple types `(A, B)`, tuple literals `(a, b)`, indexed field access `t.0` / `t.1`, and `let (a, b) = ...` / `var (a, b) = ...` destructuring (including wildcard `_` bindings). Lowered tuples as canonical synthetic `Ty::Struct` types (`__Tuple_{sig}` with fields `_0`, `_1`, …) so structural `==`, optionals, and containers work with zero `pace-codegen` changes, updated `pace fmt` to preserve `.0`/`.1` syntax, updated doc/hover formatting, and added `test/language/tuples.pace` and `examples/language_tour/src/tuples.pace`.
 - **Bump-Allocating Arena (`std.mem.Arena`, `pace-rt`, `pace-ty`):** Added pure-C chained-block `PaceArena` (`pace_arena_new`/`alloc`/`reset`/`free`/`used`/`capacity`) in `runtime/src/c_utils.c` backed by `mi_malloc`/`mi_free`, registered `BuiltinTy::RawPtr` and the arena builtins in `pace-ty`, and exported `std.mem.Arena` (with O(1) `reset()`, automatic `deinit()`, and idempotent `free()`) with tests in `std/test/mem_test.pace`.
