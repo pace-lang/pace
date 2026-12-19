@@ -368,14 +368,19 @@ export fn _matchRouteSegments(pSegs: List<string>, aSegs: List<string>) -> Map<s
         return null
     }
 
-    var hasParams = false
+    var params: Map<string, string>? = null
     var i = 0
 
     while i < pSegs.len {
         let p = pSegs[i]
 
         if p.startsWith(":") {
-            hasParams = true
+            if params == null {
+                let m: Map<string, string> = {}
+                params = m
+            }
+
+            params![p.sliceBytes(1, p.byteLen)] = aSegs[i]
         } else {
             if p != aSegs[i] {
                 return null
@@ -385,23 +390,12 @@ export fn _matchRouteSegments(pSegs: List<string>, aSegs: List<string>) -> Map<s
         i = i + 1
     }
 
-    var params: Map<string, string> = {}
-
-    if hasParams {
-        var k = 0
-
-        while k < pSegs.len {
-            let p = pSegs[k]
-
-            if p.startsWith(":") {
-                params[p.sliceBytes(1, p.byteLen)] = aSegs[k]
-            }
-
-            k = k + 1
-        }
+    if params != null {
+        return params!
     }
 
-    return params
+    let empty: Map<string, string> = {}
+    return empty
 }
 
 export fn _runMiddlewares(mws: List<(Request, (Request) -> Response) -> Response>, idx: int, req: Request, finalHandler: (Request) -> Response) -> Response {
