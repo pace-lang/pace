@@ -459,10 +459,16 @@ impl<'a> MirBuilder<'a> {
                             global_name = static_name;
                             is_static_method = true;
                         }
-                    } else if let Ty::Enum(_) = ty {
-                        is_global = true;
-                        global_name = member.to_string();
-                        is_static_method = true;
+                    } else if let Ty::Enum(eid) = ty {
+                        let is_variant = is_type_name
+                            || self.enum_defs.get(eid).is_some_and(|variants| {
+                                variants.iter().any(|v| v.name == *member)
+                            });
+                        if is_variant {
+                            is_global = true;
+                            global_name = member.to_string();
+                            is_static_method = true;
+                        }
                     }
                 } else if ty_opt.is_none() {
                     if let Some(&(nid, kind)) = self.named_types.get(&name.to_string()) {
@@ -559,6 +565,7 @@ impl<'a> MirBuilder<'a> {
                 if let Some(mono_name) = self.resolved_member_methods.get(span).cloned()
                     && !mono_name.contains("___ext_")
                     && let Some(Ty::Function(ptys, ret)) = self.methods_env.get(&mono_name).cloned()
+                    && ptys.first() == Some(&obj_ty)
                     && let Ty::Class(cid) | Ty::Struct(cid) | Ty::Actor(cid) = obj_ty
                 {
                     let in_vtable = self

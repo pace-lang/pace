@@ -148,7 +148,7 @@ impl LoweringContext {
         Some(id)
     }
 
-    fn generate_id(&mut self) -> HirId {
+    pub(crate) fn generate_id(&mut self) -> HirId {
         let id = self.next_id;
         self.next_id += 1;
         HirId(id)
@@ -225,6 +225,8 @@ impl LoweringContext {
                     }
                 }
             }
+
+            self.expand_derives(&mut declarations)?;
 
             modules.insert(
                 name,

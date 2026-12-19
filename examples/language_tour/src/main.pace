@@ -1,11 +1,13 @@
 import language_tour.actors { runActorDemo }
+import language_tour.derives { runDerivesDemo }
 import language_tour.extensions { runExtensionsDemo }
 import language_tour.generics { runGenericsDemo }
 
-/// Runs the Pace language tour: generics/traits, extensions, and concurrent actors.
+/// Runs the Pace language tour: generics/traits, extensions, derives, and concurrent actors.
 async fn main() -> Future<Unit> {
     println("Pace Language Tour (v${packageVersion()})")
     runGenericsDemo()
     runExtensionsDemo()
+    runDerivesDemo()
     await runActorDemo()
 }

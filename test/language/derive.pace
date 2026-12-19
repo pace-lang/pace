@@ -1,0 +1,74 @@
+import std.json as json
+
+@derive(Eq, Json, ToString)
+struct Address {
+    city: string
+    zip: int
+}
+
+@derive(Eq, Json, ToString)
+struct User {
+    @json(rename: "full_name")
+    name: string
+    age: int
+    address: Address
+}
+
+@derive(Eq, ToString)
+struct Empty {}
+
+@derive(Eq, ToString)
+struct CustomLabel {
+    x: int
+    fn toString() -> string {
+        return "custom(${self.x})"
+    }
+}
+
+@derive(Eq, Json, ToString)
+enum Status {
+    Ok
+    Err(code: int, msg: string)
+}
+
+fn main() {
+    let e1 = Empty()
+    let e2 = Empty()
+    assert(e1.equals(e2), "Empty equals")
+    assert(e1.toString() == "Empty()", "Empty toString")
+
+    let c = CustomLabel(x: 7)
+    assert(c.toString() == "custom(7)", "manual toString kept")
+    assert(c.equals(CustomLabel(x: 7)), "derived equals with manual toString")
+
+    let addr = Address(city: "Pune", zip: 411001)
+    let u1 = User(name: "Aniket", age: 25, address: addr)
+    let u2 = User(name: "Aniket", age: 25, address: Address(city: "Pune", zip: 411001))
+    assert(u1.equals(u2), "nested struct equals")
+    assert(u1.toString() == "User(name: Aniket, age: 25, address: {city: Pune, zip: 411001})", "nested toString")
+
+    let encoded = json.encode(u1.toJson())
+    let raw = json.decode(encoded)!
+    let decoded = User.fromJson(raw)!
+    assert(decoded.equals(u1), "User fromJson round-trip")
+    assert(decoded.name == "Aniket", "renamed field round-trip")
+    assert(decoded.address.city == "Pune", "nested address round-trip")
+
+    let bad = User.fromJson("not an object")
+    let rejected = match bad {
+        ok(_) => false,
+        error(_) => true,
+    }
+    assert(rejected, "fromJson rejects non-object")
+
+    let s1 = Status.Ok
+    let s2 = Status.Ok
+    let s3 = Status.Err(code: 404, msg: "not found")
+    assert(s1.equals(s2), "enum unit equals")
+    assert(!s1.equals(s3), "enum diff equals")
+    assert(s1.toString() == "Ok", "enum unit toString")
+    assert(s3.toString() == "Err(code: 404, msg: not found)", "enum payload toString")
+    assert(json.encode(s1.toJson()) == "\"Ok\"", "enum unit toJson")
+    assert(json.encode(s3.toJson()).contains("\"Err\""), "enum payload toJson")
+    println("DERIVE TEST PASSED")
+}

@@ -1,3 +1,4 @@
+mod derive;
 pub mod hir;
 pub mod lowering;
 
@@ -185,5 +186,86 @@ fn always() {}
         assert!(
             matches!(&macos_decls[1], Decl::Function { name, .. } if name.as_str() == "always")
         );
+    }
+
+    #[test]
+    fn test_derive_eq_and_to_string_on_struct_and_enum() {
+        let source = r#"
+@derive(Eq, ToString)
+struct Point {
+    x: int
+    y: int
+}
+
+@derive(Eq, ToString)
+struct Custom {
+    x: int
+    fn toString() -> string {
+        return "custom"
+    }
+}
+
+@derive(Eq, ToString)
+enum Status {
+    Ok
+    Err(code: int, msg: string)
+}
+"#;
+        let hir = parse_and_lower(source).expect("Lowering with @derive failed");
+        let decls = &hir.modules.get(&pace_span::intern("test")).unwrap().declarations;
+
+        // Point should have synthesized Point_equals and Point_toString
+        match &decls[0] {
+            Decl::Struct { methods, .. } => {
+                let names: Vec<_> = methods
+                    .iter()
+                    .filter_map(|m| match m {
+                        Decl::Function { name, .. } => Some(name.as_str()),
+                        _ => None,
+                    })
+                    .collect();
+                assert_eq!(names, vec!["Point_equals", "Point_toString"]);
+            }
+            _ => panic!("Expected struct Point"),
+        }
+
+        // Custom keeps manual toString and only synthesizes Custom_equals
+        match &decls[1] {
+            Decl::Struct { methods, .. } => {
+                let names: Vec<_> = methods
+                    .iter()
+                    .filter_map(|m| match m {
+                        Decl::Function { name, .. } => Some(name.as_str()),
+                        _ => None,
+                    })
+                    .collect();
+                assert_eq!(names, vec!["Custom_toString", "Custom_equals"]);
+            }
+            _ => panic!("Expected struct Custom"),
+        }
+
+        // Status enum gets a companion Extension with equals & toString
+        assert_eq!(decls.len(), 4);
+        match &decls[3] {
+            Decl::Extension { id, methods, .. } => {
+                let prefix = format!("__ext_{}_", id.0);
+                let names: Vec<_> = methods
+                    .iter()
+                    .filter_map(|m| match m {
+                        Decl::Function { name, .. } => Some(name.trim_prefix(&prefix)),
+                        _ => None,
+                    })
+                    .collect();
+                assert_eq!(names, vec!["equals", "toString"]);
+            }
+            _ => panic!("Expected companion extension for Status"),
+        }
+    }
+
+    #[test]
+    fn test_derive_unknown_rejected() {
+        let source = "@derive(Ord)\nstruct A { x: int }";
+        let err = parse_and_lower(source).unwrap_err();
+        assert!(err.contains("Unknown derive 'Ord'"), "got: {}", err);
     }
 }

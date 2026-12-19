@@ -179,7 +179,10 @@ impl TypeChecker {
             member,
             span: callee_span,
         } = callee
-            && let Ok(obj_ty) = self.check_expr(object)
+            && let Some(obj_ty) = match object.as_ref() {
+                Expr::Ident(oid, _, _, _) => self.env.get(oid).cloned(),
+                _ => None,
+            }
             && let Some(hir_id) = match match &obj_ty {
                 Ty::Optional(inner)
                     if matches!(callee, Expr::OptionalMemberAccess { .. })

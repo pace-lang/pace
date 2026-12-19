@@ -1,0 +1,31 @@
+import std.json as json
+
+@derive(Eq, Json, ToString)
+struct Address {
+    city: string
+    zip: int
+}
+
+@derive(Eq, Json, ToString)
+struct User {
+    @json(rename: "full_name")
+    name: string
+    age: int
+    address: Address
+}
+
+@derive(Eq, Json, ToString)
+enum Status {
+    Ok
+    Err(code: int, msg: string)
+}
+
+export fn runDerivesDemo() {
+    let u = User(name: "Aniket", age: 25, address: Address(city: "Pune", zip: 411001))
+    let encoded = json.encode(u.toJson())
+    let decoded = User.fromJson(json.decode(encoded)!)!
+    println("Derived toString: ${u.toString()}")
+    println("Derived equals: ${u.equals(decoded)}")
+    println("Derived JSON: ${encoded}")
+    println("Derived enum JSON: ${json.encode(Status.Err(code: 404, msg: "not found").toJson())}")
+}
