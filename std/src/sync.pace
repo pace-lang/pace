@@ -17,7 +17,12 @@ export class Channel<T> {
 
     /// Creates a new `Channel<T>`. Pass `capacity <= 0` for an unbounded channel.
     fn init(capacity: int = 0) {
-        self.capacity = if capacity > 0 { capacity } else { 0 }
+        self.capacity = if capacity > 0 {
+            capacity
+        } else {
+            0
+        }
+
         self._items = []
         self._head = 0
         self._closed = false
@@ -34,9 +39,11 @@ export class Channel<T> {
     /// Returns the number of items currently buffered in the channel.
     fn len() -> int {
         pace_mutex_lock(self._lock)
+
         defer {
             pace_mutex_unlock(self._lock)
         }
+
         return self._items.len - self._head
     }
 
@@ -50,24 +57,29 @@ export class Channel<T> {
         if self.capacity == 0 {
             return false
         }
+
         return self.len() >= self.capacity
     }
 
     /// Returns `true` if `close()` has been called on this channel.
     fn isClosed() -> bool {
         pace_mutex_lock(self._lock)
+
         defer {
             pace_mutex_unlock(self._lock)
         }
+
         return self._closed
     }
 
     /// Closes the channel. Subsequent sends fail and receivers drain remaining items before seeing `null`.
     fn close() -> Unit {
         pace_mutex_lock(self._lock)
+
         defer {
             pace_mutex_unlock(self._lock)
         }
+
         self._closed = true
     }
 
@@ -75,6 +87,7 @@ export class Channel<T> {
     /// Returns `error(...)` if the channel is closed or (when bounded) full.
     fn trySend(value: T) -> Result<Unit, string> {
         pace_mutex_lock(self._lock)
+
         defer {
             pace_mutex_unlock(self._lock)
         }
@@ -84,6 +97,7 @@ export class Channel<T> {
         }
 
         let count = self._items.len - self._head
+
         if self.capacity > 0 && count >= self.capacity {
             return error("Channel is full")
         }
@@ -96,6 +110,7 @@ export class Channel<T> {
     /// Returns `null` if the buffer is currently empty.
     fn tryRecv() -> T? {
         pace_mutex_lock(self._lock)
+
         defer {
             pace_mutex_unlock(self._lock)
         }
@@ -110,15 +125,19 @@ export class Channel<T> {
         if self._head == self._items.len {
             self._items = []
             self._head = 0
-        } else if self._head > 64 && self._head * 2 >= self._items.len {
-            var next: List<T> = []
-            var i = self._head
-            while i < self._items.len {
-                next.push(self._items[i])
-                i = i + 1
+        } else {
+            if self._head > 64 && self._head * 2 >= self._items.len {
+                var next: List<T> = []
+                var i = self._head
+
+                while i < self._items.len {
+                    next.push(self._items[i])
+                    i = i + 1
+                }
+
+                self._items = next
+                self._head = 0
             }
-            self._items = next
-            self._head = 0
         }
 
         return value
@@ -129,14 +148,18 @@ export class Channel<T> {
     async fn send(value: T) -> Future<Result<Unit, string>> {
         while true {
             let res = self.trySend(value)
+
             if res.isOk() {
                 return res
             }
+
             if self.isClosed() {
                 return error("Channel is closed")
             }
+
             pace_fiber_yield_ms(1)
         }
+
         return error("Channel is closed")
     }
 
@@ -145,30 +168,37 @@ export class Channel<T> {
     async fn recv() -> Future<T?> {
         while true {
             let item = self.tryRecv()
+
             if item != null {
                 return item
             }
+
             if self.isClosed() {
                 return null
             }
+
             pace_fiber_yield_ms(1)
         }
+
         return null
     }
 
     /// Drains all currently buffered items in FIFO order without yielding.
     fn drain() -> List<T> {
         pace_mutex_lock(self._lock)
+
         defer {
             pace_mutex_unlock(self._lock)
         }
 
         var out: List<T> = []
         var i = self._head
+
         while i < self._items.len {
             out.push(self._items[i])
             i = i + 1
         }
+
         self._items = []
         self._head = 0
         return out
@@ -222,12 +252,14 @@ export class TaskGroup<T> {
         self._tasks = []
         var results: List<T> = []
         var i = 0
+
         while i < pending.len {
             let fut = pending[i]
             let val = await fut
             results.push(val)
             i = i + 1
         }
+
         return results
     }
 
