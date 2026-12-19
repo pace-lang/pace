@@ -1,6 +1,6 @@
 version = 1
 
 [packages.sqlite]
-version = "0.1.0"
+version = "0.3.0"
 source = "registry"
-checksum = "90e23a8aab1e994db5d3c737bf1486b2c4be0dab4251e5b153fd7b0208aa9127"
+checksum = "de932647bdcc0f03aaacfa3bbd9d3321f78c76b7690329795093da965ff508e5"
