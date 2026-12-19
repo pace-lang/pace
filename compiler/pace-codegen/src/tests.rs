@@ -1460,6 +1460,124 @@ fn test_thread_local_nonatomic_arc_emission() {
 }
 
 #[test]
+fn test_single_threaded_async_uses_local_arc() {
+    let cid = pace_hir::HirId(1);
+    let mut class_defs = std::collections::HashMap::new();
+    class_defs.insert(
+        cid,
+        vec![pace_ty::ResolvedField {
+            name: "x".to_string(),
+            ty: Ty::Int,
+            is_mut: true,
+            is_private: false,
+        }],
+    );
+
+    let program = MirProgram {
+        functions: vec![pace_mir::MirFunction {
+            name: "async_helper".to_string(),
+            params: vec![],
+            return_type: Ty::Int,
+            is_async: true,
+            is_inline: false,
+            env_layout: None,
+            body: MirBody {
+                locals: vec![Ty::Int],
+                blocks: vec![BasicBlock {
+                    statements: vec![],
+                    terminator: Some(Terminator::Return(Local(0))),
+                }],
+            },
+        }],
+        extern_functions: vec![],
+        extern_consts: vec![],
+        link_libs: vec![],
+        main_body: MirBody {
+            locals: vec![Ty::Class(cid), Ty::Int],
+            blocks: vec![BasicBlock {
+                statements: vec![
+                    Statement::Retain(Lvalue::Local(Local(0))),
+                    Statement::Release(Lvalue::Local(Local(0))),
+                ],
+                terminator: Some(Terminator::Return(Local(1))),
+            }],
+        },
+        struct_defs: Default::default(),
+        class_defs,
+        class_vtables: Default::default(),
+        trait_vtables: Default::default(),
+        trait_impls: Default::default(),
+        enum_defs: Default::default(),
+        actor_defs: Default::default(),
+        class_parents: Default::default(),
+        global_vars: vec![],
+        function_modules: std::collections::HashMap::new(),
+        function_spans: std::collections::HashMap::new(),
+        thread_local_locals: std::collections::HashMap::new(),
+    };
+
+    let code = CGenerator::new().generate(&program);
+    assert!(code.contains("#define pace_retain(obj) pace_retain_local(obj)"));
+    assert!(code.contains("#define pace_release(obj) pace_release_local(obj)"));
+    assert!(code.contains("pace_retain_local(_0);"));
+    assert!(code.contains("pace_release_local(_0);"));
+}
+
+#[test]
+fn test_worker_spawning_program_uses_atomic_arc() {
+    let cid = pace_hir::HirId(1);
+    let mut class_defs = std::collections::HashMap::new();
+    class_defs.insert(
+        cid,
+        vec![pace_ty::ResolvedField {
+            name: "x".to_string(),
+            ty: Ty::Int,
+            is_mut: true,
+            is_private: false,
+        }],
+    );
+
+    let program = MirProgram {
+        functions: vec![],
+        extern_functions: vec![],
+        extern_consts: vec![],
+        link_libs: vec![],
+        main_body: MirBody {
+            locals: vec![Ty::Class(cid), Ty::Int, Ty::Void],
+            blocks: vec![BasicBlock {
+                statements: vec![
+                    Statement::Assign(
+                        Lvalue::Local(Local(2)),
+                        Rvalue::BuiltinCall("pace_reactor_run_workers_closure".to_string(), vec![]),
+                    ),
+                    Statement::Retain(Lvalue::Local(Local(0))),
+                    Statement::Release(Lvalue::Local(Local(0))),
+                ],
+                terminator: Some(Terminator::Return(Local(1))),
+            }],
+        },
+        struct_defs: Default::default(),
+        class_defs,
+        class_vtables: Default::default(),
+        trait_vtables: Default::default(),
+        trait_impls: Default::default(),
+        enum_defs: Default::default(),
+        actor_defs: Default::default(),
+        class_parents: Default::default(),
+        global_vars: vec![],
+        function_modules: std::collections::HashMap::new(),
+        function_spans: std::collections::HashMap::new(),
+        thread_local_locals: std::collections::HashMap::new(),
+    };
+
+    let code = CGenerator::new().generate(&program);
+    assert!(code.contains("#define pace_retain(obj) pace_retain_fast(obj)"));
+    assert!(code.contains("pace_retain(_0);"));
+    assert!(code.contains("pace_release(_0);"));
+    assert!(!code.contains("pace_retain_local(_0);"));
+}
+
+#[test]
 fn test_exact_width_c_types_emission() {
     let sid = pace_hir::HirId(1);
     let mut struct_defs = std::collections::HashMap::new();

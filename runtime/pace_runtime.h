@@ -104,20 +104,20 @@ typedef struct PaceResult {
 
 static inline void pace_result_deinit_ok(void* p) {
     PaceResult* r = (PaceResult*)p;
-    if (r->is_ok && r->value) pace_release(r->value);
+    if (r->is_ok && r->value) pace_release_fast(r->value);
 }
 
 static inline void pace_result_deinit_err(void* p) {
     PaceResult* r = (PaceResult*)p;
-    if (!r->is_ok && r->error) pace_release(r->error);
+    if (!r->is_ok && r->error) pace_release_fast(r->error);
 }
 
 static inline void pace_result_deinit_both(void* p) {
     PaceResult* r = (PaceResult*)p;
     if (r->is_ok) {
-        if (r->value) pace_release(r->value);
+        if (r->value) pace_release_fast(r->value);
     } else {
-        if (r->error) pace_release(r->error);
+        if (r->error) pace_release_fast(r->error);
     }
 }
 
@@ -129,9 +129,9 @@ static inline void* pace_result_box_alloc(PaceResult r, int retain_ok, int retai
     PaceResult* box = (PaceResult*)pace_alloc(sizeof(PaceResult), dtor);
     *box = r;
     if (r.is_ok) {
-        if (retain_ok && r.value) pace_retain(r.value);
+        if (retain_ok && r.value) pace_retain_fast(r.value);
     } else {
-        if (retain_err && r.error) pace_retain(r.error);
+        if (retain_err && r.error) pace_retain_fast(r.error);
     }
     return box;
 }

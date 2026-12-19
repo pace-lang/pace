@@ -649,12 +649,35 @@ impl CGenerator {
         }
     }
 
+    fn program_spawns_worker_threads(program: &MirProgram) -> bool {
+        fn body_calls_workers(blocks: &[pace_mir::BasicBlock]) -> bool {
+            blocks.iter().any(|bb| {
+                bb.statements.iter().any(|stmt| {
+                    matches!(
+                        stmt,
+                        pace_mir::Statement::Assign(_, pace_mir::Rvalue::BuiltinCall(name, _))
+                            if name == "pace_reactor_run_workers_closure"
+                                || name == "pace_reactor_run_workers"
+                    )
+                })
+            })
+        }
+        body_calls_workers(&program.main_body.blocks)
+            || program
+                .functions
+                .iter()
+                .any(|f| body_calls_workers(&f.body.blocks))
+    }
+
+    fn compute_program_is_single_threaded(program: &MirProgram) -> bool {
+        program.actor_defs.is_empty() && !Self::program_spawns_worker_threads(program)
+    }
+
     fn init_program_state(&mut self, program: &MirProgram) {
         self.output.clear();
         self.last_emitted_line = None;
         self.current_fn_thread_local.clear();
-        self.program_is_single_threaded =
-            program.actor_defs.is_empty() && !program.functions.iter().any(|f| f.is_async);
+        self.program_is_single_threaded = Self::compute_program_is_single_threaded(program);
         self.closure_env_deinits.clear();
         self.string_pool.clear();
         self.extern_fns.clear();
@@ -714,7 +737,11 @@ impl CGenerator {
         self.output.push_str("#ifndef _WIN32\n");
         self.output.push_str("#include <pthread.h>\n");
         self.output.push_str("#endif\n");
-        self.output.push_str("#include <math.h>\n#include <stdio.h>\n#include \"pace_runtime.h\"\n#ifdef _WIN32\n#undef stdin\n#undef stdout\n#undef stderr\n#endif\n\n#if defined(__GNUC__) || defined(__clang__)\n#define pace_retain(obj) pace_retain_fast(obj)\n#define pace_release(obj) pace_release_fast(obj)\n#endif\n\nstatic inline void* pace_retain_ptr(void* p) { if (p) pace_retain(p); return p; }\nstatic inline void* pace_float_to_ptr(double d) { uintptr_t u = 0; memcpy(&u, &d, sizeof(double)); return (void*)u; }\nstatic inline double pace_ptr_to_float(void* p) { double d = 0.0; uintptr_t u = (uintptr_t)p; memcpy(&d, &u, sizeof(double)); return d; }\nstatic inline void* pace_ptr_null(void) { return NULL; }\nstatic inline int64_t pace_ptr_is_null(void* p) { return p == NULL ? 1 : 0; }\nstatic inline void* pace_ptr_read_ptr(void* p) { return *(void**)p; }\nstatic inline void pace_ptr_write_ptr(void* p, void* val) { *(void**)p = val; }\n\n");
+        if self.program_is_single_threaded {
+            self.output.push_str("#include <math.h>\n#include <stdio.h>\n#include \"pace_runtime.h\"\n#ifdef _WIN32\n#undef stdin\n#undef stdout\n#undef stderr\n#endif\n\n#define pace_retain(obj) pace_retain_local(obj)\n#define pace_release(obj) pace_release_local(obj)\n\nstatic inline void* pace_retain_ptr(void* p) { if (p) pace_retain_local(p); return p; }\nstatic inline void* pace_float_to_ptr(double d) { uintptr_t u = 0; memcpy(&u, &d, sizeof(double)); return (void*)u; }\nstatic inline double pace_ptr_to_float(void* p) { double d = 0.0; uintptr_t u = (uintptr_t)p; memcpy(&d, &u, sizeof(double)); return d; }\nstatic inline void* pace_ptr_null(void) { return NULL; }\nstatic inline int64_t pace_ptr_is_null(void* p) { return p == NULL ? 1 : 0; }\nstatic inline void* pace_ptr_read_ptr(void* p) { return *(void**)p; }\nstatic inline void pace_ptr_write_ptr(void* p, void* val) { *(void**)p = val; }\n\n");
+        } else {
+            self.output.push_str("#include <math.h>\n#include <stdio.h>\n#include \"pace_runtime.h\"\n#ifdef _WIN32\n#undef stdin\n#undef stdout\n#undef stderr\n#endif\n\n#if defined(__GNUC__) || defined(__clang__)\n#define pace_retain(obj) pace_retain_fast(obj)\n#define pace_release(obj) pace_release_fast(obj)\n#endif\n\nstatic inline void* pace_retain_ptr(void* p) { if (p) pace_retain(p); return p; }\nstatic inline void* pace_float_to_ptr(double d) { uintptr_t u = 0; memcpy(&u, &d, sizeof(double)); return (void*)u; }\nstatic inline double pace_ptr_to_float(void* p) { double d = 0.0; uintptr_t u = (uintptr_t)p; memcpy(&d, &u, sizeof(double)); return d; }\nstatic inline void* pace_ptr_null(void) { return NULL; }\nstatic inline int64_t pace_ptr_is_null(void* p) { return p == NULL ? 1 : 0; }\nstatic inline void* pace_ptr_read_ptr(void* p) { return *(void**)p; }\nstatic inline void pace_ptr_write_ptr(void* p, void* val) { *(void**)p = val; }\n\n");
+        }
         self.output.push_str("typedef struct PaceClosure {\n");
         self.output.push_str("    void* func;\n");
         self.output.push_str("    void* env;\n");
@@ -1532,8 +1559,7 @@ impl CGenerator {
         self.output.clear();
         self.last_emitted_line = None;
         self.current_fn_thread_local.clear();
-        self.program_is_single_threaded =
-            program.actor_defs.is_empty() && !program.functions.iter().any(|f| f.is_async);
+        self.program_is_single_threaded = Self::compute_program_is_single_threaded(program);
         self.output.push_str("#include \"pace_program.h\"\n\n");
         self.emit_string_pool_for_bodies(std::iter::once(&program.main_body), false);
         self.emit_global_var_decls(program, false);
