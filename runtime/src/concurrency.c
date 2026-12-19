@@ -2189,6 +2189,55 @@ void pace_reactor_run_workers_closure(int64_t num_workers, void* closure_ptr) {
     pace_release_fast(closure_ptr);
 }
 
+typedef struct PaceMutex {
+#ifdef _WIN32
+    CRITICAL_SECTION cs;
+#else
+    pthread_mutex_t mu;
+#endif
+} PaceMutex;
+
+int64_t pace_mutex_new(void) {
+    PaceMutex* m = (PaceMutex*)pace_xmalloc(sizeof(PaceMutex));
+#ifdef _WIN32
+    InitializeCriticalSection(&m->cs);
+#else
+    pthread_mutex_init(&m->mu, NULL);
+#endif
+    return (int64_t)(intptr_t)m;
+}
+
+void pace_mutex_lock(int64_t handle) {
+    if (!handle) return;
+    PaceMutex* m = (PaceMutex*)(intptr_t)handle;
+#ifdef _WIN32
+    EnterCriticalSection(&m->cs);
+#else
+    pthread_mutex_lock(&m->mu);
+#endif
+}
+
+void pace_mutex_unlock(int64_t handle) {
+    if (!handle) return;
+    PaceMutex* m = (PaceMutex*)(intptr_t)handle;
+#ifdef _WIN32
+    LeaveCriticalSection(&m->cs);
+#else
+    pthread_mutex_unlock(&m->mu);
+#endif
+}
+
+void pace_mutex_free(int64_t handle) {
+    if (!handle) return;
+    PaceMutex* m = (PaceMutex*)(intptr_t)handle;
+#ifdef _WIN32
+    DeleteCriticalSection(&m->cs);
+#else
+    pthread_mutex_destroy(&m->mu);
+#endif
+    mi_free(m);
+}
+
 #if defined(__APPLE__) && !defined(PACE_USE_ASM_CTX)
 #pragma GCC diagnostic pop
 #endif

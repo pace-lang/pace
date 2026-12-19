@@ -164,6 +164,8 @@ pub fn lookup_pace_builtin(name: &str) -> Option<(&'static [BuiltinTy], BuiltinT
         "pace_fiber_yield_ms" => Some((P_INT, Void)),
         "pace_reactor_run_workers_closure" => Some((P_INT_CLOSURE_VOID, Void)),
         "pace_reactor_worker_id" => Some((P0, Int)),
+        "pace_mutex_new" => Some((P0, Int)),
+        "pace_mutex_lock" | "pace_mutex_unlock" | "pace_mutex_free" => Some((P_INT, Void)),
         "pace_net_close" | "pace_tls_close" => Some((P_INT, Void)),
         "pace_net_tcp_connect" | "pace_tls_connect" => Some((P_STR_INT_INT, ResIntString)),
         "pace_net_tcp_listen" | "pace_net_tcp_listen_reuseport" => Some((P_STR_INT_INT, ResIntString)),

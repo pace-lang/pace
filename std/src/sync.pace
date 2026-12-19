@@ -1,0 +1,244 @@
+/// Fiber-aware bounded or unbounded FIFO channel.
+///
+/// Use `capacity == 0` (the default) for an unbounded channel, or pass a
+/// positive `capacity` for bounded backpressure.
+///
+/// ```pace
+/// let ch = Channel<int>(4)
+/// ch.trySend(42)?
+/// let value = ch.tryRecv()
+/// ```
+export class Channel<T> {
+    var capacity: int
+    var _items: List<T>
+    var _head: int
+    var _closed: bool
+    var _lock: int
+
+    /// Creates a new `Channel<T>`. Pass `capacity <= 0` for an unbounded channel.
+    fn init(capacity: int = 0) {
+        self.capacity = if capacity > 0 { capacity } else { 0 }
+        self._items = []
+        self._head = 0
+        self._closed = false
+        self._lock = pace_mutex_new()
+    }
+
+    fn deinit() {
+        if self._lock != 0 {
+            pace_mutex_free(self._lock)
+            self._lock = 0
+        }
+    }
+
+    /// Returns the number of items currently buffered in the channel.
+    fn len() -> int {
+        pace_mutex_lock(self._lock)
+        defer {
+            pace_mutex_unlock(self._lock)
+        }
+        return self._items.len - self._head
+    }
+
+    /// Returns `true` if the channel currently has no buffered items.
+    fn isEmpty() -> bool {
+        return self.len() == 0
+    }
+
+    /// Returns `true` if this is a bounded channel whose buffer is currently full.
+    fn isFull() -> bool {
+        if self.capacity == 0 {
+            return false
+        }
+        return self.len() >= self.capacity
+    }
+
+    /// Returns `true` if `close()` has been called on this channel.
+    fn isClosed() -> bool {
+        pace_mutex_lock(self._lock)
+        defer {
+            pace_mutex_unlock(self._lock)
+        }
+        return self._closed
+    }
+
+    /// Closes the channel. Subsequent sends fail and receivers drain remaining items before seeing `null`.
+    fn close() -> Unit {
+        pace_mutex_lock(self._lock)
+        defer {
+            pace_mutex_unlock(self._lock)
+        }
+        self._closed = true
+    }
+
+    /// Attempts to enqueue `value` without yielding.
+    /// Returns `error(...)` if the channel is closed or (when bounded) full.
+    fn trySend(value: T) -> Result<Unit, string> {
+        pace_mutex_lock(self._lock)
+        defer {
+            pace_mutex_unlock(self._lock)
+        }
+
+        if self._closed {
+            return error("Channel is closed")
+        }
+
+        let count = self._items.len - self._head
+        if self.capacity > 0 && count >= self.capacity {
+            return error("Channel is full")
+        }
+
+        self._items.push(value)
+        return ok()
+    }
+
+    /// Attempts to dequeue the next item without yielding.
+    /// Returns `null` if the buffer is currently empty.
+    fn tryRecv() -> T? {
+        pace_mutex_lock(self._lock)
+        defer {
+            pace_mutex_unlock(self._lock)
+        }
+
+        if self._head >= self._items.len {
+            return null
+        }
+
+        let value = self._items[self._head]
+        self._head = self._head + 1
+
+        if self._head == self._items.len {
+            self._items = []
+            self._head = 0
+        } else if self._head > 64 && self._head * 2 >= self._items.len {
+            var next: List<T> = []
+            var i = self._head
+            while i < self._items.len {
+                next.push(self._items[i])
+                i = i + 1
+            }
+            self._items = next
+            self._head = 0
+        }
+
+        return value
+    }
+
+    /// Sends `value`, yielding the current fiber if the channel is bounded and full.
+    /// Returns `error(...)` if the channel is closed before space becomes available.
+    async fn send(value: T) -> Future<Result<Unit, string>> {
+        while true {
+            let res = self.trySend(value)
+            if res.isOk() {
+                return res
+            }
+            if self.isClosed() {
+                return error("Channel is closed")
+            }
+            pace_fiber_yield_ms(1)
+        }
+        return error("Channel is closed")
+    }
+
+    /// Receives the next item, yielding the current fiber while the buffer is empty and open.
+    /// Returns `null` once the channel is closed and all buffered items have been drained.
+    async fn recv() -> Future<T?> {
+        while true {
+            let item = self.tryRecv()
+            if item != null {
+                return item
+            }
+            if self.isClosed() {
+                return null
+            }
+            pace_fiber_yield_ms(1)
+        }
+        return null
+    }
+
+    /// Drains all currently buffered items in FIFO order without yielding.
+    fn drain() -> List<T> {
+        pace_mutex_lock(self._lock)
+        defer {
+            pace_mutex_unlock(self._lock)
+        }
+
+        var out: List<T> = []
+        var i = self._head
+        while i < self._items.len {
+            out.push(self._items[i])
+            i = i + 1
+        }
+        self._items = []
+        self._head = 0
+        return out
+    }
+}
+
+async fn _runTaskClosure<T>(work: () -> T) -> Future<T> {
+    return work()
+}
+
+/// Structured concurrency group tracking `Future<T>` child tasks.
+///
+/// ```pace
+/// let group = TaskGroup<int>()
+/// group.add(compute(1))
+/// group.add(compute(2))
+/// let results = await group.waitAll()
+/// ```
+export class TaskGroup<T> {
+    var _tasks: List<Future<T>>
+
+    /// Creates an empty `TaskGroup<T>`.
+    fn init() {
+        self._tasks = []
+    }
+
+    /// Registers an existing `Future<T>` task with the group.
+    fn add(task: Future<T>) -> Unit {
+        self._tasks.push(task)
+    }
+
+    /// Spawns a closure as a fiber task and registers it with the group.
+    fn spawn(work: () -> T) -> Unit {
+        self._tasks.push(_runTaskClosure(work))
+    }
+
+    /// Returns the number of registered tasks.
+    fn len() -> int {
+        return self._tasks.len
+    }
+
+    /// Returns `true` if no tasks are currently registered.
+    fn isEmpty() -> bool {
+        return self._tasks.len == 0
+    }
+
+    /// Awaits all registered tasks in registration order and returns their results.
+    /// Clears the group afterwards so it can be reused.
+    async fn waitAll() -> Future<List<T>> {
+        let pending = self._tasks
+        self._tasks = []
+        var results: List<T> = []
+        var i = 0
+        while i < pending.len {
+            let fut = pending[i]
+            let val = await fut
+            results.push(val)
+            i = i + 1
+        }
+        return results
+    }
+
+    /// Awaits all registered tasks and discards their results.
+    /// Clears the group afterwards so it can be reused.
+    async fn join() -> Future<Unit> {
+        let _ = await self.waitAll()
+    }
+
+    /// Drops references to all registered tasks without awaiting them.
+    fn clear() -> Unit {
+        self._tasks = []
+    }
+}
