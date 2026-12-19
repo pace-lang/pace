@@ -21,9 +21,11 @@ export class HttpServerConfig {
     var acceptPollMs: int
     var shutdownTimeoutMs: int
     var noDelay: bool
+    var reusePort: bool
+    var workers: int
 
     /// Creates an `HttpServerConfig` with sensible HTTP/1.1 defaults.
-    fn init(host: string = "127.0.0.1", port: int = 8080, readTimeoutMs: int = 5000, maxHeaderBytes: int = 65536, maxBodyBytes: int = 67108864, keepAlive: bool = true, acceptPollMs: int = -1, shutdownTimeoutMs: int = 1000, noDelay: bool = true) {
+    fn init(host: string = "127.0.0.1", port: int = 8080, readTimeoutMs: int = 5000, maxHeaderBytes: int = 65536, maxBodyBytes: int = 67108864, keepAlive: bool = true, acceptPollMs: int = -1, shutdownTimeoutMs: int = 1000, noDelay: bool = true, reusePort: bool = false, workers: int = 1) {
         self.host = host
         self.port = port
         self.readTimeoutMs = readTimeoutMs
@@ -33,6 +35,8 @@ export class HttpServerConfig {
         self.acceptPollMs = acceptPollMs
         self.shutdownTimeoutMs = shutdownTimeoutMs
         self.noDelay = noDelay
+        self.reusePort = reusePort
+        self.workers = workers
     }
 
     /// Sets the bind host address.
@@ -86,6 +90,23 @@ export class HttpServerConfig {
     /// Enables or disables `TCP_NODELAY` on accepted client sockets.
     fn withNoDelay(enabled: bool = true) -> HttpServerConfig {
         self.noDelay = enabled
+        return self
+    }
+
+    /// Enables or disables `SO_REUSEPORT` on the listening socket for multi-worker servers.
+    fn withReusePort(enabled: bool = true) -> HttpServerConfig {
+        self.reusePort = enabled
+        return self
+    }
+
+    /// Sets the desired number of worker reactors (enables `SO_REUSEPORT` when greater than `1`).
+    fn withWorkers(count: int) -> HttpServerConfig {
+        self.workers = count
+
+        if count > 1 {
+            self.reusePort = true
+        }
+
         return self
     }
 }
@@ -898,6 +919,29 @@ export async fn _serveClientFiber(client: TcpStream, router: HttpRouter, config:
     _handleClientConnection(client, router, config)
 }
 
+export async fn _serveWorkerAcceptLoop(stopFlag: TcpListener, workerListener: TcpListener, router: HttpRouter, config: HttpServerConfig, tracker: _ActiveFiberTracker, pollMs: int) -> Future<Unit> {
+    defer {
+        workerListener.close()
+        var waited = 0
+
+        while tracker.count > 0 && waited < config.shutdownTimeoutMs {
+            pace_fiber_yield_ms(10)
+            waited = waited + 10
+        }
+    }
+
+    while !stopFlag.closed && !workerListener.closed {
+        match workerListener.accept(pollMs) {
+            ok(client) => {
+                tracker.count = tracker.count + 1
+                let _ = _serveClientFiber(client, router, config, tracker)
+            }
+            error(_) => {
+            }
+        }
+    }
+}
+
 /// Multi-fiber HTTP/1.1 & WebSocket server.
 ///
 /// ```pace
@@ -920,7 +964,8 @@ export class HttpServer {
 
     /// Binds a new `HttpServer` using the provided `HttpServerConfig` and optional `HttpRouter`.
     static fn bind(config: HttpServerConfig = HttpServerConfig(), router: HttpRouter? = null) -> Result<HttpServer, string> {
-        let listener = TcpListener.bind(config.host, config.port)?
+        let useReusePort = config.reusePort || config.workers > 1
+        let listener = TcpListener.bind(config.host, config.port, 128, useReusePort)?
         let r = router ?? HttpRouter()
         return ok(HttpServer(listener, r, config))
     }
@@ -1029,7 +1074,12 @@ export class HttpServer {
     }
 
     /// Runs the multi-fiber accept loop until `close()` is called.
+    /// When `config.workers > 1`, spawns isolated thread-per-core fiber reactors via `SO_REUSEPORT`.
     fn serve() -> Result<Unit, string> {
+        if self.config.workers > 1 {
+            return self.serveWorkers()
+        }
+
         let l = self.listener
 
         while !l.closed {
@@ -1041,6 +1091,61 @@ export class HttpServer {
                 let _ = _serveClientFiber(client, self.router, self.config, self._tracker)
             }
         }
+
+        return ok()
+    }
+
+    /// Runs `config.workers` (or `pace_os_cpus()` if `<= 0`) isolated thread-per-core fiber reactors sharing this port via `SO_REUSEPORT`.
+    fn serveWorkers() -> Result<Unit, string> {
+        let count = if self.config.workers > 0 {
+            self.config.workers
+        } else {
+            pace_os_cpus()
+        }
+
+        if count <= 1 {
+            let l = self.listener
+
+            while !l.closed {
+                let clientRes = l.accept(self.config.acceptPollMs)
+
+                if clientRes.isOk() {
+                    let client = clientRes?
+                    self._tracker.count = self._tracker.count + 1
+                    let _ = _serveClientFiber(client, self.router, self.config, self._tracker)
+                }
+            }
+
+            return ok()
+        }
+
+        let port = self.localPort()?
+        let stopFlag = self.listener
+        let router = self.router
+        let config = self.config
+
+        let pollMs = if config.acceptPollMs > 0 {
+            config.acceptPollMs
+        } else {
+            100
+        }
+
+        let mainTracker = self._tracker
+
+        pace_reactor_run_workers_closure(count, () -> Unit => {
+            if pace_reactor_worker_id() == 0 {
+                let _ = _serveWorkerAcceptLoop(stopFlag, stopFlag, router, config, mainTracker, pollMs)
+            } else {
+                match TcpListener.bind(config.host, port, 128, true) {
+                    ok(wl) => {
+                        let tracker = _ActiveFiberTracker()
+                        let _ = _serveWorkerAcceptLoop(stopFlag, wl, router, config, tracker, pollMs)
+                    }
+                    error(_) => {
+                    }
+                }
+            }
+        })
 
         return ok()
     }

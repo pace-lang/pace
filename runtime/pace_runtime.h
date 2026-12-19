@@ -154,9 +154,13 @@ void pace_assert(int cond, struct PaceString* msg);
 int pace_string_equals(struct PaceString* a, struct PaceString* b);
 
 // Concurrency API
-// Event Loop (Single-threaded)
+// Event Loop (Thread-local reactor per worker thread)
 void pace_event_loop_init(void);
 void pace_event_loop_run(void);
+void pace_event_loop_cleanup(void);
+void pace_reactor_run_workers(int64_t num_workers, void (*entry)(void*), void* arg);
+void pace_reactor_run_workers_closure(int64_t num_workers, void* closure_ptr);
+int64_t pace_reactor_worker_id(void);
 void* pace_spawn_fiber(void (*func)(void*), void* arg);
 void* pace_await_fiber(void* fiber_ptr);
 void pace_fiber_set_result(void* fiber_ptr, void* result);
@@ -477,6 +481,7 @@ int pace_in_fiber(void);
 int pace_fiber_run_blocking(void (*fn)(void*), void (*cleanup)(void*), void* ctx, int64_t timeout_ms);
 PaceResult pace_net_tcp_connect(struct PaceString* host, int64_t port, int64_t timeout_ms);
 PaceResult pace_net_tcp_listen(struct PaceString* host, int64_t port, int64_t backlog);
+PaceResult pace_net_tcp_listen_reuseport(struct PaceString* host, int64_t port, int64_t backlog);
 PaceResult pace_net_tcp_accept(int64_t listener_fd, int64_t timeout_ms);
 PaceResult pace_net_local_port(int64_t fd);
 PaceResult pace_net_send(int64_t fd, struct PaceString* data);

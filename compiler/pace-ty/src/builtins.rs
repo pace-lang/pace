@@ -90,6 +90,7 @@ pub fn lookup_pace_builtin(name: &str) -> Option<(&'static [BuiltinTy], BuiltinT
     const P_LIST_STR: &[BuiltinTy] = &[ListString];
     const P_7INT: &[BuiltinTy] = &[Int, Int, Int, Int, Int, Int, Int];
     const P_CLOSURE_VOID: &[BuiltinTy] = &[ClosureVoid];
+    const P_INT_CLOSURE_VOID: &[BuiltinTy] = &[Int, ClosureVoid];
 
     match name {
         // Console & Test
@@ -161,9 +162,11 @@ pub fn lookup_pace_builtin(name: &str) -> Option<(&'static [BuiltinTy], BuiltinT
 
         // Networking, TLS & WebSockets
         "pace_fiber_yield_ms" => Some((P_INT, Void)),
+        "pace_reactor_run_workers_closure" => Some((P_INT_CLOSURE_VOID, Void)),
+        "pace_reactor_worker_id" => Some((P0, Int)),
         "pace_net_close" | "pace_tls_close" => Some((P_INT, Void)),
         "pace_net_tcp_connect" | "pace_tls_connect" => Some((P_STR_INT_INT, ResIntString)),
-        "pace_net_tcp_listen" => Some((P_STR_INT_INT, ResIntString)),
+        "pace_net_tcp_listen" | "pace_net_tcp_listen_reuseport" => Some((P_STR_INT_INT, ResIntString)),
         "pace_net_tcp_accept" => Some((P_INT_INT, ResIntString)),
         "pace_net_local_port" => Some((P_INT, ResIntString)),
         "pace_net_peer_addr" => Some((P_INT, ResStringString)),

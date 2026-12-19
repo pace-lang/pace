@@ -146,8 +146,13 @@ export class TcpListener {
         self.close()
     }
 
-    static fn bind(host: string, port: int, backlog: int = 128) -> Result<TcpListener, string> {
-        let fd = pace_net_tcp_listen(host, port, backlog)?
+    static fn bind(host: string, port: int, backlog: int = 128, reusePort: bool = false) -> Result<TcpListener, string> {
+        let fd = if reusePort {
+            pace_net_tcp_listen_reuseport(host, port, backlog)?
+        } else {
+            pace_net_tcp_listen(host, port, backlog)?
+        }
+
         return ok(TcpListener(fd))
     }
 

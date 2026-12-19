@@ -305,7 +305,7 @@ PaceResult pace_net_tcp_connect(struct PaceString* host, int64_t port, int64_t t
     return (PaceResult){1, (void*)(intptr_t)sock, NULL};
 }
 
-PaceResult pace_net_tcp_listen(struct PaceString* host, int64_t port, int64_t backlog) {
+static PaceResult pace_net_tcp_listen_impl(struct PaceString* host, int64_t port, int64_t backlog, int reuse_port) {
     pace_net_init_once();
     if (!host || !host->data || port < 0 || port > 65535) {
         return (PaceResult){0, NULL, pace_string_new("Invalid host or port")};
@@ -333,6 +333,13 @@ PaceResult pace_net_tcp_listen(struct PaceString* host, int64_t port, int64_t ba
         }
         int yes = 1;
         setsockopt(sock, SOL_SOCKET, SO_REUSEADDR, (const char*)&yes, sizeof(yes));
+#ifdef SO_REUSEPORT
+        if (reuse_port) {
+            setsockopt(sock, SOL_SOCKET, SO_REUSEPORT, (const char*)&yes, sizeof(yes));
+        }
+#else
+        (void)reuse_port;
+#endif
         pace_net_set_nonblocking(sock);
         if (bind(sock, p->ai_addr, (int)p->ai_addrlen) == 0 &&
             listen(sock, (int)(backlog > 0 ? backlog : 128)) == 0) {
@@ -347,6 +354,14 @@ PaceResult pace_net_tcp_listen(struct PaceString* host, int64_t port, int64_t ba
         return pace_net_err_str("TCP listen failed", last_err);
     }
     return (PaceResult){1, (void*)(intptr_t)sock, NULL};
+}
+
+PaceResult pace_net_tcp_listen(struct PaceString* host, int64_t port, int64_t backlog) {
+    return pace_net_tcp_listen_impl(host, port, backlog, 0);
+}
+
+PaceResult pace_net_tcp_listen_reuseport(struct PaceString* host, int64_t port, int64_t backlog) {
+    return pace_net_tcp_listen_impl(host, port, backlog, 1);
 }
 
 PaceResult pace_net_tcp_accept(int64_t listener_fd, int64_t timeout_ms) {

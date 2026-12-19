@@ -123,56 +123,18 @@ typedef ucontext_t PaceContext;
 
 #define PACE_THREAD_LOCAL __thread
 
-static pthread_mutex_t all_fibers_mutex = PTHREAD_MUTEX_INITIALIZER;
-static pthread_mutex_t sched_mutex = PTHREAD_MUTEX_INITIALIZER;
-static pthread_cond_t sched_cond = PTHREAD_COND_INITIALIZER;
-static uint64_t sched_notify_epoch = 0;
+typedef struct PaceReactorState PaceReactorState;
+
 #ifdef __linux__
-static int reactor_epoll_fd = -1;
-static int reactor_wake_fd = -1;
-static pthread_once_t reactor_once = PTHREAD_ONCE_INIT;
-
-static void init_reactor(void) {
-    reactor_epoll_fd = epoll_create1(EPOLL_CLOEXEC);
-    reactor_wake_fd = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
-    if (reactor_epoll_fd >= 0 && reactor_wake_fd >= 0) {
-        struct epoll_event ev;
-        ev.events = EPOLLIN;
-        ev.data.fd = -1;
-        epoll_ctl(reactor_epoll_fd, EPOLL_CTL_ADD, reactor_wake_fd, &ev);
-    }
-}
+static void init_reactor_platform(PaceReactorState* r);
 #elif defined(__APPLE__)
-static int reactor_kq_fd = -1;
-static pthread_once_t reactor_once = PTHREAD_ONCE_INIT;
-
-static void init_reactor(void) {
-    reactor_kq_fd = kqueue();
-    if (reactor_kq_fd >= 0) {
-        struct kevent kev;
-        EV_SET(&kev, 1, EVFILT_USER, EV_ADD | EV_CLEAR, 0, 0, NULL);
-        kevent(reactor_kq_fd, &kev, 1, NULL, 0, NULL);
-    }
-}
-#endif
-#ifndef __APPLE__
-static pthread_once_t sched_cond_once = PTHREAD_ONCE_INIT;
-
-static void init_sched_cond(void) {
-    pthread_condattr_t attr;
-    pthread_condattr_init(&attr);
-    pthread_condattr_setclock(&attr, CLOCK_MONOTONIC);
-    pthread_cond_init(&sched_cond, &attr);
-    pthread_condattr_destroy(&attr);
-}
+static void init_reactor_platform(PaceReactorState* r);
 #endif
 
 static inline void lock_all_fibers(void) {
-    pthread_mutex_lock(&all_fibers_mutex);
 }
 
 static inline void unlock_all_fibers(void) {
-    pthread_mutex_unlock(&all_fibers_mutex);
 }
 
 static long long current_time_ms(void) {
@@ -181,121 +143,31 @@ static long long current_time_ms(void) {
     return (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
 }
 
-static void platform_wait_cond(volatile int* done_flag, long long timeout_ms) {
-#ifndef __APPLE__
-    pthread_once(&sched_cond_once, init_sched_cond);
-#endif
-    pthread_mutex_lock(&sched_mutex);
-    if (!done_flag || !fiber_is_done(done_flag)) {
-        if (timeout_ms < 0) {
-            if (done_flag) {
-                while (!fiber_is_done(done_flag)) {
-                    pthread_cond_wait(&sched_cond, &sched_mutex);
-                }
-            } else {
-                pthread_cond_wait(&sched_cond, &sched_mutex);
-            }
-        } else if (timeout_ms > 0) {
-#ifdef __APPLE__
-            struct timespec rel;
-            rel.tv_sec = timeout_ms / 1000;
-            rel.tv_nsec = (timeout_ms % 1000) * 1000000L;
-            pthread_cond_timedwait_relative_np(&sched_cond, &sched_mutex, &rel);
-#else
-            struct timespec ts;
-            clock_gettime(CLOCK_MONOTONIC, &ts);
-            ts.tv_sec += timeout_ms / 1000;
-            ts.tv_nsec += (timeout_ms % 1000) * 1000000L;
-            if (ts.tv_nsec >= 1000000000L) {
-                ts.tv_sec += 1;
-                ts.tv_nsec -= 1000000000L;
-            }
-            pthread_cond_timedwait(&sched_cond, &sched_mutex, &ts);
-#endif
-        }
-    }
-    pthread_mutex_unlock(&sched_mutex);
+static PaceReactorState* get_reactor(void);
+static PaceReactorState* get_main_reactor(void);
+
+static void platform_wait_cond_reactor(PaceReactorState* r, volatile int* done_flag, long long timeout_ms);
+static uint64_t platform_read_sched_epoch_reactor(PaceReactorState* r);
+static void platform_wait_cond_epoch_reactor(PaceReactorState* r, uint64_t expected_epoch, long long timeout_ms);
+static void platform_wake_scheduler_locked_reactor(PaceReactorState* r);
+static void platform_notify_done_reactor(PaceReactorState* r, volatile int* done_flag);
+static void platform_sched_lock_reactor(PaceReactorState* r);
+static void platform_sched_unlock_reactor(PaceReactorState* r);
+
+static inline void platform_wait_cond(volatile int* done_flag, long long timeout_ms) {
+    platform_wait_cond_reactor(get_reactor(), done_flag, timeout_ms);
 }
 
-static uint64_t platform_read_sched_epoch(void) {
-#ifndef __APPLE__
-    pthread_once(&sched_cond_once, init_sched_cond);
-#endif
-    pthread_mutex_lock(&sched_mutex);
-    uint64_t ep = sched_notify_epoch;
-    pthread_mutex_unlock(&sched_mutex);
-    return ep;
+static inline uint64_t platform_read_sched_epoch(void) {
+    return platform_read_sched_epoch_reactor(get_reactor());
 }
 
-static void platform_wait_cond_epoch(uint64_t expected_epoch, long long timeout_ms) {
-#ifndef __APPLE__
-    pthread_once(&sched_cond_once, init_sched_cond);
-#endif
-    pthread_mutex_lock(&sched_mutex);
-    if (sched_notify_epoch == expected_epoch) {
-        if (timeout_ms < 0) {
-            while (sched_notify_epoch == expected_epoch) {
-                pthread_cond_wait(&sched_cond, &sched_mutex);
-            }
-        } else if (timeout_ms > 0) {
-#ifdef __APPLE__
-            struct timespec rel;
-            rel.tv_sec = timeout_ms / 1000;
-            rel.tv_nsec = (timeout_ms % 1000) * 1000000L;
-            pthread_cond_timedwait_relative_np(&sched_cond, &sched_mutex, &rel);
-#else
-            struct timespec ts;
-            clock_gettime(CLOCK_MONOTONIC, &ts);
-            ts.tv_sec += timeout_ms / 1000;
-            ts.tv_nsec += (timeout_ms % 1000) * 1000000L;
-            if (ts.tv_nsec >= 1000000000L) {
-                ts.tv_sec += 1;
-                ts.tv_nsec -= 1000000000L;
-            }
-            pthread_cond_timedwait(&sched_cond, &sched_mutex, &ts);
-#endif
-        }
-    }
-    pthread_mutex_unlock(&sched_mutex);
-}
-
-static inline void platform_wake_scheduler_locked(void) {
-    sched_notify_epoch++;
-    pthread_cond_broadcast(&sched_cond);
-#ifdef __linux__
-    if (reactor_wake_fd >= 0) {
-        uint64_t one = 1;
-        ssize_t unused = write(reactor_wake_fd, &one, sizeof(one));
-        (void)unused;
-    }
-#elif defined(__APPLE__)
-    if (reactor_kq_fd >= 0) {
-        struct kevent kev;
-        EV_SET(&kev, 1, EVFILT_USER, 0, NOTE_TRIGGER, 0, NULL);
-        kevent(reactor_kq_fd, &kev, 1, NULL, 0, NULL);
-    }
-#endif
+static inline void platform_wait_cond_epoch(uint64_t expected_epoch, long long timeout_ms) {
+    platform_wait_cond_epoch_reactor(get_reactor(), expected_epoch, timeout_ms);
 }
 
 static inline void platform_notify_done(volatile int* done_flag) {
-#ifndef __APPLE__
-    pthread_once(&sched_cond_once, init_sched_cond);
-#endif
-    pthread_mutex_lock(&sched_mutex);
-    fiber_set_done(done_flag);
-    platform_wake_scheduler_locked();
-    pthread_mutex_unlock(&sched_mutex);
-}
-
-static inline void platform_sched_lock(void) {
-#ifndef __APPLE__
-    pthread_once(&sched_cond_once, init_sched_cond);
-#endif
-    pthread_mutex_lock(&sched_mutex);
-}
-
-static inline void platform_sched_unlock(void) {
-    pthread_mutex_unlock(&sched_mutex);
+    platform_notify_done_reactor(get_reactor(), done_flag);
 }
 
 #else // _WIN32
@@ -310,120 +182,56 @@ static inline void platform_sched_unlock(void) {
 #define PACE_THREAD_LOCAL __thread
 #endif
 
-static CRITICAL_SECTION all_fibers_cs;
-static CRITICAL_SECTION sched_cs;
-static CONDITION_VARIABLE sched_cond;
-static int all_fibers_cs_init = 0;
-static uint64_t sched_notify_epoch = 0;
-static HANDLE reactor_iocp = NULL;
-static INIT_ONCE win_iocp_once = INIT_ONCE_STATIC_INIT;
+typedef struct PaceReactorState PaceReactorState;
 
-static BOOL CALLBACK init_win_iocp_cb(PINIT_ONCE once, PVOID param, PVOID* ctx) {
-    (void)once;
-    (void)param;
-    (void)ctx;
-    reactor_iocp = CreateIoCompletionPort(INVALID_HANDLE_VALUE, NULL, 0, 1);
-    return TRUE;
-}
-
-static inline void ensure_win_iocp(void) {
-    InitOnceExecuteOnce(&win_iocp_once, init_win_iocp_cb, NULL, NULL);
-}
+typedef struct WinIocpWaitCtx {
+    HANDLE iocp;
+    intptr_t fd;
+} WinIocpWaitCtx;
 
 static VOID CALLBACK win_iocp_wait_cb(PVOID lpParameter, BOOLEAN TimerOrWaitFired) {
     (void)TimerOrWaitFired;
-    if (reactor_iocp) {
-        PostQueuedCompletionStatus(reactor_iocp, 0, (ULONG_PTR)lpParameter, NULL);
-    }
-}
-
-static void ensure_fibers_cs(void) {
-    if (!all_fibers_cs_init) {
-        InitializeCriticalSection(&all_fibers_cs);
-        InitializeCriticalSection(&sched_cs);
-        InitializeConditionVariable(&sched_cond);
-        all_fibers_cs_init = 1;
+    WinIocpWaitCtx* ctx = (WinIocpWaitCtx*)lpParameter;
+    if (ctx && ctx->iocp) {
+        PostQueuedCompletionStatus(ctx->iocp, 0, (ULONG_PTR)ctx->fd, NULL);
     }
 }
 
 static inline void lock_all_fibers(void) {
-    ensure_fibers_cs();
-    EnterCriticalSection(&all_fibers_cs);
 }
 
 static inline void unlock_all_fibers(void) {
-    LeaveCriticalSection(&all_fibers_cs);
 }
 
 static long long current_time_ms(void) {
     return (long long)GetTickCount64();
 }
 
-static void platform_wait_cond(volatile int* done_flag, long long timeout_ms) {
-    ensure_fibers_cs();
-    EnterCriticalSection(&sched_cs);
-    if (!done_flag || !fiber_is_done(done_flag)) {
-        if (timeout_ms < 0) {
-            if (done_flag) {
-                while (!fiber_is_done(done_flag)) {
-                    SleepConditionVariableCS(&sched_cond, &sched_cs, INFINITE);
-                }
-            } else {
-                SleepConditionVariableCS(&sched_cond, &sched_cs, INFINITE);
-            }
-        } else if (timeout_ms > 0) {
-            SleepConditionVariableCS(&sched_cond, &sched_cs, (DWORD)timeout_ms);
-        }
-    }
-    LeaveCriticalSection(&sched_cs);
+static PaceReactorState* get_reactor(void);
+static PaceReactorState* get_main_reactor(void);
+
+static void platform_wait_cond_reactor(PaceReactorState* r, volatile int* done_flag, long long timeout_ms);
+static uint64_t platform_read_sched_epoch_reactor(PaceReactorState* r);
+static void platform_wait_cond_epoch_reactor(PaceReactorState* r, uint64_t expected_epoch, long long timeout_ms);
+static void platform_wake_scheduler_locked_reactor(PaceReactorState* r);
+static void platform_notify_done_reactor(PaceReactorState* r, volatile int* done_flag);
+static void platform_sched_lock_reactor(PaceReactorState* r);
+static void platform_sched_unlock_reactor(PaceReactorState* r);
+
+static inline void platform_wait_cond(volatile int* done_flag, long long timeout_ms) {
+    platform_wait_cond_reactor(get_reactor(), done_flag, timeout_ms);
 }
 
-static uint64_t platform_read_sched_epoch(void) {
-    ensure_fibers_cs();
-    EnterCriticalSection(&sched_cs);
-    uint64_t ep = sched_notify_epoch;
-    LeaveCriticalSection(&sched_cs);
-    return ep;
+static inline uint64_t platform_read_sched_epoch(void) {
+    return platform_read_sched_epoch_reactor(get_reactor());
 }
 
-static void platform_wait_cond_epoch(uint64_t expected_epoch, long long timeout_ms) {
-    ensure_fibers_cs();
-    EnterCriticalSection(&sched_cs);
-    if (sched_notify_epoch == expected_epoch) {
-        if (timeout_ms < 0) {
-            while (sched_notify_epoch == expected_epoch) {
-                SleepConditionVariableCS(&sched_cond, &sched_cs, INFINITE);
-            }
-        } else if (timeout_ms > 0) {
-            SleepConditionVariableCS(&sched_cond, &sched_cs, (DWORD)timeout_ms);
-        }
-    }
-    LeaveCriticalSection(&sched_cs);
-}
-
-static inline void platform_wake_scheduler_locked(void) {
-    sched_notify_epoch++;
-    WakeAllConditionVariable(&sched_cond);
-    if (reactor_iocp) {
-        PostQueuedCompletionStatus(reactor_iocp, 0, 0, NULL);
-    }
+static inline void platform_wait_cond_epoch(uint64_t expected_epoch, long long timeout_ms) {
+    platform_wait_cond_epoch_reactor(get_reactor(), expected_epoch, timeout_ms);
 }
 
 static inline void platform_notify_done(volatile int* done_flag) {
-    ensure_fibers_cs();
-    EnterCriticalSection(&sched_cs);
-    fiber_set_done(done_flag);
-    platform_wake_scheduler_locked();
-    LeaveCriticalSection(&sched_cs);
-}
-
-static inline void platform_sched_lock(void) {
-    ensure_fibers_cs();
-    EnterCriticalSection(&sched_cs);
-}
-
-static inline void platform_sched_unlock(void) {
-    LeaveCriticalSection(&sched_cs);
+    platform_notify_done_reactor(get_reactor(), done_flag);
 }
 
 #endif // _WIN32
@@ -449,6 +257,7 @@ typedef struct PaceFiber {
     int result_is_arc;
     struct PaceFiber* waiting_on;
     struct PaceFiber* next;
+    struct PaceReactorState* owner;
     volatile int awaited;
 } PaceFiber;
 
@@ -481,34 +290,59 @@ typedef struct FdWaitSlot {
     struct FdWaitSlot* hash_next;
 } FdWaitSlot;
 
-static PACE_THREAD_LOCAL PaceFiber* current_fiber = NULL;
-static PACE_THREAD_LOCAL int in_actor_worker = 0;
-static PaceFiber* ready_queue_head = NULL;
-static PaceFiber* ready_queue_tail = NULL;
-static PaceFiber* pending_fiber_head = NULL;
-static PaceFiber* pending_fiber_tail = NULL;
-static SleepEntry* sleep_queue = NULL;
-static FdWaitSlot* fd_wait_buckets[FD_WAIT_BUCKETS];
-static size_t io_wait_count = 0;
-static IoWaitEntry* io_deadline_head = NULL;
-
 #ifndef _WIN32
-static PaceContext main_loop_ctx;
+#define FIBER_POOL_MAX 64
+typedef struct PooledFiberCtx {
+    PaceContext* ctx;
+    void* stack;
+    void* stack_base;
+    size_t stack_alloc_size;
+} PooledFiberCtx;
+#endif
+
+struct PaceReactorState {
+    PaceFiber* ready_queue_head;
+    PaceFiber* ready_queue_tail;
+    PaceFiber* pending_fiber_head;
+    PaceFiber* pending_fiber_tail;
+    SleepEntry* sleep_queue;
+    FdWaitSlot* fd_wait_buckets[FD_WAIT_BUCKETS];
+    size_t io_wait_count;
+    IoWaitEntry* io_deadline_head;
+    uint64_t notify_epoch;
+    volatile int refcount;
+    int is_main;
+#ifndef _WIN32
+    pthread_mutex_t wake_mutex;
+    pthread_cond_t wake_cond;
+    PaceContext main_loop_ctx;
 #ifdef PACE_ASAN_FIBER
-static void* main_asan_fake_stack = NULL;
+    void* main_asan_fake_stack;
+#endif
+    PooledFiberCtx fiber_ctx_pool[FIBER_POOL_MAX];
+    size_t fiber_ctx_pool_len;
+#ifdef __linux__
+    int epoll_fd;
+    int wake_fd;
+    int reactor_inited;
+#elif defined(__APPLE__)
+    int kq_fd;
+    int reactor_inited;
 #endif
 #else
-static LPVOID main_loop_fiber = NULL;
-
-static void ensure_main_fiber(void) {
-    if (!main_loop_fiber) {
-        main_loop_fiber = ConvertThreadToFiber(NULL);
-        if (!main_loop_fiber) {
-            main_loop_fiber = GetCurrentFiber();
-        }
-    }
-}
+    CRITICAL_SECTION wake_cs;
+    CONDITION_VARIABLE wake_cond;
+    LPVOID main_loop_fiber;
+    HANDLE iocp;
+    int reactor_inited;
 #endif
+};
+
+static PACE_THREAD_LOCAL PaceFiber* current_fiber = NULL;
+static PACE_THREAD_LOCAL int in_actor_worker = 0;
+static PACE_THREAD_LOCAL PaceReactorState* tls_reactor = NULL;
+static PACE_THREAD_LOCAL int64_t tls_worker_id = 0;
+static PaceReactorState* main_reactor_ptr = NULL;
 
 static void* pace_xmalloc(size_t size) {
     void* ptr = mi_malloc(size);
@@ -518,6 +352,299 @@ static void* pace_xmalloc(size_t size) {
     }
     return ptr;
 }
+
+static void reactor_init_sync(PaceReactorState* r) {
+#ifndef _WIN32
+    pthread_mutex_init(&r->wake_mutex, NULL);
+#ifdef __APPLE__
+    pthread_cond_init(&r->wake_cond, NULL);
+#else
+    pthread_condattr_t attr;
+    pthread_condattr_init(&attr);
+    pthread_condattr_setclock(&attr, CLOCK_MONOTONIC);
+    pthread_cond_init(&r->wake_cond, &attr);
+    pthread_condattr_destroy(&attr);
+#endif
+#else
+    InitializeCriticalSection(&r->wake_cs);
+    InitializeConditionVariable(&r->wake_cond);
+#endif
+}
+
+static void reactor_destroy_sync(PaceReactorState* r) {
+#ifndef _WIN32
+    pthread_cond_destroy(&r->wake_cond);
+    pthread_mutex_destroy(&r->wake_mutex);
+#else
+    DeleteCriticalSection(&r->wake_cs);
+#endif
+}
+
+static void init_reactor_platform(PaceReactorState* r) {
+    if (r->reactor_inited) return;
+    r->reactor_inited = 1;
+#ifdef __linux__
+    r->epoll_fd = epoll_create1(EPOLL_CLOEXEC);
+    r->wake_fd = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
+    if (r->epoll_fd >= 0 && r->wake_fd >= 0) {
+        struct epoll_event ev;
+        ev.events = EPOLLIN;
+        ev.data.fd = -1;
+        epoll_ctl(r->epoll_fd, EPOLL_CTL_ADD, r->wake_fd, &ev);
+    }
+#elif defined(__APPLE__)
+    r->kq_fd = kqueue();
+    if (r->kq_fd >= 0) {
+        struct kevent kev;
+        EV_SET(&kev, 1, EVFILT_USER, EV_ADD | EV_CLEAR, 0, 0, NULL);
+        kevent(r->kq_fd, &kev, 1, NULL, 0, NULL);
+    }
+#elif defined(_WIN32)
+    r->iocp = CreateIoCompletionPort(INVALID_HANDLE_VALUE, NULL, 0, 1);
+#endif
+}
+
+static void close_reactor_platform(PaceReactorState* r) {
+#ifdef __linux__
+    if (r->wake_fd >= 0) {
+        close(r->wake_fd);
+        r->wake_fd = -1;
+    }
+    if (r->epoll_fd >= 0) {
+        close(r->epoll_fd);
+        r->epoll_fd = -1;
+    }
+#elif defined(__APPLE__)
+    if (r->kq_fd >= 0) {
+        close(r->kq_fd);
+        r->kq_fd = -1;
+    }
+#elif defined(_WIN32)
+    if (r->iocp) {
+        CloseHandle(r->iocp);
+        r->iocp = NULL;
+    }
+#endif
+    r->reactor_inited = 0;
+}
+
+static PaceReactorState* create_reactor_state(void) {
+    PaceReactorState* r = (PaceReactorState*)mi_calloc(1, sizeof(PaceReactorState));
+    if (!r) {
+        fprintf(stderr, "Fatal error: out of memory allocating reactor state\n");
+        abort();
+    }
+    r->refcount = 1;
+#ifdef __linux__
+    r->epoll_fd = -1;
+    r->wake_fd = -1;
+#elif defined(__APPLE__)
+    r->kq_fd = -1;
+#endif
+    reactor_init_sync(r);
+    return r;
+}
+
+static void drain_fiber_ctx_pool(PaceReactorState* r);
+static void free_fd_wait_slots(PaceReactorState* r);
+
+static void reactor_retain(PaceReactorState* r) {
+    if (!r) return;
+#ifdef _MSC_VER
+    InterlockedIncrement((LONG*)&r->refcount);
+#else
+    __atomic_fetch_add(&r->refcount, 1, __ATOMIC_RELAXED);
+#endif
+}
+
+static void reactor_release(PaceReactorState* r) {
+    if (!r || r->is_main) return;
+#ifdef _MSC_VER
+    if (InterlockedDecrement((LONG*)&r->refcount) == 0) {
+#else
+    if (__atomic_sub_fetch(&r->refcount, 1, __ATOMIC_ACQ_REL) == 0) {
+#endif
+        drain_fiber_ctx_pool(r);
+        free_fd_wait_slots(r);
+        close_reactor_platform(r);
+        reactor_destroy_sync(r);
+        mi_free(r);
+    }
+}
+
+static PaceReactorState* get_reactor(void) {
+    if (!tls_reactor) {
+        PaceReactorState* r = create_reactor_state();
+#ifdef _MSC_VER
+        PaceReactorState* expected = NULL;
+        if (InterlockedCompareExchangePointer((PVOID*)&main_reactor_ptr, r, expected) == NULL) {
+            r->is_main = 1;
+        }
+#else
+        PaceReactorState* expected = NULL;
+        if (__atomic_compare_exchange_n(&main_reactor_ptr, &expected, r, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+            r->is_main = 1;
+        }
+#endif
+        tls_reactor = r;
+    }
+    return tls_reactor;
+}
+
+static PaceReactorState* get_main_reactor(void) {
+#ifdef _MSC_VER
+    PaceReactorState* m = (PaceReactorState*)main_reactor_ptr;
+#else
+    PaceReactorState* m = __atomic_load_n(&main_reactor_ptr, __ATOMIC_ACQUIRE);
+#endif
+    if (m) return m;
+    return get_reactor();
+}
+
+static void platform_sched_lock_reactor(PaceReactorState* r) {
+#ifndef _WIN32
+    pthread_mutex_lock(&r->wake_mutex);
+#else
+    EnterCriticalSection(&r->wake_cs);
+#endif
+}
+
+static void platform_sched_unlock_reactor(PaceReactorState* r) {
+#ifndef _WIN32
+    pthread_mutex_unlock(&r->wake_mutex);
+#else
+    LeaveCriticalSection(&r->wake_cs);
+#endif
+}
+
+static void platform_wake_scheduler_locked_reactor(PaceReactorState* r) {
+    r->notify_epoch++;
+#ifndef _WIN32
+    pthread_cond_broadcast(&r->wake_cond);
+#ifdef __linux__
+    if (r->wake_fd >= 0) {
+        uint64_t one = 1;
+        ssize_t unused = write(r->wake_fd, &one, sizeof(one));
+        (void)unused;
+    }
+#elif defined(__APPLE__)
+    if (r->kq_fd >= 0) {
+        struct kevent kev;
+        EV_SET(&kev, 1, EVFILT_USER, 0, NOTE_TRIGGER, 0, NULL);
+        kevent(r->kq_fd, &kev, 1, NULL, 0, NULL);
+    }
+#endif
+#else
+    WakeAllConditionVariable(&r->wake_cond);
+    if (r->iocp) {
+        PostQueuedCompletionStatus(r->iocp, 0, 0, NULL);
+    }
+#endif
+}
+
+static void platform_notify_done_reactor(PaceReactorState* r, volatile int* done_flag) {
+    if (!r) r = get_main_reactor();
+    platform_sched_lock_reactor(r);
+    fiber_set_done(done_flag);
+    platform_wake_scheduler_locked_reactor(r);
+    platform_sched_unlock_reactor(r);
+}
+
+static uint64_t platform_read_sched_epoch_reactor(PaceReactorState* r) {
+    platform_sched_lock_reactor(r);
+    uint64_t ep = r->notify_epoch;
+    platform_sched_unlock_reactor(r);
+    return ep;
+}
+
+static void platform_wait_cond_reactor(PaceReactorState* r, volatile int* done_flag, long long timeout_ms) {
+    platform_sched_lock_reactor(r);
+    if (!done_flag || !fiber_is_done(done_flag)) {
+        if (timeout_ms < 0) {
+            if (done_flag) {
+                while (!fiber_is_done(done_flag)) {
+#ifndef _WIN32
+                    pthread_cond_wait(&r->wake_cond, &r->wake_mutex);
+#else
+                    SleepConditionVariableCS(&r->wake_cond, &r->wake_cs, INFINITE);
+#endif
+                }
+            } else {
+#ifndef _WIN32
+                pthread_cond_wait(&r->wake_cond, &r->wake_mutex);
+#else
+                SleepConditionVariableCS(&r->wake_cond, &r->wake_cs, INFINITE);
+#endif
+            }
+        } else if (timeout_ms > 0) {
+#ifdef __APPLE__
+            struct timespec rel;
+            rel.tv_sec = timeout_ms / 1000;
+            rel.tv_nsec = (timeout_ms % 1000) * 1000000L;
+            pthread_cond_timedwait_relative_np(&r->wake_cond, &r->wake_mutex, &rel);
+#elif !defined(_WIN32)
+            struct timespec ts;
+            clock_gettime(CLOCK_MONOTONIC, &ts);
+            ts.tv_sec += timeout_ms / 1000;
+            ts.tv_nsec += (timeout_ms % 1000) * 1000000L;
+            if (ts.tv_nsec >= 1000000000L) {
+                ts.tv_sec += 1;
+                ts.tv_nsec -= 1000000000L;
+            }
+            pthread_cond_timedwait(&r->wake_cond, &r->wake_mutex, &ts);
+#else
+            SleepConditionVariableCS(&r->wake_cond, &r->wake_cs, (DWORD)timeout_ms);
+#endif
+        }
+    }
+    platform_sched_unlock_reactor(r);
+}
+
+static void platform_wait_cond_epoch_reactor(PaceReactorState* r, uint64_t expected_epoch, long long timeout_ms) {
+    platform_sched_lock_reactor(r);
+    if (r->notify_epoch == expected_epoch) {
+        if (timeout_ms < 0) {
+            while (r->notify_epoch == expected_epoch) {
+#ifndef _WIN32
+                pthread_cond_wait(&r->wake_cond, &r->wake_mutex);
+#else
+                SleepConditionVariableCS(&r->wake_cond, &r->wake_cs, INFINITE);
+#endif
+            }
+        } else if (timeout_ms > 0) {
+#ifdef __APPLE__
+            struct timespec rel;
+            rel.tv_sec = timeout_ms / 1000;
+            rel.tv_nsec = (timeout_ms % 1000) * 1000000L;
+            pthread_cond_timedwait_relative_np(&r->wake_cond, &r->wake_mutex, &rel);
+#elif !defined(_WIN32)
+            struct timespec ts;
+            clock_gettime(CLOCK_MONOTONIC, &ts);
+            ts.tv_sec += timeout_ms / 1000;
+            ts.tv_nsec += (timeout_ms % 1000) * 1000000L;
+            if (ts.tv_nsec >= 1000000000L) {
+                ts.tv_sec += 1;
+                ts.tv_nsec -= 1000000000L;
+            }
+            pthread_cond_timedwait(&r->wake_cond, &r->wake_mutex, &ts);
+#else
+            SleepConditionVariableCS(&r->wake_cond, &r->wake_cs, (DWORD)timeout_ms);
+#endif
+        }
+    }
+    platform_sched_unlock_reactor(r);
+}
+
+#ifdef _WIN32
+static void ensure_main_fiber(PaceReactorState* r) {
+    if (!r->main_loop_fiber) {
+        r->main_loop_fiber = ConvertThreadToFiber(NULL);
+        if (!r->main_loop_fiber) {
+            r->main_loop_fiber = GetCurrentFiber();
+        }
+    }
+}
+#endif
 
 static void platform_free_fiber_ctx(PaceFiber* fiber);
 
@@ -541,17 +668,6 @@ static void register_fiber(PaceFiber* fiber) {
 }
 
 #ifndef _WIN32
-#define FIBER_POOL_MAX 64
-typedef struct PooledFiberCtx {
-    PaceContext* ctx;
-    void* stack;
-    void* stack_base;
-    size_t stack_alloc_size;
-} PooledFiberCtx;
-
-static PooledFiberCtx fiber_ctx_pool[FIBER_POOL_MAX];
-static size_t fiber_ctx_pool_len = 0;
-
 static void alloc_guarded_fiber_stack(void** out_stack, void** out_base, size_t* out_alloc_size) {
     long pg = sysconf(_SC_PAGESIZE);
     size_t page_size = (pg > 0) ? (size_t)pg : 4096;
@@ -577,9 +693,9 @@ static void free_guarded_fiber_stack(void* base, size_t alloc_size) {
     }
 }
 
-static void acquire_fiber_ctx(PaceFiber* fiber) {
-    if (fiber_ctx_pool_len > 0) {
-        PooledFiberCtx pooled = fiber_ctx_pool[--fiber_ctx_pool_len];
+static void acquire_fiber_ctx(PaceReactorState* r, PaceFiber* fiber) {
+    if (r->fiber_ctx_pool_len > 0) {
+        PooledFiberCtx pooled = r->fiber_ctx_pool[--r->fiber_ctx_pool_len];
         fiber->ctx = pooled.ctx;
         fiber->stack = pooled.stack;
         fiber->stack_base = pooled.stack_base;
@@ -590,10 +706,10 @@ static void acquire_fiber_ctx(PaceFiber* fiber) {
     }
 }
 
-static void reclaim_fiber_ctx(PaceFiber* fiber) {
+static void reclaim_fiber_ctx(PaceReactorState* r, PaceFiber* fiber) {
     if (!fiber->ctx && !fiber->stack && !fiber->stack_base) return;
-    if (fiber->ctx && fiber->stack && fiber->stack_base && fiber_ctx_pool_len < FIBER_POOL_MAX) {
-        fiber_ctx_pool[fiber_ctx_pool_len++] = (PooledFiberCtx){
+    if (fiber->ctx && fiber->stack && fiber->stack_base && r->fiber_ctx_pool_len < FIBER_POOL_MAX) {
+        r->fiber_ctx_pool[r->fiber_ctx_pool_len++] = (PooledFiberCtx){
             .ctx = fiber->ctx,
             .stack = fiber->stack,
             .stack_base = fiber->stack_base,
@@ -615,22 +731,23 @@ static void reclaim_fiber_ctx(PaceFiber* fiber) {
     }
 }
 
-static void drain_fiber_ctx_pool(void) {
-    while (fiber_ctx_pool_len > 0) {
-        PooledFiberCtx pooled = fiber_ctx_pool[--fiber_ctx_pool_len];
+static void drain_fiber_ctx_pool(PaceReactorState* r) {
+    while (r->fiber_ctx_pool_len > 0) {
+        PooledFiberCtx pooled = r->fiber_ctx_pool[--r->fiber_ctx_pool_len];
         free_guarded_fiber_stack(pooled.stack_base, pooled.stack_alloc_size);
         mi_free(pooled.ctx);
     }
 }
 #else
-static void reclaim_fiber_ctx(PaceFiber* fiber) {
+static void reclaim_fiber_ctx(PaceReactorState* r, PaceFiber* fiber) {
+    (void)r;
     if (fiber->win_fiber) {
         DeleteFiber(fiber->win_fiber);
         fiber->win_fiber = NULL;
     }
 }
 
-static void drain_fiber_ctx_pool(void) {}
+static void drain_fiber_ctx_pool(PaceReactorState* r) { (void)r; }
 #endif
 
 static void platform_free_fiber_ctx(PaceFiber* fiber) {
@@ -655,84 +772,85 @@ static void platform_free_fiber_ctx(PaceFiber* fiber) {
 #endif
 }
 
-static void free_fd_wait_slots(void) {
+static void free_fd_wait_slots(PaceReactorState* r) {
     for (size_t i = 0; i < FD_WAIT_BUCKETS; i++) {
-        FdWaitSlot* slot = fd_wait_buckets[i];
-        fd_wait_buckets[i] = NULL;
+        FdWaitSlot* slot = r->fd_wait_buckets[i];
+        r->fd_wait_buckets[i] = NULL;
         while (slot) {
             FdWaitSlot* next = slot->hash_next;
             mi_free(slot);
             slot = next;
         }
     }
-    io_wait_count = 0;
-    io_deadline_head = NULL;
+    r->io_wait_count = 0;
+    r->io_deadline_head = NULL;
 }
 
 static void cleanup_all_fibers(void) {
-    drain_fiber_ctx_pool();
-    free_fd_wait_slots();
+    PaceReactorState* r = get_reactor();
+    drain_fiber_ctx_pool(r);
+    free_fd_wait_slots(r);
 }
 
-static void enqueue_fiber(PaceFiber* fiber) {
+static void enqueue_fiber(PaceReactorState* r, PaceFiber* fiber) {
     fiber->next = NULL;
-    if (ready_queue_tail) {
-        ready_queue_tail->next = fiber;
-        ready_queue_tail = fiber;
+    if (r->ready_queue_tail) {
+        r->ready_queue_tail->next = fiber;
+        r->ready_queue_tail = fiber;
     } else {
-        ready_queue_head = ready_queue_tail = fiber;
+        r->ready_queue_head = r->ready_queue_tail = fiber;
     }
 }
 
-static PaceFiber* dequeue_fiber(void) {
-    if (!ready_queue_head) return NULL;
-    PaceFiber* f = ready_queue_head;
-    ready_queue_head = f->next;
-    if (!ready_queue_head) ready_queue_tail = NULL;
+static PaceFiber* dequeue_fiber(PaceReactorState* r) {
+    if (!r->ready_queue_head) return NULL;
+    PaceFiber* f = r->ready_queue_head;
+    r->ready_queue_head = f->next;
+    if (!r->ready_queue_head) r->ready_queue_tail = NULL;
     return f;
 }
 
-static void enqueue_pending_fiber(PaceFiber* fiber) {
+static void enqueue_pending_fiber(PaceReactorState* r, PaceFiber* fiber) {
     fiber->next = NULL;
-    platform_sched_lock();
-    if (pending_fiber_tail) {
-        pending_fiber_tail->next = fiber;
-        pending_fiber_tail = fiber;
+    platform_sched_lock_reactor(r);
+    if (r->pending_fiber_tail) {
+        r->pending_fiber_tail->next = fiber;
+        r->pending_fiber_tail = fiber;
     } else {
-        pending_fiber_tail = fiber;
+        r->pending_fiber_tail = fiber;
 #ifdef _MSC_VER
-        pending_fiber_head = fiber;
+        r->pending_fiber_head = fiber;
 #else
-        __atomic_store_n(&pending_fiber_head, fiber, __ATOMIC_RELEASE);
+        __atomic_store_n(&r->pending_fiber_head, fiber, __ATOMIC_RELEASE);
 #endif
     }
-    platform_wake_scheduler_locked();
-    platform_sched_unlock();
+    platform_wake_scheduler_locked_reactor(r);
+    platform_sched_unlock_reactor(r);
 }
 
-static int has_pending_fibers(void) {
+static int has_pending_fibers(PaceReactorState* r) {
 #ifdef _MSC_VER
-    platform_sched_lock();
-    int has = pending_fiber_head != NULL;
-    platform_sched_unlock();
+    platform_sched_lock_reactor(r);
+    int has = r->pending_fiber_head != NULL;
+    platform_sched_unlock_reactor(r);
     return has;
 #else
-    return __atomic_load_n(&pending_fiber_head, __ATOMIC_ACQUIRE) != NULL;
+    return __atomic_load_n(&r->pending_fiber_head, __ATOMIC_ACQUIRE) != NULL;
 #endif
 }
 
-static void drain_pending_fibers(void);
+static void drain_pending_fibers(PaceReactorState* r);
 
-static void insert_sleep_entry(PaceFiber* fiber, long long ms) {
+static void insert_sleep_entry(PaceReactorState* r, PaceFiber* fiber, long long ms) {
     SleepEntry* entry = (SleepEntry*)pace_xmalloc(sizeof(SleepEntry));
     entry->fiber = fiber;
     entry->wakeup_time_ms = current_time_ms() + ms;
 
-    if (!sleep_queue || sleep_queue->wakeup_time_ms >= entry->wakeup_time_ms) {
-        entry->next = sleep_queue;
-        sleep_queue = entry;
+    if (!r->sleep_queue || r->sleep_queue->wakeup_time_ms >= entry->wakeup_time_ms) {
+        entry->next = r->sleep_queue;
+        r->sleep_queue = entry;
     } else {
-        SleepEntry* curr = sleep_queue;
+        SleepEntry* curr = r->sleep_queue;
         while (curr->next && curr->next->wakeup_time_ms < entry->wakeup_time_ms) {
             curr = curr->next;
         }
@@ -741,19 +859,19 @@ static void insert_sleep_entry(PaceFiber* fiber, long long ms) {
     }
 }
 
-static void pace_check_sleep_queue(void) {
+static void pace_check_sleep_queue(PaceReactorState* r) {
     long long now = current_time_ms();
     SleepEntry* prev = NULL;
-    SleepEntry* curr = sleep_queue;
+    SleepEntry* curr = r->sleep_queue;
     while (curr) {
         if (now >= curr->wakeup_time_ms) {
-            enqueue_fiber(curr->fiber);
+            enqueue_fiber(r, curr->fiber);
             SleepEntry* to_free = curr;
             if (prev) {
                 prev->next = curr->next;
                 curr = curr->next;
             } else {
-                sleep_queue = curr->next;
+                r->sleep_queue = curr->next;
                 curr = curr->next;
             }
             mi_free(to_free);
@@ -768,8 +886,8 @@ static inline size_t fd_wait_bucket(intptr_t fd) {
     return ((uintptr_t)fd * 2654435761u) & (FD_WAIT_BUCKETS - 1);
 }
 
-static FdWaitSlot* find_fd_slot(intptr_t fd) {
-    FdWaitSlot* slot = fd_wait_buckets[fd_wait_bucket(fd)];
+static FdWaitSlot* find_fd_slot(PaceReactorState* r, intptr_t fd) {
+    FdWaitSlot* slot = r->fd_wait_buckets[fd_wait_bucket(fd)];
     while (slot) {
         if (slot->fd == fd) return slot;
         slot = slot->hash_next;
@@ -777,9 +895,9 @@ static FdWaitSlot* find_fd_slot(intptr_t fd) {
     return NULL;
 }
 
-static FdWaitSlot* get_or_create_fd_slot(intptr_t fd) {
+static FdWaitSlot* get_or_create_fd_slot(PaceReactorState* r, intptr_t fd) {
     size_t b = fd_wait_bucket(fd);
-    FdWaitSlot* slot = fd_wait_buckets[b];
+    FdWaitSlot* slot = r->fd_wait_buckets[b];
     while (slot) {
         if (slot->fd == fd) return slot;
         slot = slot->hash_next;
@@ -789,14 +907,14 @@ static FdWaitSlot* get_or_create_fd_slot(intptr_t fd) {
     slot->readers = NULL;
     slot->writers = NULL;
     slot->epoll_registered = 0;
-    slot->hash_next = fd_wait_buckets[b];
-    fd_wait_buckets[b] = slot;
+    slot->hash_next = r->fd_wait_buckets[b];
+    r->fd_wait_buckets[b] = slot;
     return slot;
 }
 
-static void remove_deadline_entry(IoWaitEntry* target) {
+static void remove_deadline_entry(PaceReactorState* r, IoWaitEntry* target) {
     if (target->deadline_ms < 0) return;
-    IoWaitEntry** pp = &io_deadline_head;
+    IoWaitEntry** pp = &r->io_deadline_head;
     while (*pp) {
         if (*pp == target) {
             *pp = target->deadline_next;
@@ -807,20 +925,20 @@ static void remove_deadline_entry(IoWaitEntry* target) {
     }
 }
 
-static void remove_slot_entry(FdWaitSlot* slot, IoWaitEntry* target) {
+static void remove_slot_entry(PaceReactorState* r, FdWaitSlot* slot, IoWaitEntry* target) {
     IoWaitEntry** pp = target->for_write ? &slot->writers : &slot->readers;
     while (*pp) {
         if (*pp == target) {
             *pp = target->next;
             target->next = NULL;
-            io_wait_count--;
+            r->io_wait_count--;
             return;
         }
         pp = &(*pp)->next;
     }
 }
 
-static void wake_slot_waiters(FdWaitSlot* slot, int for_write, int result) {
+static void wake_slot_waiters(PaceReactorState* r, FdWaitSlot* slot, int for_write, int result) {
     IoWaitEntry** head = for_write ? &slot->writers : &slot->readers;
     IoWaitEntry* list = *head;
     *head = NULL;
@@ -828,18 +946,18 @@ static void wake_slot_waiters(FdWaitSlot* slot, int for_write, int result) {
         IoWaitEntry* e = list;
         list = e->next;
         e->next = NULL;
-        remove_deadline_entry(e);
-        io_wait_count--;
+        remove_deadline_entry(r, e);
+        r->io_wait_count--;
         e->result = result;
-        enqueue_fiber(e->fiber);
+        enqueue_fiber(r, e->fiber);
     }
 }
 
-static long long next_io_deadline_wait(long long max_wait_ms) {
-    if (!io_deadline_head) return max_wait_ms;
+static long long next_io_deadline_wait(PaceReactorState* r, long long max_wait_ms) {
+    if (!r->io_deadline_head) return max_wait_ms;
     long long now = current_time_ms();
     long long best = max_wait_ms;
-    IoWaitEntry* cur = io_deadline_head;
+    IoWaitEntry* cur = r->io_deadline_head;
     while (cur) {
         long long rem = cur->deadline_ms - now;
         if (rem < 0) rem = 0;
@@ -849,21 +967,21 @@ static long long next_io_deadline_wait(long long max_wait_ms) {
     return best;
 }
 
-static void expire_io_deadlines(void) {
-    if (!io_deadline_head) return;
+static void expire_io_deadlines(PaceReactorState* r) {
+    if (!r->io_deadline_head) return;
     long long now = current_time_ms();
-    IoWaitEntry** pp = &io_deadline_head;
+    IoWaitEntry** pp = &r->io_deadline_head;
     while (*pp) {
         IoWaitEntry* e = *pp;
         if (now >= e->deadline_ms) {
             *pp = e->deadline_next;
             e->deadline_next = NULL;
-            FdWaitSlot* slot = find_fd_slot(e->fd);
+            FdWaitSlot* slot = find_fd_slot(r, e->fd);
             if (slot) {
-                remove_slot_entry(slot, e);
+                remove_slot_entry(r, slot, e);
             }
             e->result = 0;
-            enqueue_fiber(e->fiber);
+            enqueue_fiber(r, e->fiber);
         } else {
             pp = &e->deadline_next;
         }
@@ -871,22 +989,22 @@ static void expire_io_deadlines(void) {
 }
 
 #ifdef __linux__
-static void ensure_epoll_registered(FdWaitSlot* slot) {
-    if (slot->epoll_registered || reactor_epoll_fd < 0) return;
+static void ensure_epoll_registered(PaceReactorState* r, FdWaitSlot* slot) {
+    if (slot->epoll_registered || r->epoll_fd < 0) return;
     struct epoll_event ev;
     ev.events = EPOLLIN | EPOLLOUT | EPOLLRDHUP | EPOLLET;
     ev.data.fd = (int)slot->fd;
-    if (epoll_ctl(reactor_epoll_fd, EPOLL_CTL_ADD, (int)slot->fd, &ev) == 0) {
+    if (epoll_ctl(r->epoll_fd, EPOLL_CTL_ADD, (int)slot->fd, &ev) == 0) {
         slot->epoll_registered = 1;
     } else if (errno == EEXIST) {
-        epoll_ctl(reactor_epoll_fd, EPOLL_CTL_MOD, (int)slot->fd, &ev);
+        epoll_ctl(r->epoll_fd, EPOLL_CTL_MOD, (int)slot->fd, &ev);
         slot->epoll_registered = 1;
     }
 }
 #elif defined(__APPLE__)
-static void arm_kqueue_fd(int fd) {
-    if (reactor_kq_fd < 0) return;
-    FdWaitSlot* slot = find_fd_slot((intptr_t)fd);
+static void arm_kqueue_fd(PaceReactorState* r, int fd) {
+    if (r->kq_fd < 0) return;
+    FdWaitSlot* slot = find_fd_slot(r, (intptr_t)fd);
     if (!slot) return;
     struct kevent ch[2];
     int n = 0;
@@ -899,44 +1017,44 @@ static void arm_kqueue_fd(int fd) {
         n++;
     }
     if (n > 0) {
-        kevent(reactor_kq_fd, ch, n, NULL, 0, NULL);
+        kevent(r->kq_fd, ch, n, NULL, 0, NULL);
     }
 }
 #endif
 
-static void poll_io_reactor(long long max_wait_ms) {
-    long long wait_ms = next_io_deadline_wait(max_wait_ms);
+static void poll_io_reactor(PaceReactorState* r, long long max_wait_ms) {
+    long long wait_ms = next_io_deadline_wait(r, max_wait_ms);
 #ifdef __linux__
-    pthread_once(&reactor_once, init_reactor);
-    if (reactor_epoll_fd >= 0) {
+    init_reactor_platform(r);
+    if (r->epoll_fd >= 0) {
         struct epoll_event events[64];
-        int n = epoll_wait(reactor_epoll_fd, events, 64, (int)wait_ms);
+        int n = epoll_wait(r->epoll_fd, events, 64, (int)wait_ms);
         for (int i = 0; i < n; i++) {
             if (events[i].data.fd == -1) {
                 uint64_t val;
-                while (read(reactor_wake_fd, &val, sizeof(val)) > 0) {}
+                while (read(r->wake_fd, &val, sizeof(val)) > 0) {}
                 continue;
             }
             int rfd = events[i].data.fd;
             uint32_t rev = events[i].events;
             int has_err = (rev & EPOLLERR) != 0;
             int is_hup = (rev & (EPOLLHUP | EPOLLRDHUP)) != 0;
-            FdWaitSlot* slot = find_fd_slot((intptr_t)rfd);
+            FdWaitSlot* slot = find_fd_slot(r, (intptr_t)rfd);
             if (!slot) continue;
             int res = has_err ? -1 : 1;
             if ((has_err || is_hup || (rev & EPOLLIN)) && slot->readers) {
-                wake_slot_waiters(slot, 0, res);
+                wake_slot_waiters(r, slot, 0, res);
             }
             if ((has_err || is_hup || (rev & EPOLLOUT)) && slot->writers) {
-                wake_slot_waiters(slot, 1, res);
+                wake_slot_waiters(r, slot, 1, res);
             }
         }
-        expire_io_deadlines();
+        expire_io_deadlines(r);
         return;
     }
 #elif defined(__APPLE__)
-    pthread_once(&reactor_once, init_reactor);
-    if (reactor_kq_fd >= 0) {
+    init_reactor_platform(r);
+    if (r->kq_fd >= 0) {
         struct timespec ts;
         struct timespec* tsp = NULL;
         if (wait_ms >= 0) {
@@ -945,7 +1063,7 @@ static void poll_io_reactor(long long max_wait_ms) {
             tsp = &ts;
         }
         struct kevent events[64];
-        int n = kevent(reactor_kq_fd, NULL, 0, events, 64, tsp);
+        int n = kevent(r->kq_fd, NULL, 0, events, 64, tsp);
         for (int i = 0; i < n; i++) {
             if (events[i].filter == EVFILT_USER) {
                 continue;
@@ -953,23 +1071,23 @@ static void poll_io_reactor(long long max_wait_ms) {
             int rfd = (int)events[i].ident;
             int has_err = (events[i].flags & EV_ERROR) != 0;
             int is_eof = (events[i].flags & EV_EOF) != 0;
-            FdWaitSlot* slot = find_fd_slot((intptr_t)rfd);
+            FdWaitSlot* slot = find_fd_slot(r, (intptr_t)rfd);
             if (!slot) continue;
             int res = has_err ? -1 : 1;
             if ((has_err || is_eof || events[i].filter == EVFILT_READ) && slot->readers) {
-                wake_slot_waiters(slot, 0, res);
+                wake_slot_waiters(r, slot, 0, res);
             }
             if ((has_err || is_eof || events[i].filter == EVFILT_WRITE) && slot->writers) {
-                wake_slot_waiters(slot, 1, res);
+                wake_slot_waiters(r, slot, 1, res);
             }
-            arm_kqueue_fd(rfd);
+            arm_kqueue_fd(r, rfd);
         }
-        expire_io_deadlines();
+        expire_io_deadlines(r);
         return;
     }
 #elif !defined(_WIN32)
-    if (io_wait_count > 0) {
-        size_t count = io_wait_count;
+    if (r->io_wait_count > 0) {
+        size_t count = r->io_wait_count;
         struct pollfd stack_pfds[64];
         struct pollfd* pfds = count <= 64
             ? stack_pfds
@@ -977,7 +1095,7 @@ static void poll_io_reactor(long long max_wait_ms) {
         if (pfds) {
             size_t idx = 0;
             for (size_t b = 0; b < FD_WAIT_BUCKETS && idx < count; b++) {
-                for (FdWaitSlot* slot = fd_wait_buckets[b]; slot && idx < count; slot = slot->hash_next) {
+                for (FdWaitSlot* slot = r->fd_wait_buckets[b]; slot && idx < count; slot = slot->hash_next) {
                     if (!slot->readers && !slot->writers) continue;
                     pfds[idx].fd = (int)slot->fd;
                     pfds[idx].events = (slot->readers ? POLLIN : 0) | (slot->writers ? POLLOUT : 0);
@@ -991,36 +1109,36 @@ static void poll_io_reactor(long long max_wait_ms) {
                 for (size_t i = 0; i < idx; i++) {
                     short rev = pfds[i].revents;
                     if (!rev) continue;
-                    FdWaitSlot* slot = find_fd_slot((intptr_t)pfds[i].fd);
+                    FdWaitSlot* slot = find_fd_slot(r, (intptr_t)pfds[i].fd);
                     if (!slot) continue;
                     int has_err = (rev & (POLLERR | POLLNVAL)) != 0;
                     int is_hup = (rev & POLLHUP) != 0;
                     int res = has_err ? -1 : 1;
                     if ((has_err || is_hup || (rev & POLLIN)) && slot->readers) {
-                        wake_slot_waiters(slot, 0, res);
+                        wake_slot_waiters(r, slot, 0, res);
                     }
                     if ((has_err || is_hup || (rev & POLLOUT)) && slot->writers) {
-                        wake_slot_waiters(slot, 1, res);
+                        wake_slot_waiters(r, slot, 1, res);
                     }
                 }
             }
             if (pfds != stack_pfds) {
                 free(pfds);
             }
-            expire_io_deadlines();
+            expire_io_deadlines(r);
             return;
         }
     }
 #else
-    ensure_win_iocp();
-    if (reactor_iocp && io_wait_count > 0) {
+    init_reactor_platform(r);
+    if (r->iocp && r->io_wait_count > 0) {
         DWORD iocp_wait = (wait_ms < 0) ? INFINITE : (DWORD)wait_ms;
         DWORD bytes = 0;
         ULONG_PTR key = 0;
         LPOVERLAPPED ov = NULL;
-        if (GetQueuedCompletionStatus(reactor_iocp, &bytes, &key, &ov, iocp_wait) && key != 0) {
+        if (GetQueuedCompletionStatus(r->iocp, &bytes, &key, &ov, iocp_wait) && key != 0) {
             SOCKET ready_sock = (SOCKET)key;
-            FdWaitSlot* slot = find_fd_slot((intptr_t)ready_sock);
+            FdWaitSlot* slot = find_fd_slot(r, (intptr_t)ready_sock);
             if (slot) {
                 WSAPOLLFD pfd;
                 pfd.fd = ready_sock;
@@ -1032,22 +1150,22 @@ static void poll_io_reactor(long long max_wait_ms) {
                     int is_hup = (rev & POLLHUP) != 0;
                     int res = has_err ? -1 : 1;
                     if ((has_err || is_hup || (rev & POLLIN)) && slot->readers) {
-                        wake_slot_waiters(slot, 0, res);
+                        wake_slot_waiters(r, slot, 0, res);
                     }
                     if ((has_err || is_hup || (rev & POLLOUT)) && slot->writers) {
-                        wake_slot_waiters(slot, 1, res);
+                        wake_slot_waiters(r, slot, 1, res);
                     }
                 }
             }
         }
-        expire_io_deadlines();
+        expire_io_deadlines(r);
         return;
     }
 #endif
     if (wait_ms > 0) {
         pace_time_sleep_ms(wait_ms);
     }
-    expire_io_deadlines();
+    expire_io_deadlines(r);
 }
 
 static inline int platform_can_run_fiber(PaceFiber* f) {
@@ -1058,20 +1176,21 @@ static inline int platform_can_run_fiber(PaceFiber* f) {
 #endif
 }
 
-static inline void platform_switch_to_fiber(PaceFiber* f) {
+static inline void platform_switch_to_fiber(PaceReactorState* r, PaceFiber* f) {
 #ifndef _WIN32
 #ifdef PACE_ASAN_FIBER
-    __sanitizer_start_switch_fiber(&main_asan_fake_stack, f->stack, FIBER_STACK_SIZE);
+    __sanitizer_start_switch_fiber(&r->main_asan_fake_stack, f->stack, FIBER_STACK_SIZE);
 #endif
 #ifdef PACE_USE_ASM_CTX
-    pace_ctx_swap(&main_loop_ctx, f->ctx);
+    pace_ctx_swap(&r->main_loop_ctx, f->ctx);
 #else
-    swapcontext(&main_loop_ctx, f->ctx);
+    swapcontext(&r->main_loop_ctx, f->ctx);
 #endif
 #ifdef PACE_ASAN_FIBER
-    __sanitizer_finish_switch_fiber(main_asan_fake_stack, NULL, NULL);
+    __sanitizer_finish_switch_fiber(r->main_asan_fake_stack, NULL, NULL);
 #endif
 #else
+    (void)r;
     SwitchToFiber(f->win_fiber);
 #endif
 }
@@ -1084,33 +1203,46 @@ static inline int platform_can_yield_current(void) {
 #endif
 }
 
-static inline void platform_yield_to_main(void) {
+static inline void platform_yield_to_main(PaceReactorState* r) {
 #ifndef _WIN32
 #ifdef PACE_ASAN_FIBER
     __sanitizer_start_switch_fiber(&current_fiber->asan_fake_stack, NULL, 0);
 #endif
 #ifdef PACE_USE_ASM_CTX
-    pace_ctx_swap(current_fiber->ctx, &main_loop_ctx);
+    pace_ctx_swap(current_fiber->ctx, &r->main_loop_ctx);
 #else
-    swapcontext(current_fiber->ctx, &main_loop_ctx);
+    swapcontext(current_fiber->ctx, &r->main_loop_ctx);
 #endif
 #ifdef PACE_ASAN_FIBER
     __sanitizer_finish_switch_fiber(current_fiber->asan_fake_stack, NULL, NULL);
 #endif
 #else
-    SwitchToFiber(main_loop_fiber);
+    SwitchToFiber(r->main_loop_fiber);
 #endif
 }
 
 void pace_event_loop_init(void) {
-    ready_queue_head = NULL;
-    ready_queue_tail = NULL;
-    sleep_queue = NULL;
+    PaceReactorState* r = get_reactor();
+    r->ready_queue_head = NULL;
+    r->ready_queue_tail = NULL;
+    r->sleep_queue = NULL;
     current_fiber = NULL;
 #ifdef _WIN32
-    ensure_fibers_cs();
-    ensure_main_fiber();
+    ensure_main_fiber(r);
 #endif
+}
+
+void pace_event_loop_cleanup(void) {
+    PaceReactorState* r = tls_reactor;
+    if (!r) return;
+    current_fiber = NULL;
+    if (r->is_main) {
+        drain_fiber_ctx_pool(r);
+        free_fd_wait_slots(r);
+        return;
+    }
+    tls_reactor = NULL;
+    reactor_release(r);
 }
 
 static int fiber_wait_still_blocked(PaceFiber* f, long long* wait_ms_io) {
@@ -1129,8 +1261,9 @@ static int fiber_wait_still_blocked(PaceFiber* f, long long* wait_ms_io) {
 
 void* pace_await_fiber(void* fiber_ptr) {
     if (!fiber_ptr) return NULL;
+    PaceReactorState* r = get_reactor();
 #ifdef _WIN32
-    ensure_main_fiber();
+    ensure_main_fiber(r);
 #endif
     PaceFiber* target = (PaceFiber*)fiber_ptr;
 
@@ -1143,8 +1276,9 @@ void* pace_await_fiber(void* fiber_ptr) {
 
     if (!fiber_is_done(&target->is_done)) {
         if (in_actor_worker) {
+            PaceReactorState* owner = target->owner ? target->owner : get_main_reactor();
             while (!fiber_is_done(&target->is_done)) {
-                platform_wait_cond(&target->is_done, -1);
+                platform_wait_cond_reactor(owner, &target->is_done, -1);
             }
             fiber_set_awaited(&target->awaited);
             if (target->result_is_arc && target->result) {
@@ -1154,31 +1288,31 @@ void* pace_await_fiber(void* fiber_ptr) {
         }
         if (platform_can_yield_current()) {
             current_fiber->waiting_on = target;
-            platform_yield_to_main();
+            platform_yield_to_main(r);
         } else {
             PaceFiber* first_blocked = NULL;
             uint64_t blocked_epoch = 0;
             while (!fiber_is_done(&target->is_done)) {
-                drain_pending_fibers();
-                pace_check_sleep_queue();
-                PaceFiber* next_f = dequeue_fiber();
+                drain_pending_fibers(r);
+                pace_check_sleep_queue(r);
+                PaceFiber* next_f = dequeue_fiber(r);
                 if (platform_can_run_fiber(next_f)) {
                     if (fiber_wait_still_blocked(next_f, NULL)) {
-                        enqueue_fiber(next_f);
+                        enqueue_fiber(r, next_f);
                         if (!first_blocked) {
                             first_blocked = next_f;
-                            blocked_epoch = platform_read_sched_epoch();
+                            blocked_epoch = platform_read_sched_epoch_reactor(r);
                         } else if (first_blocked == next_f) {
                             long long wait_ms = -1;
-                            if (sleep_queue) {
-                                wait_ms = sleep_queue->wakeup_time_ms - current_time_ms();
+                            if (r->sleep_queue) {
+                                wait_ms = r->sleep_queue->wakeup_time_ms - current_time_ms();
                                 if (wait_ms < 0) wait_ms = 0;
                             }
                             fiber_wait_still_blocked(next_f, &wait_ms);
-                            if (io_wait_count > 0) {
-                                poll_io_reactor(wait_ms);
+                            if (r->io_wait_count > 0) {
+                                poll_io_reactor(r, wait_ms);
                             } else {
-                                platform_wait_cond_epoch(blocked_epoch, wait_ms);
+                                platform_wait_cond_epoch_reactor(r, blocked_epoch, wait_ms);
                             }
                             first_blocked = NULL;
                         }
@@ -1188,36 +1322,36 @@ void* pace_await_fiber(void* fiber_ptr) {
                         first_blocked = NULL;
                     }
                     current_fiber = next_f;
-                    platform_switch_to_fiber(next_f);
+                    platform_switch_to_fiber(r, next_f);
                     current_fiber = NULL;
                     if (fiber_is_done(&next_f->is_done)) {
-                        reclaim_fiber_ctx(next_f);
+                        reclaim_fiber_ctx(r, next_f);
                         pace_release_fast(next_f);
                     } else if (next_f->waiting_on != (void*)1 && next_f->waiting_on != (void*)2) {
-                        enqueue_fiber(next_f);
+                        enqueue_fiber(r, next_f);
                     }
-                } else if (io_wait_count > 0) {
+                } else if (r->io_wait_count > 0) {
                     long long wait_ms = -1;
-                    if (sleep_queue) {
-                        wait_ms = sleep_queue->wakeup_time_ms - current_time_ms();
+                    if (r->sleep_queue) {
+                        wait_ms = r->sleep_queue->wakeup_time_ms - current_time_ms();
                         if (wait_ms < 0) wait_ms = 0;
                     }
-                    poll_io_reactor(wait_ms);
-                } else if (sleep_queue) {
+                    poll_io_reactor(r, wait_ms);
+                } else if (r->sleep_queue) {
                     long long now = current_time_ms();
-                    long long sleep_time = sleep_queue->wakeup_time_ms - now;
+                    long long sleep_time = r->sleep_queue->wakeup_time_ms - now;
                     if (sleep_time > 0) {
-                        uint64_t ep = platform_read_sched_epoch();
-                        drain_pending_fibers();
-                        if (!ready_queue_head && io_wait_count == 0 && !fiber_is_done(&target->is_done)) {
-                            platform_wait_cond_epoch(ep, sleep_time);
+                        uint64_t ep = platform_read_sched_epoch_reactor(r);
+                        drain_pending_fibers(r);
+                        if (!r->ready_queue_head && r->io_wait_count == 0 && !fiber_is_done(&target->is_done)) {
+                            platform_wait_cond_epoch_reactor(r, ep, sleep_time);
                         }
                     }
                 } else {
-                    uint64_t ep = platform_read_sched_epoch();
-                    drain_pending_fibers();
-                    if (!ready_queue_head && !sleep_queue && io_wait_count == 0 && !fiber_is_done(&target->is_done)) {
-                        platform_wait_cond_epoch(ep, -1);
+                    uint64_t ep = platform_read_sched_epoch_reactor(r);
+                    drain_pending_fibers(r);
+                    if (!r->ready_queue_head && !r->sleep_queue && r->io_wait_count == 0 && !fiber_is_done(&target->is_done)) {
+                        platform_wait_cond_epoch_reactor(r, ep, -1);
                     }
                 }
             }
@@ -1226,7 +1360,7 @@ void* pace_await_fiber(void* fiber_ptr) {
 
     void* result = target->result;
     fiber_set_awaited(&target->awaited);
-    reclaim_fiber_ctx(target);
+    reclaim_fiber_ctx(r, target);
     if (target->result_is_arc && result) {
         pace_retain_fast(result);
     }
@@ -1234,34 +1368,35 @@ void* pace_await_fiber(void* fiber_ptr) {
 }
 
 void pace_event_loop_run(void) {
+    PaceReactorState* r = get_reactor();
 #ifdef _WIN32
-    ensure_main_fiber();
+    ensure_main_fiber(r);
 #endif
     PaceFiber* first_blocked = NULL;
     uint64_t blocked_epoch = 0;
-    drain_pending_fibers();
-    while (ready_queue_head || sleep_queue || io_wait_count > 0 || has_pending_fibers()) {
-        drain_pending_fibers();
-        pace_check_sleep_queue();
+    drain_pending_fibers(r);
+    while (r->ready_queue_head || r->sleep_queue || r->io_wait_count > 0 || has_pending_fibers(r)) {
+        drain_pending_fibers(r);
+        pace_check_sleep_queue(r);
 
-        PaceFiber* f = dequeue_fiber();
+        PaceFiber* f = dequeue_fiber(r);
         if (f) {
             if (fiber_wait_still_blocked(f, NULL)) {
-                enqueue_fiber(f);
+                enqueue_fiber(r, f);
                 if (!first_blocked) {
                     first_blocked = f;
-                    blocked_epoch = platform_read_sched_epoch();
+                    blocked_epoch = platform_read_sched_epoch_reactor(r);
                 } else if (first_blocked == f) {
                     long long wait_ms = -1;
-                    if (sleep_queue) {
-                        wait_ms = sleep_queue->wakeup_time_ms - current_time_ms();
+                    if (r->sleep_queue) {
+                        wait_ms = r->sleep_queue->wakeup_time_ms - current_time_ms();
                         if (wait_ms < 0) wait_ms = 0;
                     }
                     fiber_wait_still_blocked(f, &wait_ms);
-                    if (io_wait_count > 0) {
-                        poll_io_reactor(wait_ms);
+                    if (r->io_wait_count > 0) {
+                        poll_io_reactor(r, wait_ms);
                     } else {
-                        platform_wait_cond_epoch(blocked_epoch, wait_ms);
+                        platform_wait_cond_epoch_reactor(r, blocked_epoch, wait_ms);
                     }
                     first_blocked = NULL;
                 }
@@ -1272,27 +1407,27 @@ void pace_event_loop_run(void) {
             }
 
             current_fiber = f;
-            platform_switch_to_fiber(f);
+            platform_switch_to_fiber(r, f);
             current_fiber = NULL;
 
             if (fiber_is_done(&f->is_done)) {
-                reclaim_fiber_ctx(f);
+                reclaim_fiber_ctx(r, f);
                 pace_release_fast(f);
             } else if (f->waiting_on != (void*)1 && f->waiting_on != (void*)2) {
-                enqueue_fiber(f);
+                enqueue_fiber(r, f);
             }
-        } else if (io_wait_count > 0) {
+        } else if (r->io_wait_count > 0) {
             long long wait_ms = -1;
-            if (sleep_queue) {
-                wait_ms = sleep_queue->wakeup_time_ms - current_time_ms();
+            if (r->sleep_queue) {
+                wait_ms = r->sleep_queue->wakeup_time_ms - current_time_ms();
                 if (wait_ms < 0) wait_ms = 0;
             }
-            poll_io_reactor(wait_ms);
-        } else if (sleep_queue) {
+            poll_io_reactor(r, wait_ms);
+        } else if (r->sleep_queue) {
             long long now = current_time_ms();
-            long long sleep_time = sleep_queue->wakeup_time_ms - now;
+            long long sleep_time = r->sleep_queue->wakeup_time_ms - now;
             if (sleep_time > 0) {
-                platform_wait_cond(NULL, sleep_time);
+                platform_wait_cond_reactor(r, NULL, sleep_time);
             }
         }
     }
@@ -1325,15 +1460,16 @@ static void fiber_trampoline(void) {
     __sanitizer_finish_switch_fiber(NULL, NULL, NULL);
 #endif
     PaceFiber* fiber = current_fiber;
+    PaceReactorState* r = fiber->owner ? fiber->owner : get_reactor();
     fiber->func(fiber->arg);
-    platform_notify_done(&fiber->is_done);
+    platform_notify_done_reactor(r, &fiber->is_done);
 #ifdef PACE_ASAN_FIBER
     __sanitizer_start_switch_fiber(NULL, NULL, 0);
 #endif
 #ifdef PACE_USE_ASM_CTX
-    pace_ctx_swap(fiber->ctx, &main_loop_ctx);
+    pace_ctx_swap(fiber->ctx, &r->main_loop_ctx);
 #else
-    setcontext(&main_loop_ctx);
+    setcontext(&r->main_loop_ctx);
 #endif
 }
 
@@ -1341,28 +1477,29 @@ static void fiber_sleep_trampoline(void) {
 #ifdef PACE_ASAN_FIBER
     __sanitizer_finish_switch_fiber(NULL, NULL, NULL);
 #endif
+    PaceReactorState* r = current_fiber->owner ? current_fiber->owner : get_reactor();
     long long ms = current_fiber->sleep_ms;
-    insert_sleep_entry(current_fiber, ms);
+    insert_sleep_entry(r, current_fiber, ms);
 
     // Prevent event loop from immediately re-enqueueing this fiber
     current_fiber->waiting_on = (void*)1;
-    platform_yield_to_main();
+    platform_yield_to_main(r);
 
     // Woken up
     current_fiber->waiting_on = NULL;
-    platform_notify_done(&current_fiber->is_done);
+    platform_notify_done_reactor(r, &current_fiber->is_done);
 #ifdef PACE_ASAN_FIBER
     __sanitizer_start_switch_fiber(NULL, NULL, 0);
 #endif
 #ifdef PACE_USE_ASM_CTX
-    pace_ctx_swap(current_fiber->ctx, &main_loop_ctx);
+    pace_ctx_swap(current_fiber->ctx, &r->main_loop_ctx);
 #else
-    setcontext(&main_loop_ctx);
+    setcontext(&r->main_loop_ctx);
 #endif
 }
 
-static void init_fiber_platform_ctx(PaceFiber* fiber) {
-    acquire_fiber_ctx(fiber);
+static void init_fiber_platform_ctx(PaceReactorState* r, PaceFiber* fiber) {
+    acquire_fiber_ctx(r, fiber);
 #ifdef PACE_USE_ASM_CTX
     pace_ctx_make(
         fiber->ctx,
@@ -1373,7 +1510,7 @@ static void init_fiber_platform_ctx(PaceFiber* fiber) {
     getcontext(fiber->ctx);
     fiber->ctx->uc_stack.ss_sp = fiber->stack;
     fiber->ctx->uc_stack.ss_size = FIBER_STACK_SIZE;
-    fiber->ctx->uc_link = &main_loop_ctx;
+    fiber->ctx->uc_link = &r->main_loop_ctx;
     makecontext(
         fiber->ctx,
         (void (*)())(fiber->is_sleep ? fiber_sleep_trampoline : fiber_trampoline),
@@ -1386,20 +1523,21 @@ static void init_fiber_platform_ctx(PaceFiber* fiber) {
 
 static VOID CALLBACK win_fiber_trampoline(PVOID lpParameter) {
     PaceFiber* fiber = (PaceFiber*)lpParameter;
+    PaceReactorState* r = fiber->owner ? fiber->owner : get_reactor();
     if (fiber->is_sleep) {
-        insert_sleep_entry(fiber, fiber->sleep_ms);
+        insert_sleep_entry(r, fiber, fiber->sleep_ms);
         fiber->waiting_on = (void*)1;
-        SwitchToFiber(main_loop_fiber);
+        SwitchToFiber(r->main_loop_fiber);
         fiber->waiting_on = NULL;
     } else if (fiber->func) {
         fiber->func(fiber->arg);
     }
-    platform_notify_done(&fiber->is_done);
-    SwitchToFiber(main_loop_fiber);
+    platform_notify_done_reactor(r, &fiber->is_done);
+    SwitchToFiber(r->main_loop_fiber);
 }
 
-static void init_fiber_platform_ctx(PaceFiber* fiber) {
-    ensure_main_fiber();
+static void init_fiber_platform_ctx(PaceReactorState* r, PaceFiber* fiber) {
+    ensure_main_fiber(r);
     fiber->win_fiber = CreateFiber(FIBER_STACK_SIZE, win_fiber_trampoline, fiber);
     if (!fiber->win_fiber) {
         fprintf(stderr, "Fatal error: CreateFiber failed in init_fiber_platform_ctx\n");
@@ -1409,23 +1547,23 @@ static void init_fiber_platform_ctx(PaceFiber* fiber) {
 
 #endif // _WIN32
 
-static void drain_pending_fibers(void) {
-    if (!has_pending_fibers()) return;
-    platform_sched_lock();
-    PaceFiber* list = pending_fiber_head;
+static void drain_pending_fibers(PaceReactorState* r) {
+    if (!has_pending_fibers(r)) return;
+    platform_sched_lock_reactor(r);
+    PaceFiber* list = r->pending_fiber_head;
 #ifdef _MSC_VER
-    pending_fiber_head = NULL;
+    r->pending_fiber_head = NULL;
 #else
-    __atomic_store_n(&pending_fiber_head, NULL, __ATOMIC_RELEASE);
+    __atomic_store_n(&r->pending_fiber_head, NULL, __ATOMIC_RELEASE);
 #endif
-    pending_fiber_tail = NULL;
-    platform_sched_unlock();
+    r->pending_fiber_tail = NULL;
+    platform_sched_unlock_reactor(r);
     while (list) {
         PaceFiber* fiber = list;
         list = fiber->next;
         fiber->next = NULL;
-        init_fiber_platform_ctx(fiber);
-        enqueue_fiber(fiber);
+        init_fiber_platform_ctx(r, fiber);
+        enqueue_fiber(r, fiber);
     }
 }
 
@@ -1439,6 +1577,8 @@ static void* spawn_fiber_common(void (*func)(void*), void* arg, long long sleep_
     pace_retain_fast(fiber);
 
     if (in_actor_worker) {
+        PaceReactorState* target = get_main_reactor();
+        fiber->owner = target;
 #ifndef _WIN32
         fiber->ctx = NULL;
         fiber->stack = NULL;
@@ -1447,12 +1587,14 @@ static void* spawn_fiber_common(void (*func)(void*), void* arg, long long sleep_
 #else
         fiber->win_fiber = NULL;
 #endif
-        enqueue_pending_fiber(fiber);
+        enqueue_pending_fiber(target, fiber);
         return fiber;
     }
 
-    init_fiber_platform_ctx(fiber);
-    enqueue_fiber(fiber);
+    PaceReactorState* r = get_reactor();
+    fiber->owner = r;
+    init_fiber_platform_ctx(r, fiber);
+    enqueue_fiber(r, fiber);
     return fiber;
 }
 
@@ -1549,7 +1691,8 @@ static DWORD WINAPI worker_thread_main(LPVOID arg) {
                     current_fiber = (PaceFiber*)msg->future;
                     msg->func(msg->arg);
                     if (msg->future) {
-                        platform_notify_done(&((PaceFiber*)msg->future)->is_done);
+                        PaceFiber* fut = (PaceFiber*)msg->future;
+                        platform_notify_done_reactor(fut->owner ? fut->owner : get_main_reactor(), &fut->is_done);
                         pace_release_fast(msg->future);
                     }
                     current_fiber = NULL;
@@ -1638,6 +1781,7 @@ void* pace_send_actor_message(void* actor_ptr, void (*func)(void*), void* arg) {
     struct PaceActorBase* actor = (struct PaceActorBase*)actor_ptr;
 
     PaceFiber* future = alloc_fiber_base();
+    future->owner = get_reactor();
 #ifndef _WIN32
     future->ctx = NULL;
     future->stack = NULL;
@@ -1704,13 +1848,14 @@ void pace_thread_pool_shutdown(void) {
 
 void pace_fiber_yield_ms(int64_t ms) {
     if (ms < 0) ms = 0;
+    PaceReactorState* r = get_reactor();
 #ifdef _WIN32
-    ensure_main_fiber();
+    ensure_main_fiber(r);
 #endif
     if (current_fiber && platform_can_yield_current()) {
-        insert_sleep_entry(current_fiber, ms > 0 ? ms : 1);
+        insert_sleep_entry(r, current_fiber, ms > 0 ? ms : 1);
         current_fiber->waiting_on = (void*)1;
-        platform_yield_to_main();
+        platform_yield_to_main(r);
         current_fiber->waiting_on = NULL;
     } else {
         pace_time_sleep_ms(ms > 0 ? ms : 1);
@@ -1718,26 +1863,26 @@ void pace_fiber_yield_ms(int64_t ms) {
 }
 
 void pace_reactor_forget_fd(intptr_t fd) {
-    FdWaitSlot* slot = find_fd_slot(fd);
+    PaceReactorState* r = get_reactor();
+    FdWaitSlot* slot = find_fd_slot(r, fd);
     if (!slot) return;
 #ifdef __linux__
-    if (slot->epoll_registered && reactor_epoll_fd >= 0) {
-        epoll_ctl(reactor_epoll_fd, EPOLL_CTL_DEL, (int)fd, NULL);
+    if (slot->epoll_registered && r->epoll_fd >= 0) {
+        epoll_ctl(r->epoll_fd, EPOLL_CTL_DEL, (int)fd, NULL);
     }
 #endif
     slot->epoll_registered = 0;
-    wake_slot_waiters(slot, 0, -1);
-    wake_slot_waiters(slot, 1, -1);
+    wake_slot_waiters(r, slot, 0, -1);
+    wake_slot_waiters(r, slot, 1, -1);
 }
 
 int pace_fiber_wait_io(intptr_t fd, int for_write, int64_t timeout_ms) {
+    PaceReactorState* r = get_reactor();
 #ifdef _WIN32
-    ensure_main_fiber();
+    ensure_main_fiber(r);
 #endif
     if (current_fiber && platform_can_yield_current()) {
-#if defined(__linux__) || defined(__APPLE__)
-        pthread_once(&reactor_once, init_reactor);
-#endif
+        init_reactor_platform(r);
         IoWaitEntry entry;
         entry.fiber = current_fiber;
         entry.fd = fd;
@@ -1746,7 +1891,7 @@ int pace_fiber_wait_io(intptr_t fd, int for_write, int64_t timeout_ms) {
         entry.result = 0;
         entry.next = NULL;
         entry.deadline_next = NULL;
-        FdWaitSlot* slot = get_or_create_fd_slot(fd);
+        FdWaitSlot* slot = get_or_create_fd_slot(r, fd);
         if (for_write) {
             entry.next = slot->writers;
             slot->writers = &entry;
@@ -1754,21 +1899,23 @@ int pace_fiber_wait_io(intptr_t fd, int for_write, int64_t timeout_ms) {
             entry.next = slot->readers;
             slot->readers = &entry;
         }
-        io_wait_count++;
+        r->io_wait_count++;
         if (entry.deadline_ms >= 0) {
-            entry.deadline_next = io_deadline_head;
-            io_deadline_head = &entry;
+            entry.deadline_next = r->io_deadline_head;
+            r->io_deadline_head = &entry;
         }
 #ifdef __linux__
-        if (reactor_epoll_fd >= 0) {
-            ensure_epoll_registered(slot);
+        if (r->epoll_fd >= 0) {
+            ensure_epoll_registered(r, slot);
         }
 #elif defined(__APPLE__)
-        if (reactor_kq_fd >= 0) {
-            arm_kqueue_fd((int)fd);
+        if (r->kq_fd >= 0) {
+            arm_kqueue_fd(r, (int)fd);
         }
 #elif defined(_WIN32)
-        ensure_win_iocp();
+        WinIocpWaitCtx win_ctx;
+        win_ctx.iocp = r->iocp;
+        win_ctx.fd = fd;
         entry.wsa_event = WSACreateEvent();
         entry.wait_handle = NULL;
         if (entry.wsa_event != WSA_INVALID_EVENT) {
@@ -1778,14 +1925,14 @@ int pace_fiber_wait_io(intptr_t fd, int for_write, int64_t timeout_ms) {
                 &entry.wait_handle,
                 entry.wsa_event,
                 win_iocp_wait_cb,
-                (PVOID)fd,
+                &win_ctx,
                 INFINITE,
                 WT_EXECUTEONLYONCE
             );
         }
 #endif
         current_fiber->waiting_on = (void*)2;
-        platform_yield_to_main();
+        platform_yield_to_main(r);
         current_fiber->waiting_on = NULL;
 #ifdef _WIN32
         if (entry.wait_handle) {
@@ -1807,6 +1954,7 @@ int pace_in_fiber(void) {
 
 typedef struct PaceBlockingReq {
     PaceFiber token;
+    PaceReactorState* owner;
     void (*fn)(void*);
     void (*cleanup)(void*);
     void* ctx;
@@ -1859,7 +2007,9 @@ static void* blocking_req_worker(void* arg) {
 #endif
     PaceBlockingReq* req = (PaceBlockingReq*)arg;
     req->fn(req->ctx);
-    platform_notify_done(&req->token.is_done);
+    PaceReactorState* owner = req->owner;
+    platform_notify_done_reactor(owner, &req->token.is_done);
+    reactor_release(owner);
     blocking_req_release(req, 1);
 #ifdef _WIN32
     return 0;
@@ -1873,11 +2023,12 @@ int pace_fiber_run_blocking(void (*fn)(void*), void (*cleanup)(void*), void* ctx
         fn(ctx);
         return 1;
     }
-#if defined(__linux__) || defined(__APPLE__)
-    pthread_once(&reactor_once, init_reactor);
-#endif
+    PaceReactorState* r = get_reactor();
+    init_reactor_platform(r);
     PaceBlockingReq* req = (PaceBlockingReq*)pace_xmalloc(sizeof(PaceBlockingReq));
     memset(req, 0, sizeof(PaceBlockingReq));
+    req->owner = r;
+    reactor_retain(r);
     req->fn = fn;
     req->cleanup = cleanup;
     req->ctx = ctx;
@@ -1892,6 +2043,7 @@ int pace_fiber_run_blocking(void (*fn)(void*), void (*cleanup)(void*), void* ctx
     HANDLE h = CreateThread(NULL, 0, blocking_req_worker, req, 0, NULL);
     if (!h) {
         DeleteCriticalSection(&req->mu);
+        reactor_release(r);
         mi_free(req);
         fn(ctx);
         return 1;
@@ -1907,13 +2059,14 @@ int pace_fiber_run_blocking(void (*fn)(void*), void (*cleanup)(void*), void* ctx
     pthread_attr_destroy(&attr);
     if (rc != 0) {
         pthread_mutex_destroy(&req->mu);
+        reactor_release(r);
         mi_free(req);
         fn(ctx);
         return 1;
     }
 #endif
     current_fiber->waiting_on = &req->token;
-    platform_yield_to_main();
+    platform_yield_to_main(r);
     current_fiber->waiting_on = NULL;
     int completed = fiber_is_done(&req->token.is_done) ? 1 : 0;
     if (!completed) {
@@ -1929,6 +2082,111 @@ int pace_fiber_run_blocking(void (*fn)(void*), void (*cleanup)(void*), void* ctx
     }
     blocking_req_release(req, 0);
     return completed;
+}
+
+typedef struct ReactorWorkerStart {
+    void (*entry)(void*);
+    void* arg;
+    int64_t worker_id;
+} ReactorWorkerStart;
+
+int64_t pace_reactor_worker_id(void) {
+    return tls_worker_id;
+}
+
+#ifdef _WIN32
+static DWORD WINAPI reactor_worker_thread_main(LPVOID param) {
+    ReactorWorkerStart* start = (ReactorWorkerStart*)param;
+    tls_worker_id = start->worker_id;
+    pace_event_loop_init();
+    start->entry(start->arg);
+    pace_event_loop_run();
+    pace_event_loop_cleanup();
+    return 0;
+}
+#else
+static void* reactor_worker_thread_main(void* param) {
+    ReactorWorkerStart* start = (ReactorWorkerStart*)param;
+    tls_worker_id = start->worker_id;
+    pace_event_loop_init();
+    start->entry(start->arg);
+    pace_event_loop_run();
+    pace_event_loop_cleanup();
+    return NULL;
+}
+#endif
+
+void pace_reactor_run_workers(int64_t num_workers, void (*entry)(void*), void* arg) {
+    if (!entry) return;
+    int64_t prev_worker_id = tls_worker_id;
+    tls_worker_id = 0;
+    if (num_workers <= 1) {
+        (void)get_reactor();
+        entry(arg);
+        pace_event_loop_run();
+        tls_worker_id = prev_worker_id;
+        return;
+    }
+    size_t extra = (size_t)(num_workers - 1);
+    ReactorWorkerStart* starts = (ReactorWorkerStart*)pace_xmalloc(sizeof(ReactorWorkerStart) * extra);
+#ifdef _WIN32
+    HANDLE* threads = (HANDLE*)pace_xmalloc(sizeof(HANDLE) * extra);
+    size_t started = 0;
+    for (size_t i = 0; i < extra; i++) {
+        starts[i].entry = entry;
+        starts[i].arg = arg;
+        starts[i].worker_id = (int64_t)(i + 1);
+        HANDLE h = CreateThread(NULL, 0, reactor_worker_thread_main, &starts[i], 0, NULL);
+        if (h) threads[started++] = h;
+    }
+    (void)get_reactor();
+    entry(arg);
+    pace_event_loop_run();
+    for (size_t i = 0; i < started; i++) {
+        WaitForSingleObject(threads[i], INFINITE);
+        CloseHandle(threads[i]);
+    }
+    mi_free(threads);
+#else
+    pthread_t* threads = (pthread_t*)pace_xmalloc(sizeof(pthread_t) * extra);
+    size_t started = 0;
+    for (size_t i = 0; i < extra; i++) {
+        starts[i].entry = entry;
+        starts[i].arg = arg;
+        starts[i].worker_id = (int64_t)(i + 1);
+        if (pthread_create(&threads[started], NULL, reactor_worker_thread_main, &starts[i]) == 0) {
+            started++;
+        }
+    }
+    (void)get_reactor();
+    entry(arg);
+    pace_event_loop_run();
+    for (size_t i = 0; i < started; i++) {
+        pthread_join(threads[i], NULL);
+    }
+    mi_free(threads);
+#endif
+    mi_free(starts);
+    tls_worker_id = prev_worker_id;
+}
+
+typedef struct PaceRuntimeClosure {
+    void* func;
+    void* env;
+} PaceRuntimeClosure;
+
+static void pace_run_closure_trampoline(void* arg) {
+    PaceRuntimeClosure* c = (PaceRuntimeClosure*)arg;
+    if (c && c->func) {
+        ((void (*)(void*))c->func)(c->env);
+    }
+}
+
+void pace_reactor_run_workers_closure(int64_t num_workers, void* closure_ptr) {
+    if (!closure_ptr) return;
+    pace_retain_fast(closure_ptr);
+    pace_reactor_run_workers(num_workers, pace_run_closure_trampoline, closure_ptr);
+    pace_release_fast(closure_ptr);
 }
 
 #if defined(__APPLE__) && !defined(PACE_USE_ASM_CTX)
