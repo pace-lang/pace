@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **Verify `[environment].sdk` Compatibility Before Publishing (`pace-pkg`):** Added `validate_publish_sdk` in `commands::publish::publish_with_confirmation` so `pace publish` rejects packages whose `[environment].sdk` requirement is incompatible with the installed `current_sdk_version()` (rather than only checking constraint syntax), with unit test coverage.
+
 ## [0.3.0] - 2026-12-19
 
 ### Added

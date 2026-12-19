@@ -336,6 +336,19 @@ fn confirm_publish(pkg_name: &str, version: &str, base_url: &str) -> Result<bool
     Ok(answer == "y" || answer == "yes")
 }
 
+fn validate_publish_sdk(sdk_req: &str, compiler_version: &semver::Version) -> Result<(), String> {
+    VersionConstraint::parse(sdk_req).map_err(|e| {
+        format!("Invalid SDK requirement '{}' in pace.toml: {}", sdk_req, e)
+    })?;
+    if !crate::resolve::is_sdk_compatible(Some(sdk_req), compiler_version) {
+        return Err(format!(
+            "Cannot publish package: SDK requirement '{}' is not compatible with installed Pace version v{}. Update [environment].sdk or upgrade Pace before publishing.",
+            sdk_req, compiler_version
+        ));
+    }
+    Ok(())
+}
+
 pub async fn publish_with_confirmation(
     dry_run: bool,
     allow_dirty: bool,
@@ -371,12 +384,8 @@ pub async fn publish_with_confirmation(
             toml.package.version, e
         )
     })?;
-    VersionConstraint::parse(&toml.environment.sdk).map_err(|e| {
-        format!(
-            "Invalid SDK requirement '{}' in pace.toml: {}",
-            toml.environment.sdk, e
-        )
-    })?;
+    let compiler_version = crate::resolve::current_sdk_version();
+    validate_publish_sdk(&toml.environment.sdk, &compiler_version)?;
 
     for (dep_name, dep) in toml.dependencies.iter().chain(toml.dev_dependencies.iter()) {
         if dep.path().is_some() {
@@ -680,5 +689,16 @@ sdk = ">=0.1.0"
         let manifest: crate::PaceToml = toml::from_str(raw).unwrap();
         let warnings = collect_manifest_warnings(&manifest);
         assert_eq!(warnings.len(), 3);
+    }
+
+    #[test]
+    fn test_validate_publish_sdk() {
+        let cur = semver::Version::new(0, 2, 0);
+        assert!(validate_publish_sdk(">=0.1.0", &cur).is_ok());
+        assert!(validate_publish_sdk(">=0.2.0", &cur).is_ok());
+        assert!(validate_publish_sdk(">=0.1.0 <0.3.0", &cur).is_ok());
+        assert!(validate_publish_sdk("any", &cur).is_ok());
+        assert!(validate_publish_sdk(">=0.3.0", &cur).is_err());
+        assert!(validate_publish_sdk("bad-constraint", &cur).is_err());
     }
 }
