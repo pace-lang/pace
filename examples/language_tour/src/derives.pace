@@ -2,16 +2,16 @@ import std.json as json
 
 @derive(Eq, Json, ToString)
 struct Address {
-    city: string
-    zip: int
+    let city: string
+    let zip: int
 }
 
 @derive(Eq, Json, ToString)
 struct User {
-    @json(rename: "full_name")
-    name: string
-    age: int
-    address: Address
+    @json
+    let name: string
+    let age: int
+    let address: Address
 }
 
 @derive(Eq, Json, ToString)

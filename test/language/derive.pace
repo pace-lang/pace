@@ -2,24 +2,26 @@ import std.json as json
 
 @derive(Eq, Json, ToString)
 struct Address {
-    city: string
-    zip: int
+    let city: string
+    let zip: int
 }
 
 @derive(Eq, Json, ToString)
 struct User {
-    @json(rename: "full_name")
-    name: string
-    age: int
-    address: Address
+    @json
+    let name: string
+    let age: int
+    let address: Address
 }
 
 @derive(Eq, ToString)
-struct Empty {}
+struct Empty {
+}
 
 @derive(Eq, ToString)
 struct CustomLabel {
-    x: int
+    let x: int
+
     fn toString() -> string {
         return "custom(${self.x})"
     }
@@ -55,10 +57,12 @@ fn main() {
     assert(decoded.address.city == "Pune", "nested address round-trip")
 
     let bad = User.fromJson("not an object")
+
     let rejected = match bad {
-        ok(_) => false,
-        error(_) => true,
+        ok(_) => false
+        error(_) => true
     }
+
     assert(rejected, "fromJson rejects non-object")
 
     let s1 = Status.Ok
