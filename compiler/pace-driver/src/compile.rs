@@ -362,7 +362,7 @@ pub fn compile_and_capture(opts: CompileOptions) -> Result<String, String> {
     };
 
     let runtime_dir = shared_runtime_dir()?;
-    let (compiler, compiler_kind) = resolve_c_compiler()?;
+    let (compiler, compiler_kind) = resolve_c_compiler_for(opts.release)?;
     let link_libs = mir.link_libs.clone();
 
     let link_items = resolve_link_items(&link_libs)?;

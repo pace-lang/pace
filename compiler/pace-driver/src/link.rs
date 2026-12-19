@@ -55,11 +55,62 @@ fn find_executable_in_path(
     None
 }
 
+fn is_clang_compiler(executable: &Path) -> bool {
+    let stem = executable
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    stem == "clang" || stem.starts_with("clang-")
+}
+
+fn is_tcc_compiler(executable: &Path) -> bool {
+    let stem = executable
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    stem == "tcc"
+}
+
+fn detect_fast_linker_with(
+    compiler: &Path,
+    path_var: Option<&std::ffi::OsStr>,
+    release: bool,
+    is_windows: bool,
+    is_macos: bool,
+) -> Option<&'static str> {
+    if release || is_windows || is_macos || is_tcc_compiler(compiler) || !is_clang_compiler(compiler)
+    {
+        return None;
+    }
+    if find_executable_in_path("ld.mold", path_var, false).is_some()
+        || find_executable_in_path("mold", path_var, false).is_some()
+    {
+        return Some("mold");
+    }
+    if find_executable_in_path("ld.lld", path_var, false).is_some() {
+        return Some("lld");
+    }
+    None
+}
+
+#[cfg(test)]
 fn resolve_c_compiler_with(
     cc_env: Option<&str>,
     path_var: Option<&std::ffi::OsStr>,
     is_windows: bool,
     is_msvc_env: bool,
+) -> Result<(PathBuf, CompilerKind), String> {
+    resolve_c_compiler_for_with(cc_env, path_var, is_windows, is_msvc_env, true)
+}
+
+fn resolve_c_compiler_for_with(
+    cc_env: Option<&str>,
+    path_var: Option<&std::ffi::OsStr>,
+    is_windows: bool,
+    is_msvc_env: bool,
+    release: bool,
 ) -> Result<(PathBuf, CompilerKind), String> {
     if let Some(cc) = cc_env.map(str::trim).filter(|s| !s.is_empty()) {
         if let Some(found) = find_executable_in_path(cc, path_var, is_windows) {
@@ -73,6 +124,8 @@ fn resolve_c_compiler_with(
         &["cl.exe", "clang-cl.exe", "clang.exe", "cc.exe", "gcc.exe"]
     } else if is_windows {
         &["cc.exe", "gcc.exe", "clang.exe", "cl.exe"]
+    } else if !release {
+        &["clang", "cc", "gcc"]
     } else {
         &["cc", "clang", "gcc"]
     };
@@ -90,14 +143,23 @@ fn resolve_c_compiler_with(
     ))
 }
 
+#[allow(dead_code)]
 pub(crate) fn resolve_c_compiler() -> Result<(PathBuf, CompilerKind), String> {
-    let cc_env = std::env::var("CC").ok();
+    resolve_c_compiler_for(true)
+}
+
+pub(crate) fn resolve_c_compiler_for(release: bool) -> Result<(PathBuf, CompilerKind), String> {
+    let cc_env = std::env::var("CC")
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| std::env::var("PACE_CC").ok());
     let path_var = std::env::var_os("PATH");
-    resolve_c_compiler_with(
+    resolve_c_compiler_for_with(
         cc_env.as_deref(),
         path_var.as_deref(),
         cfg!(windows),
         cfg!(target_env = "msvc"),
+        release,
     )
 }
 
@@ -506,6 +568,16 @@ pub(crate) fn build_c_link_command(spec: &CLinkSpec<'_>) -> Command {
         CompilerKind::GnuLike => {
             if !spec.release {
                 cmd.arg("-g");
+                let path_var = std::env::var_os("PATH");
+                if let Some(ld) = detect_fast_linker_with(
+                    spec.compiler,
+                    path_var.as_deref(),
+                    spec.release,
+                    spec.is_windows,
+                    cfg!(target_os = "macos"),
+                ) {
+                    cmd.arg(format!("-fuse-ld={}", ld));
+                }
             }
             for obj in spec.obj_files {
                 cmd.arg(obj);
@@ -912,6 +984,56 @@ mod tests {
             .unwrap_err();
             assert!(pc_err.contains("Package not found"), "{}", pc_err);
         }
+
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn test_dev_prefers_clang_and_detects_fast_linker() {
+        let base = std::env::temp_dir().join(format!("pace_fast_dev_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(&base).unwrap();
+        fs::write(base.join("cc"), "").unwrap();
+        fs::write(base.join("clang"), "").unwrap();
+        fs::write(base.join("ld.lld"), "").unwrap();
+
+        let path_var = base.as_os_str();
+        let (dev_cc, _) = resolve_c_compiler_for_with(None, Some(path_var), false, false, false)
+            .expect("dev cc");
+        assert_eq!(dev_cc, base.join("clang"));
+
+        let (rel_cc, _) = resolve_c_compiler_for_with(None, Some(path_var), false, false, true)
+            .expect("release cc");
+        assert_eq!(rel_cc, base.join("cc"));
+
+        // Detects lld for dev clang on Linux
+        assert_eq!(
+            detect_fast_linker_with(&dev_cc, Some(path_var), false, false, false),
+            Some("lld")
+        );
+        // Prefers mold over lld when available
+        fs::write(base.join("ld.mold"), "").unwrap();
+        assert_eq!(
+            detect_fast_linker_with(&dev_cc, Some(path_var), false, false, false),
+            Some("mold")
+        );
+        // Disabled for release, macOS, Windows, and tcc
+        assert_eq!(
+            detect_fast_linker_with(&dev_cc, Some(path_var), true, false, false),
+            None
+        );
+        assert_eq!(
+            detect_fast_linker_with(&dev_cc, Some(path_var), false, false, true),
+            None
+        );
+        assert_eq!(
+            detect_fast_linker_with(&dev_cc, Some(path_var), false, true, false),
+            None
+        );
+        assert_eq!(
+            detect_fast_linker_with(Path::new("/usr/bin/tcc"), Some(path_var), false, false, false),
+            None
+        );
 
         let _ = fs::remove_dir_all(&base);
     }
