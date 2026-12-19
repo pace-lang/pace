@@ -10,6 +10,7 @@ pub mod semver_req;
 use std::collections::HashMap;
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct PaceToml {
     pub package: Package,
     pub environment: Environment,
@@ -17,6 +18,8 @@ pub struct PaceToml {
     pub dependencies: HashMap<String, Dependency>,
     #[serde(default, rename = "dev-dependencies")]
     pub dev_dependencies: HashMap<String, Dependency>,
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub tool: HashMap<String, toml::Value>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -464,6 +467,48 @@ mod tests {
 
         fs::write(&path, "[package]\nname = \"valid_pkg\"\nversion = \"0.1.0\"\n\n[environment]\nsdk = \"bad-sdk\"\n").unwrap();
         assert!(parse_manifest(&path).is_err());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_manifest_rejects_unknown_top_level_keys_and_allows_tool_namespace() {
+        let dir = std::env::temp_dir().join(format!("pace_tool_ns_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("pace.toml");
+
+        // Unknown top-level section (e.g. typo) is rejected
+        fs::write(
+            &path,
+            "[package]\nname = \"valid_pkg\"\nversion = \"0.1.0\"\n\n[environment]\nsdk = \">=0.1.0\"\n\n[dependecies]\nfoo = \"1.0.0\"\n",
+        )
+        .unwrap();
+        let err = parse_manifest(&path).unwrap_err();
+        assert!(
+            err.contains("dependecies"),
+            "expected unknown field error, got: {}",
+            err
+        );
+
+        // Arbitrary nested config under [tool.<name>] is allowed
+        fs::write(
+            &path,
+            "[package]\nname = \"valid_pkg\"\nversion = \"0.1.0\"\n\n[environment]\nsdk = \">=0.1.0\"\n\n[tool.pane]\napp_id = \"com.example.app\"\n\n[tool.pane.build]\nminify = true\n",
+        )
+        .unwrap();
+        let parsed = parse_manifest(&path).unwrap();
+        let pane = parsed.tool.get("pane").and_then(|v| v.as_table()).unwrap();
+        assert_eq!(
+            pane.get("app_id").and_then(|v| v.as_str()),
+            Some("com.example.app")
+        );
+        assert_eq!(
+            pane.get("build")
+                .and_then(|v| v.get("minify"))
+                .and_then(|v| v.as_bool()),
+            Some(true)
+        );
 
         let _ = fs::remove_dir_all(&dir);
     }
