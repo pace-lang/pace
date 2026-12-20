@@ -1,0 +1,46 @@
+import std.path as path
+
+fn main() {
+    test("std.path basics, isRelative, and toPosix", () => {
+        assertTrue(path.isAbsolute("/usr/bin"))
+        assertTrue(path.isAbsolute("C:\\Windows\\System32"))
+        assertFalse(path.isAbsolute("src/main.pace"))
+        assertTrue(path.isRelative("src/main.pace"))
+        assertFalse(path.isRelative("/usr/bin"))
+        assertEq(path.toPosix("a\\b\\c.txt"), "a/b/c.txt")
+        assertEq(path.join(["a/b", "/c/d"]), "a/b/c/d")
+    })
+
+    test("std.path dirname Windows drive roots", () => {
+        assertEq(path.dirname("C:/"), "C:/")
+        assertEq(path.dirname("C:\\"), "C:/")
+        assertEq(path.dirname("C:/foo"), "C:/")
+        assertEq(path.dirname("C:/foo/bar"), "C:/foo")
+        assertEq(path.dirname("/"), "/")
+        assertEq(path.dirname("/foo"), "/")
+    })
+
+    test("std.path UTF-8 extname, stem, and withExtension", () => {
+        assertEq(path.extname("docs/résumé.txt"), ".txt")
+        assertEq(path.stem("docs/résumé.txt"), "résumé")
+        assertEq(path.withExtension("src/app.pace", ".o"), "src/app.o")
+        assertEq(path.withExtension("src/app.pace", "o"), "src/app.o")
+        assertEq(path.withExtension("src/app.pace", ""), "src/app")
+        assertEq(path.withExtension("app.pace", "bin"), "app.bin")
+    })
+
+    test("std.path startsWithPath segment boundary check", () => {
+        assertTrue(path.startsWithPath("/foo/bar", "/foo/bar"))
+        assertTrue(path.startsWithPath("/foo/bar/baz.txt", "/foo/bar"))
+        assertFalse(path.startsWithPath("/foo/bar2", "/foo/bar"))
+        assertFalse(path.startsWithPath("/foo/bar/../other", "/foo/bar"))
+        assertTrue(path.startsWithPath("/a/b", "/"))
+    })
+
+    test("std.path relative", () => {
+        assertEq(path.relative("a/b/c", "a/d/e"), "../../d/e")
+        assertEq(path.relative("/a/b", "/a/b/c/d.txt"), "c/d.txt")
+        assertEq(path.relative("a/b", "a/b"), ".")
+        assertEq(path.relative("a/b", "/c/d"), "/c/d")
+    })
+}

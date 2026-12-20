@@ -34,7 +34,19 @@ export fn isAbsolute(p: string) -> bool {
     return _isDrivePrefix(s)
 }
 
+/// Returns `true` if `p` is a relative path.
+export fn isRelative(p: string) -> bool {
+    return !isAbsolute(p)
+}
+
+/// Converts backslashes to forward slashes for cross-platform POSIX-style paths.
+export fn toPosix(p: string) -> string {
+    return _toSlash(p)
+}
+
 /// Joins and normalizes a list of path segments.
+///
+/// Leading slashes on subsequent segments are trimmed so `join(["a/b", "/c"])` returns `"a/b/c"`.
 ///
 /// ```pace
 /// let p = path.join(["src", "http", "server.pace"])
@@ -58,14 +70,14 @@ export fn join(parts: List<string>) -> string {
         if out == "" {
             out = part
         } else {
-            let trimmedLeft = if out.endsWith("/") && out.len > 1 {
-                out.slice(0, out.len - 1)
+            let trimmedLeft = if out.endsWith("/") && out.byteLen > 1 {
+                out.sliceBytes(0, out.byteLen - 1)
             } else {
                 out
             }
 
             let trimmedRight = if part.startsWith("/") {
-                part.slice(1, part.len)
+                part.sliceBytes(1, part.byteLen)
             } else {
                 part
             }
@@ -146,8 +158,13 @@ export fn normalize(p: string) -> string {
 
 fn _trimTrailingSlashes(s: string) -> string {
     var end = s.byteLen
+    let minEnd = if _isDrivePrefix(s) {
+        3
+    } else {
+        1
+    }
 
-    while end > 1 && s.byteAt(end - 1) == 47 {
+    while end > minEnd && s.byteAt(end - 1) == 47 {
         end = end - 1
     }
 
@@ -172,6 +189,10 @@ export fn dirname(p: string) -> string {
         return "/"
     }
 
+    if _isDrivePrefix(trimmed) && trimmed.byteLen == 3 {
+        return trimmed
+    }
+
     let idx = trimmed.lastIndexOf("/")
 
     if idx < 0 {
@@ -180,6 +201,10 @@ export fn dirname(p: string) -> string {
 
     if idx == 0 {
         return "/"
+    }
+
+    if _isDrivePrefix(trimmed) && idx == 2 {
+        return trimmed.sliceBytes(0, 3)
     }
 
     return trimmed.sliceBytes(0, idx)
@@ -235,4 +260,118 @@ export fn stem(p: string) -> string {
     }
 
     return base.slice(0, base.len - ext.len)
+}
+
+/// Replaces or appends the file extension of `p`.
+///
+/// ```pace
+/// path.withExtension("src/app.pace", ".o") // "src/app.o"
+/// path.withExtension("src/app.pace", "o")  // "src/app.o"
+/// path.withExtension("src/app.pace", "")   // "src/app"
+/// ```
+export fn withExtension(p: string, ext: string) -> string {
+    let base = basename(p)
+
+    if base == "" || base == "/" || base == "." || base == ".." {
+        return normalize(p)
+    }
+
+    let newExt = if ext == "" {
+        ""
+    } else if ext.startsWith(".") {
+        ext
+    } else {
+        ".${ext}"
+    }
+
+    let name = "${stem(base)}${newExt}"
+    let dir = dirname(p)
+
+    if dir == "." {
+        return name
+    }
+
+    return join([dir, name])
+}
+
+/// Returns `true` if normalized path `p` is equal to or nested inside normalized directory `prefix`.
+///
+/// Compares at segment boundaries so `startsWithPath("/foo/bar2", "/foo/bar")` returns `false`.
+export fn startsWithPath(p: string, prefix: string) -> bool {
+    let normP = normalize(p)
+    let normPrefix = normalize(prefix)
+
+    if normP == normPrefix {
+        return true
+    }
+
+    if normPrefix == "/" {
+        return normP.startsWith("/")
+    }
+
+    return normP.startsWith("${normPrefix}/")
+}
+
+/// Computes a relative path from `from` to `to` (both normalized first).
+///
+/// ```pace
+/// path.relative("a/b/c", "a/d/e") // "../../d/e"
+/// ```
+export fn relative(from: string, to: string) -> string {
+    let normFrom = normalize(from)
+    let normTo = normalize(to)
+
+    if normFrom == normTo {
+        return "."
+    }
+
+    if isAbsolute(normFrom) != isAbsolute(normTo) {
+        return normTo
+    }
+
+    let emptyParts: List<string> = []
+    let fromParts = if normFrom == "." || normFrom == "/" {
+        emptyParts
+    } else {
+        normFrom.split("/")
+    }
+
+    let toParts = if normTo == "." || normTo == "/" {
+        emptyParts
+    } else {
+        normTo.split("/")
+    }
+
+    var common = 0
+
+    while common < fromParts.len && common < toParts.len && fromParts[common] == toParts[common] {
+        common = common + 1
+    }
+
+    var out: List<string> = []
+    var i = common
+
+    while i < fromParts.len {
+        if fromParts[i] != "" {
+            out.push("..")
+        }
+
+        i = i + 1
+    }
+
+    var j = common
+
+    while j < toParts.len {
+        if toParts[j] != "" {
+            out.push(toParts[j])
+        }
+
+        j = j + 1
+    }
+
+    if out.len == 0 {
+        return "."
+    }
+
+    return out.join("/")
 }
