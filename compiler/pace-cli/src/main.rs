@@ -7,8 +7,10 @@ use std::path::PathBuf;
 
 use commands::bindgen::execute_bindgen;
 use commands::doc::execute_doc;
+use commands::external::execute_external;
 use commands::fmt::execute_fmt;
 use commands::upgrade::execute_upgrade;
+use std::ffi::OsString;
 
 #[global_allocator]
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
@@ -324,6 +326,9 @@ enum Commands {
         #[arg(long)]
         header_name: Option<String>,
     },
+    /// Forward unknown subcommands to `pace-<cmd>` executables on PATH or ~/.pace/bin/
+    #[command(external_subcommand)]
+    External(Vec<OsString>),
 }
 
 pub(crate) use commands::test::*;
@@ -659,6 +664,9 @@ async fn main() {
                 prefix.as_deref(),
                 header_name.as_deref(),
             );
+        }
+        Commands::External(args) => {
+            execute_external(&args);
         }
     }
 }

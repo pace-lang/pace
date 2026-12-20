@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **External `pace-<cmd>` Subcommand Discovery (`pace-cli`):** Added `commands::external` and a `#[command(external_subcommand)]` fallback in `pace-cli/src/main.rs` so unknown `pace <cmd> [args...]` invocations look up executable `pace-<cmd>` binaries on `PATH` and `~/.pace/bin/` (rejecting path separators), inherit stdio, and forward arguments and exit codes (including signal codes on Unix), with unit and end-to-end tests.
 - **Cross-Platform CI & Reactor Worker Tests (`.github/workflows/ci.yml`, `std/test`):** Switched the macOS CI runner from `macos-15-intel` to `macos-latest` (`arm64`) to exercise `aarch64` `pace_ctx_swap`, added `std/test/reactor_workers_test.pace` covering `thread-per-core` workers sharing `Channel<int>` and `SO_REUSEPORT` multi-worker listeners, and added both `std/test/sync_test.pace` and `std/test/reactor_workers_test.pace` to the ThreadSanitizer job.
 
 ### Fixed
