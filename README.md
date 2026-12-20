@@ -7,14 +7,14 @@
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT" /></a>
   </p>
 
-  _Built for developers. Designed for the AI era. A statically typed, natively compiled language with clean syntax, deterministic ARC, zero-overhead C FFI, and an all-in-one toolchain (`v0.1.0`)._
+  _Built for developers. Designed for the AI era. A statically typed, natively compiled language with clean syntax, deterministic ARC, zero-overhead C FFI, and an all-in-one toolchain._
 </div>
 
 ---
 
 ## Overview
 
-**Pace** (`v0.1.0` public preview) is a compiled, statically typed programming language for native CLIs, network daemons, and C-wrapped services. It pairs clean, readable syntax with deterministic **Automatic Reference Counting (ARC)** (no tracing GC pauses), value `struct`s, `async`/`await` fibers, `actor` concurrency, zero-overhead C FFI, and a single-binary toolchain with machine-readable diagnostics (`--json`).
+**Pace** is a compiled, statically typed programming language for native CLIs, network daemons, and C-wrapped services. It pairs clean, readable syntax with deterministic **Automatic Reference Counting (ARC)** (no tracing GC pauses), value `struct`s, `async`/`await` fibers, `actor` concurrency, zero-overhead C FFI, and a single-binary toolchain with machine-readable diagnostics (`--json`).
 
 ### Core Design
 
@@ -24,7 +24,7 @@
 - **Zero-Overhead C FFI:** Native `extern fn`, portable `@link(...)` / `@header(...)`, C ABI scalar types (`c_int`, `c_uint`, `c_size`, etc.), `@repr(C)` structs, typed `Ptr<T>` inside `unsafe` blocks, and `pace bindgen`.
 - **All-in-One, AI-Friendly Toolchain:** Built-in `std`, package manager, formatter, LSP, test runner (including `--doc`), and structured `--json` outputs (`pace check --json`, `pace doc --json`, `pace build --json`).
 
-> **Status (`v0.1.0` Public Preview):** Verified on Linux, macOS, and Windows with `weak T?` cycle breaking, `Future` ARC, compile-time `Sendable` actor isolation, exact-width C FFI primitives (`i8`–`i64`, `u8`–`u64`, `f32`, `f64`), and a cross-platform evented I/O reactor (`epoll` / `kqueue` / IOCP) tested under ASan/LSan/UBSan/TSan. See [CHANGELOG.md](CHANGELOG.md) for full release notes.
+> **Status:** Cross-platform native compiler and runtime for Linux, macOS, and Windows with an evented I/O reactor (`epoll` / `kqueue` / IOCP). See [CHANGELOG.md](CHANGELOG.md) for release history and [pacelang.dev/docs](https://pacelang.dev/docs) for documentation.
 
 ---
 
