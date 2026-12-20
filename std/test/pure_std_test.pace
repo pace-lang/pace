@@ -60,11 +60,26 @@ fn main() {
         let argv = ["build", "--release", "--out=dist/app", "-vf", "--", "--literal"]
         let parsed = cli.parseArgs(argv)
         assertTrue(parsed.hasFlag("release"), "--release flag")
+        assertTrue(parsed.hasAnyFlag(["h", "release"]), "hasAnyFlag")
         assertTrue(parsed.hasFlag("v"), "-v short flag")
         assertTrue(parsed.hasFlag("f"), "-f short flag")
         assertEq(parsed.getOption("out") ?? "", "dist/app", "--out=val")
+        assertEq(parsed.getOptionOr("missing", "default"), "default", "getOptionOr")
+        assertEq(parsed.getAnyOption(["o", "out"]) ?? "", "dist/app", "getAnyOption")
+        assertEq(parsed.requireOption("out")!, "dist/app", "requireOption ok")
+        assertErr(parsed.requireOption("missing"), "requireOption err")
+        assertEq(parsed.subcommand() ?? "", "build", "subcommand")
         assertEq(parsed.positional(0) ?? "", "build", "positional 0")
         assertEq(parsed.positional(1) ?? "", "--literal", "positional after --")
+        assertEq(parsed.requirePositional(0, "command")!, "build", "requirePositional ok")
+        assertErr(parsed.requirePositional(5, "target"), "requirePositional err")
+
+        let typed = cli.parseArgs(["--verbose", "input.pace", "--port", "8080", "--bad", "nope"], ["verbose", "v"])
+        assertTrue(typed.hasFlag("verbose"), "boolFlags keeps --verbose as flag")
+        assertEq(typed.positional(0) ?? "", "input.pace", "boolFlags preserves next positional")
+        assertEq(typed.getInt("port") ?? 0, 8080, "getInt")
+        assertEq(typed.getIntOr("bad", 3000), 3000, "getIntOr invalid")
+        assertEq(typed.getIntOr("missing", 3000), 3000, "getIntOr missing")
     })
 
     test("std.log Logger", () => {
