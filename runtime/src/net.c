@@ -114,7 +114,7 @@ static int pace_net_wait_ready(pace_sock_t fd, int for_write, int64_t timeout_ms
                 int64_t elapsed = pace_time_monotonic_ms() - start;
                 int64_t rem = timeout_ms - elapsed;
                 if (rem <= 0) return 0;
-                wait = (int)rem;
+                wait = rem > (int64_t)INT_MAX ? INT_MAX : (int)rem;
             }
         }
         int rc = WSAPoll(&pfd, 1, wait);
@@ -131,7 +131,7 @@ static int pace_net_wait_ready(pace_sock_t fd, int for_write, int64_t timeout_ms
                 int64_t elapsed = pace_time_monotonic_ms() - start;
                 int64_t rem = timeout_ms - elapsed;
                 if (rem <= 0) return 0;
-                wait = (int)rem;
+                wait = rem > (int64_t)INT_MAX ? INT_MAX : (int)rem;
             }
         }
         int rc = poll(&pfd, 1, wait);

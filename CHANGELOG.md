@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **`poll()`/`WSAPoll()` Timeout Truncation (`pace-rt`):** Clamped `rem` to `INT_MAX` before casting to `int` in `pace_net_wait_ready()` (`runtime/src/net.c`) so timeouts longer than ~24.8 days do not wrap negative into an infinite wait.
 - **Windows `pace_net_init_once()` Data Race (`pace-rt`):** Replaced the non-atomic `static int inited = 0;` guard in `runtime/src/net.c` with `InitOnceExecuteOnce` (`INIT_ONCE_STATIC_INIT`) and checked `WSAStartup()` return status so concurrent `pace_reactor_run_workers` threads initialize Winsock safely.
 - **Non-Thread-Safe `strerror()` in Runtime (`pace-rt`):** Added thread-safe `pace_strerror_buf` and `pace_strerror_string` helpers (`strerror_s` on Windows, XSI/GNU `strerror_r` on POSIX/glibc) in `runtime/src/c_utils.c` and replaced all `strerror(...)` calls in `runtime/src/net.c`, `runtime/src/stdlib.c`, `runtime/src/stdlib_time_math.c`, and `runtime/src/stdlib_process.c`.
 - **Integer Overflow & Infinite Loop in `PaceArena` (`pace-rt`):** Guarded `sizeof(PaceArenaBlock) + cap` in `pace_arena_block_new`, `cur->used + pad + sz <= cur->cap` (via subtraction against `avail`), and `sz + a` in `pace_arena_alloc` against `size_t` overflow, added explicit `<stdint.h>`, and bounded the power-of-two alignment rounding loop when `align > (SIZE_MAX / 2) + 1` in `runtime/src/c_utils.c`.
