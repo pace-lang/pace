@@ -121,9 +121,8 @@ impl TypeChecker {
                     generic_instantiation = Some(func_ty);
                 }
             } else if let Some(gname) = gname
-                && self.generic_templates.contains_key(gname)
+                && let Some(template) = self.generic_templates.get(gname).cloned()
             {
-                let template = self.generic_templates.get(gname).unwrap().clone();
                 if let pace_hir::Decl::Function {
                     generic_params,
                     params,
@@ -215,7 +214,12 @@ impl TypeChecker {
                 found
             }
         {
-            let template = self.generic_templates.get(&template_key).unwrap().clone();
+            let Some(template) = self.generic_templates.get(&template_key).cloned() else {
+                return Err(format!(
+                    "ICE: generic template '{}' disappeared during call resolution",
+                    template_key
+                ));
+            };
             if let pace_hir::Decl::Function {
                 generic_params,
                 params,
@@ -354,7 +358,9 @@ impl TypeChecker {
                         ));
                     }
                 }
-                _ => unreachable!(),
+                other => {
+                    return Err(format!("ICE: unexpected Ptr method '{}'", other));
+                }
             }
             self.local_types.insert(*obj_id, ptr_ty.clone());
             return Ok(ptr_ty);
@@ -406,7 +412,9 @@ impl TypeChecker {
                 "ofSize" => Ty::Int,
                 "fromString" => Ty::String,
                 "fromList" => Ty::List(Box::new(Ty::Int)),
-                _ => unreachable!(),
+                other => {
+                    return Err(format!("ICE: unexpected Bytes method '{}'", other));
+                }
             };
             let arg_ty = self.check_expr(&args[0].expr)?;
             if arg_ty != expected {

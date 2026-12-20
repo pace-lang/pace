@@ -564,37 +564,36 @@ impl<'a> MirBuilder<'a> {
                         ty_opt = self.local_types.get(id).cloned();
                     }
                     if let Some(ty) = ty_opt.filter(|_| is_type_name) {
-                        if matches!(ty, Ty::Struct(_) | Ty::Class(_)) {
-                            let mut type_name = "";
-                            let nid = match ty {
-                                Ty::Struct(i) => i,
-                                Ty::Class(i) => i,
-                                _ => unreachable!(),
-                            };
-                            for (name, &(tid, _)) in self.named_types {
-                                if nid == tid {
-                                    type_name = name;
-                                    break;
+                        match ty {
+                            Ty::Struct(nid) | Ty::Class(nid) => {
+                                let mut type_name = "";
+                                for (name, &(tid, _)) in self.named_types {
+                                    if nid == tid {
+                                        type_name = name;
+                                        break;
+                                    }
                                 }
+
+                                let static_name = format!("{}_{}", type_name, member);
+
+                                let mut field_ty = Ty::Int;
+                                if let Some(sfty) = self.static_fields_env.get(&static_name) {
+                                    field_ty = sfty.clone();
+                                } else if let Some(mty) = self.methods_env.get(&static_name) {
+                                    field_ty = mty.clone();
+                                }
+
+                                return self.build_global_read(static_name, field_ty);
                             }
-
-                            let static_name = format!("{}_{}", type_name, member);
-
-                            let mut field_ty = Ty::Int;
-                            if let Some(sfty) = self.static_fields_env.get(&static_name) {
-                                field_ty = sfty.clone();
-                            } else if let Some(mty) = self.methods_env.get(&static_name) {
-                                field_ty = mty.clone();
+                            Ty::Enum(enum_id) => {
+                                let temp = self.new_local(Ty::Enum(enum_id));
+                                self.push_stmt(Statement::Assign(
+                                    Lvalue::Local(temp),
+                                    Rvalue::InstantiateEnum(enum_id, member.to_string(), vec![]),
+                                ));
+                                return temp;
                             }
-
-                            return self.build_global_read(static_name, field_ty);
-                        } else if let Ty::Enum(enum_id) = ty {
-                            let temp = self.new_local(Ty::Enum(enum_id));
-                            self.push_stmt(Statement::Assign(
-                                Lvalue::Local(temp),
-                                Rvalue::InstantiateEnum(enum_id, member.to_string(), vec![]),
-                            ));
-                            return temp;
+                            _ => {}
                         }
                     }
                 }
@@ -819,8 +818,9 @@ impl<'a> MirBuilder<'a> {
                         if Self::is_rc_ty(temp_ty)
                             && this.scope_stack.len() > 1
                             && !this.scope_managed_locals.contains(&temp)
+                            && let Some(scope) = this.scope_stack.last_mut()
                         {
-                            this.scope_stack.last_mut().unwrap().push(temp);
+                            scope.push(temp);
                             this.scope_managed_locals.insert(temp);
                         }
                     }
@@ -930,7 +930,13 @@ impl<'a> MirBuilder<'a> {
                                                 self.locals[tail_local.0 as usize].clone();
                                             if tail_ty != Ty::Never && tail_ty != Ty::Void {
                                                 // Pop scope AFTER assigning temp so RC tail stays alive until retained into temp
-                                                let arm_locals = self.scope_stack.pop().unwrap();
+                                                let arm_locals =
+                                                    self.scope_stack.pop().unwrap_or_else(|| {
+                                                        eprintln!(
+                                                            "ICE: empty scope stack when closing match arm"
+                                                        );
+                                                        Vec::new()
+                                                    });
                                                 assign_match_arm(self, &mut temp_ty, tail_local);
                                                 for l in arm_locals.into_iter().rev() {
                                                     self.push_stmt(Statement::Release(
@@ -941,7 +947,13 @@ impl<'a> MirBuilder<'a> {
                                                 self.blocks[self.current_block.0 as usize]
                                                     .terminator = Some(Terminator::Goto(merge_bb));
                                             } else {
-                                                let arm_locals = self.scope_stack.pop().unwrap();
+                                                let arm_locals =
+                                                    self.scope_stack.pop().unwrap_or_else(|| {
+                                                        eprintln!(
+                                                            "ICE: empty scope stack when closing match arm"
+                                                        );
+                                                        Vec::new()
+                                                    });
                                                 for l in arm_locals.into_iter().rev() {
                                                     self.push_stmt(Statement::Release(
                                                         Lvalue::Local(l),
@@ -960,7 +972,10 @@ impl<'a> MirBuilder<'a> {
                                     }
                                 }
                             }
-                            let arm_locals = self.scope_stack.pop().unwrap();
+                            let arm_locals = self.scope_stack.pop().unwrap_or_else(|| {
+                                eprintln!("ICE: empty scope stack when closing match arm");
+                                Vec::new()
+                            });
                             if self.blocks[self.current_block.0 as usize]
                                 .terminator
                                 .is_none()
@@ -1107,15 +1122,11 @@ impl<'a> MirBuilder<'a> {
                                 if ty_opt.is_none() {
                                     ty_opt = self.local_types.get(id).cloned();
                                 }
-                                if let Some(ty) = ty_opt
-                                    && matches!(ty, Ty::Struct(_) | Ty::Class(_))
-                                {
+                                if let Some(nid) = ty_opt.and_then(|ty| match ty {
+                                    Ty::Struct(i) | Ty::Class(i) => Some(i),
+                                    _ => None,
+                                }) {
                                     let mut type_name = "";
-                                    let nid = match ty {
-                                        Ty::Struct(i) => i,
-                                        Ty::Class(i) => i,
-                                        _ => unreachable!(),
-                                    };
                                     for (n, &(tid, _)) in self.named_types {
                                         if nid == tid {
                                             type_name = n;
@@ -1519,7 +1530,10 @@ impl<'a> MirBuilder<'a> {
                     }
                 }
 
-                let catch_locals = self.scope_stack.pop().unwrap();
+                let catch_locals = self.scope_stack.pop().unwrap_or_else(|| {
+                    eprintln!("ICE: empty scope stack when closing catch block");
+                    Vec::new()
+                });
                 if self.blocks[self.current_block.0 as usize]
                     .terminator
                     .is_none()
@@ -1759,11 +1773,10 @@ impl<'a> MirBuilder<'a> {
                     elem_locals.push(final_l);
                 }
                 let sig = pace_ty::TypeChecker::tuple_sig(&elem_tys);
-                let tuple_id = self
-                    .named_types
-                    .get(&sig)
-                    .map(|&(id, _)| id)
-                    .unwrap_or_else(|| panic!("Missing tuple struct for {} at {:?}", sig, span));
+                let Some(tuple_id) = self.named_types.get(&sig).map(|&(id, _)| id) else {
+                    eprintln!("ICE: Missing tuple struct for {} at {:?}", sig, span);
+                    return self.new_local(Ty::Void);
+                };
                 let ty = Ty::Struct(tuple_id);
                 let temp = self.new_local(ty.clone());
                 self.push_stmt(Statement::Assign(

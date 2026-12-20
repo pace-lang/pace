@@ -315,8 +315,11 @@ impl TypeChecker {
         match matches.len() {
             0 => Ok(None),
             1 => {
-                let (mangled_fn_name, fn_ty, def_span, ext_name) =
-                    matches.into_iter().next().unwrap();
+                let Some((mangled_fn_name, fn_ty, def_span, ext_name)) =
+                    matches.into_iter().next()
+                else {
+                    return Err("ICE: expected single matched extension method".to_string());
+                };
                 self.resolved_member_methods
                     .insert(span, mangled_fn_name.clone());
                 self.used_bindings_by_name.insert(mangled_fn_name);

@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **Panic/Unwrap Paths in Compiler (`pace-ty`, `pace-mir`):** Replaced raw `.unwrap()`, `panic!`, and `unreachable!` calls in `pace-ty/src/typechecker/expr/calls.rs`, `pace-ty/src/typechecker/expr/members.rs`, and `pace-mir/src/builder/expr/mod.rs` with `ICE:` diagnostics, `let ... else` checks, and direct pattern matching.
 - **Unchecked `pthread_mutex_init` (`pace-rt`):** Checked the return value of `pthread_mutex_init` in `pace_mutex_new` (`runtime/src/concurrency.c`); on failure, frees the allocation, logs the error code to `stderr`, and aborts instead of returning a handle to an uninitialized mutex.
 - **Duplicate `Content-Length` & Malformed Header Handling (`pace-rt`, `std.http`):** Rejected header lines missing `:` or with empty names in `pace_http_parse_head` (`runtime/src/http.c`), detected duplicate `Content-Length` headers in `pace_http_scan_meta` (request-smuggling vector) via a sentinel value, and rejected them immediately in `std/src/http/types.pace` before checking `Expect` or `Transfer-Encoding`.
 - **`poll()`/`WSAPoll()` Timeout Truncation (`pace-rt`):** Clamped `rem` to `INT_MAX` before casting to `int` in `pace_net_wait_ready()` (`runtime/src/net.c`) so timeouts longer than ~24.8 days do not wrap negative into an infinite wait.
