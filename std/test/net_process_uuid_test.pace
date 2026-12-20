@@ -1,4 +1,5 @@
 import std.net { TcpListener, TcpStream, UdpSocket, resolve }
+import std.os as os
 import std.process as process
 import std.uuid { Uuid }
 
@@ -80,6 +81,7 @@ async fn main() -> Future<Unit> {
 
         let out = process.run("echo pace_proc")!
         assertTrue(out.isSuccess())
+        assertOk(out.ensureSuccess())
         assertEq(out.code, 0)
         assertEq(out.stdout.trim(), "pace_proc")
 
@@ -89,7 +91,16 @@ async fn main() -> Future<Unit> {
 
         let failOut = process.run("exit 7")!
         assertFalse(failOut.isSuccess())
+        assertErr(failOut.ensureSuccess())
         assertEq(failOut.code, 7)
+
+        let escaped = process.shellEscape("hello 'world'")
+        let escOut = process.run("echo ${escaped}")!
+        assertOk(escOut.ensureSuccess())
+        assertEq(escOut.stdout.trim(), "hello 'world'")
+
+        assertEq(os.isUnix(), !os.isWindows())
+        assertEq(os.pathListSep(), if os.isWindows() { ";" } else { ":" })
 
         assertEq(process.exec("true")!, 0)
         assertNull(process.which("definitely_missing_pace_cmd_99999"))

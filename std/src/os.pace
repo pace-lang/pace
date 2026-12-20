@@ -1,4 +1,4 @@
-export let _cachedOsName = pace_os_name()
+let _cachedOsName = pace_os_name()
 
 /// Returns the operating system name (e.g. `"linux"`, `"macos"`, `"windows"`).
 export fn name() -> string {
@@ -48,6 +48,20 @@ export fn isLinux() -> bool {
 /// Returns `true` when running on macOS.
 export fn isMacos() -> bool {
     return _cachedOsName == "macos"
+}
+
+/// Returns `true` when running on a Unix-like platform (non-Windows).
+export fn isUnix() -> bool {
+    return _cachedOsName != "windows"
+}
+
+/// Returns the platform `PATH` list separator (`";"` on Windows, `":"` elsewhere).
+export fn pathListSep() -> string {
+    if _cachedOsName == "windows" {
+        return ";"
+    }
+
+    return ":"
 }
 
 /// Returns the platform line ending (`"\r\n"` on Windows, `"\n"` elsewhere).

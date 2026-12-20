@@ -1,7 +1,7 @@
-import env as env
-import io as io
-import os as os
-import path as path
+import std.env as env
+import std.io { File }
+import std.os as os
+import std.path as path
 
 /// Captured result of running an external command.
 export class ProcessOutput {
@@ -24,6 +24,21 @@ export class ProcessOutput {
     /// Returns `true` if the process exited with status code `0`.
     fn isSuccess() -> bool {
         return self.code == 0
+    }
+
+    /// Returns `ok()` if the process succeeded, or an error containing the exit code and stderr.
+    fn ensureSuccess() -> Result<Unit, string> {
+        if self.code == 0 {
+            return ok()
+        }
+
+        let detail = self.stderr.trim()
+
+        if detail.isEmpty {
+            return error("Process exited with code ${self.code}")
+        }
+
+        return error("Process exited with code ${self.code}: ${detail}")
     }
 }
 
@@ -68,6 +83,17 @@ export fn runArgs(args: List<string>) -> Result<ProcessOutput, string> {
     return _parseProcessOutput(parts)
 }
 
+/// Escapes a single argument for safe interpolation into a POSIX or Windows shell command.
+export fn shellEscape(arg: string) -> string {
+    if os.isWindows() {
+        let escaped = arg.replace("\"", "\\\"")
+        return "\"${escaped}\""
+    }
+
+    let escaped = arg.replace("'", "'\"'\"'")
+    return "'${escaped}'"
+}
+
 /// Searches `PATH` for an executable named `cmd` and returns its full path, or `null`.
 export fn which(cmd: string) -> string? {
     if cmd == "" {
@@ -75,7 +101,7 @@ export fn which(cmd: string) -> string? {
     }
 
     if cmd.contains("/") || cmd.contains("\\") {
-        if io.File.exists(cmd) {
+        if File.exists(cmd) {
             return cmd
         }
 
@@ -89,14 +115,7 @@ export fn which(cmd: string) -> string? {
     }
 
     let isWin = os.isWindows()
-
-    let sep = if isWin {
-        ";"
-    } else {
-        ":"
-    }
-
-    let dirs = pathEnv.split(sep)
+    let dirs = pathEnv.split(os.pathListSep())
 
     for dir in dirs {
         if dir == "" {
@@ -105,14 +124,14 @@ export fn which(cmd: string) -> string? {
 
         let candidate = path.join([dir, cmd])
 
-        if io.File.exists(candidate) {
+        if File.exists(candidate) {
             return candidate
         }
 
         if isWin && !cmd.endsWith(".exe") {
             let exeCandidate = "${candidate}.exe"
 
-            if io.File.exists(exeCandidate) {
+            if File.exists(exeCandidate) {
                 return exeCandidate
             }
         }
