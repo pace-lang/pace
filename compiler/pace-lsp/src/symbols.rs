@@ -178,6 +178,20 @@ impl Backend {
         params: InlayHintParams,
     ) -> Result<Option<Vec<InlayHint>>> {
         let uri = params.text_document.uri.to_string();
+        let req_range = params.range;
+
+        let in_range = |pos: Position| -> bool {
+            if pos.line < req_range.start.line || pos.line > req_range.end.line {
+                return false;
+            }
+            if pos.line == req_range.start.line && pos.character < req_range.start.character {
+                return false;
+            }
+            if pos.line == req_range.end.line && pos.character > req_range.end.character {
+                return false;
+            }
+            true
+        };
 
         if let Some(ide) = self.analyze_for_ide(&uri, true).await {
             let mut hints = Vec::new();
@@ -198,21 +212,284 @@ impl Backend {
                     };
 
                     let pos = offset_to_position(span_text, offset);
-                    hints.push(InlayHint {
-                        position: pos,
-                        label: InlayHintLabel::String(hint_str.clone()),
-                        kind: Some(InlayHintKind::TYPE),
-                        text_edits: None,
-                        tooltip: None,
-                        padding_left: Some(true),
-                        padding_right: Some(true),
-                        data: None,
-                    });
+                    if in_range(pos) {
+                        hints.push(InlayHint {
+                            position: pos,
+                            label: InlayHintLabel::String(hint_str.clone()),
+                            kind: Some(InlayHintKind::TYPE),
+                            text_edits: None,
+                            tooltip: None,
+                            padding_left: Some(true),
+                            padding_right: Some(true),
+                            data: None,
+                        });
+                    }
                 }
             }
+
+            // Parameter name inlay hints at call sites in the current file
+            let text = &ide.text;
+            for module in ide.hir.modules.values() {
+                if module.file_id != ide.file_id {
+                    continue;
+                }
+                for decl in &module.declarations {
+                    collect_param_hints_in_decl(
+                        decl,
+                        &ide.tc,
+                        ide.file_id,
+                        text,
+                        &in_range,
+                        &mut hints,
+                    );
+                }
+            }
+
             return Ok(Some(hints));
         }
         Ok(None)
+    }
+}
+
+fn collect_param_hints_in_decl(
+    decl: &pace_hir::Decl,
+    tc: &pace_ty::TypeChecker,
+    file_id: pace_span::FileId,
+    text: &str,
+    in_range: &impl Fn(Position) -> bool,
+    hints: &mut Vec<InlayHint>,
+) {
+    use pace_hir::Decl;
+    match decl {
+        Decl::Let { value, .. } | Decl::Var { value, .. } => {
+            if let Some(v) = value {
+                collect_param_hints_in_expr(v, tc, file_id, text, in_range, hints);
+            }
+        }
+        Decl::Const { value, .. } => {
+            collect_param_hints_in_expr(value, tc, file_id, text, in_range, hints);
+        }
+        Decl::Function { body, .. } => {
+            collect_param_hints_in_block(body, tc, file_id, text, in_range, hints);
+        }
+        Decl::Struct {
+            fields, methods, ..
+        }
+        | Decl::Class {
+            fields, methods, ..
+        }
+        | Decl::Actor {
+            fields, methods, ..
+        } => {
+            for f in fields {
+                if let Some(dv) = &f.default_value {
+                    collect_param_hints_in_expr(dv, tc, file_id, text, in_range, hints);
+                }
+            }
+            for m in methods {
+                collect_param_hints_in_decl(m, tc, file_id, text, in_range, hints);
+            }
+        }
+        Decl::Extension { methods, .. } => {
+            for m in methods {
+                collect_param_hints_in_decl(m, tc, file_id, text, in_range, hints);
+            }
+        }
+        Decl::Trait { methods, .. } => {
+            for m in methods {
+                collect_param_hints_in_decl(m, tc, file_id, text, in_range, hints);
+            }
+        }
+        Decl::Expr(expr, _) => {
+            collect_param_hints_in_expr(expr, tc, file_id, text, in_range, hints);
+        }
+        _ => {}
+    }
+}
+
+fn collect_param_hints_in_block(
+    block: &pace_hir::Block,
+    tc: &pace_ty::TypeChecker,
+    file_id: pace_span::FileId,
+    text: &str,
+    in_range: &impl Fn(Position) -> bool,
+    hints: &mut Vec<InlayHint>,
+) {
+    for stmt in &block.statements {
+        match stmt {
+            pace_hir::Stmt::Let { value, .. } | pace_hir::Stmt::Var { value, .. } => {
+                if let Some(v) = value {
+                    collect_param_hints_in_expr(v, tc, file_id, text, in_range, hints);
+                }
+            }
+            pace_hir::Stmt::ExprStmt(expr, _) => {
+                collect_param_hints_in_expr(expr, tc, file_id, text, in_range, hints);
+            }
+            pace_hir::Stmt::Return(Some(expr), _) => {
+                collect_param_hints_in_expr(expr, tc, file_id, text, in_range, hints);
+            }
+            pace_hir::Stmt::Defer(b, _) => {
+                collect_param_hints_in_block(b, tc, file_id, text, in_range, hints);
+            }
+            _ => {}
+        }
+    }
+}
+
+fn collect_param_hints_in_expr(
+    expr: &pace_hir::Expr,
+    tc: &pace_ty::TypeChecker,
+    file_id: pace_span::FileId,
+    text: &str,
+    in_range: &impl Fn(Position) -> bool,
+    hints: &mut Vec<InlayHint>,
+) {
+    use pace_hir::Expr;
+    match expr {
+        Expr::Call { callee, args, .. } => {
+            // Look up callee parameter names via resolved symbol tables
+            let param_names = match callee.as_ref() {
+                Expr::Ident(id, name, _, _) => tc
+                    .resolved_global_names
+                    .get(id)
+                    .and_then(|k| tc.fn_param_names.get(k))
+                    .or_else(|| tc.fn_param_names.get(name.as_str())),
+                Expr::MemberAccess { span, .. } | Expr::OptionalMemberAccess { span, .. } => tc
+                    .resolved_member_methods
+                    .get(span)
+                    .and_then(|k| tc.fn_param_names.get(k)),
+                _ => None,
+            };
+
+            if let Some(pnames) = param_names {
+                // Skip leading `self` parameter when present on method entries
+                let offset = usize::from(pnames.first().is_some_and(|p| p == "self"));
+                for (i, arg) in args.iter().enumerate() {
+                    if arg.label.is_some() {
+                        continue;
+                    }
+                    let Some(pname) = pnames.get(i + offset) else {
+                        break;
+                    };
+                    if pname.is_empty() || pname == "_" {
+                        continue;
+                    }
+                    // Avoid noisy `x: x` hints when the argument is already an identifier with the same name
+                    if let Expr::Ident(_, arg_name, _, _) = &arg.expr
+                        && arg_name.as_str() == pname.as_str()
+                    {
+                        continue;
+                    }
+                    let arg_span = arg.expr.span();
+                    if arg_span.file_id == file_id {
+                        let pos = offset_to_position(text, arg_span.start as usize);
+                        if in_range(pos) {
+                            hints.push(InlayHint {
+                                position: pos,
+                                label: InlayHintLabel::String(format!("{}:", pname)),
+                                kind: Some(InlayHintKind::PARAMETER),
+                                text_edits: None,
+                                tooltip: None,
+                                padding_left: Some(false),
+                                padding_right: Some(true),
+                                data: None,
+                            });
+                        }
+                    }
+                }
+            }
+
+            collect_param_hints_in_expr(callee, tc, file_id, text, in_range, hints);
+            for arg in args {
+                collect_param_hints_in_expr(&arg.expr, tc, file_id, text, in_range, hints);
+            }
+        }
+        Expr::InterpolatedString(parts, _) | Expr::ListLiteral(parts, _)
+        | Expr::SetLiteral(parts, _) | Expr::Tuple(parts, _) => {
+            for p in parts {
+                collect_param_hints_in_expr(p, tc, file_id, text, in_range, hints);
+            }
+        }
+        Expr::MapLiteral(entries, _) => {
+            for (k, v) in entries {
+                collect_param_hints_in_expr(k, tc, file_id, text, in_range, hints);
+                collect_param_hints_in_expr(v, tc, file_id, text, in_range, hints);
+            }
+        }
+        Expr::Binary { left, right, .. } => {
+            collect_param_hints_in_expr(left, tc, file_id, text, in_range, hints);
+            collect_param_hints_in_expr(right, tc, file_id, text, in_range, hints);
+        }
+        Expr::Unary { expr: inner, .. }
+        | Expr::Await(inner, _)
+        | Expr::Try(inner, _)
+        | Expr::ForceUnwrap(inner, _)
+        | Expr::Is { expr: inner, .. }
+        | Expr::AsOpt { expr: inner, .. }
+        | Expr::MemberAccess { object: inner, .. }
+        | Expr::OptionalMemberAccess { object: inner, .. } => {
+            collect_param_hints_in_expr(inner, tc, file_id, text, in_range, hints);
+        }
+        Expr::Assign { target, value, .. } | Expr::Index { target, index: value, .. }
+        | Expr::OptionalIndex { target, index: value, .. } => {
+            collect_param_hints_in_expr(target, tc, file_id, text, in_range, hints);
+            collect_param_hints_in_expr(value, tc, file_id, text, in_range, hints);
+        }
+        Expr::If {
+            cond,
+            then_block,
+            else_block,
+            ..
+        } => {
+            collect_param_hints_in_expr(cond, tc, file_id, text, in_range, hints);
+            collect_param_hints_in_block(then_block, tc, file_id, text, in_range, hints);
+            if let Some(el) = else_block {
+                collect_param_hints_in_block(el, tc, file_id, text, in_range, hints);
+            }
+        }
+        Expr::While { cond, body, .. } => {
+            collect_param_hints_in_expr(cond, tc, file_id, text, in_range, hints);
+            collect_param_hints_in_block(body, tc, file_id, text, in_range, hints);
+        }
+        Expr::Unsafe { block, .. } => {
+            collect_param_hints_in_block(block, tc, file_id, text, in_range, hints);
+        }
+        Expr::Match { subject, arms, .. } => {
+            collect_param_hints_in_expr(subject, tc, file_id, text, in_range, hints);
+            for arm in arms {
+                if let Some(g) = &arm.guard {
+                    collect_param_hints_in_expr(g, tc, file_id, text, in_range, hints);
+                }
+                match &arm.body {
+                    pace_hir::MatchBody::Expr(e) => {
+                        collect_param_hints_in_expr(e, tc, file_id, text, in_range, hints);
+                    }
+                    pace_hir::MatchBody::Block(b) => {
+                        collect_param_hints_in_block(b, tc, file_id, text, in_range, hints);
+                    }
+                }
+            }
+        }
+        Expr::Closure { body, .. } => match body {
+            pace_hir::ClosureBody::Expr(e) => {
+                collect_param_hints_in_expr(e, tc, file_id, text, in_range, hints);
+            }
+            pace_hir::ClosureBody::Block(b) => {
+                collect_param_hints_in_block(b, tc, file_id, text, in_range, hints);
+            }
+        },
+        Expr::Catch { expr: inner, body, .. } => {
+            collect_param_hints_in_expr(inner, tc, file_id, text, in_range, hints);
+            match body {
+                pace_hir::CatchBody::Expr(e) => {
+                    collect_param_hints_in_expr(e, tc, file_id, text, in_range, hints);
+                }
+                pace_hir::CatchBody::Block(b) => {
+                    collect_param_hints_in_block(b, tc, file_id, text, in_range, hints);
+                }
+            }
+        }
+        _ => {}
     }
 }
 

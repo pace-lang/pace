@@ -1079,4 +1079,63 @@ fn main() {
 
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    #[tokio::test]
+    async fn test_lsp_inlay_hints_types_params_and_range() {
+        let source = "\
+fn add(alpha: int, beta: int) -> int {
+    return alpha + beta
+}
+
+fn main() {
+    let alpha = 10
+    let sum = add(alpha, 20)
+    let labeled = add(alpha: 1, beta: 2)
+    println(\"${sum + labeled}\")
+}
+";
+        let (dir, uri, service) = setup_test_backend("inlay_hints", source).await;
+        let backend = service.inner();
+
+        let all_hints = backend
+            .inlay_hint(InlayHintParams {
+                work_done_progress_params: Default::default(),
+                text_document: TextDocumentIdentifier { uri: uri.clone() },
+                range: Range::new(Position::new(0, 0), Position::new(10, 0)),
+            })
+            .await
+            .unwrap()
+            .expect("expected inlay hints");
+
+        let param_labels: Vec<String> = all_hints
+            .iter()
+            .filter(|h| h.kind == Some(InlayHintKind::PARAMETER))
+            .map(|h| match &h.label {
+                InlayHintLabel::String(s) => s.clone(),
+                _ => String::new(),
+            })
+            .collect();
+        // `alpha` matches param name `alpha` so skipped; labeled args skipped; only `beta:` emitted.
+        assert_eq!(param_labels, vec!["beta:".to_string()]);
+
+        let type_hints_count = all_hints
+            .iter()
+            .filter(|h| h.kind == Some(InlayHintKind::TYPE))
+            .count();
+        assert!(type_hints_count >= 1, "expected at least one TYPE inlay hint");
+
+        // Requesting only line 0..2 should filter out hints on lines 5..8.
+        let top_hints = backend
+            .inlay_hint(InlayHintParams {
+                work_done_progress_params: Default::default(),
+                text_document: TextDocumentIdentifier { uri },
+                range: Range::new(Position::new(0, 0), Position::new(2, 0)),
+            })
+            .await
+            .unwrap()
+            .expect("expected empty or filtered inlay hints");
+        assert!(top_hints.is_empty(), "expected no hints in lines 0..2, got {:?}", top_hints);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
