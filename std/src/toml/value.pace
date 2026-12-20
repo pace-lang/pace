@@ -345,4 +345,172 @@ export class TomlValue {
 
         return cur!.set(leaf, val)
     }
+
+    /// Returns the string value at dotted `path`, or `null` if missing or not a string.
+    fn getString(path: string) -> string? {
+        let val = self.getPath(path)
+
+        if val == null {
+            return null
+        }
+
+        return val!.asString()
+    }
+
+    /// Returns the integer value at dotted `path`, or `null` if missing or not an integer.
+    fn getInt(path: string) -> int? {
+        let val = self.getPath(path)
+
+        if val == null {
+            return null
+        }
+
+        return val!.asInt()
+    }
+
+    /// Returns the float value at dotted `path` (converting `Int` if needed), or `null` if missing or not numeric.
+    fn getFloat(path: string) -> float? {
+        let val = self.getPath(path)
+
+        if val == null {
+            return null
+        }
+
+        return val!.asFloat()
+    }
+
+    /// Returns the boolean value at dotted `path`, or `null` if missing or not a boolean.
+    fn getBool(path: string) -> bool? {
+        let val = self.getPath(path)
+
+        if val == null {
+            return null
+        }
+
+        return val!.asBool()
+    }
+
+    /// Returns the array value at dotted `path`, or `null` if missing or not an array.
+    fn getArray(path: string) -> List<TomlValue>? {
+        let val = self.getPath(path)
+
+        if val == null {
+            return null
+        }
+
+        return val!.asArray()
+    }
+
+    /// Returns the table map at dotted `path`, or `null` if missing or not a table.
+    fn getTable(path: string) -> Map<string, TomlValue>? {
+        let val = self.getPath(path)
+
+        if val == null {
+            return null
+        }
+
+        return val!.asTable()
+    }
+
+    /// Returns the string value at dotted `path`, or an error if missing or not a string.
+    fn requireString(path: string) -> Result<string, string> {
+        let val = self.getPath(path)
+
+        if val == null {
+            return error("Missing TOML key '${path}'")
+        }
+
+        let out = val!.asString()
+
+        if out == null {
+            return error("Expected string at TOML key '${path}'")
+        }
+
+        return ok(out!)
+    }
+
+    /// Returns the integer value at dotted `path`, or an error if missing or not an integer.
+    fn requireInt(path: string) -> Result<int, string> {
+        let val = self.getPath(path)
+
+        if val == null {
+            return error("Missing TOML key '${path}'")
+        }
+
+        let out = val!.asInt()
+
+        if out == null {
+            return error("Expected int at TOML key '${path}'")
+        }
+
+        return ok(out!)
+    }
+
+    /// Returns the float value at dotted `path` (converting `Int` if needed), or an error if missing or not numeric.
+    fn requireFloat(path: string) -> Result<float, string> {
+        let val = self.getPath(path)
+
+        if val == null {
+            return error("Missing TOML key '${path}'")
+        }
+
+        let out = val!.asFloat()
+
+        if out == null {
+            return error("Expected float at TOML key '${path}'")
+        }
+
+        return ok(out!)
+    }
+
+    /// Returns the boolean value at dotted `path`, or an error if missing or not a boolean.
+    fn requireBool(path: string) -> Result<bool, string> {
+        let val = self.getPath(path)
+
+        if val == null {
+            return error("Missing TOML key '${path}'")
+        }
+
+        let out = val!.asBool()
+
+        if out == null {
+            return error("Expected bool at TOML key '${path}'")
+        }
+
+        return ok(out!)
+    }
+
+    /// Returns the array value at dotted `path`, or an error if missing or not an array.
+    fn requireArray(path: string) -> Result<List<TomlValue>, string> {
+        let val = self.getPath(path)
+
+        if val == null {
+            return error("Missing TOML key '${path}'")
+        }
+
+        let out = val!.asArray()
+
+        if out == null {
+            return error("Expected array at TOML key '${path}'")
+        }
+
+        return ok(out!)
+    }
+
+    /// Returns the table map at dotted `path`, or an error if missing or not a table.
+    fn requireTable(path: string) -> Result<Map<string, TomlValue>, string> {
+        let val = self.getPath(path)
+
+        if val == null {
+            return error("Missing TOML key '${path}'")
+        }
+
+        let out = val!.asTable()
+
+        if out == null {
+            return error("Expected table at TOML key '${path}'")
+        }
+
+        return ok(out!)
+    }
 }

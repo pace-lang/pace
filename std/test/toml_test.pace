@@ -70,4 +70,36 @@ fn main() {
         assertTrue(toml.parse("bad_line_without_eq").isError())
         assertEq(TomlValue.str("x").kindType(), TomlKind.String)
     })
+
+    test("std.toml typed path getters and require helpers", () => {
+        let src = "[package]\nname = \"pace_app\"\nversion = \"0.3.0\"\nedition = 2026\nratio = 1.5\nactive = true\nfeatures = [\"http\", \"ws\"]\n"
+        let doc = toml.parse(src)!
+
+        assertEq(doc.getString("package.name") ?? "", "pace_app")
+        assertEq(doc.getString("package.missing") ?? "fallback", "fallback")
+        assertEq(doc.getInt("package.edition") ?? 0, 2026)
+        assertEq(doc.getFloat("package.ratio") ?? 0.0, 1.5)
+        assertEq(doc.getFloat("package.edition") ?? 0.0, 2026.0)
+        assertTrue(doc.getBool("package.active") ?? false)
+        let emptyArr: List<TomlValue> = []
+        assertEq((doc.getArray("package.features") ?? emptyArr).len, 2)
+        assertTrue(doc.getTable("package") != null)
+        assertTrue(doc.getString("package.edition") == null)
+        assertTrue(doc.getInt("package.name") == null)
+
+        assertEq(doc.requireString("package.version")!, "0.3.0")
+        assertEq(doc.requireInt("package.edition")!, 2026)
+        assertEq(doc.requireFloat("package.ratio")!, 1.5)
+        assertTrue(doc.requireBool("package.active")!)
+        assertEq(doc.requireArray("package.features")!.len, 2)
+        assertTrue(doc.requireTable("package").isOk())
+
+        assertTrue(doc.requireString("package.missing").isError())
+        assertTrue(doc.requireString("package.edition").isError())
+        assertTrue(doc.requireInt("package.name").isError())
+        assertTrue(doc.requireFloat("package.name").isError())
+        assertTrue(doc.requireBool("package.name").isError())
+        assertTrue(doc.requireArray("package.name").isError())
+        assertTrue(doc.requireTable("package.name").isError())
+    })
 }
