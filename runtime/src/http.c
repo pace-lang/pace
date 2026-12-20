@@ -161,36 +161,40 @@ PaceResult pace_http_parse_head(struct PaceString* head) {
             const char* h_end = next_crlf ? next_crlf : end;
             if (h_end > cur) {
                 const char* colon = (const char*)memchr(cur, ':', (size_t)(h_end - cur));
-                if (colon && colon > cur) {
-                    const char* name_end = colon;
-                    while (name_end > cur && (name_end[-1] == ' ' || name_end[-1] == '\t')) {
-                        name_end--;
-                    }
-                    const char* name_start = cur;
-                    while (name_start < name_end && (name_start[0] == ' ' || name_start[0] == '\t')) {
-                        name_start++;
-                    }
-                    if (name_end > name_start) {
-                        const char* val_start = colon + 1;
-                        while (val_start < h_end && (val_start[0] == ' ' || val_start[0] == '\t')) {
-                            val_start++;
-                        }
-                        const char* val_end = h_end;
-                        while (val_end > val_start && (val_end[-1] == ' ' || val_end[-1] == '\t')) {
-                            val_end--;
-                        }
-                        size_t nlen = (size_t)(name_end - name_start);
-                        struct PaceString* lower_k = pace_http_lower_ascii_str(name_start, nlen);
-                        struct PaceString* disp_k = pace_string_from_len(name_start, nlen);
-                        struct PaceString* val_s = pace_string_from_len(val_start, (size_t)(val_end - val_start));
-                        pace_list_push(out, lower_k);
-                        pace_list_push(out, disp_k);
-                        pace_list_push(out, val_s);
-                        pace_release(lower_k);
-                        pace_release(disp_k);
-                        pace_release(val_s);
-                    }
+                if (!colon || colon == cur) {
+                    pace_release(out);
+                    return (PaceResult){0, NULL, pace_string_new("Bad Request")};
                 }
+                const char* name_end = colon;
+                while (name_end > cur && (name_end[-1] == ' ' || name_end[-1] == '\t')) {
+                    name_end--;
+                }
+                const char* name_start = cur;
+                while (name_start < name_end && (name_start[0] == ' ' || name_start[0] == '\t')) {
+                    name_start++;
+                }
+                if (name_end <= name_start) {
+                    pace_release(out);
+                    return (PaceResult){0, NULL, pace_string_new("Bad Request")};
+                }
+                const char* val_start = colon + 1;
+                while (val_start < h_end && (val_start[0] == ' ' || val_start[0] == '\t')) {
+                    val_start++;
+                }
+                const char* val_end = h_end;
+                while (val_end > val_start && (val_end[-1] == ' ' || val_end[-1] == '\t')) {
+                    val_end--;
+                }
+                size_t nlen = (size_t)(name_end - name_start);
+                struct PaceString* lower_k = pace_http_lower_ascii_str(name_start, nlen);
+                struct PaceString* disp_k = pace_string_from_len(name_start, nlen);
+                struct PaceString* val_s = pace_string_from_len(val_start, (size_t)(val_end - val_start));
+                pace_list_push(out, lower_k);
+                pace_list_push(out, disp_k);
+                pace_list_push(out, val_s);
+                pace_release(lower_k);
+                pace_release(disp_k);
+                pace_release(val_s);
             }
             if (!next_crlf) break;
             cur = next_crlf + 2;
@@ -203,6 +207,8 @@ PaceResult pace_http_parse_head(struct PaceString* head) {
 PaceList* pace_http_scan_meta(struct PaceString* head) {
     int expect_continue = 0;
     int is_chunked = 0;
+    int cl_seen = 0;
+    int cl_conflict = 0;
     const char* cl_start = NULL;
     size_t cl_len = 0;
 
@@ -246,8 +252,13 @@ PaceList* pace_http_scan_meta(struct PaceString* head) {
                                     is_chunked = 1;
                                 }
                             } else if (nlen == 14 && pace_ascii_eq_ci(name_start, nlen, "content-length")) {
-                                cl_start = val_start;
-                                cl_len = vlen;
+                                if (cl_seen) {
+                                    cl_conflict = 1;
+                                } else {
+                                    cl_seen = 1;
+                                    cl_start = val_start;
+                                    cl_len = vlen;
+                                }
                             }
                         }
                     }
@@ -261,7 +272,9 @@ PaceList* pace_http_scan_meta(struct PaceString* head) {
     PaceList* out = pace_list_new(4, pace_release);
     struct PaceString* exp_s = pace_string_from_len(expect_continue ? "1" : "0", 1);
     struct PaceString* chk_s = pace_string_from_len(is_chunked ? "1" : "0", 1);
-    struct PaceString* cl_s = cl_start ? pace_string_from_len(cl_start, cl_len) : pace_string_from_len("", 0);
+    struct PaceString* cl_s = cl_conflict
+        ? pace_string_new("invalid-duplicate-content-length")
+        : (cl_start ? pace_string_from_len(cl_start, cl_len) : pace_string_from_len("", 0));
     pace_list_push(out, exp_s);
     pace_list_push(out, chk_s);
     pace_list_push(out, cl_s);

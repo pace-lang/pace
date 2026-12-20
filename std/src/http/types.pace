@@ -1173,6 +1173,10 @@ export fn _readHttpMessage(stream: _HttpClientConn, timeoutMs: int, skipBody: bo
 
     let meta = pace_http_scan_meta(headStr)
 
+    if meta[2] == "invalid-duplicate-content-length" {
+        return error("Duplicate Content-Length header")
+    }
+
     if sendContinue && meta[0] == "1" {
         let _ = stream.sendAll("HTTP/1.1 100 Continue\r\n\r\n")
     }

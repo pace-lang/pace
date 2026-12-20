@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **Duplicate `Content-Length` & Malformed Header Handling (`pace-rt`, `std.http`):** Rejected header lines missing `:` or with empty names in `pace_http_parse_head` (`runtime/src/http.c`), detected duplicate `Content-Length` headers in `pace_http_scan_meta` (request-smuggling vector) via a sentinel value, and rejected them immediately in `std/src/http/types.pace` before checking `Expect` or `Transfer-Encoding`.
 - **`poll()`/`WSAPoll()` Timeout Truncation (`pace-rt`):** Clamped `rem` to `INT_MAX` before casting to `int` in `pace_net_wait_ready()` (`runtime/src/net.c`) so timeouts longer than ~24.8 days do not wrap negative into an infinite wait.
 - **Windows `pace_net_init_once()` Data Race (`pace-rt`):** Replaced the non-atomic `static int inited = 0;` guard in `runtime/src/net.c` with `InitOnceExecuteOnce` (`INIT_ONCE_STATIC_INIT`) and checked `WSAStartup()` return status so concurrent `pace_reactor_run_workers` threads initialize Winsock safely.
 - **Non-Thread-Safe `strerror()` in Runtime (`pace-rt`):** Added thread-safe `pace_strerror_buf` and `pace_strerror_string` helpers (`strerror_s` on Windows, XSI/GNU `strerror_r` on POSIX/glibc) in `runtime/src/c_utils.c` and replaced all `strerror(...)` calls in `runtime/src/net.c`, `runtime/src/stdlib.c`, `runtime/src/stdlib_time_math.c`, and `runtime/src/stdlib_process.c`.
