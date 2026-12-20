@@ -76,10 +76,10 @@ fn main() {
 
         test("builders and StringBuilder.appendByte", () => {
             var fields: Map<string, JsonValue> = {}
-            fields["ok"] = json.boolVal(true)
-            fields["count"] = json.intVal(3)
-            fields["items"] = json.arrayVal([json.stringVal("a"), json.nullVal()])
-            let obj = json.objectVal(fields)
+            fields["ok"] = JsonValue.ofBool(true)
+            fields["count"] = JsonValue.ofInt(3)
+            fields["items"] = JsonValue.ofArray([JsonValue.ofString("a"), JsonValue.ofNull()])
+            let obj = JsonValue.ofObject(fields)
             let s = obj.stringify()
             assertContains(s, "\"ok\":true")
             assertContains(s, "\"count\":3")
@@ -127,10 +127,10 @@ fn main() {
             let posInf = 1.0 / 0.0
             let negInf = -1.0 / 0.0
             let nanVal = 0.0 / 0.0
-            assertEq<string>(json.numberVal(posInf).stringify(), "null")
-            assertEq<string>(json.numberVal(negInf).stringify(), "null")
-            assertEq<string>(json.numberVal(nanVal).stringify(), "null")
-            let finiteObj = json.obj().set("big", 1500000000000.0).set("nonFinite", posInf)
+            assertEq<string>(JsonValue.ofFloat(posInf).stringify(), "null")
+            assertEq<string>(JsonValue.ofFloat(negInf).stringify(), "null")
+            assertEq<string>(JsonValue.ofFloat(nanVal).stringify(), "null")
+            let finiteObj = json.object().set("big", 1500000000000.0).set("nonFinite", posInf)
             let s = finiteObj.stringify()
             assertContains(s, "\"nonFinite\":null")
             assertFalse(s.contains(":inf"))
@@ -162,14 +162,14 @@ fn main() {
             }
         )
 
-        test("fluent obj/arr builders and fromAny / Map<string, Any>", () => {
+        test("fluent object/array builders and fromAny / Map<string, Any>", () => {
             let fluent = json
-                .obj()
+                .object()
                 .set("name", "pace")
                 .set("port", 8080)
                 .set("tls", true)
                 .set("ratio", 0.5)
-                .set("tags", json.arr().push("fast").push(7))
+                .set("tags", json.array().push("fast").push(7))
 
             let reparsed = json.parse(fluent.stringify())
             assertOk<JsonValue, string>(reparsed)

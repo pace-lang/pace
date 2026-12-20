@@ -1,3 +1,15 @@
+/// JSON parsing, encoding, path lookup, and AST types (`JsonValue`, `JsonKind`, `JsonSerializable`).
+///
+/// Module layout:
+/// - `std.json.value`  — `JsonValue`, `JsonKind`, `JsonSerializable`, typed/required path accessors, `fromAny`
+/// - `std.json.path`   — pure JSON path syntax validator and integer helpers
+/// - `std.json.format` — string escaping, float formatting, and indentation helpers
+/// - `std.json.parser` — internal recursive-descent parser (`_JsonParser`)
+/// - `std.json.decode` — `parse*`, `decode*`, `isValid`, `read*`, `decodeFile`
+/// - `std.json.encode` — `encode*`, `tryEncode`, `stringify*`, `write*`
+export import std.json.decode
 export import std.json.encode
+export import std.json.format
 export import std.json.parser
+export import std.json.path
 export import std.json.value

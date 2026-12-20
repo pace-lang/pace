@@ -1,0 +1,119 @@
+/// Low-level JSON string escaping, float formatting, and indentation helpers.
+
+import _internal as _internal
+
+/// Appends `s` as a double-quoted, RFC 8259-escaped JSON string into `sb`.
+///
+/// Escapes `"`, `\`, `\b`, `\f`, `\n`, `\r`, `\t`, and all remaining control bytes (`0x00`–`0x1F`)
+/// using `\u00xx`.
+export fn _appendJsonString(sb: StringBuilder, s: string) -> Unit {
+    sb.append("\"")
+    let n = s.byteLen
+    var chunkStart = 0
+    var i = 0
+
+    while i < n {
+        let b = s.byteAt(i)
+
+        if b == 34 || b == 92 || b < 32 {
+            if i > chunkStart {
+                sb.append(s.sliceBytes(chunkStart, i))
+            }
+
+            if b == 34 {
+                sb.append("\\\"")
+            } else if b == 92 {
+                sb.append("\\\\")
+            } else if b == 8 {
+                sb.append("\\b")
+            } else if b == 12 {
+                sb.append("\\f")
+            } else if b == 10 {
+                sb.append("\\n")
+            } else if b == 13 {
+                sb.append("\\r")
+            } else if b == 9 {
+                sb.append("\\t")
+            } else {
+                sb.append("\\u00")
+                _internal.appendHexLower(sb, b)
+            }
+
+            chunkStart = i + 1
+        }
+
+        i = i + 1
+    }
+
+    if n > chunkStart {
+        sb.append(s.sliceBytes(chunkStart, n))
+    }
+
+    sb.append("\"")
+}
+
+/// Appends `depth * indent` space characters to `sb`.
+export fn _appendIndent(sb: StringBuilder, depth: int, indent: int) -> Unit {
+    let total = depth * indent
+
+    if total <= 0 {
+        return
+    }
+
+    var i = 0
+
+    while i + 8 <= total {
+        sb.append("        ")
+        i = i + 8
+    }
+
+    while i + 2 <= total {
+        sb.append("  ")
+        i = i + 2
+    }
+
+    while i < total {
+        sb.append(" ")
+        i = i + 1
+    }
+}
+
+/// Appends a JSON number for float `v`, emitting `null` for non-finite values (`NaN`, `±Infinity`).
+export fn _appendJsonFloat(sb: StringBuilder, v: float) -> Unit {
+    if pace_math_is_nan(v) || pace_math_is_nan(v - v) {
+        sb.append("null")
+    } else {
+        sb.appendFloat(v)
+    }
+}
+
+/// Appends a collection separator (`,` when `idx > 0`) and optional newline/indentation for pretty output.
+export fn _appendSepAndIndent(sb: StringBuilder, idx: int, pretty: bool, depth: int, indent: int) -> Unit {
+    if idx > 0 {
+        sb.append(",")
+    }
+
+    if pretty {
+        sb.append("\n")
+        _appendIndent(sb, depth, indent)
+    }
+}
+
+/// Appends the separator, indentation, quoted object key, and `:` (or `: `) prefix.
+export fn _appendObjKeyPrefix(
+    sb: StringBuilder,
+    key: string,
+    idx: int,
+    pretty: bool,
+    depth: int,
+    indent: int
+) -> Unit {
+    _appendSepAndIndent(sb, idx, pretty, depth, indent)
+    _appendJsonString(sb, key)
+
+    if pretty {
+        sb.append(": ")
+    } else {
+        sb.append(":")
+    }
+}

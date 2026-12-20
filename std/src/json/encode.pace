@@ -1,8 +1,14 @@
+/// Public JSON encoding, stringification, and file-writing API.
+///
+/// Honors `JsonSerializable.toJson()` on custom classes (including nested inside maps and lists).
+
 import std.io
+import std.json.format
 import std.json.value
 
 export let _MAX_ENCODE_DEPTH = 512
 
+/// Encodes `val` (`JsonSerializable`, `JsonValue`, `Map`, `List`, or primitive) as compact JSON.
 export fn encode(val: Any) -> string {
     if val is JsonSerializable {
         return encode(val.toJson())
@@ -17,6 +23,7 @@ export fn encode(val: Any) -> string {
     return sb.toString()
 }
 
+/// Encodes `val` as pretty-printed JSON with `indent` spaces per level (default `2`).
 export fn encodePretty(val: Any, indent: int = 2) -> string {
     let spaces = if indent < 0 {
         0
@@ -37,6 +44,7 @@ export fn encodePretty(val: Any, indent: int = 2) -> string {
     return sb.toString()
 }
 
+/// Fallible JSON encoder that enforces `maxDepth` and returns an error on unsupported depth/cycles.
 export fn tryEncode(val: Any, pretty: bool = false, indent: int = 2, maxDepth: int = 512) -> Result<string, string> {
     if maxDepth <= 0 {
         return error("Invalid maxDepth: must be > 0")
@@ -53,10 +61,12 @@ export fn tryEncode(val: Any, pretty: bool = false, indent: int = 2, maxDepth: i
     return ok(sb.toString())
 }
 
+/// Serializes a `JsonValue` AST as compact JSON.
 export fn stringify(val: JsonValue) -> string {
     return val.stringify()
 }
 
+/// Serializes a `JsonValue` AST as pretty-printed JSON with `indent` spaces per level (default `2`).
 export fn stringifyPretty(val: JsonValue, indent: int = 2) -> string {
     return val.stringifyPretty(indent)
 }

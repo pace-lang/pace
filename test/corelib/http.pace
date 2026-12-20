@@ -1,6 +1,5 @@
 import std.http
 import std.io
-import std.json as json
 import std.json { JsonValue }
 import std.net
 import std.os as os
@@ -28,10 +27,10 @@ async fn checkHttpClientAndServer() -> Future<Result<Unit, string>> {
         let nameNode = bodyJson.get("name")
         let name = nameNode?.asString() ?? "anon"
         var out: Map<string, JsonValue> = {}
-        out["id"] = json.stringVal(id)
-        out["name"] = json.stringVal(name)
-        out["role"] = json.stringVal(req.header("x-role") ?? "user")
-        return Response.json(json.objectVal(out), status: 201)
+        out["id"] = JsonValue.ofString(id)
+        out["name"] = JsonValue.ofString(name)
+        out["role"] = JsonValue.ofString(req.header("x-role") ?? "user")
+        return Response.json(JsonValue.ofObject(out), status: 201)
     })
 
     let server = HttpServer.listen("127.0.0.1", 0, router)?

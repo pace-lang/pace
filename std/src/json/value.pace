@@ -1,11 +1,28 @@
-import _internal as _internal
+/// Core JSON AST types (`JsonValue`, `JsonKind`), serialization hook (`JsonSerializable`),
+/// path-based typed accessors, and dynamic `fromAny` conversion.
 
+import std.json.format
+import std.json.path
+
+/// Trait for models that can be serialized to JSON via `json.encode` / `json.encodePretty`.
+///
+/// ```pace
+/// class Point with JsonSerializable {
+///     var x: int
+///     var y: int
+///     fn toJson() -> Any {
+///         return {"x": self.x, "y": self.y}
+///     }
+/// }
+/// ```
 export trait JsonSerializable {
+    /// Converts this value into a JSON-compatible representation (`JsonValue`, `Map`, `List`, or scalar).
     fn toJson() -> Any {
         return null
     }
 }
 
+/// Discriminant returned by `JsonValue.kindType()`.
 export enum JsonKind {
     Null
     Bool
@@ -16,6 +33,239 @@ export enum JsonKind {
 }
 
 let _DEFAULT_MAX_DEPTH = 512
+
+/// Returns a human-readable type name for `require*` error messages.
+fn _jsonTypeName(v: JsonValue) -> string {
+    if v._kind == 0 {
+        return "null"
+    }
+
+    if v._kind == 1 {
+        return "bool"
+    }
+
+    if v._kind == 2 {
+        if v._hasInt {
+            return "int"
+        }
+
+        return "float"
+    }
+
+    if v._kind == 3 {
+        return "string"
+    }
+
+    if v._kind == 4 {
+        return "array"
+    }
+
+    if v._kind == 5 {
+        return "object"
+    }
+
+    return "unknown"
+}
+
+fn _jsonStepKey(cur: JsonValue?, root: JsonValue, key: string) -> JsonValue? {
+    if cur == null {
+        return root.get(key)
+    }
+
+    return cur!.get(key)
+}
+
+fn _jsonStepIndex(cur: JsonValue?, root: JsonValue, idx: int) -> JsonValue? {
+    if cur == null {
+        return root.at(idx)
+    }
+
+    return cur!.at(idx)
+}
+
+fn _jsonStepSegment(cur: JsonValue?, root: JsonValue, seg: string) -> JsonValue? {
+    if _isUnsignedDigits(seg) {
+        if cur == null {
+            if root._kind == 4 {
+                return root.at(_parseUnsignedInt(seg))
+            }
+
+            return root.get(seg)
+        }
+
+        let c = cur!
+
+        if c._kind == 4 {
+            return c.at(_parseUnsignedInt(seg))
+        }
+
+        return c.get(seg)
+    }
+
+    return _jsonStepKey(cur, root, seg)
+}
+
+fn _resolveJsonPath(root: JsonValue, path: string) -> JsonValue? {
+    if path.isEmpty {
+        return null
+    }
+
+    // Fast path: exact key match on root object (e.g. {"com.example.id": "123"}).
+    let exact = root.get(path)
+
+    if exact != null {
+        return exact
+    }
+
+    var cur: JsonValue? = null
+    var i = 0
+    let n = path.byteLen
+    var failed = false
+
+    while i < n && !failed {
+        let b = path.byteAt(i)
+
+        if b == 46 {
+            if i == 0 {
+                failed = true
+                break
+            }
+
+            i = i + 1
+
+            if i >= n || path.byteAt(i) == 46 {
+                failed = true
+                break
+            }
+
+            continue
+        }
+
+        if b == 91 {
+            i = i + 1
+
+            if i >= n {
+                failed = true
+                break
+            }
+
+            let first = path.byteAt(i)
+
+            if first == 34 || first == 39 {
+                let quote = first
+                i = i + 1
+                let sb = StringBuilder()
+                var closed = false
+
+                while i < n {
+                    let ch = path.byteAt(i)
+
+                    if ch == 92 {
+                        i = i + 1
+
+                        if i >= n {
+                            failed = true
+                            break
+                        }
+
+                        let esc = path.byteAt(i)
+
+                        if esc == 110 {
+                            sb.appendByte(10)
+                        } else if esc == 114 {
+                            sb.appendByte(13)
+                        } else if esc == 116 {
+                            sb.appendByte(9)
+                        } else {
+                            sb.appendByte(esc)
+                        }
+
+                        i = i + 1
+                    } else if ch == quote {
+                        closed = true
+                        i = i + 1
+                        break
+                    } else {
+                        sb.appendByte(ch)
+                        i = i + 1
+                    }
+                }
+
+                if failed || !closed || i >= n || path.byteAt(i) != 93 {
+                    failed = true
+                    break
+                }
+
+                i = i + 1
+                let next = _jsonStepKey(cur, root, sb.toString())
+
+                if next == null {
+                    failed = true
+                    break
+                }
+
+                cur = next
+            } else {
+                let idxStart = i
+
+                while i < n && path.byteAt(i) != 93 {
+                    i = i + 1
+                }
+
+                if i >= n {
+                    failed = true
+                    break
+                }
+
+                let idxStr = path.sliceBytes(idxStart, i)
+                i = i + 1
+
+                if !_isUnsignedDigits(idxStr) {
+                    failed = true
+                    break
+                }
+
+                let next = _jsonStepIndex(cur, root, _parseUnsignedInt(idxStr))
+
+                if next == null {
+                    failed = true
+                    break
+                }
+
+                cur = next
+            }
+
+            continue
+        }
+
+        let segStart = i
+
+        while i < n && path.byteAt(i) != 46 && path.byteAt(i) != 91 {
+            i = i + 1
+        }
+
+        if i == segStart {
+            failed = true
+            break
+        }
+
+        let seg = path.sliceBytes(segStart, i)
+        let next = _jsonStepSegment(cur, root, seg)
+
+        if next == null {
+            failed = true
+            break
+        }
+
+        cur = next
+    }
+
+    if failed {
+        return null
+    }
+
+    return cur
+}
 
 export class JsonValue {
     var _kind: int
@@ -290,44 +540,228 @@ export class JsonValue {
         return self.get(key) ?? fallback
     }
 
-    fn getString(key: string) -> string? {
-        return self.get(key)?.asString()
+    fn getPath(path: string) -> JsonValue? {
+        return _resolveJsonPath(self, path)
     }
 
-    fn getInt(key: string) -> int? {
-        return self.get(key)?.asInt()
+    fn getString(path: string) -> string? {
+        let v = self.getPath(path)
+
+        if v == null {
+            return null
+        }
+
+        return v!.asString()
     }
 
-    fn getFloat(key: string) -> float? {
-        return self.get(key)?.asFloat()
+    fn getInt(path: string) -> int? {
+        let v = self.getPath(path)
+
+        if v == null {
+            return null
+        }
+
+        return v!.asInt()
     }
 
-    fn getBool(key: string) -> bool? {
-        return self.get(key)?.asBool()
+    fn getFloat(path: string) -> float? {
+        let v = self.getPath(path)
+
+        if v == null {
+            return null
+        }
+
+        return v!.asFloat()
     }
 
-    fn getArray(key: string) -> List<JsonValue>? {
-        return self.get(key)?.asArray()
+    fn getBool(path: string) -> bool? {
+        let v = self.getPath(path)
+
+        if v == null {
+            return null
+        }
+
+        return v!.asBool()
     }
 
-    fn getObject(key: string) -> Map<string, JsonValue>? {
-        return self.get(key)?.asObject()
+    fn getArray(path: string) -> List<JsonValue>? {
+        let v = self.getPath(path)
+
+        if v == null {
+            return null
+        }
+
+        return v!.asArray()
     }
 
-    fn getStringOr(key: string, fallback: string) -> string {
-        return self.getString(key) ?? fallback
+    fn getObject(path: string) -> Map<string, JsonValue>? {
+        let v = self.getPath(path)
+
+        if v == null {
+            return null
+        }
+
+        return v!.asObject()
     }
 
-    fn getIntOr(key: string, fallback: int) -> int {
-        return self.getInt(key) ?? fallback
+    fn getStringOr(path: string, fallback: string) -> string {
+        let v = self.getString(path)
+
+        if v == null {
+            return fallback
+        }
+
+        return v!
     }
 
-    fn getFloatOr(key: string, fallback: float) -> float {
-        return self.getFloat(key) ?? fallback
+    fn getIntOr(path: string, fallback: int) -> int {
+        let v = self.getInt(path)
+
+        if v == null {
+            return fallback
+        }
+
+        return v!
     }
 
-    fn getBoolOr(key: string, fallback: bool) -> bool {
-        return self.getBool(key) ?? fallback
+    fn getFloatOr(path: string, fallback: float) -> float {
+        let v = self.getFloat(path)
+
+        if v == null {
+            return fallback
+        }
+
+        return v!
+    }
+
+    fn getBoolOr(path: string, fallback: bool) -> bool {
+        let v = self.getBool(path)
+
+        if v == null {
+            return fallback
+        }
+
+        return v!
+    }
+
+    fn requireString(path: string) -> Result<string, string> {
+        if self.get(path) == null {
+            _validateJsonPath(path)?
+        }
+
+        let val = self.getPath(path)
+
+        if val == null {
+            return error("Missing JSON path '${path}'")
+        }
+
+        let out = val!.asString()
+
+        if out == null {
+            return error("Expected string at JSON path '${path}', got ${_jsonTypeName(val!)}")
+        }
+
+        return ok(out!)
+    }
+
+    fn requireInt(path: string) -> Result<int, string> {
+        if self.get(path) == null {
+            _validateJsonPath(path)?
+        }
+
+        let val = self.getPath(path)
+
+        if val == null {
+            return error("Missing JSON path '${path}'")
+        }
+
+        let out = val!.asInt()
+
+        if out == null {
+            return error("Expected int at JSON path '${path}', got ${_jsonTypeName(val!)}")
+        }
+
+        return ok(out!)
+    }
+
+    fn requireFloat(path: string) -> Result<float, string> {
+        if self.get(path) == null {
+            _validateJsonPath(path)?
+        }
+
+        let val = self.getPath(path)
+
+        if val == null {
+            return error("Missing JSON path '${path}'")
+        }
+
+        let out = val!.asFloat()
+
+        if out == null {
+            return error("Expected float at JSON path '${path}', got ${_jsonTypeName(val!)}")
+        }
+
+        return ok(out!)
+    }
+
+    fn requireBool(path: string) -> Result<bool, string> {
+        if self.get(path) == null {
+            _validateJsonPath(path)?
+        }
+
+        let val = self.getPath(path)
+
+        if val == null {
+            return error("Missing JSON path '${path}'")
+        }
+
+        let out = val!.asBool()
+
+        if out == null {
+            return error("Expected bool at JSON path '${path}', got ${_jsonTypeName(val!)}")
+        }
+
+        return ok(out!)
+    }
+
+    fn requireArray(path: string) -> Result<List<JsonValue>, string> {
+        if self.get(path) == null {
+            _validateJsonPath(path)?
+        }
+
+        let val = self.getPath(path)
+
+        if val == null {
+            return error("Missing JSON path '${path}'")
+        }
+
+        let out = val!.asArray()
+
+        if out == null {
+            return error("Expected array at JSON path '${path}', got ${_jsonTypeName(val!)}")
+        }
+
+        return ok(out!)
+    }
+
+    fn requireObject(path: string) -> Result<Map<string, JsonValue>, string> {
+        if self.get(path) == null {
+            _validateJsonPath(path)?
+        }
+
+        let val = self.getPath(path)
+
+        if val == null {
+            return error("Missing JSON path '${path}'")
+        }
+
+        let out = val!.asObject()
+
+        if out == null {
+            return error("Expected object at JSON path '${path}', got ${_jsonTypeName(val!)}")
+        }
+
+        return ok(out!)
     }
 
     fn set(key: string, val: Any) -> JsonValue {
@@ -685,52 +1119,19 @@ export class JsonValue {
     }
 }
 
-// --- Module-level constructors (preferred + legacy aliases) ---
+// --- Module-level constructors ---
+/// Creates a JSON `null` value.
 export fn nullValue() -> JsonValue {
     return JsonValue.ofNull()
 }
 
+/// Creates an empty JSON object (`{}`).
 export fn object() -> JsonValue {
     return JsonValue.object()
 }
 
+/// Creates an empty JSON array (`[]`).
 export fn array() -> JsonValue {
-    return JsonValue.array()
-}
-
-export fn nullVal() -> JsonValue {
-    return JsonValue.ofNull()
-}
-
-export fn boolVal(v: bool) -> JsonValue {
-    return JsonValue.ofBool(v)
-}
-
-export fn numberVal(v: float) -> JsonValue {
-    return JsonValue.ofFloat(v)
-}
-
-export fn intVal(v: int) -> JsonValue {
-    return JsonValue.ofInt(v)
-}
-
-export fn stringVal(v: string) -> JsonValue {
-    return JsonValue.ofString(v)
-}
-
-export fn arrayVal(items: List<JsonValue>) -> JsonValue {
-    return JsonValue.ofArray(items)
-}
-
-export fn objectVal(fields: Map<string, JsonValue>) -> JsonValue {
-    return JsonValue.ofObject(fields)
-}
-
-export fn obj() -> JsonValue {
-    return JsonValue.object()
-}
-
-export fn arr() -> JsonValue {
     return JsonValue.array()
 }
 
@@ -990,131 +1391,12 @@ fn _fromAnyDepth(val: Any, depth: int) -> JsonValue {
     return JsonValue.ofNull()
 }
 
+/// Converts a dynamic Pace value (`Any`) into a `JsonValue`, honoring `JsonSerializable`.
 export fn fromAny(val: Any) -> JsonValue {
     return _fromAnyDepth(val, 0)
 }
 
-// --- Internal serialization helpers ---
-export fn _appendJsonString(sb: StringBuilder, s: string) -> Unit {
-    sb.append("\"")
-    let n = s.byteLen
-    var chunkStart = 0
-    var i = 0
-
-    while i < n {
-        let b = s.byteAt(i)
-
-        if b == 34 || b == 92 || b < 32 {
-            if i > chunkStart {
-                sb.append(s.sliceBytes(chunkStart, i))
-            }
-
-            if b == 34 {
-                sb.append("\\\"")
-            } else {
-                if b == 92 {
-                    sb.append("\\\\")
-                } else {
-                    if b == 8 {
-                        sb.append("\\b")
-                    } else {
-                        if b == 12 {
-                            sb.append("\\f")
-                        } else {
-                            if b == 10 {
-                                sb.append("\\n")
-                            } else {
-                                if b == 13 {
-                                    sb.append("\\r")
-                                } else {
-                                    if b == 9 {
-                                        sb.append("\\t")
-                                    } else {
-                                        sb.append("\\u00")
-                                        _internal.appendHexLower(sb, b)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            chunkStart = i + 1
-        }
-
-        i = i + 1
-    }
-
-    if n > chunkStart {
-        sb.append(s.sliceBytes(chunkStart, n))
-    }
-
-    sb.append("\"")
-}
-
-export fn _appendIndent(sb: StringBuilder, depth: int, indent: int) -> Unit {
-    let total = depth * indent
-
-    if total <= 0 {
-        return
-    }
-
-    var i = 0
-
-    while i + 8 <= total {
-        sb.append("        ")
-        i = i + 8
-    }
-
-    while i + 2 <= total {
-        sb.append("  ")
-        i = i + 2
-    }
-
-    while i < total {
-        sb.append(" ")
-        i = i + 1
-    }
-}
-
-export fn _appendJsonFloat(sb: StringBuilder, v: float) -> Unit {
-    if pace_math_is_nan(v) || pace_math_is_nan(v - v) {
-        sb.append("null")
-    } else {
-        sb.appendFloat(v)
-    }
-}
-
-export fn _appendSepAndIndent(sb: StringBuilder, idx: int, pretty: bool, depth: int, indent: int) -> Unit {
-    if idx > 0 {
-        sb.append(",")
-    }
-
-    if pretty {
-        sb.append("\n")
-        _appendIndent(sb, depth, indent)
-    }
-}
-
-export fn _appendObjKeyPrefix(
-    sb: StringBuilder,
-    key: string,
-    idx: int,
-    pretty: bool,
-    depth: int,
-    indent: int
-) -> Unit {
-    _appendSepAndIndent(sb, idx, pretty, depth, indent)
-    _appendJsonString(sb, key)
-
-    if pretty {
-        sb.append(": ")
-    } else {
-        sb.append(":")
-    }
-}
-
+// --- Internal serialization helper ---
 export fn _appendJsonTo(
     val: JsonValue,
     sb: StringBuilder,

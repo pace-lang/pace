@@ -1,0 +1,156 @@
+/// Public JSON parsing, validation, decoding, and file-reading API.
+///
+/// Choose `parse*` / `read` when you want a typed `JsonValue` AST with path helpers
+/// (`getString`, `requireInt`, ...), or `decode*` / `readObject` for dynamic `Map`/`List` values.
+
+import std.io
+import std.json.parser
+import std.json.value
+
+/// Parses a JSON string into a `JsonValue` AST.
+///
+/// Rejects trailing non-whitespace content and enforces `maxDepth` nesting.
+export fn parse(raw: string, maxDepth: int = 512) -> Result<JsonValue, string> {
+    if maxDepth <= 0 {
+        return error("Invalid maxDepth: must be > 0")
+    }
+
+    let parser = _JsonParser(raw, maxDepth)
+    let val = parser.parseValue()?
+    parser.skipWs()
+
+    if parser.pos != parser.len {
+        return error(parser.errAt(parser.pos, "Unexpected trailing content"))
+    }
+
+    return ok(val)
+}
+
+/// Parses raw UTF-8 `Bytes` into a `JsonValue`.
+export fn parseBytes(data: Bytes, maxDepth: int = 512) -> Result<JsonValue, string> {
+    return parse(data.toString(), maxDepth)
+}
+
+/// Parses a JSON string and requires the root value to be a JSON object.
+export fn parseObject(raw: string, maxDepth: int = 512) -> Result<JsonValue, string> {
+    let val = parse(raw, maxDepth)?
+
+    if !val.isObject() {
+        return error("Expected JSON object")
+    }
+
+    return ok(val)
+}
+
+/// Parses a JSON string and requires the root value to be a JSON array.
+export fn parseArray(raw: string, maxDepth: int = 512) -> Result<JsonValue, string> {
+    let val = parse(raw, maxDepth)?
+
+    if !val.isArray() {
+        return error("Expected JSON array")
+    }
+
+    return ok(val)
+}
+
+/// Returns `true` if `raw` is syntactically valid JSON within `maxDepth`, without allocating an AST.
+export fn isValid(raw: string, maxDepth: int = 512) -> bool {
+    if maxDepth <= 0 {
+        return false
+    }
+
+    let parser = _JsonParser(raw, maxDepth)
+
+    if !parser.validateValue() {
+        return false
+    }
+
+    parser.skipWs()
+    return parser.pos == parser.len
+}
+
+/// Decodes a JSON string into a dynamic Pace value (`Map<string, Any>`, `List<Any>`, or primitive).
+export fn decode(raw: string, maxDepth: int = 512) -> Result<Any, string> {
+    if maxDepth <= 0 {
+        return error("Invalid maxDepth: must be > 0")
+    }
+
+    let parser = _JsonParser(raw, maxDepth)
+    let val = parser.parseAnyValue()?
+    parser.skipWs()
+
+    if parser.pos != parser.len {
+        return error(parser.errAt(parser.pos, "Unexpected trailing content"))
+    }
+
+    return ok(val)
+}
+
+/// Decodes a JSON string whose root must be an object into a `Map<string, Any>`.
+export fn decodeObject(raw: string, maxDepth: int = 512) -> Result<Map<string, Any>, string> {
+    if maxDepth <= 0 {
+        return error("Invalid maxDepth: must be > 0")
+    }
+
+    let parser = _JsonParser(raw, maxDepth)
+    parser.skipWs()
+
+    if parser.pos >= parser.len || parser.src.byteAt(parser.pos) != 123 {
+        return error("Expected JSON object")
+    }
+
+    let obj = parser.parseAnyObject()?
+    parser.skipWs()
+
+    if parser.pos != parser.len {
+        return error(parser.errAt(parser.pos, "Unexpected trailing content"))
+    }
+
+    return ok(obj)
+}
+
+/// Decodes a JSON string whose root must be an array into a `List<Any>`.
+export fn decodeArray(raw: string, maxDepth: int = 512) -> Result<List<Any>, string> {
+    if maxDepth <= 0 {
+        return error("Invalid maxDepth: must be > 0")
+    }
+
+    let parser = _JsonParser(raw, maxDepth)
+    parser.skipWs()
+
+    if parser.pos >= parser.len || parser.src.byteAt(parser.pos) != 91 {
+        return error("Expected JSON array")
+    }
+
+    let arr = parser.parseAnyArray()?
+    parser.skipWs()
+
+    if parser.pos != parser.len {
+        return error(parser.errAt(parser.pos, "Unexpected trailing content"))
+    }
+
+    return ok(arr)
+}
+
+/// Decodes raw UTF-8 `Bytes` into a dynamic Pace value (`Map`, `List`, or primitive).
+export fn decodeBytes(data: Bytes, maxDepth: int = 512) -> Result<Any, string> {
+    return decode(data.toString(), maxDepth)
+}
+
+/// Reads a JSON file from `path` and parses it into a `JsonValue`.
+export fn read(path: string, maxDepth: int = 512) -> Result<JsonValue, string> {
+    let raw = File.readText(path)?
+    return parse(raw, maxDepth)
+}
+
+/// Reads a JSON object file from `path` into a `Map<string, Any>`.
+export fn readObject(path: string, maxDepth: int = 512) -> Result<Map<string, Any>, string> {
+    let raw = File.readText(path)?
+    return decodeObject(raw, maxDepth)
+}
+
+/// Reads a JSON file from `path` and decodes it into a dynamic Pace value.
+export fn decodeFile(path: string, maxDepth: int = 512) -> Result<Any, string> {
+    let raw = File.readText(path)?
+    return decode(raw, maxDepth)
+}

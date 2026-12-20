@@ -1,0 +1,145 @@
+/// Pure JSON path validation and unsigned integer parsing helpers.
+///
+/// Supported path syntax:
+/// - Exact keys on root object (handled by `JsonValue.get` fast path): `"com.example.id"`
+/// - Dot-separated keys: `"user.profile.email"`
+/// - Array indices: `"items[0].name"` or `"items.0.name"`
+/// - Quoted keys (with optional `\` escapes): `"com[\"example.id\"]"`, `"labels['app.io/name']"`
+
+/// Returns `true` if `s` is non-empty and contains only ASCII decimal digits (`0`–`9`).
+export fn _isUnsignedDigits(s: string) -> bool {
+    if s.isEmpty {
+        return false
+    }
+
+    var i = 0
+
+    while i < s.byteLen {
+        let b = s.byteAt(i)
+
+        if b < 48 || b > 57 {
+            return false
+        }
+
+        i = i + 1
+    }
+
+    return true
+}
+
+/// Parses a validated non-empty string of ASCII decimal digits into an `int`.
+export fn _parseUnsignedInt(s: string) -> int {
+    var acc = 0
+    var i = 0
+
+    while i < s.byteLen {
+        acc = acc * 10 + (s.byteAt(i) - 48)
+        i = i + 1
+    }
+
+    return acc
+}
+
+/// Validates JSON path syntax without touching any `JsonValue`.
+///
+/// Returns `error("Invalid JSON path '...'")` on empty paths, leading/consecutive dots,
+/// unclosed brackets/quotes, or non-integer bracket indices.
+export fn _validateJsonPath(path: string) -> Result<Unit, string> {
+    if path.isEmpty {
+        return error("Invalid JSON path ''")
+    }
+
+    var i = 0
+    let n = path.byteLen
+
+    while i < n {
+        let b = path.byteAt(i)
+
+        if b == 46 {
+            if i == 0 {
+                return error("Invalid JSON path '${path}'")
+            }
+
+            i = i + 1
+
+            if i >= n || path.byteAt(i) == 46 {
+                return error("Invalid JSON path '${path}'")
+            }
+
+            continue
+        }
+
+        if b == 91 {
+            i = i + 1
+
+            if i >= n {
+                return error("Invalid JSON path '${path}'")
+            }
+
+            let first = path.byteAt(i)
+
+            if first == 34 || first == 39 {
+                let quote = first
+                i = i + 1
+                var closed = false
+
+                while i < n {
+                    let ch = path.byteAt(i)
+
+                    if ch == 92 {
+                        i = i + 1
+
+                        if i >= n {
+                            return error("Invalid JSON path '${path}'")
+                        }
+
+                        i = i + 1
+                    } else if ch == quote {
+                        closed = true
+                        i = i + 1
+                        break
+                    } else {
+                        i = i + 1
+                    }
+                }
+
+                if !closed || i >= n || path.byteAt(i) != 93 {
+                    return error("Invalid JSON path '${path}'")
+                }
+
+                i = i + 1
+            } else {
+                let idxStart = i
+
+                while i < n && path.byteAt(i) != 93 {
+                    i = i + 1
+                }
+
+                if i >= n {
+                    return error("Invalid JSON path '${path}'")
+                }
+
+                let idxStr = path.sliceBytes(idxStart, i)
+                i = i + 1
+
+                if !_isUnsignedDigits(idxStr) {
+                    return error("Invalid JSON path '${path}'")
+                }
+            }
+
+            continue
+        }
+
+        let segStart = i
+
+        while i < n && path.byteAt(i) != 46 && path.byteAt(i) != 91 {
+            i = i + 1
+        }
+
+        if i == segStart {
+            return error("Invalid JSON path '${path}'")
+        }
+    }
+
+    return ok()
+}

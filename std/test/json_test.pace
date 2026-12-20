@@ -19,6 +19,39 @@ class PointDto with JsonSerializable {
     }
 }
 
+class UserDto with JsonSerializable {
+    var id: int
+    var name: string
+    var email: string?
+
+    fn init(id: int, name: string, email: string?) {
+        self.id = id
+        self.name = name
+        self.email = email
+    }
+
+    static fn fromJson(j: JsonValue) -> Result<UserDto, string> {
+        return ok(UserDto(
+            id: j.requireInt("id")?,
+            name: j.requireString("name")?,
+            email: j.getString("profile.email"),
+        ))
+    }
+
+    fn toJson() -> Any {
+        let m: Map<string, JsonValue> = {
+            "id": JsonValue.ofInt(self.id),
+            "name": JsonValue.ofString(self.name),
+            "email": if self.email != null {
+                JsonValue.ofString(self.email!)
+            } else {
+                JsonValue.ofNull()
+            },
+        }
+        return JsonValue.ofObject(m)
+    }
+}
+
 fn main() {
     test("std.json parse and stringify", () => {
         let parsed = json.parse("{\"ok\":true,\"count\":42,\"items\":[1,2,\"three\"]}")
@@ -187,5 +220,70 @@ fn main() {
 
         let nested = JsonValue.ofArray([JsonValue.ofArray([JsonValue.ofInt(1)])])
         assertErr(json.tryEncode(nested, false, 2, 1), "tryEncode propagates JsonValue depth limit")
+    })
+
+    test("std.json path engine, typed getters, and require helpers", () => {
+        let src = "{\"com.example.id\":\"flat-123\",\"com\":{\"example.id\":\"nested-456\",\"deep\":{\"ok\":true}},\"user\":{\"id\":42,\"name\":\"Ada\",\"ratio\":1.5,\"profile\":{\"email\":\"ada@pace.dev\"}},\"items\":[{\"name\":\"alpha\",\"tags\":[\"fast\",\"safe\"]},{\"name\":\"beta\"}],\"labels\":{\"app.kubernetes.io/name\":\"pace-api\"}}"
+        let doc = json.parse(src)!
+
+        // Exact dotted key fast path on root
+        assertEq(doc.getString("com.example.id") ?? "", "flat-123")
+
+        // Quoted dotted / slash keys inside nested objects
+        assertEq(doc.getString("com[\"example.id\"]") ?? "", "nested-456")
+        assertEq(doc.getString("com['example.id']") ?? "", "nested-456")
+        assertEq(doc.getString("labels[\"app.kubernetes.io/name\"]") ?? "", "pace-api")
+
+        // Nested objects & array indexing ([0] and .1)
+        assertEq(doc.getString("user.profile.email") ?? "", "ada@pace.dev")
+        assertTrue(doc.getBool("com.deep.ok") ?? false)
+        assertEq(doc.getString("items[0].name") ?? "", "alpha")
+        assertEq(doc.getString("items[0].tags[1]") ?? "", "safe")
+        assertEq(doc.getString("items.1.name") ?? "", "beta")
+        assertTrue(doc.getString("items[9].name") == null)
+        assertTrue(doc.getString("user[0]") == null)
+        assertTrue(doc.getPath("items[abc]") == null)
+
+        // Typed getters, float widening, and *Or fallbacks
+        assertEq(doc.getInt("user.id") ?? 0, 42)
+        assertEq(doc.getFloat("user.ratio") ?? 0.0, 1.5)
+        assertEq(doc.getFloat("user.id") ?? 0.0, 42.0)
+        assertEq(doc.getStringOr("user.missing", "fallback"), "fallback")
+        assertEq(doc.getIntOr("user.id", 0), 42)
+        assertTrue(doc.getBoolOr("com.deep.ok", false))
+        assertEq(doc.getFloatOr("user.ratio", 0.0), 1.5)
+        assertTrue(doc.getArray("items") != null)
+        assertTrue(doc.getObject("user.profile") != null)
+
+        // require* success cases
+        assertEq(doc.requireString("items[0].name")!, "alpha")
+        assertEq(doc.requireInt("user.id")!, 42)
+        assertEq(doc.requireFloat("user.id")!, 42.0)
+        assertTrue(doc.requireBool("com.deep.ok")!)
+        assertEq(doc.requireArray("items[0].tags")!.len, 2)
+        assertTrue(doc.requireObject("user.profile").isOk())
+
+        // require* error cases (missing, type mismatch, invalid path)
+        let missingErr = doc.requireString("data.missing")
+        assertTrue(missingErr.isError())
+        let typeErr = doc.requireInt("user.name")
+        assertTrue(typeErr.isError())
+        let badPathErr = doc.requireString("items[abc]")
+        assertTrue(badPathErr.isError())
+        assertTrue(doc.requireFloat("user.name").isError())
+        assertTrue(doc.requireBool("user.name").isError())
+        assertTrue(doc.requireArray("user.name").isError())
+        assertTrue(doc.requireObject("user.name").isError())
+
+        // Model fromJson + JsonSerializable round-trip
+        let userVal = doc.getPath("user")!
+        let user = UserDto.fromJson(userVal)!
+        assertEq(user.id, 42)
+        assertEq(user.name, "Ada")
+        assertEq(user.email ?? "", "ada@pace.dev")
+        let encoded = json.encode(user)
+        assert(encoded.contains("\"id\":42"), "round-trip id")
+        assert(encoded.contains("\"name\":\"Ada\""), "round-trip name")
+        assert(encoded.contains("\"email\":\"ada@pace.dev\""), "round-trip email")
     })
 }
