@@ -2203,7 +2203,12 @@ int64_t pace_mutex_new(void) {
 #ifdef _WIN32
     InitializeCriticalSection(&m->cs);
 #else
-    pthread_mutex_init(&m->mu, NULL);
+    int rc = pthread_mutex_init(&m->mu, NULL);
+    if (rc != 0) {
+        mi_free(m);
+        fprintf(stderr, "Fatal error: pthread_mutex_init failed in pace_mutex_new (%d)\n", rc);
+        abort();
+    }
 #endif
     return (int64_t)(intptr_t)m;
 }
