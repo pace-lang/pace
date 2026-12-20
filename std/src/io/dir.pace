@@ -1,0 +1,122 @@
+/// Directory inspection, recursive traversal, copy, and removal helpers (`Directory`).
+
+import std.io.file
+import std.path as path
+
+fn _walkCollect(dirPath: string, out: List<string>) -> Result<Unit, string> {
+    let entries = pace_dir_list(dirPath)?
+
+    for name in entries {
+        let full = path.join([dirPath, name])
+
+        if pace_dir_exists(full) {
+            _walkCollect(full, out)?
+        } else {
+            out.push(full)
+        }
+    }
+
+    return ok()
+}
+
+/// Directory inspection and management helpers.
+///
+/// ```pace
+/// Directory.makeAll("build/out")?
+/// let files = Directory.walk("build")?
+/// ```
+export class Directory {
+    /// Returns `true` if `path` exists and is a directory (follows symlinks; returns `false` for regular files).
+    static fn exists(path: string) -> bool {
+        return pace_dir_exists(path)
+    }
+
+    /// Creates a single directory at `path` (parent must already exist).
+    static fn make(path: string) -> Result<Unit, string> {
+        return pace_dir_make(path)
+    }
+
+    /// Creates `path` and any missing parent directories.
+    static fn makeAll(path: string) -> Result<Unit, string> {
+        return pace_dir_make_all(path)
+    }
+
+    /// Lists the entry names (not full paths) directly inside `path`.
+    static fn list(path: string) -> Result<List<string>, string> {
+        return pace_dir_list(path)
+    }
+
+    /// Lists full joined paths for all entries directly inside `path`.
+    static fn listPaths(dirPath: string) -> Result<List<string>, string> {
+        let entries = pace_dir_list(dirPath)?
+        var out: List<string> = []
+
+        for name in entries {
+            out.push(path.join([dirPath, name]))
+        }
+
+        return ok(out)
+    }
+
+    /// Recursively lists full paths of all files under `dirPath`.
+    static fn walk(dirPath: string) -> Result<List<string>, string> {
+        var out: List<string> = []
+        _walkCollect(dirPath, out)?
+        return ok(out)
+    }
+
+    /// Returns `true` if `dirPath` contains no entries.
+    static fn isEmpty(dirPath: string) -> Result<bool, string> {
+        let entries = pace_dir_list(dirPath)?
+        return ok(entries.len == 0)
+    }
+
+    /// Recursively copies all files and subdirectories from `src` to `dst`.
+    static fn copy(src: string, dst: string) -> Result<Unit, string> {
+        if !pace_dir_exists(src) {
+            return error("Source directory does not exist: ${src}")
+        }
+
+        pace_dir_make_all(dst)?
+        let entries = pace_dir_list(src)?
+
+        for name in entries {
+            let fromPath = path.join([src, name])
+            let toPath = path.join([dst, name])
+
+            if pace_dir_exists(fromPath) {
+                Directory.copy(fromPath, toPath)?
+            } else {
+                File.copy(fromPath, toPath)?
+            }
+        }
+
+        return ok()
+    }
+
+    /// Removes an empty directory at `path`.
+    static fn remove(path: string) -> Result<Unit, string> {
+        return pace_dir_remove(path)
+    }
+
+    /// Recursively removes `dirPath` and all of its contents.
+    static fn removeAll(dirPath: string) -> Result<Unit, string> {
+        if !pace_dir_exists(dirPath) {
+            return ok()
+        }
+
+        let entries = pace_dir_list(dirPath)?
+
+        for name in entries {
+            let full = path.join([dirPath, name])
+
+            if pace_dir_exists(full) {
+                Directory.removeAll(full)?
+            } else {
+                File.remove(full)?
+            }
+        }
+
+        return pace_dir_remove(dirPath)
+    }
+}

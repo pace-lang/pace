@@ -1,0 +1,76 @@
+/// MIME type inference from file extensions.
+
+import std.path as path
+
+/// Infers a MIME `Content-Type` string from `filePath`'s extension (case-insensitive).
+///
+/// Falls back to `"application/octet-stream"` for unknown extensions.
+export fn mimeType(filePath: string) -> string {
+    let ext = path.extname(filePath).toLower()
+
+    if ext == ".html" || ext == ".htm" {
+        return "text/html; charset=utf-8"
+    }
+
+    if ext == ".css" {
+        return "text/css; charset=utf-8"
+    }
+
+    if ext == ".js" || ext == ".mjs" {
+        return "application/javascript; charset=utf-8"
+    }
+
+    if ext == ".json" {
+        return "application/json; charset=utf-8"
+    }
+
+    if ext == ".toml" {
+        return "application/toml; charset=utf-8"
+    }
+
+    if ext == ".txt" || ext == ".md" {
+        return "text/plain; charset=utf-8"
+    }
+
+    if ext == ".csv" {
+        return "text/csv; charset=utf-8"
+    }
+
+    if ext == ".svg" {
+        return "image/svg+xml"
+    }
+
+    if ext == ".png" {
+        return "image/png"
+    }
+
+    if ext == ".jpg" || ext == ".jpeg" {
+        return "image/jpeg"
+    }
+
+    if ext == ".gif" {
+        return "image/gif"
+    }
+
+    if ext == ".webp" {
+        return "image/webp"
+    }
+
+    if ext == ".ico" {
+        return "image/x-icon"
+    }
+
+    if ext == ".wasm" {
+        return "application/wasm"
+    }
+
+    if ext == ".pdf" {
+        return "application/pdf"
+    }
+
+    if ext == ".xml" {
+        return "application/xml"
+    }
+
+    return "application/octet-stream"
+}

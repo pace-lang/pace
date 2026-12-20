@@ -1,0 +1,98 @@
+/// Synchronous file helpers (`File`).
+
+import std.io.mime
+
+/// Synchronous file system helpers for regular files.
+///
+/// ```pace
+/// File.writeText("hello.txt", "world")?
+/// let text = File.readText("hello.txt")?
+/// ```
+export class File {
+    /// Returns `true` if `path` exists and is a regular file (follows symlinks; returns `false` for directories).
+    static fn exists(path: string) -> bool {
+        return pace_file_exists(path)
+    }
+
+    /// Reads the entire file at `path` as a UTF-8 string.
+    static fn readText(path: string) -> Result<string, string> {
+        return pace_file_read_text(path)
+    }
+
+    /// Reads the entire file at `path` as a UTF-8 string, returning `fallback` on error.
+    static fn readTextOr(path: string, fallback: string) -> string {
+        return pace_file_read_text(path) catch _ {
+            return fallback
+        }
+    }
+
+    /// Writes `contents` to `path`, creating or truncating the file.
+    static fn writeText(path: string, contents: string) -> Result<Unit, string> {
+        return pace_file_write_text(path, contents)
+    }
+
+    /// Appends `contents` to `path`, creating the file if it does not exist.
+    static fn appendText(path: string, contents: string) -> Result<Unit, string> {
+        return pace_file_append_text(path, contents)
+    }
+
+    /// Appends `line` followed by `"\n"` to `path`, creating the file if it does not exist.
+    static fn appendLine(path: string, line: string) -> Result<Unit, string> {
+        return pace_file_append_text(path, "${line}\n")
+    }
+
+    /// Reads the file at `path` and splits it into lines.
+    static fn readLines(path: string) -> Result<List<string>, string> {
+        let text = pace_file_read_text(path)?
+        return ok(text.lines())
+    }
+
+    /// Joins `lines` with `"\n"` and writes them to `path`.
+    static fn writeLines(path: string, lines: List<string>) -> Result<Unit, string> {
+        return pace_file_write_text(path, lines.join("\n"))
+    }
+
+    /// Reads the entire file at `path` as raw `Bytes`.
+    static fn readBytes(path: string) -> Result<Bytes, string> {
+        return pace_file_read_bytes(path)
+    }
+
+    /// Writes raw `bytes` to `path`, creating or truncating the file.
+    static fn writeBytes(path: string, bytes: Bytes) -> Result<Unit, string> {
+        return pace_file_write_bytes(path, bytes)
+    }
+
+    /// Creates an empty file at `path` if it does not already exist.
+    static fn touch(path: string) -> Result<Unit, string> {
+        if pace_file_exists(path) {
+            return ok()
+        }
+
+        return pace_file_write_text(path, "")
+    }
+
+    /// Removes the file at `path`.
+    static fn remove(path: string) -> Result<Unit, string> {
+        return pace_file_remove(path)
+    }
+
+    /// Copies the file from `src` to `dst`.
+    static fn copy(src: string, dst: string) -> Result<Unit, string> {
+        return pace_file_copy(src, dst)
+    }
+
+    /// Moves or renames the file from `src` to `dst`.
+    static fn move(src: string, dst: string) -> Result<Unit, string> {
+        return pace_file_move(src, dst)
+    }
+
+    /// Returns the size of the file at `path` in bytes.
+    static fn size(path: string) -> Result<int, string> {
+        return pace_file_size(path)
+    }
+
+    /// Infers the MIME `Content-Type` string from `path`'s extension.
+    static fn mimeType(path: string) -> string {
+        return mimeType(path)
+    }
+}

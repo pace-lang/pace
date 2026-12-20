@@ -1,0 +1,100 @@
+import std.io { Directory, File, mimeType, withOpen }
+import std.os as os
+import std.path as path
+
+fn main() {
+    test("std.io mimeType inference", () => {
+        assertEq(File.mimeType("index.html"), "text/html; charset=utf-8")
+        assertEq(File.mimeType("DATA.JSON"), "application/json; charset=utf-8")
+        assertEq(File.mimeType("pace.toml"), "application/toml; charset=utf-8")
+        assertEq(File.mimeType("report.csv"), "text/csv; charset=utf-8")
+        assertEq(mimeType("logo.png"), "image/png")
+        assertEq(mimeType("archive.unknownext"), "application/octet-stream")
+    })
+
+    test("std.io File helpers (readTextOr, writeLines, appendLine, touch)", () => {
+        let dir = path.join([os.tempDir(), "pace_std_io_file_test"])
+        let file = path.join([dir, "notes.txt"])
+
+        defer {
+            let _ = Directory.removeAll(dir)
+        }
+
+        assertOk(Directory.makeAll(dir))
+        assertEq(File.readTextOr(file, "missing"), "missing")
+
+        assertOk(File.touch(file))
+        assertTrue(File.exists(file))
+        assertFalse(Directory.exists(file))
+        assertEq(File.readTextOr(file, "missing"), "")
+
+        assertOk(File.writeLines(file, ["one", "two"]))
+        assertOk(File.appendLine(file, ""))
+        assertOk(File.appendLine(file, "three"))
+        let lines = File.readLines(file)!
+        assertEq(lines.len, 3)
+        assertEq(lines[0], "one")
+        assertEq(lines[1], "two")
+        assertEq(lines[2], "three")
+    })
+
+    test("std.io withOpen closes handle", () => {
+        let dir = path.join([os.tempDir(), "pace_std_io_handle_test"])
+        let file = path.join([dir, "stream.txt"])
+
+        defer {
+            let _ = Directory.removeAll(dir)
+        }
+
+        assertOk(Directory.makeAll(dir))
+
+        let written = withOpen(file, "w", (fh) => {
+            fh.writeLine("alpha")?
+            fh.writeLine("beta")?
+            return ok(true)
+        })
+        assertOk(written)
+
+        let text = withOpen(file, "r", (fh) => {
+            return ok(fh.readAll()?)
+        })! as? string ?? ""
+        assertEq(text, "alpha\nbeta\n")
+    })
+
+    test("std.io Directory helpers (listPaths, walk, isEmpty, copy, removeAll)", () => {
+        let base = path.join([os.tempDir(), "pace_std_io_dir_test"])
+        let src = path.join([base, "src"])
+        let sub = path.join([src, "sub"])
+        let dst = path.join([base, "dst"])
+
+        defer {
+            let _ = Directory.removeAll(base)
+        }
+
+        assertOk(Directory.makeAll(sub))
+        assertTrue(Directory.exists(src))
+        assertFalse(File.exists(src))
+        assertFalse(Directory.isEmpty(src)!)
+        assertTrue(Directory.isEmpty(sub)!)
+
+        let rootFile = path.join([src, "a.txt"])
+        let subFile = path.join([sub, "b.txt"])
+        assertOk(File.writeText(rootFile, "A"))
+        assertOk(File.writeText(subFile, "B"))
+
+        let paths = Directory.listPaths(src)!
+        assertEq(paths.len, 2)
+
+        let walked = Directory.walk(src)!
+        assertEq(walked.len, 2)
+
+        assertOk(Directory.copy(src, dst))
+        let copiedWalked = Directory.walk(dst)!
+        assertEq(copiedWalked.len, 2)
+        assertEq(File.readText(path.join([dst, "sub", "b.txt"]))!, "B")
+
+        assertOk(Directory.removeAll(base))
+        assertFalse(Directory.exists(base))
+        assertOk(Directory.removeAll(base))
+    })
+}

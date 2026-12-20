@@ -660,68 +660,6 @@ export fn _parseMultipartBody(raw: string, boundary: string) -> Result<List<Mult
     return ok(parts)
 }
 
-export fn _guessMimeType(filePath: string) -> string {
-    let ext = path.extname(filePath).toLower()
-
-    if ext == ".html" || ext == ".htm" {
-        return "text/html; charset=utf-8"
-    }
-
-    if ext == ".css" {
-        return "text/css; charset=utf-8"
-    }
-
-    if ext == ".js" || ext == ".mjs" {
-        return "application/javascript; charset=utf-8"
-    }
-
-    if ext == ".json" {
-        return "application/json; charset=utf-8"
-    }
-
-    if ext == ".txt" || ext == ".md" {
-        return "text/plain; charset=utf-8"
-    }
-
-    if ext == ".svg" {
-        return "image/svg+xml"
-    }
-
-    if ext == ".png" {
-        return "image/png"
-    }
-
-    if ext == ".jpg" || ext == ".jpeg" {
-        return "image/jpeg"
-    }
-
-    if ext == ".gif" {
-        return "image/gif"
-    }
-
-    if ext == ".webp" {
-        return "image/webp"
-    }
-
-    if ext == ".ico" {
-        return "image/x-icon"
-    }
-
-    if ext == ".wasm" {
-        return "application/wasm"
-    }
-
-    if ext == ".pdf" {
-        return "application/pdf"
-    }
-
-    if ext == ".xml" {
-        return "application/xml"
-    }
-
-    return "application/octet-stream"
-}
-
 export fn _intToHex(n: int) -> string {
     if n <= 0 {
         return "0"
@@ -906,7 +844,7 @@ export class Response {
         }
 
         let mime = if contentType.isEmpty {
-            _guessMimeType(filePath)
+            File.mimeType(filePath)
         } else {
             contentType
         }

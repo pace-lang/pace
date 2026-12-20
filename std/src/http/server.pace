@@ -713,7 +713,7 @@ export class HttpRouter {
 
                 Response(
                     200,
-                    HttpHeaders({"Content-Type": _guessMimeType(target), "Content-Length": "${sz}"}),
+                    HttpHeaders({"Content-Type": File.mimeType(target), "Content-Length": "${sz}"}),
                     ""
                 )
             } else {
