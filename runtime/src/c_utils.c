@@ -1,6 +1,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdarg.h>
+#include <stdint.h>
 #include "../pace_runtime.h"
 
 struct PaceString* pace_format_string(const char* fmt, ...) {
@@ -62,6 +63,9 @@ typedef struct PaceArena {
 
 static PaceArenaBlock* pace_arena_block_new(size_t cap) {
     if (cap < 256) cap = 256;
+    if (cap > SIZE_MAX - sizeof(PaceArenaBlock)) {
+        pace_panic("Fatal error: arena block size overflow in pace_arena_block_new");
+    }
     PaceArenaBlock* b = (PaceArenaBlock*)mi_malloc(sizeof(PaceArenaBlock) + cap);
     if (!b) {
         pace_panic("Fatal error: out of memory in pace_arena_block_new");
@@ -97,6 +101,9 @@ void* pace_arena_alloc(int64_t handle, int64_t size, int64_t align) {
     size_t a = (align > 0) ? (size_t)align : 8;
     // Round align up to a power of two if needed.
     if ((a & (a - 1)) != 0) {
+        if (a > (SIZE_MAX / 2) + 1) {
+            pace_panic("Arena allocation alignment overflow");
+        }
         size_t p = 1;
         while (p < a) p <<= 1;
         a = p;
@@ -109,19 +116,25 @@ void* pace_arena_alloc(int64_t handle, int64_t size, int64_t align) {
         uintptr_t base = (uintptr_t)(cur->data + cur->used);
         size_t misalign = (size_t)(base & (a - 1));
         size_t pad = misalign ? (a - misalign) : 0;
-        if (cur->used + pad + sz <= cur->cap) {
+        size_t avail = cur->cap - cur->used;
+        if (pad <= avail && sz <= avail - pad) {
+            size_t total = pad + sz;
             uint8_t* ptr = cur->data + cur->used + pad;
-            cur->used += pad + sz;
-            arena->total_used += pad + sz;
+            cur->used += total;
+            arena->total_used += total;
             arena->current = cur;
             return ptr;
         }
         cur = cur->next;
     }
 
+    if (sz > SIZE_MAX - a) {
+        pace_panic("Arena allocation size overflow");
+    }
+    size_t needed = sz + a;
     size_t next_cap = arena->default_block_size;
-    if (next_cap < sz + a) {
-        next_cap = sz + a;
+    if (next_cap < needed) {
+        next_cap = needed;
     }
     PaceArenaBlock* nb = pace_arena_block_new(next_cap);
     PaceArenaBlock* tail = arena->head;
