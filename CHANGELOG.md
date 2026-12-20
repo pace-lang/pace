@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **Non-Thread-Safe `strerror()` in Runtime (`pace-rt`):** Added thread-safe `pace_strerror_buf` and `pace_strerror_string` helpers (`strerror_s` on Windows, XSI/GNU `strerror_r` on POSIX/glibc) in `runtime/src/c_utils.c` and replaced all `strerror(...)` calls in `runtime/src/net.c`, `runtime/src/stdlib.c`, `runtime/src/stdlib_time_math.c`, and `runtime/src/stdlib_process.c`.
 - **Integer Overflow & Infinite Loop in `PaceArena` (`pace-rt`):** Guarded `sizeof(PaceArenaBlock) + cap` in `pace_arena_block_new`, `cur->used + pad + sz <= cur->cap` (via subtraction against `avail`), and `sz + a` in `pace_arena_alloc` against `size_t` overflow, added explicit `<stdint.h>`, and bounded the power-of-two alignment rounding loop when `align > (SIZE_MAX / 2) + 1` in `runtime/src/c_utils.c`.
 - **Verify `[environment].sdk` Compatibility Before Publishing (`pace-pkg`):** Added `validate_publish_sdk` in `commands::publish::publish_with_confirmation` so `pace publish` rejects packages whose `[environment].sdk` requirement is incompatible with the installed `current_sdk_version()` (rather than only checking constraint syntax), with unit test coverage.
 

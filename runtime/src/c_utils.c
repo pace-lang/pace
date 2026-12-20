@@ -4,6 +4,37 @@
 #include <stdint.h>
 #include "../pace_runtime.h"
 
+const char* pace_strerror_buf(int err, char* buf, size_t buf_len) {
+    if (!buf || buf_len == 0) {
+        return "";
+    }
+    buf[0] = '\0';
+#ifdef _WIN32
+    if (strerror_s(buf, buf_len, err) != 0) {
+        snprintf(buf, buf_len, "error %d", err);
+    }
+    return buf;
+#elif defined(__GLIBC__) && ((defined(_POSIX_C_SOURCE) && _POSIX_C_SOURCE >= 200112L && !defined(_GNU_SOURCE)) || (defined(_XOPEN_SOURCE) && _XOPEN_SOURCE >= 600 && !defined(_GNU_SOURCE)))
+    if (strerror_r(err, buf, buf_len) != 0) {
+        snprintf(buf, buf_len, "error %d", err);
+    }
+    return buf;
+#elif defined(__GLIBC__)
+    const char* msg = strerror_r(err, buf, buf_len);
+    return msg ? msg : "";
+#else
+    if (strerror_r(err, buf, buf_len) != 0) {
+        snprintf(buf, buf_len, "error %d", err);
+    }
+    return buf;
+#endif
+}
+
+struct PaceString* pace_strerror_string(int err) {
+    char buf[256];
+    return pace_string_new(pace_strerror_buf(err, buf, sizeof(buf)));
+}
+
 struct PaceString* pace_format_string(const char* fmt, ...) {
     va_list args;
     va_start(args, fmt);

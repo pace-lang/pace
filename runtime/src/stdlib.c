@@ -192,18 +192,18 @@ PaceResult pace_file_read_text(struct PaceString* path) {
     }
     struct stat st;
     if (stat(path->data, &st) == 0 && S_ISDIR(st.st_mode)) {
-        return (PaceResult){0, NULL, pace_string_new(strerror(EISDIR))};
+        return (PaceResult){0, NULL, pace_strerror_string(EISDIR)};
     }
     FILE* f = fopen(path->data, "rb");
     if (!f) {
-        return (PaceResult){0, NULL, pace_string_new(strerror(errno))};
+        return (PaceResult){0, NULL, pace_strerror_string(errno)};
     }
     char* buf = NULL;
     size_t read_n = 0;
     int err = 0;
     if (pace_read_all_stream(f, &buf, &read_n, &err) != 0) {
         fclose(f);
-        return (PaceResult){0, NULL, pace_string_new(strerror(err ? err : EINVAL))};
+        return (PaceResult){0, NULL, pace_strerror_string(err ? err : EINVAL)};
     }
     fclose(f);
     struct PaceString* res = pace_string_from_len(buf, read_n);
@@ -217,14 +217,14 @@ static PaceResult pace_file_write_mode(struct PaceString* path, struct PaceStrin
     }
     FILE* f = fopen(path->data, mode);
     if (!f) {
-        return (PaceResult){0, NULL, pace_string_new(strerror(errno))};
+        return (PaceResult){0, NULL, pace_strerror_string(errno)};
     }
     if (contents && contents->data && contents->length > 0) {
         size_t written = fwrite(contents->data, 1, contents->length, f);
         if (written != contents->length) {
             int err = errno;
             fclose(f);
-            return (PaceResult){0, NULL, pace_string_new(strerror(err))};
+            return (PaceResult){0, NULL, pace_strerror_string(err)};
         }
     }
     fclose(f);
@@ -237,18 +237,18 @@ PaceResult pace_file_read_bytes(struct PaceString* path) {
     }
     struct stat st;
     if (stat(path->data, &st) == 0 && S_ISDIR(st.st_mode)) {
-        return (PaceResult){0, NULL, pace_string_new(strerror(EISDIR))};
+        return (PaceResult){0, NULL, pace_strerror_string(EISDIR)};
     }
     FILE* f = fopen(path->data, "rb");
     if (!f) {
-        return (PaceResult){0, NULL, pace_string_new(strerror(errno))};
+        return (PaceResult){0, NULL, pace_strerror_string(errno)};
     }
     char* buf = NULL;
     size_t read_n = 0;
     int err = 0;
     if (pace_read_all_stream(f, &buf, &read_n, &err) != 0) {
         fclose(f);
-        return (PaceResult){0, NULL, pace_string_new(strerror(err ? err : EINVAL))};
+        return (PaceResult){0, NULL, pace_strerror_string(err ? err : EINVAL)};
     }
     fclose(f);
     PaceBytes* out = pace_bytes_from_raw((const uint8_t*)buf, read_n);
@@ -262,7 +262,7 @@ PaceResult pace_file_write_bytes(struct PaceString* path, PaceBytes* bytes) {
     }
     FILE* f = fopen(path->data, "wb");
     if (!f) {
-        return (PaceResult){0, NULL, pace_string_new(strerror(errno))};
+        return (PaceResult){0, NULL, pace_strerror_string(errno)};
     }
     if (bytes) {
         int64_t n = pace_bytes_len(bytes);
@@ -272,7 +272,7 @@ PaceResult pace_file_write_bytes(struct PaceString* path, PaceBytes* bytes) {
             if (written != (size_t)n) {
                 int err = errno;
                 fclose(f);
-                return (PaceResult){0, NULL, pace_string_new(strerror(err ? err : EIO))};
+                return (PaceResult){0, NULL, pace_strerror_string(err ? err : EIO)};
             }
         }
     }
@@ -293,7 +293,7 @@ PaceResult pace_file_remove(struct PaceString* path) {
         return (PaceResult){0, NULL, pace_string_new("Invalid path")};
     }
     if (remove(path->data) != 0) {
-        return (PaceResult){0, NULL, pace_string_new(strerror(errno))};
+        return (PaceResult){0, NULL, pace_strerror_string(errno)};
     }
     return (PaceResult){1, NULL, NULL};
 }
@@ -304,13 +304,13 @@ PaceResult pace_file_copy(struct PaceString* src, struct PaceString* dst) {
     }
     FILE* in = fopen(src->data, "rb");
     if (!in) {
-        return (PaceResult){0, NULL, pace_string_new(strerror(errno))};
+        return (PaceResult){0, NULL, pace_strerror_string(errno)};
     }
     FILE* out = fopen(dst->data, "wb");
     if (!out) {
         int err = errno;
         fclose(in);
-        return (PaceResult){0, NULL, pace_string_new(strerror(err))};
+        return (PaceResult){0, NULL, pace_strerror_string(err)};
     }
     char buf[8192];
     size_t n;
@@ -319,14 +319,14 @@ PaceResult pace_file_copy(struct PaceString* src, struct PaceString* dst) {
             int err = errno;
             fclose(in);
             fclose(out);
-            return (PaceResult){0, NULL, pace_string_new(strerror(err))};
+            return (PaceResult){0, NULL, pace_strerror_string(err)};
         }
     }
     if (ferror(in)) {
         int err = errno;
         fclose(in);
         fclose(out);
-        return (PaceResult){0, NULL, pace_string_new(strerror(err))};
+        return (PaceResult){0, NULL, pace_strerror_string(err)};
     }
     fclose(in);
     fclose(out);
@@ -351,7 +351,7 @@ PaceResult pace_file_move(struct PaceString* src, struct PaceString* dst) {
         if (!cp.is_ok) return cp;
         return pace_file_remove(src);
     }
-    return (PaceResult){0, NULL, pace_string_new(strerror(errno))};
+    return (PaceResult){0, NULL, pace_strerror_string(errno)};
 #endif
 }
 
@@ -361,7 +361,7 @@ PaceResult pace_file_size(struct PaceString* path) {
     }
     struct stat st;
     if (stat(path->data, &st) != 0) {
-        return (PaceResult){0, NULL, pace_string_new(strerror(errno))};
+        return (PaceResult){0, NULL, pace_strerror_string(errno)};
     }
     return (PaceResult){1, (void*)(intptr_t)st.st_size, NULL};
 }
@@ -383,7 +383,7 @@ PaceResult pace_dir_make(struct PaceString* path) {
     int rc = mkdir(path->data, 0755);
 #endif
     if (rc != 0 && errno != EEXIST) {
-        return (PaceResult){0, NULL, pace_string_new(strerror(errno))};
+        return (PaceResult){0, NULL, pace_strerror_string(errno)};
     }
     return (PaceResult){1, NULL, NULL};
 }
@@ -424,7 +424,7 @@ PaceResult pace_dir_make_all(struct PaceString* path) {
             if (pace_mkdir_single(buf) != 0) {
                 int err = errno;
                 mi_free(buf);
-                return (PaceResult){0, NULL, pace_string_new(strerror(err))};
+                return (PaceResult){0, NULL, pace_strerror_string(err)};
             }
             buf[i] = saved;
         }
@@ -432,7 +432,7 @@ PaceResult pace_dir_make_all(struct PaceString* path) {
     if (pace_mkdir_single(buf) != 0) {
         int err = errno;
         mi_free(buf);
-        return (PaceResult){0, NULL, pace_string_new(strerror(err))};
+        return (PaceResult){0, NULL, pace_strerror_string(err)};
     }
     mi_free(buf);
     return (PaceResult){1, NULL, NULL};
@@ -475,7 +475,7 @@ PaceResult pace_dir_list(struct PaceString* path) {
     DIR* d = opendir(path->data);
     if (!d) {
         pace_release(list);
-        return (PaceResult){0, NULL, pace_string_new(strerror(errno))};
+        return (PaceResult){0, NULL, pace_strerror_string(errno)};
     }
     struct dirent* ent;
     while ((ent = readdir(d)) != NULL) {
@@ -548,13 +548,13 @@ PaceResult pace_dir_remove(struct PaceString* path) {
     }
     struct stat st;
     if (stat(path->data, &st) != 0) {
-        return (PaceResult){0, NULL, pace_string_new(strerror(errno))};
+        return (PaceResult){0, NULL, pace_strerror_string(errno)};
     }
     if (!S_ISDIR(st.st_mode)) {
-        return (PaceResult){0, NULL, pace_string_new(strerror(ENOTDIR))};
+        return (PaceResult){0, NULL, pace_strerror_string(ENOTDIR)};
     }
     if (pace_dir_remove_cstr(path->data) != 0) {
-        return (PaceResult){0, NULL, pace_string_new(strerror(errno))};
+        return (PaceResult){0, NULL, pace_strerror_string(errno)};
     }
     return (PaceResult){1, NULL, NULL};
 }

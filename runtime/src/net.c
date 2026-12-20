@@ -73,8 +73,9 @@ static int pace_net_is_wouldblock(int err) {
 }
 
 static PaceResult pace_net_err_str(const char* prefix, int err) {
+    char err_buf[192];
     char buf[256];
-    snprintf(buf, sizeof(buf), "%s: %s", prefix, strerror(err));
+    snprintf(buf, sizeof(buf), "%s: %s", prefix, pace_strerror_buf(err, err_buf, sizeof(err_buf)));
     return (PaceResult){0, NULL, pace_string_new(buf)};
 }
 

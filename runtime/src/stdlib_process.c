@@ -45,7 +45,7 @@ PaceResult pace_process_exec(struct PaceString* cmd) {
     }
     int rc = system(cmd->data);
     if (rc == -1) {
-        return (PaceResult){0, NULL, pace_string_new(strerror(errno))};
+        return (PaceResult){0, NULL, pace_strerror_string(errno)};
     }
 #ifdef _WIN32
     int code = rc;
@@ -268,13 +268,13 @@ PaceResult pace_process_run_raw(struct PaceString* cmd) {
     int out_pipe[2];
     int err_pipe[2];
     if (pipe(out_pipe) != 0) {
-        return (PaceResult){0, NULL, pace_string_new(strerror(errno))};
+        return (PaceResult){0, NULL, pace_strerror_string(errno)};
     }
     if (pipe(err_pipe) != 0) {
         int err = errno;
         close(out_pipe[0]);
         close(out_pipe[1]);
-        return (PaceResult){0, NULL, pace_string_new(strerror(err))};
+        return (PaceResult){0, NULL, pace_strerror_string(err)};
     }
     pid_t pid = fork();
     if (pid < 0) {
@@ -283,7 +283,7 @@ PaceResult pace_process_run_raw(struct PaceString* cmd) {
         close(out_pipe[1]);
         close(err_pipe[0]);
         close(err_pipe[1]);
-        return (PaceResult){0, NULL, pace_string_new(strerror(err))};
+        return (PaceResult){0, NULL, pace_strerror_string(err)};
     }
     if (pid == 0) {
         dup2(out_pipe[1], STDOUT_FILENO);
@@ -336,14 +336,14 @@ PaceResult pace_process_run_args(PaceList* args) {
     int err_pipe[2];
     if (pipe(out_pipe) != 0) {
         mi_free(argv);
-        return (PaceResult){0, NULL, pace_string_new(strerror(errno))};
+        return (PaceResult){0, NULL, pace_strerror_string(errno)};
     }
     if (pipe(err_pipe) != 0) {
         int err = errno;
         close(out_pipe[0]);
         close(out_pipe[1]);
         mi_free(argv);
-        return (PaceResult){0, NULL, pace_string_new(strerror(err))};
+        return (PaceResult){0, NULL, pace_strerror_string(err)};
     }
     pid_t pid = fork();
     if (pid < 0) {
@@ -353,7 +353,7 @@ PaceResult pace_process_run_args(PaceList* args) {
         close(err_pipe[0]);
         close(err_pipe[1]);
         mi_free(argv);
-        return (PaceResult){0, NULL, pace_string_new(strerror(err))};
+        return (PaceResult){0, NULL, pace_strerror_string(err)};
     }
     if (pid == 0) {
         dup2(out_pipe[1], STDOUT_FILENO);

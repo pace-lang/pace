@@ -19,6 +19,8 @@ extern "C" {
 // Pace Runtime FFI
 
 struct PaceString;
+const char* pace_strerror_buf(int err, char* buf, size_t buf_len);
+struct PaceString* pace_strerror_string(int err);
 void pace_panic(const char* msg);
 void pace_panic_str(struct PaceString* msg);
 void* pace_alloc(size_t size, void (*deinit)(void*));

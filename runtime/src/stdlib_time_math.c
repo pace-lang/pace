@@ -378,12 +378,16 @@ static inline PaceResult pace_fh_err(const char* msg) {
     return (PaceResult){0, NULL, pace_string_new(msg ? msg : "unknown error")};
 }
 
+static inline PaceResult pace_fh_errno(int err) {
+    return (PaceResult){0, NULL, pace_strerror_string(err)};
+}
+
 PaceResult pace_fh_open(struct PaceString* path, struct PaceString* mode) {
     const char* p = (path && path->data) ? path->data : "";
     const char* m = (mode && mode->data) ? mode->data : "r";
     FILE* fp = fopen(p, m);
     if (!fp) {
-        return pace_fh_err(strerror(errno));
+        return pace_fh_errno(errno);
     }
     return (PaceResult){1, (void*)(intptr_t)fp, NULL};
 }
@@ -443,7 +447,7 @@ PaceResult pace_fh_write_text(int64_t handle, struct PaceString* text) {
     if (!fp) return pace_fh_err("FileHandle is closed");
     if (text && text->data && text->length > 0) {
         if (fwrite(text->data, 1, text->length, fp) != text->length) {
-            return pace_fh_err(strerror(errno));
+            return pace_fh_errno(errno);
         }
     }
     return (PaceResult){1, NULL, NULL};
@@ -457,7 +461,7 @@ PaceResult pace_fh_write_bytes(int64_t handle, PaceBytes* bytes) {
     if (n > 0 && data) {
         size_t written = fwrite(data, 1, (size_t)n, fp);
         if (written != (size_t)n) {
-            return pace_fh_err(strerror(errno));
+            return pace_fh_errno(errno);
         }
     }
     return (PaceResult){1, NULL, NULL};
@@ -466,7 +470,7 @@ PaceResult pace_fh_write_bytes(int64_t handle, PaceBytes* bytes) {
 PaceResult pace_fh_flush(int64_t handle) {
     FILE* fp = (FILE*)(intptr_t)handle;
     if (!fp) return pace_fh_err("FileHandle is closed");
-    if (fflush(fp) != 0) return pace_fh_err(strerror(errno));
+    if (fflush(fp) != 0) return pace_fh_errno(errno);
     return (PaceResult){1, NULL, NULL};
 }
 
