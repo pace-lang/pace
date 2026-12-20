@@ -45,14 +45,21 @@ static inline int pace_net_clamp_win_len(size_t n) {
 
 #include "../pace_runtime.h"
 
+#ifdef _WIN32
+static INIT_ONCE pace_net_init_flag = INIT_ONCE_STATIC_INIT;
+
+static BOOL CALLBACK pace_net_init_cb(PINIT_ONCE once, PVOID param, PVOID* ctx) {
+    (void)once;
+    (void)param;
+    (void)ctx;
+    WSADATA wsa;
+    return WSAStartup(MAKEWORD(2, 2), &wsa) == 0 ? TRUE : FALSE;
+}
+#endif
+
 static void pace_net_init_once(void) {
 #ifdef _WIN32
-    static int inited = 0;
-    if (!inited) {
-        WSADATA wsa;
-        WSAStartup(MAKEWORD(2, 2), &wsa);
-        inited = 1;
-    }
+    InitOnceExecuteOnce(&pace_net_init_flag, pace_net_init_cb, NULL, NULL);
 #endif
 }
 
