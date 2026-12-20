@@ -102,4 +102,20 @@ fn main() {
         assertTrue(doc.requireArray("package.name").isError())
         assertTrue(doc.requireTable("package.name").isError())
     })
+
+    test("std.toml quoted keys and array indexing in paths", () => {
+        let src = "[dependencies]\n\"my.pkg\" = \"1.2.3\"\n\n[[routes]]\nmethod = \"GET\"\npath = \"/health\"\n\n[[routes]]\nmethod = \"POST\"\npath = \"/items\"\n"
+        let doc = toml.parse(src)!
+
+        assertEq(doc.getString("dependencies[\"my.pkg\"]") ?? "", "1.2.3")
+        assertEq(doc.getString("dependencies['my.pkg']") ?? "", "1.2.3")
+        assertEq(doc.getString("routes[0].method") ?? "", "GET")
+        assertEq(doc.getString("routes[0].path") ?? "", "/health")
+        assertEq(doc.getString("routes.1.method") ?? "", "POST")
+        assertEq(doc.getString("routes.1.path") ?? "", "/items")
+        assertTrue(doc.getString("routes[9].path") == null)
+        assertTrue(doc.getString("dependencies[0]") == null)
+        assertTrue(doc.getPath("routes[abc]") == null)
+        assertTrue(doc.requireString("routes[abc]").isError())
+    })
 }

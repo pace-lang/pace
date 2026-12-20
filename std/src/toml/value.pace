@@ -1,3 +1,5 @@
+import std.json.path
+
 /// Kind of a parsed or constructed `TomlValue`.
 export enum TomlKind {
     Table
@@ -250,36 +252,11 @@ export class TomlValue {
         return out
     }
 
-    /// Looks up a dotted path such as `"package.version"`, returning `null` if any segment is missing.
+    /// Looks up a path such as `"package.version"`, `"routes[0].path"`, or `"dependencies[\"my.pkg\"]"`.
+    ///
+    /// Checks for an exact key match on the root table first before parsing path segments.
     fn getPath(path: string) -> TomlValue? {
-        if path.isEmpty {
-            return null
-        }
-
-        let parts = path.split(".")
-        var cur: TomlValue? = null
-
-        for p in parts {
-            let target = if cur == null {
-                self
-            } else {
-                cur!
-            }
-
-            if !target.isTable() {
-                return null
-            }
-
-            let next = target.tableVal.get(p)
-
-            if next == null {
-                return null
-            }
-
-            cur = next!
-        }
-
-        return cur
+        return _resolveTomlPath(self, path)
     }
 
     /// Sets a dotted path such as `"dependencies.hono"`, creating intermediate tables as needed.
@@ -414,6 +391,10 @@ export class TomlValue {
 
     /// Returns the string value at dotted `path`, or an error if missing or not a string.
     fn requireString(path: string) -> Result<string, string> {
+        if self.get(path) == null {
+            _validateJsonPath(path)?
+        }
+
         let val = self.getPath(path)
 
         if val == null {
@@ -431,6 +412,10 @@ export class TomlValue {
 
     /// Returns the integer value at dotted `path`, or an error if missing or not an integer.
     fn requireInt(path: string) -> Result<int, string> {
+        if self.get(path) == null {
+            _validateJsonPath(path)?
+        }
+
         let val = self.getPath(path)
 
         if val == null {
@@ -448,6 +433,10 @@ export class TomlValue {
 
     /// Returns the float value at dotted `path` (converting `Int` if needed), or an error if missing or not numeric.
     fn requireFloat(path: string) -> Result<float, string> {
+        if self.get(path) == null {
+            _validateJsonPath(path)?
+        }
+
         let val = self.getPath(path)
 
         if val == null {
@@ -465,6 +454,10 @@ export class TomlValue {
 
     /// Returns the boolean value at dotted `path`, or an error if missing or not a boolean.
     fn requireBool(path: string) -> Result<bool, string> {
+        if self.get(path) == null {
+            _validateJsonPath(path)?
+        }
+
         let val = self.getPath(path)
 
         if val == null {
@@ -482,6 +475,10 @@ export class TomlValue {
 
     /// Returns the array value at dotted `path`, or an error if missing or not an array.
     fn requireArray(path: string) -> Result<List<TomlValue>, string> {
+        if self.get(path) == null {
+            _validateJsonPath(path)?
+        }
+
         let val = self.getPath(path)
 
         if val == null {
@@ -499,6 +496,10 @@ export class TomlValue {
 
     /// Returns the table map at dotted `path`, or an error if missing or not a table.
     fn requireTable(path: string) -> Result<Map<string, TomlValue>, string> {
+        if self.get(path) == null {
+            _validateJsonPath(path)?
+        }
+
         let val = self.getPath(path)
 
         if val == null {
@@ -513,4 +514,215 @@ export class TomlValue {
 
         return ok(out!)
     }
+}
+
+fn _tomlStepKey(cur: TomlValue?, root: TomlValue, key: string) -> TomlValue? {
+    if cur == null {
+        return root.get(key)
+    }
+
+    return cur!.get(key)
+}
+
+fn _tomlStepIndex(cur: TomlValue?, root: TomlValue, idx: int) -> TomlValue? {
+    let target = if cur == null {
+        root
+    } else {
+        cur!
+    }
+
+    if !target.isArray() || idx < 0 || idx >= target.arrVal.len {
+        return null
+    }
+
+    return target.arrVal[idx]
+}
+
+fn _tomlStepSegment(cur: TomlValue?, root: TomlValue, seg: string) -> TomlValue? {
+    if _isUnsignedDigits(seg) {
+        if cur == null {
+            if root.isArray() {
+                return _tomlStepIndex(null, root, _parseUnsignedInt(seg))
+            }
+
+            return root.get(seg)
+        }
+
+        let c = cur!
+
+        if c.isArray() {
+            return _tomlStepIndex(cur, root, _parseUnsignedInt(seg))
+        }
+
+        return c.get(seg)
+    }
+
+    return _tomlStepKey(cur, root, seg)
+}
+
+fn _resolveTomlPath(root: TomlValue, path: string) -> TomlValue? {
+    if path.isEmpty {
+        return null
+    }
+
+    let exact = root.get(path)
+
+    if exact != null {
+        return exact
+    }
+
+    var cur: TomlValue? = null
+    var i = 0
+    let n = path.byteLen
+    var failed = false
+
+    while i < n && !failed {
+        let b = path.byteAt(i)
+
+        if b == 46 {
+            if i == 0 {
+                failed = true
+                break
+            }
+
+            i = i + 1
+
+            if i >= n || path.byteAt(i) == 46 {
+                failed = true
+                break
+            }
+
+            continue
+        }
+
+        if b == 91 {
+            i = i + 1
+
+            if i >= n {
+                failed = true
+                break
+            }
+
+            let first = path.byteAt(i)
+
+            if first == 34 || first == 39 {
+                let quote = first
+                i = i + 1
+                let sb = StringBuilder()
+                var closed = false
+
+                while i < n {
+                    let ch = path.byteAt(i)
+
+                    if ch == 92 {
+                        i = i + 1
+
+                        if i >= n {
+                            failed = true
+                            break
+                        }
+
+                        let esc = path.byteAt(i)
+
+                        if esc == 110 {
+                            sb.appendByte(10)
+                        } else {
+                            if esc == 114 {
+                                sb.appendByte(13)
+                            } else {
+                                if esc == 116 {
+                                    sb.appendByte(9)
+                                } else {
+                                    sb.appendByte(esc)
+                                }
+                            }
+                        }
+
+                        i = i + 1
+                    } else {
+                        if ch == quote {
+                            closed = true
+                            i = i + 1
+                            break
+                        } else {
+                            sb.appendByte(ch)
+                            i = i + 1
+                        }
+                    }
+                }
+
+                if failed || !closed || i >= n || path.byteAt(i) != 93 {
+                    failed = true
+                    break
+                }
+
+                i = i + 1
+                let next = _tomlStepKey(cur, root, sb.toString())
+
+                if next == null {
+                    failed = true
+                    break
+                }
+
+                cur = next
+            } else {
+                let idxStart = i
+
+                while i < n && path.byteAt(i) != 93 {
+                    i = i + 1
+                }
+
+                if i >= n {
+                    failed = true
+                    break
+                }
+
+                let idxStr = path.sliceBytes(idxStart, i)
+                i = i + 1
+
+                if !_isUnsignedDigits(idxStr) {
+                    failed = true
+                    break
+                }
+
+                let next = _tomlStepIndex(cur, root, _parseUnsignedInt(idxStr))
+
+                if next == null {
+                    failed = true
+                    break
+                }
+
+                cur = next
+            }
+
+            continue
+        }
+
+        let segStart = i
+
+        while i < n && path.byteAt(i) != 46 && path.byteAt(i) != 91 {
+            i = i + 1
+        }
+
+        if i == segStart {
+            failed = true
+            break
+        }
+
+        let seg = path.sliceBytes(segStart, i)
+        let next = _tomlStepSegment(cur, root, seg)
+
+        if next == null {
+            failed = true
+            break
+        }
+
+        cur = next
+    }
+
+    if failed {
+        return null
+    }
+
+    return cur
 }

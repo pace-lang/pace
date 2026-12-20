@@ -433,8 +433,8 @@ export class _JsonParser {
         return ok(fv)
     }
 
-    // --- JsonValue AST parser ---
-    fn parseArray() -> Result<JsonValue, string> {
+    // --- Shared container, key, delimiter, and literal helpers ---
+    fn enterContainer() -> Result<Unit, string> {
         self.depth = self.depth + 1
 
         if self.depth > self.maxDepth {
@@ -444,8 +444,63 @@ export class _JsonParser {
         }
 
         self.pos = self.pos + 1
-        var items: List<JsonValue> = []
         self.skipWs()
+        return ok()
+    }
+
+    fn parseObjectKey() -> Result<string, string> {
+        self.skipWs()
+
+        if self.pos >= self.len || self.src.byteAt(self.pos) != 34 {
+            return error(self.errAt(self.pos, "Expected object key string"))
+        }
+
+        let key = self.parseString()?
+        self.skipWs()
+
+        if self.pos >= self.len || self.src.byteAt(self.pos) != 58 {
+            return error(self.errAt(self.pos, "Expected ':' after object key"))
+        }
+
+        self.pos = self.pos + 1
+        return ok(key)
+    }
+
+    fn consumeDelim(closeByte: int, untermMsg: string, expectMsg: string) -> Result<bool, string> {
+        self.skipWs()
+
+        if self.pos >= self.len {
+            return error(self.errAt(self.pos, untermMsg))
+        }
+
+        let b = self.src.byteAt(self.pos)
+
+        if b == closeByte {
+            self.pos = self.pos + 1
+            return ok(true)
+        }
+
+        if b != 44 {
+            return error(self.errAt(self.pos, expectMsg))
+        }
+
+        self.pos = self.pos + 1
+        return ok(false)
+    }
+
+    fn expectLiteral(lit: string) -> Result<Unit, string> {
+        if self.src.startsWithAt(lit, self.pos) {
+            self.pos = self.pos + lit.byteLen
+            return ok()
+        }
+
+        return error(self.errAt(self.pos, "Invalid literal"))
+    }
+
+    // --- JsonValue AST parser ---
+    fn parseArray() -> Result<JsonValue, string> {
+        self.enterContainer()?
+        var items: List<JsonValue> = []
 
         if self.pos < self.len && self.src.byteAt(self.pos) == 93 {
             self.pos = self.pos + 1
@@ -454,26 +509,12 @@ export class _JsonParser {
         }
 
         while true {
-            let elem = self.parseValue()?
-            items.push(elem)
-            self.skipWs()
+            items.push(self.parseValue()?)
 
-            if self.pos >= self.len {
-                return error(self.errAt(self.pos, "Unterminated JSON array"))
-            }
-
-            let b = self.src.byteAt(self.pos)
-
-            if b == 93 {
-                self.pos = self.pos + 1
+            if self.consumeDelim(93, "Unterminated JSON array", "Expected ',' or ']' in array")? {
                 break
             }
 
-            if b != 44 {
-                return error(self.errAt(self.pos, "Expected ',' or ']' in array"))
-            }
-
-            self.pos = self.pos + 1
             self.skipWs()
         }
 
@@ -482,17 +523,8 @@ export class _JsonParser {
     }
 
     fn parseObject() -> Result<JsonValue, string> {
-        self.depth = self.depth + 1
-
-        if self.depth > self.maxDepth {
-            return error(
-                self.errAt(self.pos, "Maximum JSON nesting depth (${self.maxDepth}) exceeded")
-            )
-        }
-
-        self.pos = self.pos + 1
+        self.enterContainer()?
         var fields: Map<string, JsonValue> = {}
-        self.skipWs()
 
         if self.pos < self.len && self.src.byteAt(self.pos) == 125 {
             self.pos = self.pos + 1
@@ -501,40 +533,12 @@ export class _JsonParser {
         }
 
         while true {
-            self.skipWs()
+            let key = self.parseObjectKey()?
+            fields[key] = self.parseValue()?
 
-            if self.pos >= self.len || self.src.byteAt(self.pos) != 34 {
-                return error(self.errAt(self.pos, "Expected object key string"))
-            }
-
-            let key = self.parseString()?
-            self.skipWs()
-
-            if self.pos >= self.len || self.src.byteAt(self.pos) != 58 {
-                return error(self.errAt(self.pos, "Expected ':' after object key"))
-            }
-
-            self.pos = self.pos + 1
-            let val = self.parseValue()?
-            fields[key] = val
-            self.skipWs()
-
-            if self.pos >= self.len {
-                return error(self.errAt(self.pos, "Unterminated JSON object"))
-            }
-
-            let b = self.src.byteAt(self.pos)
-
-            if b == 125 {
-                self.pos = self.pos + 1
+            if self.consumeDelim(125, "Unterminated JSON object", "Expected ',' or '}' in object")? {
                 break
             }
-
-            if b != 44 {
-                return error(self.errAt(self.pos, "Expected ',' or '}' in object"))
-            }
-
-            self.pos = self.pos + 1
         }
 
         self.depth = self.depth - 1
@@ -551,8 +555,7 @@ export class _JsonParser {
         let b = self.src.byteAt(self.pos)
 
         if b == 34 {
-            let s = self.parseString()?
-            return ok(JsonValue.ofString(s))
+            return ok(JsonValue.ofString(self.parseString()?))
         }
 
         if b == 123 {
@@ -564,30 +567,18 @@ export class _JsonParser {
         }
 
         if b == 116 {
-            if self.src.startsWithAt("true", self.pos) {
-                self.pos = self.pos + 4
-                return ok(JsonValue.ofBool(true))
-            }
-
-            return error(self.errAt(self.pos, "Invalid literal"))
+            self.expectLiteral("true")?
+            return ok(JsonValue.ofBool(true))
         }
 
         if b == 102 {
-            if self.src.startsWithAt("false", self.pos) {
-                self.pos = self.pos + 5
-                return ok(JsonValue.ofBool(false))
-            }
-
-            return error(self.errAt(self.pos, "Invalid literal"))
+            self.expectLiteral("false")?
+            return ok(JsonValue.ofBool(false))
         }
 
         if b == 110 {
-            if self.src.startsWithAt("null", self.pos) {
-                self.pos = self.pos + 4
-                return ok(JsonValue.ofNull())
-            }
-
-            return error(self.errAt(self.pos, "Invalid literal"))
+            self.expectLiteral("null")?
+            return ok(JsonValue.ofNull())
         }
 
         if b == 45 || b >= 48 && b <= 57 {
@@ -599,17 +590,8 @@ export class _JsonParser {
 
     // --- Direct single-pass Any decoder (no intermediate JsonValue allocations) ---
     fn parseAnyArray() -> Result<List<Any>, string> {
-        self.depth = self.depth + 1
-
-        if self.depth > self.maxDepth {
-            return error(
-                self.errAt(self.pos, "Maximum JSON nesting depth (${self.maxDepth}) exceeded")
-            )
-        }
-
-        self.pos = self.pos + 1
+        self.enterContainer()?
         var items: List<Any> = []
-        self.skipWs()
 
         if self.pos < self.len && self.src.byteAt(self.pos) == 93 {
             self.pos = self.pos + 1
@@ -618,26 +600,12 @@ export class _JsonParser {
         }
 
         while true {
-            let elem = self.parseAnyValue()?
-            items.push(elem)
-            self.skipWs()
+            items.push(self.parseAnyValue()?)
 
-            if self.pos >= self.len {
-                return error(self.errAt(self.pos, "Unterminated JSON array"))
-            }
-
-            let b = self.src.byteAt(self.pos)
-
-            if b == 93 {
-                self.pos = self.pos + 1
+            if self.consumeDelim(93, "Unterminated JSON array", "Expected ',' or ']' in array")? {
                 break
             }
 
-            if b != 44 {
-                return error(self.errAt(self.pos, "Expected ',' or ']' in array"))
-            }
-
-            self.pos = self.pos + 1
             self.skipWs()
         }
 
@@ -646,17 +614,8 @@ export class _JsonParser {
     }
 
     fn parseAnyObject() -> Result<Map<string, Any>, string> {
-        self.depth = self.depth + 1
-
-        if self.depth > self.maxDepth {
-            return error(
-                self.errAt(self.pos, "Maximum JSON nesting depth (${self.maxDepth}) exceeded")
-            )
-        }
-
-        self.pos = self.pos + 1
+        self.enterContainer()?
         var fields: Map<string, Any> = {}
-        self.skipWs()
 
         if self.pos < self.len && self.src.byteAt(self.pos) == 125 {
             self.pos = self.pos + 1
@@ -665,40 +624,12 @@ export class _JsonParser {
         }
 
         while true {
-            self.skipWs()
+            let key = self.parseObjectKey()?
+            fields[key] = self.parseAnyValue()?
 
-            if self.pos >= self.len || self.src.byteAt(self.pos) != 34 {
-                return error(self.errAt(self.pos, "Expected object key string"))
-            }
-
-            let key = self.parseString()?
-            self.skipWs()
-
-            if self.pos >= self.len || self.src.byteAt(self.pos) != 58 {
-                return error(self.errAt(self.pos, "Expected ':' after object key"))
-            }
-
-            self.pos = self.pos + 1
-            let val = self.parseAnyValue()?
-            fields[key] = val
-            self.skipWs()
-
-            if self.pos >= self.len {
-                return error(self.errAt(self.pos, "Unterminated JSON object"))
-            }
-
-            let b = self.src.byteAt(self.pos)
-
-            if b == 125 {
-                self.pos = self.pos + 1
+            if self.consumeDelim(125, "Unterminated JSON object", "Expected ',' or '}' in object")? {
                 break
             }
-
-            if b != 44 {
-                return error(self.errAt(self.pos, "Expected ',' or '}' in object"))
-            }
-
-            self.pos = self.pos + 1
         }
 
         self.depth = self.depth - 1
@@ -715,46 +646,31 @@ export class _JsonParser {
         let b = self.src.byteAt(self.pos)
 
         if b == 34 {
-            let s = self.parseString()?
-            return ok(s)
+            return ok(self.parseString()?)
         }
 
         if b == 123 {
-            let obj = self.parseAnyObject()?
-            return ok(obj)
+            return ok(self.parseAnyObject()?)
         }
 
         if b == 91 {
-            let arr = self.parseAnyArray()?
-            return ok(arr)
+            return ok(self.parseAnyArray()?)
         }
 
         if b == 116 {
-            if self.src.startsWithAt("true", self.pos) {
-                self.pos = self.pos + 4
-                return ok(true)
-            }
-
-            return error(self.errAt(self.pos, "Invalid literal"))
+            self.expectLiteral("true")?
+            return ok(true)
         }
 
         if b == 102 {
-            if self.src.startsWithAt("false", self.pos) {
-                self.pos = self.pos + 5
-                return ok(false)
-            }
-
-            return error(self.errAt(self.pos, "Invalid literal"))
+            self.expectLiteral("false")?
+            return ok(false)
         }
 
         if b == 110 {
-            if self.src.startsWithAt("null", self.pos) {
-                self.pos = self.pos + 4
-                let n: Any? = null
-                return ok(n)
-            }
-
-            return error(self.errAt(self.pos, "Invalid literal"))
+            self.expectLiteral("null")?
+            let n: Any? = null
+            return ok(n)
         }
 
         if b == 45 || b >= 48 && b <= 57 {
