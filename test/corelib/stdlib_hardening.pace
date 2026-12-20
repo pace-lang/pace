@@ -126,7 +126,11 @@ async fn main() -> Future<Unit> {
 
     test("std.env.require and loadDotEnv", () => {
         let envPath = path.join([os.tempDir(), "pace_dotenv_test.env"])
-        let _ = File.writeText(envPath, "# comment\nPACE_TEST_KEY=hello_world\nexport PACE_QUOTED=\"val with spaces\"\n")
+
+        let _ = File.writeText(
+            envPath,
+            "# comment\nPACE_TEST_KEY=hello_world\nexport PACE_QUOTED=\"val with spaces\"\n"
+        )
 
         let loaded = env.loadDotEnv(envPath) catch _ {
             -1

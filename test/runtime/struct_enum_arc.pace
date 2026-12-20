@@ -89,7 +89,10 @@ fn testResultLifecycle() {
         assert(val.id == 102, "unwrapped id should be 102")
     }
 
-    assert(g_deinit_count == before + 3, "Tracked(100), Tracked(101), and Tracked(102) should all be deinitialized")
+    assert(
+        g_deinit_count == before + 3,
+        "Tracked(100), Tracked(101), and Tracked(102) should all be deinitialized"
+    )
 }
 
 async fn asyncTracked(n: int) -> Future<Tracked> {
@@ -137,7 +140,11 @@ fn runResultContainers() {
 fn testResultContainerLifecycle() {
     let before = g_deinit_count
     runResultContainers()
-    assert(g_deinit_count == before + 2, "all 2 Tracked inside List/Map<Result> should be deinitialized")
+
+    assert(
+        g_deinit_count == before + 2,
+        "all 2 Tracked inside List/Map<Result> should be deinitialized"
+    )
 }
 
 async fn main() -> Future<void> {

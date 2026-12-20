@@ -137,30 +137,40 @@ fn main() {
             assertFalse(s.contains(":-inf"))
         })
 
-        test("typed object getters (getString, getInt, getFloat, getBool, getArray, getObject)", () => {
-            let raw = "{\"s\":\"ok\",\"i\":42,\"f\":2.5,\"b\":true,\"a\":[1,2],\"o\":{\"k\":\"v\"}}"
-            let parsed = json.parse(raw)
-            assertOk<JsonValue, string>(parsed)
+        test(
+            "typed object getters (getString, getInt, getFloat, getBool, getArray, getObject)",
+            () => {
+                let raw = "{\"s\":\"ok\",\"i\":42,\"f\":2.5,\"b\":true,\"a\":[1,2],\"o\":{\"k\":\"v\"}}"
+                let parsed = json.parse(raw)
+                assertOk<JsonValue, string>(parsed)
 
-            if parsed.isOk() {
-                let root = parsed!
-                assertEq<string>(root.getString("s") ?? "", "ok")
-                assertEq<int>(root.getInt("i") ?? 0, 42)
-                assertApproxEq(root.getFloat("f") ?? 0.0, 2.5, 0.0001)
-                assertEq<bool>(root.getBool("b") ?? false, true)
-                assertEq<int>(root.getArray("a")?.len ?? 0, 2)
-                assertEq<string>(root.getObject("o")?.get("k")?.asString() ?? "", "v")
-                assertNull<string>(root.getString("i"))
-                assertNull<int>(root.getInt("s"))
-                assertNull<float>(root.getFloat("s"))
-                assertNull<bool>(root.getBool("s"))
-                assertNull<List<JsonValue>>(root.getArray("s"))
-                assertNull<Map<string, JsonValue>>(root.getObject("missing"))
+                if parsed.isOk() {
+                    let root = parsed!
+                    assertEq<string>(root.getString("s") ?? "", "ok")
+                    assertEq<int>(root.getInt("i") ?? 0, 42)
+                    assertApproxEq(root.getFloat("f") ?? 0.0, 2.5, 0.0001)
+                    assertEq<bool>(root.getBool("b") ?? false, true)
+                    assertEq<int>(root.getArray("a")?.len ?? 0, 2)
+                    assertEq<string>(root.getObject("o")?.get("k")?.asString() ?? "", "v")
+                    assertNull<string>(root.getString("i"))
+                    assertNull<int>(root.getInt("s"))
+                    assertNull<float>(root.getFloat("s"))
+                    assertNull<bool>(root.getBool("s"))
+                    assertNull<List<JsonValue>>(root.getArray("s"))
+                    assertNull<Map<string, JsonValue>>(root.getObject("missing"))
+                }
             }
-        })
+        )
 
         test("fluent obj/arr builders and fromAny / Map<string, Any>", () => {
-            let fluent = json.obj().set("name", "pace").set("port", 8080).set("tls", true).set("ratio", 0.5).set("tags", json.arr().push("fast").push(7))
+            let fluent = json
+                .obj()
+                .set("name", "pace")
+                .set("port", 8080)
+                .set("tls", true)
+                .set("ratio", 0.5)
+                .set("tags", json.arr().push("fast").push(7))
+
             let reparsed = json.parse(fluent.stringify())
             assertOk<JsonValue, string>(reparsed)
 
@@ -176,7 +186,13 @@ fn main() {
                 assertEq<int>(tags?[1].asInt() ?? 0, 7)
             }
 
-            let dynMap: Map<string, Any> = {"service": "auth", "retries": 3, "active": false, "items": [10, "twenty", JsonValue.boolVal(true)]}
+            let dynMap: Map<string, Any> = {
+                "service": "auth",
+                "retries": 3,
+                "active": false,
+                "items": [10, "twenty", JsonValue.boolVal(true)]
+            }
+
             let fromDyn = json.fromAny(dynMap)
             assertEq<string>(fromDyn.getString("service") ?? "", "auth")
             assertEq<int>(fromDyn.getInt("retries") ?? 0, 3)

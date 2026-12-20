@@ -38,7 +38,12 @@ fn main() {
     xs[1] = 0
     assert(xs[1] != null && (xs[1] ?? 99) == 0, "ListSet 0 in List<int?> should stay 0")
     let allPresentInts: List<int?> = [0, 1]
-    assert(allPresentInts[0] != null && (allPresentInts[0] ?? 99) == 0, "promoted List<int?> keeps 0")
+
+    assert(
+        allPresentInts[0] != null && (allPresentInts[0] ?? 99) == 0,
+        "promoted List<int?> keeps 0"
+    )
+
     let bs: List<bool?> = [false, null, true]
     assert(bs[0] != null, "bs[0] = false should not be null")
     assert((bs[0] ?? true) == false, "bs[0] should be false")

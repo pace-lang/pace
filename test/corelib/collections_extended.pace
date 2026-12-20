@@ -150,7 +150,12 @@ fn main() {
 
     // 8. List and Map literals mixing T and null
     let optList: List<int?> = [1, null, 3]
-    assert(optList.len == 3 && (optList[0] ?? -1) == 1 && optList[1] == null && (optList[2] ?? -1) == 3, "List<int?> literal")
+
+    assert(
+        optList.len == 3 && (optList[0] ?? -1) == 1 && optList[1] == null && (optList[2] ?? -1) == 3,
+        "List<int?> literal"
+    )
+
     let optMap: Map<string, int?> = {"a": 10, "b": null}
     assert(optMap.has("a") && optMap.has("b"), "Map<string, int?> literal")
 
@@ -168,18 +173,38 @@ fn main() {
     assert(revList[0] == 4 && revList[1] == 3 && revList[2] == 2 && revList[3] == 1, "List.reverse")
     var sortInts = [30, 10, 20, 5]
     sortInts.sort()
-    assert(sortInts[0] == 5 && sortInts[1] == 10 && sortInts[2] == 20 && sortInts[3] == 30, "List<int>.sort")
+
+    assert(
+        sortInts[0] == 5 && sortInts[1] == 10 && sortInts[2] == 20 && sortInts[3] == 30,
+        "List<int>.sort"
+    )
+
     var sortFloats = [2.5, 0.5, 1.5]
     sortFloats.sort()
     assert(sortFloats[0] == 0.5 && sortFloats[1] == 1.5 && sortFloats[2] == 2.5, "List<float>.sort")
     var sortStrs = ["pear", "apple", "mango"]
     sortStrs.sort()
-    assert(sortStrs[0] == "apple" && sortStrs[1] == "mango" && sortStrs[2] == "pear", "List<string>.sort")
+
+    assert(
+        sortStrs[0] == "apple" && sortStrs[1] == "mango" && sortStrs[2] == "pear",
+        "List<string>.sort"
+    )
+
     var sortDesc = [1, 4, 2, 3]
     sortDesc.sortBy((a: int, b: int) -> int => b - a)
-    assert(sortDesc[0] == 4 && sortDesc[1] == 3 && sortDesc[2] == 2 && sortDesc[3] == 1, "List.sortBy")
+
+    assert(
+        sortDesc[0] == 4 && sortDesc[1] == 3 && sortDesc[2] == 2 && sortDesc[3] == 1,
+        "List.sortBy"
+    )
+
     let flat = [1, 2, 3].flatMap((n: int) -> List<int> => [n, n * 10])
-    assert(flat.len == 6 && flat[0] == 1 && flat[1] == 10 && flat[4] == 3 && flat[5] == 30, "List.flatMap")
+
+    assert(
+        flat.len == 6 && flat[0] == 1 && flat[1] == 10 && flat[4] == 3 && flat[5] == 30,
+        "List.flatMap"
+    )
+
     var remList = [10, 20, 30, 40]
     let removed = remList.remove(20)
     let notRemoved = remList.remove(999)
@@ -201,7 +226,12 @@ fn main() {
     let vC = m.getOrPut("c", () -> int => 3)
     assert(vA == 1 && vC == 3 && m["c"] == 3 && m.len == 3, "Map.getOrPut")
     let mFiltered = m.filter((k: string, v: int) -> bool => v >= 2)
-    assert(mFiltered.len == 2 && !mFiltered.has("a") && mFiltered["b"] == 2 && mFiltered["c"] == 3, "Map.filter")
+
+    assert(
+        mFiltered.len == 2 && !mFiltered.has("a") && mFiltered["b"] == 2 && mFiltered["c"] == 3,
+        "Map.filter"
+    )
+
     let mMapped = m.mapValues((k: string, v: int) -> int => v * 10)
     assert(mMapped.len == 3 && mMapped["a"] == 10 && mMapped["c"] == 30, "Map.mapValues")
     assert(m.any((k: string, v: int) -> bool => v == 3), "Map.any true")
@@ -255,14 +285,28 @@ fn main() {
     assert(emptyList.len == 1 && emptyList[0] == 99, "empty List lazy grow")
 
     var emptyMap: Map<string, int> = {}
-    assert(emptyMap.len == 0 && !emptyMap.has("x") && emptyMap.get("x") == null, "empty Map get/has")
-    assert(emptyMap.remove("x") == null && emptyMap.keys().len == 0 && emptyMap.values().len == 0, "empty Map remove/keys/values")
+
+    assert(
+        emptyMap.len == 0 && !emptyMap.has("x") && emptyMap.get("x") == null,
+        "empty Map get/has"
+    )
+
+    assert(
+        emptyMap.remove("x") == null && emptyMap.keys().len == 0 && emptyMap.values().len == 0,
+        "empty Map remove/keys/values"
+    )
+
     emptyMap.clear()
     emptyMap["x"] = 7
     assert(emptyMap.len == 1 && (emptyMap["x"] ?? 0) == 7, "empty Map lazy grow")
 
     var emptySet2 = Set<string>()
-    assert(emptySet2.len == 0 && !emptySet2.has("a") && !emptySet2.remove("a"), "empty Set has/remove")
+
+    assert(
+        emptySet2.len == 0 && !emptySet2.has("a") && !emptySet2.remove("a"),
+        "empty Set has/remove"
+    )
+
     assert(emptySet2.toList().len == 0, "empty Set toList")
     emptySet2.clear()
     emptySet2.add("a")

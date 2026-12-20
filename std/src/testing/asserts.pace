@@ -278,7 +278,11 @@ export fn assertBytesEq(actual: Bytes, expected: Bytes, message: string = "") ->
 
     if actual.len != expected.len {
         let suf = _msgSuffix(message)
-        recordPaceTestFailure("      Expected Bytes length ${expected.len}, Actual: ${actual.len}${suf}")
+
+        recordPaceTestFailure(
+            "      Expected Bytes length ${expected.len}, Actual: ${actual.len}${suf}"
+        )
+
         return
     }
 
@@ -290,7 +294,11 @@ export fn assertBytesEq(actual: Bytes, expected: Bytes, message: string = "") ->
 
         if a != e {
             let suf = _msgSuffix(message)
-            recordPaceTestFailure("      Bytes mismatch at byte ${i}: expected ${e}, actual ${a}${suf}")
+
+            recordPaceTestFailure(
+                "      Bytes mismatch at byte ${i}: expected ${e}, actual ${a}${suf}"
+            )
+
             return
         }
 

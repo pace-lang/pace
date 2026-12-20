@@ -37,7 +37,12 @@ export class TcpStream {
         }
 
         let fd = self.fd
-        return _internal.sendAllString(data, "Socket", (chunk: string) -> Result<int, string> => pace_net_send(fd, chunk))
+
+        return _internal.sendAllString(
+            data,
+            "Socket",
+            (chunk: string) -> Result<int, string> => pace_net_send(fd, chunk)
+        )
     }
 
     /// Writes all bytes from `bytes` to the stream, looping on partial writes.
@@ -47,7 +52,12 @@ export class TcpStream {
         }
 
         let fd = self.fd
-        return _internal.sendAllBytes(bytes, "Socket", (chunk: Bytes) -> Result<int, string> => pace_net_send_bytes(fd, chunk))
+
+        return _internal.sendAllBytes(
+            bytes,
+            "Socket",
+            (chunk: Bytes) -> Result<int, string> => pace_net_send_bytes(fd, chunk)
+        )
     }
 
     /// Writes `bytes` to the stream, returning the number of bytes written.

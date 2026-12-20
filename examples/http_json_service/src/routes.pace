@@ -67,7 +67,20 @@ export fn configureRouter(router: HttpRouter, store: TaskStore) -> Unit {
     let _ = router.use((req, next) => next(req).withHeader("X-Powered-By", "Pace"))
     router.onNotFound((req) => Response.json({"error": "Not Found", "path": req.path}, status: 404))
 
-    router.get("/", (_req) => Response.json({"name": "http_json_service", "version": packageVersion(), "endpoints": ["GET /health", "GET /events", "GET /api/tasks", "POST /api/tasks", "PATCH /api/tasks/:id", "DELETE /api/tasks/:id", "WS /ws"]}))
+    router.get("/", (_req) => Response.json({
+        "name": "http_json_service",
+        "version": packageVersion(),
+        "endpoints": [
+            "GET /health",
+            "GET /events",
+            "GET /api/tasks",
+            "POST /api/tasks",
+            "PATCH /api/tasks/:id",
+            "DELETE /api/tasks/:id",
+            "WS /ws"
+        ]
+    }))
+
     router.get("/health", (_req) => Response.json({"status": "ok"}))
 
     router.get("/events", (_req) => Response.sse((w) => {

@@ -78,7 +78,12 @@ fn exerciseClosureRcLifetime() {
 
     assignTrack(setCur, 2)
     assignTrack(setCur, 3)
-    assert(trackDeinitCount == before + 1, "reassigned mutable captured Track? released prior Track")
+
+    assert(
+        trackDeinitCount == before + 1,
+        "reassigned mutable captured Track? released prior Track"
+    )
+
     assert(readT1() == 1, "captured Track stays live inside closure")
     let curRef = cur
     assert(curRef != null, "mutable captured Track? updated")
@@ -163,21 +168,38 @@ fn main() {
     // Closure capturing List returned past creator scope
     let readSum = makeListReader()
     let overwriteStack = [99, 99, 99, 99, 99, 99]
-    assert(readSum() == 100 && overwriteStack[0] == 99, "closure retains captured List past creator return")
+
+    assert(
+        readSum() == 100 && overwriteStack[0] == 99,
+        "closure retains captured List past creator return"
+    )
 
     // Closure returning captured List directly (expr-body & block-body)
     let getDirect = makeDirectListGetter()
     let gotDirect = getDirect()
-    assert(gotDirect.len == 3 && gotDirect[2] == 9, "expr closure returning captured List preserves refcount")
+
+    assert(
+        gotDirect.len == 3 && gotDirect[2] == 9,
+        "expr closure returning captured List preserves refcount"
+    )
+
     let getBlock = makeBlockListGetter()
     let gotLeft = getBlock(true)
     let gotRight = getBlock(false)
-    assert(gotLeft.len == 2 && gotRight.len == 3, "block closure returning captured List preserves refcounts")
+
+    assert(
+        gotLeft.len == 2 && gotRight.len == 3,
+        "block closure returning captured List preserves refcounts"
+    )
 
     // Captured Class and boxed mutable Class? ARC cleanup
     let baseDeinit = trackDeinitCount
     exerciseClosureRcLifetime()
-    assert(trackDeinitCount == baseDeinit + 3, "closure deinit releases captured Track and boxed Track?")
+
+    assert(
+        trackDeinitCount == baseDeinit + 3,
+        "closure deinit releases captured Track and boxed Track?"
+    )
 
     // Captured mutable boxed optional primitives
     exerciseMutableOptionalBoxed()
@@ -191,7 +213,10 @@ fn main() {
         return 42
     }
 
-    assert(explicitOptFn(true) == null && (explicitOptFn(false) ?? -1) == 42, "annotated optional closure null-first")
+    assert(
+        explicitOptFn(true) == null && (explicitOptFn(false) ?? -1) == 42,
+        "annotated optional closure null-first"
+    )
 
     let inferredOptFn = (cond: bool) => {
         if cond {
@@ -201,7 +226,10 @@ fn main() {
         return 77
     }
 
-    assert(inferredOptFn(true) == null && (inferredOptFn(false) ?? -1) == 77, "unannotated optional closure null-first")
+    assert(
+        inferredOptFn(true) == null && (inferredOptFn(false) ?? -1) == 77,
+        "unannotated optional closure null-first"
+    )
 
     let optPairFn = (cond: bool) -> PairVal? => {
         if cond {
@@ -212,7 +240,11 @@ fn main() {
     }
 
     let gotPair = optPairFn(false)
-    assert(optPairFn(true) == null && gotPair != null, "closure returning optional struct null-first")
+
+    assert(
+        optPairFn(true) == null && gotPair != null,
+        "closure returning optional struct null-first"
+    )
 
     // Closures stored in List and Class fields
     let cbs: List<() -> int> = [() => 11, () => 22]
@@ -225,5 +257,9 @@ fn main() {
     let optInferred: (int) -> int? = (x) => x + 1
     assert((optInferred(9) ?? 0) == 10, "closure return promoted to expected optional")
     let evens = [1, 2, 3, 4].filter((n) => n % 2 == 0)
-    assert(evens.len == 2 && evens[0] == 2 && evens[1] == 4, "closure param inferred in List.filter")
+
+    assert(
+        evens.len == 2 && evens[0] == 2 && evens[1] == 4,
+        "closure param inferred in List.filter"
+    )
 }

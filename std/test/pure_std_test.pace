@@ -105,7 +105,12 @@ fn main() {
             Bytes()
         }
 
-        assertEq(encoding.escapeHtml("café <script>&\"'"), "café &lt;script&gt;&amp;&quot;&#39;", "escapeHtml utf8")
+        assertEq(
+            encoding.escapeHtml("café <script>&\"'"),
+            "café &lt;script&gt;&amp;&quot;&#39;",
+            "escapeHtml utf8"
+        )
+
         assertEq(encoding.escapeHtml("plain"), "plain", "escapeHtml fast path")
     })
 

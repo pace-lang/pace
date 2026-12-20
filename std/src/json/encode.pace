@@ -73,7 +73,13 @@ export fn writePretty(path: string, val: Any, indent: int = 2) -> Result<Unit, s
     return File.writeText(path, "${encoded}\n")
 }
 
-export fn _finishCollection(sb: StringBuilder, closeTok: string, pretty: bool, depth: int, indent: int) -> Unit {
+export fn _finishCollection(
+    sb: StringBuilder,
+    closeTok: string,
+    pretty: bool,
+    depth: int,
+    indent: int
+) -> Unit {
     if pretty {
         sb.append("\n")
         _appendIndent(sb, depth, indent)
@@ -82,7 +88,14 @@ export fn _finishCollection(sb: StringBuilder, closeTok: string, pretty: bool, d
     sb.append(closeTok)
 }
 
-export fn _appendAnyJsonTo(val: Any, sb: StringBuilder, pretty: bool, depth: int, indent: int, maxDepth: int) -> Result<Unit, string> {
+export fn _appendAnyJsonTo(
+    val: Any,
+    sb: StringBuilder,
+    pretty: bool,
+    depth: int,
+    indent: int,
+    maxDepth: int
+) -> Result<Unit, string> {
     if depth > maxDepth {
         return error("Maximum JSON encoding depth (${maxDepth}) exceeded")
     }
@@ -575,7 +588,14 @@ export fn _appendAnyJsonTo(val: Any, sb: StringBuilder, pretty: bool, depth: int
     return ok()
 }
 
-export fn _appendMapOfAny(val: Map<string, List<Any>>, sb: StringBuilder, pretty: bool, depth: int, indent: int, maxDepth: int) -> Result<Unit, string> {
+export fn _appendMapOfAny(
+    val: Map<string, List<Any>>,
+    sb: StringBuilder,
+    pretty: bool,
+    depth: int,
+    indent: int,
+    maxDepth: int
+) -> Result<Unit, string> {
     let keys = val.keys()
 
     if keys.len == 0 {

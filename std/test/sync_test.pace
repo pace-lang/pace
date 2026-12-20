@@ -133,7 +133,11 @@ async fn main() -> Future<Unit> {
         assertEq(second!.label, "test")
     })
 
-    await testAsync("Channel async producer-consumer with backpressure", () => _testChannelBackpressure())
+    await testAsync(
+        "Channel async producer-consumer with backpressure",
+        () => _testChannelBackpressure()
+    )
+
     await testAsync("TaskGroup add, spawn, waitAll, and reuse", () => _testTaskGroup())
     await testAsync("TaskGroup join clears pending tasks", () => _testTaskGroupJoin())
 }

@@ -59,7 +59,10 @@ fn main() {
         break
     }
 
-    assert(raiiDeinitCount == beforeWhile + 7, "while continue/break released all 7 Tracked instances")
+    assert(
+        raiiDeinitCount == beforeWhile + 7,
+        "while continue/break released all 7 Tracked instances"
+    )
 
     // Nested loop break releases only inner loop locals, keeping outer loop locals live
     let beforeNested = raiiDeinitCount
@@ -83,7 +86,10 @@ fn main() {
         outerIdx = outerIdx + 1
     }
 
-    assert(raiiDeinitCount == beforeNested + 6, "nested loop break released 4 inner + 2 outer Tracked")
+    assert(
+        raiiDeinitCount == beforeNested + 6,
+        "nested loop break released 4 inner + 2 outer Tracked"
+    )
 
     // for-in loop with continue and break
     let beforeFor = raiiDeinitCount
@@ -101,5 +107,8 @@ fn main() {
         }
     }
 
-    assert(raiiDeinitCount == beforeFor + 3, "for-in continue/break released all 3 Tracked instances")
+    assert(
+        raiiDeinitCount == beforeFor + 3,
+        "for-in continue/break released all 3 Tracked instances"
+    )
 }

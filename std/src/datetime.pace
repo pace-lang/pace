@@ -54,7 +54,20 @@ export class DateTime {
     var utcOffsetSec: int
     var epochMs: int
 
-    fn init(year: int, month: int, day: int, hour: int, minute: int, second: int, millisecond: int, weekday: int, yearday: int, isUtc: bool, utcOffsetSec: int, epochMs: int) {
+    fn init(
+        year: int,
+        month: int,
+        day: int,
+        hour: int,
+        minute: int,
+        second: int,
+        millisecond: int,
+        weekday: int,
+        yearday: int,
+        isUtc: bool,
+        utcOffsetSec: int,
+        epochMs: int
+    ) {
         self.year = year
         self.month = month
         self.day = day

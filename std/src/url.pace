@@ -121,7 +121,14 @@ export class Url {
     var query: Map<string, string>
     var fragment: string?
 
-    fn init(scheme: string, host: string, port: int?, path: string, query: Map<string, string>, fragment: string?) {
+    fn init(
+        scheme: string,
+        host: string,
+        port: int?,
+        path: string,
+        query: Map<string, string>,
+        fragment: string?
+    ) {
         self.scheme = scheme
         self.host = host
         self.port = port

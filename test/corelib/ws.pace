@@ -65,7 +65,10 @@ async fn main() -> Future<Unit> {
 
     group("std.ws", () => {
         test("RFC 6455 Sec-WebSocket-Accept vector", () => {
-            assertEq<string>(wsAcceptKey("dGhlIHNhbXBsZSBub25jZQ=="), "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=")
+            assertEq<string>(
+                wsAcceptKey("dGhlIHNhbXBsZSBub25jZQ=="),
+                "s3pPLMBiTxaQ9kYGzzhZRbK+xOo="
+            )
         })
 
         test("WebSocket connect, text/binary/ping-pong/extended frames, and close", () => {

@@ -32,10 +32,14 @@ async fn _testHttpLoopback() -> Future<Unit> {
     api.get("/hello", (_req) => Response.json({"msg": "world"}))
     api.post("/empty", (req) => Response.text(req.header("content-length") ?? "missing"))
 
-    api.get("/chunked", (_req) => Response.stream((w) => {
-        let _ = w.write("part1-")
-        let _ = w.write("part2")
-    }, "text/plain", 200))
+    api.get("/chunked", (_req) => Response.stream(
+        (w) => {
+            let _ = w.write("part1-")
+            let _ = w.write("part2")
+        },
+        "text/plain",
+        200
+    ))
 
     router.mount("/api", api)
 
@@ -131,7 +135,12 @@ async fn _testWsLoopback() -> Future<Unit> {
 
 async fn main() -> Future<Unit> {
     test("std.http Response and Cookie builders", () => {
-        let resp = Response.text("hello").withHeader("X-Test", "1").withHeader("x-test", "2").withCookie(Cookie(name: "sid", value: "abc"))
+        let resp = Response
+            .text("hello")
+            .withHeader("X-Test", "1")
+            .withHeader("x-test", "2")
+            .withCookie(Cookie(name: "sid", value: "abc"))
+
         assertEq(resp.status, 200)
         assertEq(resp.body, "hello")
         assertEq(resp.headers.get("x-test") ?? "", "2")
@@ -154,18 +163,31 @@ async fn main() -> Future<Unit> {
     })
 
     test("std.http config classes", () => {
-        let clientCfg = HttpClientConfig(baseUrl: "https://api.example.com", timeoutMs: 3000).withHeader("X-Api-Key", "secret").withMaxBodyBytes(1024)
+        let clientCfg = HttpClientConfig(baseUrl: "https://api.example.com", timeoutMs: 3000)
+            .withHeader("X-Api-Key", "secret")
+            .withMaxBodyBytes(1024)
+
         assertEq(clientCfg.baseUrl, "https://api.example.com")
         assertEq(clientCfg.timeoutMs, 3000)
         assertEq(clientCfg.maxBodyBytes, 1024)
         assertEq(clientCfg.defaultHeaders.get("X-Api-Key") ?? "", "secret")
-        let serverCfg = HttpServerConfig(host: "0.0.0.0", port: 9090).withReadTimeout(8000).withShutdownTimeout(2500).withKeepAlive(false)
+
+        let serverCfg = HttpServerConfig(host: "0.0.0.0", port: 9090)
+            .withReadTimeout(8000)
+            .withShutdownTimeout(2500)
+            .withKeepAlive(false)
+
         assertEq(serverCfg.host, "0.0.0.0")
         assertEq(serverCfg.port, 9090)
         assertEq(serverCfg.readTimeoutMs, 8000)
         assertEq(serverCfg.shutdownTimeoutMs, 2500)
         assertFalse(serverCfg.keepAlive)
-        let staticCfg = StaticDirConfig().withIndexFile("app.html").withCacheControl("max-age=60").withSpaFallback(true)
+
+        let staticCfg = StaticDirConfig()
+            .withIndexFile("app.html")
+            .withCacheControl("max-age=60")
+            .withSpaFallback(true)
+
         assertEq(staticCfg.indexFile, "app.html")
         assertEq(staticCfg.cacheControl, "max-age=60")
         assertTrue(staticCfg.spaFallback)
@@ -216,17 +238,32 @@ async fn main() -> Future<Unit> {
         router.get("/users/:id", (req) => Response.text(req.param("id") ?? ""))
         router.get("/files/*", (req) => Response.text(req.param("*") ?? ""))
         router.onNotFound((req) => Response.json({"error": "missing", "path": req.path}, 404))
-        router.onMethodNotAllowed((_req, allowed) => Response.text("Allowed: ${allowed.join(",")}", 405))
-        let uResp = router.handle(Request("GET", "/users/42", "/users/42", {}, {}, HttpHeaders(), ""))
+
+        router.onMethodNotAllowed(
+            (_req, allowed) => Response.text("Allowed: ${allowed.join(",")}", 405)
+        )
+
+        let uResp = router.handle(
+            Request("GET", "/users/42", "/users/42", {}, {}, HttpHeaders(), "")
+        )
+
         assertEq(uResp.status, 200)
         assertEq(uResp.body, "42")
-        let fResp = router.handle(Request("GET", "/files/a/b/c.txt", "/files/a/b/c.txt", {}, {}, HttpHeaders(), ""))
+
+        let fResp = router.handle(
+            Request("GET", "/files/a/b/c.txt", "/files/a/b/c.txt", {}, {}, HttpHeaders(), "")
+        )
+
         assertEq(fResp.status, 200)
         assertEq(fResp.body, "a/b/c.txt")
         let nfResp = router.handle(Request("GET", "/nope", "/nope", {}, {}, HttpHeaders(), ""))
         assertEq(nfResp.status, 404)
         assertTrue(nfResp.body.contains("missing"))
-        let mnaResp = router.handle(Request("DELETE", "/users/42", "/users/42", {}, {}, HttpHeaders(), ""))
+
+        let mnaResp = router.handle(
+            Request("DELETE", "/users/42", "/users/42", {}, {}, HttpHeaders(), "")
+        )
+
         assertEq(mnaResp.status, 405)
         assertEq(mnaResp.body, "Allowed: GET")
     })
@@ -247,9 +284,13 @@ async fn main() -> Future<Unit> {
         assertTrue(chunks[1].contains("id: 1\n"))
         assertTrue(chunks[1].contains("data: world\n\n"))
 
-        let sResp = Response.stream((w) => {
-            let _ = w.write("ok")
-        }, "text/plain", 200)
+        let sResp = Response.stream(
+            (w) => {
+                let _ = w.write("ok")
+            },
+            "text/plain",
+            200
+        )
 
         assertEq(sResp.status, 200)
         assertTrue(sResp._hasStream)
@@ -295,15 +336,54 @@ async fn main() -> Future<Unit> {
     })
 
     test("std.http Request.bearerToken", () => {
-        let r1 = Request("GET", "/me", "/me", {}, {}, HttpHeaders({"Authorization": "Bearer abc.def.ghi"}), "")
+        let r1 = Request(
+            "GET",
+            "/me",
+            "/me",
+            {},
+            {},
+            HttpHeaders({"Authorization": "Bearer abc.def.ghi"}),
+            ""
+        )
+
         assertEq(r1.bearerToken() ?? "", "abc.def.ghi")
-        let r2 = Request("GET", "/me", "/me", {}, {}, HttpHeaders({"authorization": "  bearer   tok123  "}), "")
+
+        let r2 = Request(
+            "GET",
+            "/me",
+            "/me",
+            {},
+            {},
+            HttpHeaders({"authorization": "  bearer   tok123  "}),
+            ""
+        )
+
         assertEq(r2.bearerToken() ?? "", "tok123")
         let rMissing = Request("GET", "/me", "/me", {}, {}, HttpHeaders(), "")
         assertNull(rMissing.bearerToken())
-        let rBasic = Request("GET", "/me", "/me", {}, {}, HttpHeaders({"Authorization": "Basic dXNlcjpwYXNz"}), "")
+
+        let rBasic = Request(
+            "GET",
+            "/me",
+            "/me",
+            {},
+            {},
+            HttpHeaders({"Authorization": "Basic dXNlcjpwYXNz"}),
+            ""
+        )
+
         assertNull(rBasic.bearerToken())
-        let rEmpty = Request("GET", "/me", "/me", {}, {}, HttpHeaders({"Authorization": "Bearer   "}), "")
+
+        let rEmpty = Request(
+            "GET",
+            "/me",
+            "/me",
+            {},
+            {},
+            HttpHeaders({"Authorization": "Bearer   "}),
+            ""
+        )
+
         assertNull(rEmpty.bearerToken())
     })
 
@@ -313,45 +393,120 @@ async fn main() -> Future<Unit> {
         defaultRouter.get("/data", (_req) => Response.text("ok"))
 
         // Non-CORS request passes through without CORS headers
-        let plainResp = defaultRouter.handle(Request("GET", "/data", "/data", {}, {}, HttpHeaders(), ""))
+        let plainResp = defaultRouter.handle(
+            Request("GET", "/data", "/data", {}, {}, HttpHeaders(), "")
+        )
+
         assertEq(plainResp.status, 200)
         assertNull(plainResp.headers.get("access-control-allow-origin"))
 
         // Wildcard CORS request
-        let wildResp = defaultRouter.handle(Request("GET", "/data", "/data", {}, {}, HttpHeaders({"Origin": "https://site.test"}), ""))
+        let wildResp = defaultRouter.handle(
+            Request(
+                "GET",
+                "/data",
+                "/data",
+                {},
+                {},
+                HttpHeaders({"Origin": "https://site.test"}),
+                ""
+            )
+        )
+
         assertEq(wildResp.status, 200)
         assertEq(wildResp.headers.get("access-control-allow-origin") ?? "", "*")
         assertNull(wildResp.headers.get("vary"))
 
         // Allowlist + credentials + exposed headers + preflight
         let strictRouter = HttpRouter()
-        let cfg = CorsConfig().withOrigins(["https://app.example.com"]).withMethods(["GET", "POST"]).withHeaders(["Content-Type", "Authorization"]).withExposedHeaders(["X-Request-Id"]).withCredentials(true).withMaxAge(3600)
+
+        let cfg = CorsConfig()
+            .withOrigins(["https://app.example.com"])
+            .withMethods(["GET", "POST"])
+            .withHeaders(["Content-Type", "Authorization"])
+            .withExposedHeaders(["X-Request-Id"])
+            .withCredentials(true)
+            .withMaxAge(3600)
+
         strictRouter.cors(cfg)
         strictRouter.get("/me", (req) => Response.text(req.bearerToken() ?? "none"))
 
-        let allowedResp = strictRouter.handle(Request("GET", "/me", "/me", {}, {}, HttpHeaders({"Origin": "https://app.example.com", "Authorization": "Bearer jwt_1"}), ""))
+        let allowedResp = strictRouter.handle(Request(
+            "GET",
+            "/me",
+            "/me",
+            {},
+            {},
+            HttpHeaders({"Origin": "https://app.example.com", "Authorization": "Bearer jwt_1"}),
+            ""
+        ))
+
         assertEq(allowedResp.status, 200)
         assertEq(allowedResp.body, "jwt_1")
-        assertEq(allowedResp.headers.get("access-control-allow-origin") ?? "", "https://app.example.com")
+
+        assertEq(
+            allowedResp.headers.get("access-control-allow-origin") ?? "",
+            "https://app.example.com"
+        )
+
         assertEq(allowedResp.headers.get("access-control-allow-credentials") ?? "", "true")
         assertEq(allowedResp.headers.get("access-control-expose-headers") ?? "", "X-Request-Id")
         assertEq(allowedResp.headers.get("vary") ?? "", "Origin")
 
         // Disallowed origin omits Access-Control-Allow-Origin
-        let deniedResp = strictRouter.handle(Request("GET", "/me", "/me", {}, {}, HttpHeaders({"Origin": "https://evil.example.com"}), ""))
+        let deniedResp = strictRouter.handle(
+            Request(
+                "GET",
+                "/me",
+                "/me",
+                {},
+                {},
+                HttpHeaders({"Origin": "https://evil.example.com"}),
+                ""
+            )
+        )
+
         assertNull(deniedResp.headers.get("access-control-allow-origin"))
 
         // Preflight OPTIONS returns 204
-        let preflightResp = strictRouter.handle(Request("OPTIONS", "/me", "/me", {}, {}, HttpHeaders({"Origin": "https://app.example.com", "Access-Control-Request-Method": "POST"}), ""))
+        let preflightResp = strictRouter.handle(Request(
+            "OPTIONS",
+            "/me",
+            "/me",
+            {},
+            {},
+            HttpHeaders(
+                {"Origin": "https://app.example.com", "Access-Control-Request-Method": "POST"}
+            ),
+            ""
+        ))
+
         assertEq(preflightResp.status, 204)
-        assertEq(preflightResp.headers.get("access-control-allow-origin") ?? "", "https://app.example.com")
+
+        assertEq(
+            preflightResp.headers.get("access-control-allow-origin") ?? "",
+            "https://app.example.com"
+        )
+
         assertEq(preflightResp.headers.get("access-control-allow-methods") ?? "", "GET, POST")
-        assertEq(preflightResp.headers.get("access-control-allow-headers") ?? "", "Content-Type, Authorization")
+
+        assertEq(
+            preflightResp.headers.get("access-control-allow-headers") ?? "",
+            "Content-Type, Authorization"
+        )
+
         assertEq(preflightResp.headers.get("access-control-max-age") ?? "", "3600")
     })
 
     test("std.http Cookie builders, Response helpers, and Request accessors", () => {
-        let c = Cookie("sid", "xyz").withPath("/app").withDomain("example.com").withMaxAge(3600).withHttpOnly(true).withSecure(true).withSameSite("Lax")
+        let c = Cookie("sid", "xyz")
+            .withPath("/app")
+            .withDomain("example.com")
+            .withMaxAge(3600)
+            .withHttpOnly(true)
+            .withSecure(true)
+            .withSameSite("Lax")
+
         let hdr = c.toHeaderValue()
         assertTrue(hdr.contains("sid=xyz"))
         assertTrue(hdr.contains("Path=/app"))
@@ -368,7 +523,16 @@ async fn main() -> Future<Unit> {
         assertEq(Response.internalError().status, 500)
         assertEq(Response.bytes(Bytes.fromString("bin")).body, "bin")
 
-        let req = Request("GET", "/q", "/q?page=3", {"page": "3"}, {}, HttpHeaders({"Cookie": "a=1; b=\"2\""}), "")
+        let req = Request(
+            "GET",
+            "/q",
+            "/q?page=3",
+            {"page": "3"},
+            {},
+            HttpHeaders({"Cookie": "a=1; b=\"2\""}),
+            ""
+        )
+
         assertEq(req.queryParam("page") ?? "", "3")
         assertEq(req.cookie("a") ?? "", "1")
         assertEq(req.cookie("b") ?? "", "2")
@@ -378,9 +542,21 @@ async fn main() -> Future<Unit> {
     test("std.http HttpRouter any and staticDir edge cases", () => {
         let router = HttpRouter()
         router.any("/any", (req) => Response.text("method:${req.method}"))
-        assertEq(router.handle(Request("GET", "/any", "/any", {}, {}, HttpHeaders(), "")).body, "method:GET")
-        assertEq(router.handle(Request("POST", "/any", "/any", {}, {}, HttpHeaders(), "")).body, "method:POST")
-        assertEq(router.handle(Request("DELETE", "/any", "/any", {}, {}, HttpHeaders(), "")).body, "method:DELETE")
+
+        assertEq(
+            router.handle(Request("GET", "/any", "/any", {}, {}, HttpHeaders(), "")).body,
+            "method:GET"
+        )
+
+        assertEq(
+            router.handle(Request("POST", "/any", "/any", {}, {}, HttpHeaders(), "")).body,
+            "method:POST"
+        )
+
+        assertEq(
+            router.handle(Request("DELETE", "/any", "/any", {}, {}, HttpHeaders(), "")).body,
+            "method:DELETE"
+        )
 
         let base = "/tmp/pace_http_static_test"
 
@@ -392,18 +568,39 @@ async fn main() -> Future<Unit> {
         let _ = File.writeText("${base}/index.html", "<h1>index</h1>")
 
         let staticRouter = HttpRouter().staticDir("/assets", base, StaticDirConfig())
-        let okResp = staticRouter.handle(Request("GET", "/assets/hello.txt", "/assets/hello.txt", {}, {}, HttpHeaders(), ""))
+
+        let okResp = staticRouter.handle(
+            Request("GET", "/assets/hello.txt", "/assets/hello.txt", {}, {}, HttpHeaders(), "")
+        )
+
         assertEq(okResp.status, 200)
         assertEq(okResp.body, "hello static")
 
-        let idxResp = staticRouter.handle(Request("GET", "/assets/", "/assets/", {}, {}, HttpHeaders(), ""))
+        let idxResp = staticRouter.handle(
+            Request("GET", "/assets/", "/assets/", {}, {}, HttpHeaders(), "")
+        )
+
         assertEq(idxResp.status, 200)
         assertEq(idxResp.body, "<h1>index</h1>")
 
-        let missResp = staticRouter.handle(Request("GET", "/assets/missing.txt", "/assets/missing.txt", {}, {}, HttpHeaders(), ""))
+        let missResp = staticRouter.handle(
+            Request("GET", "/assets/missing.txt", "/assets/missing.txt", {}, {}, HttpHeaders(), "")
+        )
+
         assertEq(missResp.status, 404)
 
-        let travResp = staticRouter.handle(Request("GET", "/assets/../etc/passwd", "/assets/../etc/passwd", {}, {}, HttpHeaders(), ""))
+        let travResp = staticRouter.handle(
+            Request(
+                "GET",
+                "/assets/../etc/passwd",
+                "/assets/../etc/passwd",
+                {},
+                {},
+                HttpHeaders(),
+                ""
+            )
+        )
+
         assertTrue(travResp.status == 403 || travResp.status == 404)
 
         assertEq(Response(408, HttpHeaders(), "Request Timeout").status, 408)
@@ -411,9 +608,17 @@ async fn main() -> Future<Unit> {
         assertEq(Response(431, HttpHeaders(), "Request Header Fields Too Large").status, 431)
     })
 
-    await testAsync("std.http loopback HttpServer, HttpClient keep-alive, chunked, mount, and fetch", () => _testHttpLoopback())
+    await testAsync(
+        "std.http loopback HttpServer, HttpClient keep-alive, chunked, mount, and fetch",
+        () => _testHttpLoopback()
+    )
+
     await testAsync("std.ws loopback WebSocket connect and close", () => _testWsLoopback())
-    await testAsync("std.http HttpServer.serve() wakes immediately on close()", () => _testServeCloseWakeup())
+
+    await testAsync(
+        "std.http HttpServer.serve() wakes immediately on close()",
+        () => _testServeCloseWakeup()
+    )
 }
 
 async fn _serveForever(srv: HttpServer) -> Future<bool> {

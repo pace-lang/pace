@@ -76,5 +76,9 @@ fn main() {
     let n2 = TaggedNode<int>(meta: EntityMeta(id: 2), val: 20, next: null)
     let n1 = TaggedNode<int>(meta: EntityMeta(id: 1), val: 10, next: n2)
     assert(n1.meta.id == 1 && n1.val == 10, "generic class composition with EntityMeta")
-    assert(readLabel<TaggedNode<int>>(n1) == "node", "generic trait bound + recursive generic class")
+
+    assert(
+        readLabel<TaggedNode<int>>(n1) == "node",
+        "generic trait bound + recursive generic class"
+    )
 }

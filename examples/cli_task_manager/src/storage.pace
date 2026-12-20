@@ -4,7 +4,11 @@ import std.json as json
 
 /// Saves `board` as pretty-printed JSON to `path`.
 export fn saveBoard(board: TaskBoard, path: string) -> Result<Unit, string> {
-    let payload: Map<string, Any> = {"nextId": board.nextId, "tasks": board.tasks.map((t) => t.toMap())}
+    let payload: Map<string, Any> = {
+        "nextId": board.nextId,
+        "tasks": board.tasks.map((t) => t.toMap())
+    }
+
     return File.writeText(path, json.encodePretty(payload))
 }
 

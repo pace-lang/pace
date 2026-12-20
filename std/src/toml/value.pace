@@ -24,7 +24,16 @@ export class TomlValue {
     var tableVal: Map<string, TomlValue>
     var keyOrder: List<string>
 
-    fn init(kind: TomlKind, strVal: string, intVal: int, floatVal: float, boolVal: bool, arrVal: List<TomlValue>, tableVal: Map<string, TomlValue>, keyOrder: List<string>) {
+    fn init(
+        kind: TomlKind,
+        strVal: string,
+        intVal: int,
+        floatVal: float,
+        boolVal: bool,
+        arrVal: List<TomlValue>,
+        tableVal: Map<string, TomlValue>,
+        keyOrder: List<string>
+    ) {
         self.kind = kind
         self.strVal = strVal
         self.intVal = intVal

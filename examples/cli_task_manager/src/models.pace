@@ -59,7 +59,12 @@ export class Task {
 
     /// Converts this task to a JSON-serializable map.
     fn toMap() -> Map<string, Any> {
-        return {"id": self.id, "title": self.title, "status": statusCode(self.status), "assignee": self.assignee ?? ""}
+        return {
+            "id": self.id,
+            "title": self.title,
+            "status": statusCode(self.status),
+            "assignee": self.assignee ?? ""
+        }
     }
 }
 
@@ -119,6 +124,8 @@ export class TaskBoard {
             }
         }
 
-        println("Summary: total=${self.tasks.len}, todo=${todoCount}, doing=${doingCount}, done=${doneCount}")
+        println(
+            "Summary: total=${self.tasks.len}, todo=${todoCount}, doing=${doingCount}, done=${doneCount}"
+        )
     }
 }

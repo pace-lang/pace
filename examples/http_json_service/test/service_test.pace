@@ -12,11 +12,25 @@ fn main() {
         assertEq(health.status, 200)
         assertTrue(health.body.contains("ok"))
 
-        let created = router.handle(Request("POST", "/api/tasks", "/api/tasks", {}, {}, HttpHeaders(), "{\"title\":\"Test task\"}"))
+        let created = router.handle(
+            Request(
+                "POST",
+                "/api/tasks",
+                "/api/tasks",
+                {},
+                {},
+                HttpHeaders(),
+                "{\"title\":\"Test task\"}"
+            )
+        )
+
         assertEq(created.status, 201)
         assertEq(store.items.len, 3)
 
-        let missing = router.handle(Request("GET", "/missing", "/missing", {}, {}, HttpHeaders(), ""))
+        let missing = router.handle(
+            Request("GET", "/missing", "/missing", {}, {}, HttpHeaders(), "")
+        )
+
         assertEq(missing.status, 404)
     })
 }

@@ -20,7 +20,15 @@ export class _ParsedUrl {
 }
 
 export fn _parseHttpUrl(rawUrl: string) -> Result<_ParsedUrl, string> {
-    let parsed = _internal.parseNetworkUrl(rawUrl, "https", 443, "http", 80, "URL must start with http:// or https://")?
+    let parsed = _internal.parseNetworkUrl(
+        rawUrl,
+        "https",
+        443,
+        "http",
+        80,
+        "URL must start with http:// or https://"
+    )?
+
     return ok(_ParsedUrl(parsed.scheme, parsed.host, parsed.port, parsed.path))
 }
 
@@ -171,7 +179,17 @@ export class HttpClientConfig {
     var keepAlive: bool
 
     /// Creates an `HttpClientConfig` with sensible HTTP/1.1 defaults.
-    fn init(baseUrl: string = "", defaultHeaders: Map<string, string> = {}, timeoutMs: int = 10000, followRedirects: bool = true, maxRedirects: int = 10, maxHeaderBytes: int = 65536, maxBodyBytes: int = 67108864, userAgent: string = "pace-http/0.1", keepAlive: bool = false) {
+    fn init(
+        baseUrl: string = "",
+        defaultHeaders: Map<string, string> = {},
+        timeoutMs: int = 10000,
+        followRedirects: bool = true,
+        maxRedirects: int = 10,
+        maxHeaderBytes: int = 65536,
+        maxBodyBytes: int = 67108864,
+        userAgent: string = "pace-http/0.1",
+        keepAlive: bool = false
+    ) {
         self.baseUrl = baseUrl
         var copied: Map<string, string> = {}
 
@@ -258,7 +276,17 @@ export fn _openConn(parsed: _ParsedUrl, timeoutMs: int) -> Result<_HttpClientCon
     return ok(_HttpClientConn(tcp, null))
 }
 
-export fn _sendOnConn(stream: _HttpClientConn, method: string, parsed: _ParsedUrl, body: string, headers: HttpHeaders, timeoutMs: int, maxHeaderBytes: int, maxBodyBytes: int, useKeepAlive: bool) -> Result<HttpResponse, string> {
+export fn _sendOnConn(
+    stream: _HttpClientConn,
+    method: string,
+    parsed: _ParsedUrl,
+    body: string,
+    headers: HttpHeaders,
+    timeoutMs: int,
+    maxHeaderBytes: int,
+    maxBodyBytes: int,
+    useKeepAlive: bool
+) -> Result<HttpResponse, string> {
     _internal.validateHeaderPart("HTTP method", method)?
     _internal.validateHeaderPart("HTTP request path", parsed.path)?
     var reqSb = StringBuilder()
@@ -304,7 +332,17 @@ export fn _sendOnConn(stream: _HttpClientConn, method: string, parsed: _ParsedUr
 
     let _ = stream.sendAll(reqSb.toString())?
     let isHead = method.toUpper() == "HEAD"
-    let msg = _readHttpMessage(stream, timeoutMs, isHead, !useKeepAlive && !isHead, false, maxHeaderBytes, maxBodyBytes)?
+
+    let msg = _readHttpMessage(
+        stream,
+        timeoutMs,
+        isHead,
+        !useKeepAlive && !isHead,
+        false,
+        maxHeaderBytes,
+        maxBodyBytes
+    )?
+
     let headLines = msg[0].split("\r\n")
 
     if headLines.len == 0 {
@@ -333,7 +371,17 @@ export fn _sendOnConn(stream: _HttpClientConn, method: string, parsed: _ParsedUr
     return ok(HttpResponse(status, statusText, respHeaders, msg[1]))
 }
 
-export fn _sendOnce(method: string, parsed: _ParsedUrl, body: string, headers: HttpHeaders, timeoutMs: int, maxHeaderBytes: int, maxBodyBytes: int, pool: Map<string, _HttpClientConn>, usePool: bool) -> Result<HttpResponse, string> {
+export fn _sendOnce(
+    method: string,
+    parsed: _ParsedUrl,
+    body: string,
+    headers: HttpHeaders,
+    timeoutMs: int,
+    maxHeaderBytes: int,
+    maxBodyBytes: int,
+    pool: Map<string, _HttpClientConn>,
+    usePool: bool
+) -> Result<HttpResponse, string> {
     if !usePool {
         let stream = _openConn(parsed, timeoutMs)?
 
@@ -341,7 +389,17 @@ export fn _sendOnce(method: string, parsed: _ParsedUrl, body: string, headers: H
             stream.close()
         }
 
-        return _sendOnConn(stream, method, parsed, body, headers, timeoutMs, maxHeaderBytes, maxBodyBytes, false)
+        return _sendOnConn(
+            stream,
+            method,
+            parsed,
+            body,
+            headers,
+            timeoutMs,
+            maxHeaderBytes,
+            maxBodyBytes,
+            false
+        )
     }
 
     let originKey = "${parsed.scheme}://${parsed.host}:${parsed.port}"
@@ -350,13 +408,27 @@ export fn _sendOnce(method: string, parsed: _ParsedUrl, body: string, headers: H
     if pool.has(originKey) {
         let pooled = pool.get(originKey)!
         pool.remove(originKey)
-        let reused = _sendOnConn(pooled, method, parsed, body, headers, timeoutMs, maxHeaderBytes, maxBodyBytes, wantKeepAlive)
+
+        let reused = _sendOnConn(
+            pooled,
+            method,
+            parsed,
+            body,
+            headers,
+            timeoutMs,
+            maxHeaderBytes,
+            maxBodyBytes,
+            wantKeepAlive
+        )
 
         if reused.isOk() {
             let resp = reused!
             let respConn = (resp.header("connection") ?? "").toLower()
             let respTe = (resp.header("transfer-encoding") ?? "").toLower()
-            let canReuse = wantKeepAlive && !respConn.contains("close") && (method.toUpper() == "HEAD" || resp.headers.has("content-length") || respTe.contains("chunked"))
+
+            let canReuse = wantKeepAlive && !respConn.contains("close") && (method.toUpper() == "HEAD" || resp
+                .headers
+                .has("content-length") || respTe.contains("chunked"))
 
             if canReuse {
                 pool[originKey] = pooled
@@ -379,14 +451,27 @@ export fn _sendOnce(method: string, parsed: _ParsedUrl, body: string, headers: H
 
     let stream = _openConn(parsed, timeoutMs)?
 
-    let resp = _sendOnConn(stream, method, parsed, body, headers, timeoutMs, maxHeaderBytes, maxBodyBytes, wantKeepAlive) catch err {
+    let resp = _sendOnConn(
+        stream,
+        method,
+        parsed,
+        body,
+        headers,
+        timeoutMs,
+        maxHeaderBytes,
+        maxBodyBytes,
+        wantKeepAlive
+    ) catch err {
         stream.close()
         return error(err)
     }
 
     let respConn = (resp.header("connection") ?? "").toLower()
     let respTe = (resp.header("transfer-encoding") ?? "").toLower()
-    let canReuse = wantKeepAlive && !respConn.contains("close") && (method.toUpper() == "HEAD" || resp.headers.has("content-length") || respTe.contains("chunked"))
+
+    let canReuse = wantKeepAlive && !respConn.contains("close") && (method.toUpper() == "HEAD" || resp
+        .headers
+        .has("content-length") || respTe.contains("chunked"))
 
     if canReuse {
         pool[originKey] = stream
@@ -397,7 +482,20 @@ export fn _sendOnce(method: string, parsed: _ParsedUrl, body: string, headers: H
     return ok(resp)
 }
 
-export fn _executeRequest(method: string, targetUrl: string, body: Any, headersMap: Map<string, string>, timeoutMs: int, followRedirects: bool, maxRedirects: int, maxHeaderBytes: int, maxBodyBytes: int, userAgent: string, pool: Map<string, _HttpClientConn>, usePool: bool) -> Result<HttpResponse, string> {
+export fn _executeRequest(
+    method: string,
+    targetUrl: string,
+    body: Any,
+    headersMap: Map<string, string>,
+    timeoutMs: int,
+    followRedirects: bool,
+    maxRedirects: int,
+    maxHeaderBytes: int,
+    maxBodyBytes: int,
+    userAgent: string,
+    pool: Map<string, _HttpClientConn>,
+    usePool: bool
+) -> Result<HttpResponse, string> {
     var curMethod = method.toUpper()
     var curUrl = targetUrl
     var curHeaders = HttpHeaders(headersMap)
@@ -411,7 +509,18 @@ export fn _executeRequest(method: string, targetUrl: string, body: Any, headersM
 
     while true {
         let parsed = _parseHttpUrl(curUrl)?
-        let resp = _sendOnce(curMethod, parsed, curBody, curHeaders, timeoutMs, maxHeaderBytes, maxBodyBytes, pool, usePool)?
+
+        let resp = _sendOnce(
+            curMethod,
+            parsed,
+            curBody,
+            curHeaders,
+            timeoutMs,
+            maxHeaderBytes,
+            maxBodyBytes,
+            pool,
+            usePool
+        )?
 
         if !followRedirects {
             return ok(resp)
@@ -503,7 +612,16 @@ export class HttpClient {
     }
 
     /// Sends an HTTP request using this client's base URL, default headers, timeouts, and limits.
-    fn fetch(urlOrPath: string, method: string = "GET", body: Any = "", headers: Map<string, string> = {}, query: Map<string, string> = {}, timeoutMs: int = -1, followRedirects: bool? = null, maxRedirects: int = -1) -> Result<HttpResponse, string> {
+    fn fetch(
+        urlOrPath: string,
+        method: string = "GET",
+        body: Any = "",
+        headers: Map<string, string> = {},
+        query: Map<string, string> = {},
+        timeoutMs: int = -1,
+        followRedirects: bool? = null,
+        maxRedirects: int = -1
+    ) -> Result<HttpResponse, string> {
         let resolved = _resolveClientUrl(self.config.baseUrl, urlOrPath)
         let fullUrl = _appendQuery(resolved, query)
         var mergedHeaders: Map<string, string> = {}
@@ -530,7 +648,20 @@ export class HttpClient {
             self.config.maxRedirects
         }
 
-        return _executeRequest(method, fullUrl, body, mergedHeaders, effectiveTimeout, effectiveFollow, effectiveMaxRedirects, self.config.maxHeaderBytes, self.config.maxBodyBytes, self.config.userAgent, self._pool, self.config.keepAlive)
+        return _executeRequest(
+            method,
+            fullUrl,
+            body,
+            mergedHeaders,
+            effectiveTimeout,
+            effectiveFollow,
+            effectiveMaxRedirects,
+            self.config.maxHeaderBytes,
+            self.config.maxBodyBytes,
+            self.config.userAgent,
+            self._pool,
+            self.config.keepAlive
+        )
     }
 
     /// Sends a `GET` request.
@@ -539,22 +670,42 @@ export class HttpClient {
     }
 
     /// Sends a `POST` request; `body` may be a raw `string`, `Bytes`, or any JSON-serializable value.
-    fn post(urlOrPath: string, body: Any = "", headers: Map<string, string> = {}, query: Map<string, string> = {}) -> Result<HttpResponse, string> {
+    fn post(
+        urlOrPath: string,
+        body: Any = "",
+        headers: Map<string, string> = {},
+        query: Map<string, string> = {}
+    ) -> Result<HttpResponse, string> {
         return self.fetch(urlOrPath, "POST", body, headers, query)
     }
 
     /// Sends a `PUT` request; `body` may be a raw `string`, `Bytes`, or any JSON-serializable value.
-    fn put(urlOrPath: string, body: Any = "", headers: Map<string, string> = {}, query: Map<string, string> = {}) -> Result<HttpResponse, string> {
+    fn put(
+        urlOrPath: string,
+        body: Any = "",
+        headers: Map<string, string> = {},
+        query: Map<string, string> = {}
+    ) -> Result<HttpResponse, string> {
         return self.fetch(urlOrPath, "PUT", body, headers, query)
     }
 
     /// Sends a `PATCH` request; `body` may be a raw `string`, `Bytes`, or any JSON-serializable value.
-    fn patch(urlOrPath: string, body: Any = "", headers: Map<string, string> = {}, query: Map<string, string> = {}) -> Result<HttpResponse, string> {
+    fn patch(
+        urlOrPath: string,
+        body: Any = "",
+        headers: Map<string, string> = {},
+        query: Map<string, string> = {}
+    ) -> Result<HttpResponse, string> {
         return self.fetch(urlOrPath, "PATCH", body, headers, query)
     }
 
     /// Sends a `DELETE` request; `body` may optionally be a raw `string`, `Bytes`, or JSON-serializable value.
-    fn delete(urlOrPath: string, body: Any = "", headers: Map<string, string> = {}, query: Map<string, string> = {}) -> Result<HttpResponse, string> {
+    fn delete(
+        urlOrPath: string,
+        body: Any = "",
+        headers: Map<string, string> = {},
+        query: Map<string, string> = {}
+    ) -> Result<HttpResponse, string> {
         return self.fetch(urlOrPath, "DELETE", body, headers, query)
     }
 
@@ -564,7 +715,11 @@ export class HttpClient {
     }
 
     /// Sends an `OPTIONS` request.
-    fn options(urlOrPath: string, headers: Map<string, string> = {}, query: Map<string, string> = {}) -> Result<HttpResponse, string> {
+    fn options(
+        urlOrPath: string,
+        headers: Map<string, string> = {},
+        query: Map<string, string> = {}
+    ) -> Result<HttpResponse, string> {
         return self.fetch(urlOrPath, "OPTIONS", "", headers, query)
     }
 }
@@ -576,8 +731,33 @@ export class HttpClient {
 /// ```pace
 /// let res = fetch("https://api.example.com/users", method: "POST", body: {"name": "Ada"})?
 /// ```
-export fn fetch(url: string, method: string = "GET", body: Any = "", headers: Map<string, string> = {}, query: Map<string, string> = {}, timeoutMs: int = 10000, followRedirects: bool = true, maxRedirects: int = 10, maxHeaderBytes: int = 65536, maxBodyBytes: int = 67108864) -> Result<HttpResponse, string> {
+export fn fetch(
+    url: string,
+    method: string = "GET",
+    body: Any = "",
+    headers: Map<string, string> = {},
+    query: Map<string, string> = {},
+    timeoutMs: int = 10000,
+    followRedirects: bool = true,
+    maxRedirects: int = 10,
+    maxHeaderBytes: int = 65536,
+    maxBodyBytes: int = 67108864
+) -> Result<HttpResponse, string> {
     let fullUrl = _appendQuery(url, query)
     let noPool: Map<string, _HttpClientConn> = {}
-    return _executeRequest(method, fullUrl, body, headers, timeoutMs, followRedirects, maxRedirects, maxHeaderBytes, maxBodyBytes, "pace-http/0.1", noPool, false)
+
+    return _executeRequest(
+        method,
+        fullUrl,
+        body,
+        headers,
+        timeoutMs,
+        followRedirects,
+        maxRedirects,
+        maxHeaderBytes,
+        maxBodyBytes,
+        "pace-http/0.1",
+        noPool,
+        false
+    )
 }

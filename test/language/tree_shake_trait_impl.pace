@@ -6,5 +6,9 @@ fn main() {
     // alongside std.http without invoking dyn IntoBytes must compile & link cleanly after tree-shaking.
     let _ = File.exists("nonexistent_file_for_tree_shake_check")
     let headers = http.HttpHeaders({"Accept": "application/json"})
-    assert(headers.get("accept") == "application/json", "HttpHeaders should work with std.io imported")
+
+    assert(
+        headers.get("accept") == "application/json",
+        "HttpHeaders should work with std.io imported"
+    )
 }

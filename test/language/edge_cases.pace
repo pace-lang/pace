@@ -191,7 +191,11 @@ fn main() {
 
     // 11. Higher-order List chaining + find returning int?
     let baseNums = [1, 2, 3, 4, 5]
-    let mappedStrs = baseNums.filter((n: int) -> bool => n % 2 == 1).map((n: int) -> string => "n=${n}")
+
+    let mappedStrs = baseNums
+        .filter((n: int) -> bool => n % 2 == 1)
+        .map((n: int) -> string => "n=${n}")
+
     assert(mappedStrs.len == 3 && mappedStrs[1] == "n=3", "filter().map() int->string")
     let foundNone = baseNums.find((n: int) -> bool => n > 100)
     let foundSome = baseNums.find((n: int) -> bool => n > 3)
@@ -208,7 +212,11 @@ fn main() {
 
     // 13. String escaping (\n, \t, \", \\)
     let esc = "a\tb\nc\"d\\e"
-    assert(esc.contains("\t") && esc.contains("\n") && esc.contains("\"") && esc.contains("\\"), "string escapes")
+
+    assert(
+        esc.contains("\t") && esc.contains("\n") && esc.contains("\"") && esc.contains("\\"),
+        "string escapes"
+    )
 
     // 14. List<float> pop/first/last/slice + List<bool>
     let fl = [1.5, 2.5, 3.5]

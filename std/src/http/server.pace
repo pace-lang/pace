@@ -25,7 +25,19 @@ export class HttpServerConfig {
     var workers: int
 
     /// Creates an `HttpServerConfig` with sensible HTTP/1.1 defaults.
-    fn init(host: string = "127.0.0.1", port: int = 8080, readTimeoutMs: int = 5000, maxHeaderBytes: int = 65536, maxBodyBytes: int = 67108864, keepAlive: bool = true, acceptPollMs: int = -1, shutdownTimeoutMs: int = 1000, noDelay: bool = true, reusePort: bool = false, workers: int = 1) {
+    fn init(
+        host: string = "127.0.0.1",
+        port: int = 8080,
+        readTimeoutMs: int = 5000,
+        maxHeaderBytes: int = 65536,
+        maxBodyBytes: int = 67108864,
+        keepAlive: bool = true,
+        acceptPollMs: int = -1,
+        shutdownTimeoutMs: int = 1000,
+        noDelay: bool = true,
+        reusePort: bool = false,
+        workers: int = 1
+    ) {
         self.host = host
         self.port = port
         self.readTimeoutMs = readTimeoutMs
@@ -157,7 +169,14 @@ export class CorsConfig {
     var maxAgeSeconds: int
 
     /// Creates a `CorsConfig` with permissive defaults (`*` origin, standard REST methods, 24h preflight cache).
-    fn init(allowedOrigins: List<string> = ["*"], allowedMethods: List<string> = ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"], allowedHeaders: List<string> = ["Content-Type", "Authorization"], exposedHeaders: List<string> = [], allowCredentials: bool = false, maxAgeSeconds: int = 86400) {
+    fn init(
+        allowedOrigins: List<string> = ["*"],
+        allowedMethods: List<string> = ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+        allowedHeaders: List<string> = ["Content-Type", "Authorization"],
+        exposedHeaders: List<string> = [],
+        allowCredentials: bool = false,
+        maxAgeSeconds: int = 86400
+    ) {
         self.allowedOrigins = allowedOrigins
         self.allowedMethods = allowedMethods
         self.allowedHeaders = allowedHeaders
@@ -271,7 +290,9 @@ export fn corsMiddleware(config: CorsConfig = CorsConfig()) -> (Request, (Reques
             _applyCommonCorsHeaders(preflight, config, allowedOrigin!)
 
             if config.allowedMethods.len > 0 {
-                preflight.headers.set("Access-Control-Allow-Methods", config.allowedMethods.join(", "))
+                preflight
+                    .headers
+                    .set("Access-Control-Allow-Methods", config.allowedMethods.join(", "))
             }
 
             if config.allowedHeaders.len == 1 && config.allowedHeaders[0] == "*" {
@@ -282,7 +303,9 @@ export fn corsMiddleware(config: CorsConfig = CorsConfig()) -> (Request, (Reques
                 }
             } else {
                 if config.allowedHeaders.len > 0 {
-                    preflight.headers.set("Access-Control-Allow-Headers", config.allowedHeaders.join(", "))
+                    preflight
+                        .headers
+                        .set("Access-Control-Allow-Headers", config.allowedHeaders.join(", "))
                 }
             }
 
@@ -398,7 +421,12 @@ export fn _matchRouteSegments(pSegs: List<string>, aSegs: List<string>) -> Map<s
     return empty
 }
 
-export fn _runMiddlewares(mws: List<(Request, (Request) -> Response) -> Response>, idx: int, req: Request, finalHandler: (Request) -> Response) -> Response {
+export fn _runMiddlewares(
+    mws: List<(Request, (Request) -> Response) -> Response>,
+    idx: int,
+    req: Request,
+    finalHandler: (Request) -> Response
+) -> Response {
     if idx >= mws.len {
         return finalHandler(req)
     }
@@ -445,7 +473,10 @@ export class HttpRouter {
         self._hasNotFound = false
         self._notFoundHandler = (_req: Request) -> Response => Response.notFound()
         self._hasMethodNotAllowed = false
-        self._methodNotAllowedHandler = (_req: Request, allowed: List<string>) -> Response => Response.text("Method Not Allowed", 405).withHeader("Allow", allowed.join(", "))
+
+        self._methodNotAllowedHandler = (_req: Request, allowed: List<string>) -> Response => Response
+            .text("Method Not Allowed", 405)
+            .withHeader("Allow", allowed.join(", "))
     }
 
     /// Registers a custom 404 Not Found handler.
@@ -680,7 +711,11 @@ export class HttpRouter {
                     0
                 }
 
-                Response(200, HttpHeaders({"Content-Type": _guessMimeType(target), "Content-Length": "${sz}"}), "")
+                Response(
+                    200,
+                    HttpHeaders({"Content-Type": _guessMimeType(target), "Content-Length": "${sz}"}),
+                    ""
+                )
             } else {
                 Response.file(target)
             }
@@ -698,11 +733,28 @@ export class HttpRouter {
 
 export fn _sendSimpleError(client: TcpStream, status: int, message: string) -> Unit {
     let reason = _statusReason(status)
-    let _ = client.sendAll("HTTP/1.1 ${status} ${reason}\r\nContent-Length: ${message.byteLen}\r\nConnection: close\r\n\r\n${message}")
+
+    let _ = client.sendAll(
+        "HTTP/1.1 ${status} ${reason}\r\nContent-Length: ${message.byteLen}\r\nConnection: close\r\n\r\n${message}"
+    )
 }
 
-export fn _handleSingleRequest(client: TcpStream, conn: _HttpClientConn, router: HttpRouter, config: HttpServerConfig, remote: string) -> bool {
-    let msg = _readHttpMessage(conn, config.readTimeoutMs, false, false, true, config.maxHeaderBytes, config.maxBodyBytes) catch err {
+export fn _handleSingleRequest(
+    client: TcpStream,
+    conn: _HttpClientConn,
+    router: HttpRouter,
+    config: HttpServerConfig,
+    remote: string
+) -> bool {
+    let msg = _readHttpMessage(
+        conn,
+        config.readTimeoutMs,
+        false,
+        false,
+        true,
+        config.maxHeaderBytes,
+        config.maxBodyBytes
+    ) catch err {
         if err != "EOF" {
             if err.startsWith("HEADER_TOO_LARGE:") {
                 _sendSimpleError(client, 431, "Request Header Fields Too Large")
@@ -710,7 +762,9 @@ export fn _handleSingleRequest(client: TcpStream, conn: _HttpClientConn, router:
                 if err.startsWith("BODY_TOO_LARGE:") {
                     _sendSimpleError(client, 413, "Payload Too Large")
                 } else {
-                    if err.contains("timed out") || err.contains("timeout") || err.contains("Timed out") {
+                    if err.contains("timed out") || err.contains("timeout") || err.contains(
+                        "Timed out"
+                    ) {
                         _sendSimpleError(client, 408, "Request Timeout")
                     } else {
                         _sendSimpleError(client, 400, "Bad Request")
@@ -780,9 +834,14 @@ export fn _handleSingleRequest(client: TcpStream, conn: _HttpClientConn, router:
 
         if wsRoute != null && !wsKey.isEmpty {
             if router.middlewares.len > 0 {
-                let mwResp = _runMiddlewares(router.middlewares, 0, req, (_r: Request) -> Response => {
-                    return Response(101, HttpHeaders(), "")
-                })
+                let mwResp = _runMiddlewares(
+                    router.middlewares,
+                    0,
+                    req,
+                    (_r: Request) -> Response => {
+                        return Response(101, HttpHeaders(), "")
+                    }
+                )
 
                 if mwResp.status != 101 {
                     wsRejectedResp = mwResp
@@ -918,7 +977,12 @@ export class _ActiveFiberTracker {
     }
 }
 
-export async fn _serveClientFiber(client: TcpStream, router: HttpRouter, config: HttpServerConfig, tracker: _ActiveFiberTracker) -> Future<Unit> {
+export async fn _serveClientFiber(
+    client: TcpStream,
+    router: HttpRouter,
+    config: HttpServerConfig,
+    tracker: _ActiveFiberTracker
+) -> Future<Unit> {
     defer {
         if tracker.count > 0 {
             tracker.count = tracker.count - 1
@@ -928,7 +992,14 @@ export async fn _serveClientFiber(client: TcpStream, router: HttpRouter, config:
     _handleClientConnection(client, router, config)
 }
 
-export async fn _serveWorkerAcceptLoop(stopFlag: TcpListener, workerListener: TcpListener, router: HttpRouter, config: HttpServerConfig, tracker: _ActiveFiberTracker, pollMs: int) -> Future<Unit> {
+export async fn _serveWorkerAcceptLoop(
+    stopFlag: TcpListener,
+    workerListener: TcpListener,
+    router: HttpRouter,
+    config: HttpServerConfig,
+    tracker: _ActiveFiberTracker,
+    pollMs: int
+) -> Future<Unit> {
     defer {
         workerListener.close()
         var waited = 0
@@ -964,7 +1035,11 @@ export class HttpServer {
     var _tracker: _ActiveFiberTracker
 
     /// Creates an `HttpServer` wrapping an existing `TcpListener`, `HttpRouter`, and `HttpServerConfig`.
-    fn init(listener: TcpListener, router: HttpRouter, config: HttpServerConfig = HttpServerConfig()) {
+    fn init(
+        listener: TcpListener,
+        router: HttpRouter,
+        config: HttpServerConfig = HttpServerConfig()
+    ) {
         self.listener = listener
         self.router = router
         self.config = config
@@ -1143,12 +1218,26 @@ export class HttpServer {
 
         pace_reactor_run_workers_closure(count, () -> Unit => {
             if pace_reactor_worker_id() == 0 {
-                let _ = _serveWorkerAcceptLoop(stopFlag, stopFlag, router, config, mainTracker, pollMs)
+                let _ = _serveWorkerAcceptLoop(
+                    stopFlag,
+                    stopFlag,
+                    router,
+                    config,
+                    mainTracker,
+                    pollMs
+                )
             } else {
                 match TcpListener.bind(config.host, port, 128, true) {
                     ok(wl) => {
                         let tracker = _ActiveFiberTracker()
-                        let _ = _serveWorkerAcceptLoop(stopFlag, wl, router, config, tracker, pollMs)
+                        let _ = _serveWorkerAcceptLoop(
+                            stopFlag,
+                            wl,
+                            router,
+                            config,
+                            tracker,
+                            pollMs
+                        )
                     }
                     error(_) => {
                     }

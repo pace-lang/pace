@@ -47,7 +47,11 @@ fn main() {
     let u1 = User(name: "Aniket", age: 25, address: addr)
     let u2 = User(name: "Aniket", age: 25, address: Address(city: "Pune", zip: 411001))
     assert(u1.equals(u2), "nested struct equals")
-    assert(u1.toString() == "User(name: Aniket, age: 25, address: {city: Pune, zip: 411001})", "nested toString")
+
+    assert(
+        u1.toString() == "User(name: Aniket, age: 25, address: {city: Pune, zip: 411001})",
+        "nested toString"
+    )
 
     let encoded = json.encode(u1.toJson())
     let raw = json.decode(encoded)!

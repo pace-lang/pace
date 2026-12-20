@@ -115,8 +115,17 @@ fn main() {
     }
 
     assert(sum == 60, "for-in over List<Class>")
-    assert(boxes[0].val == 10 && (boxes.get(1)?.val ?? -1) == 20 && boxes.get(99) == null, "index and get on List<Class>")
-    assert((boxes.first?.val ?? -1) == 10 && (boxes.last?.val ?? -1) == 30, "first and last on List<Class>")
+
+    assert(
+        boxes[0].val == 10 && (boxes.get(1)?.val ?? -1) == 20 && boxes.get(99) == null,
+        "index and get on List<Class>"
+    )
+
+    assert(
+        (boxes.first?.val ?? -1) == 10 && (boxes.last?.val ?? -1) == 30,
+        "first and last on List<Class>"
+    )
+
     var hoSum = 0
 
     boxes.forEach((b: Box) => {
@@ -150,8 +159,17 @@ fn main() {
     assert(globalCfgBox.val == 77, "global class survives pace_init")
     assert(globalNumbers.len == 3 && globalNumbers[2] == 30, "global list survives pace_init")
     assert(globalClosureFn() == 99, "global closure survives pace_init")
-    assert(readGlobalTwice() == 196 && readGlobalTwice() == 196, "repeated global RC reads retain safely")
+
+    assert(
+        readGlobalTwice() == 196 && readGlobalTwice() == 196,
+        "repeated global RC reads retain safely"
+    )
+
     assert(getGlobalItemVal() == 1 && globalTrackCount == 0, "initial global Item alive")
     replaceGlobalItem()
-    assert(getGlobalItemVal() == 2 && globalTrackCount == 1, "reassigned global var releases prior instance")
+
+    assert(
+        getGlobalItemVal() == 2 && globalTrackCount == 1,
+        "reassigned global var releases prior instance"
+    )
 }

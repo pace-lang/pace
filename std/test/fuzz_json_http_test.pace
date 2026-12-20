@@ -212,7 +212,30 @@ fn main() {
 
     test("std.json fuzzing malformed and truncated inputs", () => {
         let rng = Rng(13371337)
-        let seeds: List<string> = ["", "   ", "{", "}", "[", "]", "{\"a\":", "{\"a\":1,}", "[1,2,]", "\"unterminated", "\"bad\\escape\"", "\"bad\\u12\"", "\"bad\\uZZZZ\"", "01", "-", "1e", "1e+", "1.2.3", "truefalse", "nul", "{\"a\":1} trailing"]
+
+        let seeds: List<string> = [
+            "",
+            "   ",
+            "{",
+            "}",
+            "[",
+            "]",
+            "{\"a\":",
+            "{\"a\":1,}",
+            "[1,2,]",
+            "\"unterminated",
+            "\"bad\\escape\"",
+            "\"bad\\u12\"",
+            "\"bad\\uZZZZ\"",
+            "01",
+            "-",
+            "1e",
+            "1e+",
+            "1.2.3",
+            "truefalse",
+            "nul",
+            "{\"a\":1} trailing"
+        ]
 
         for s in seeds {
             let r = json.parse(s)
@@ -286,13 +309,25 @@ fn main() {
             let uRes = Url.parse(fuzz)
             assert(uRes.isOk() || uRes.isError(), "Url.parse returns Result")
 
-            let hdrs: Map<string, string> = {"cookie": fuzz, "content-type": if i % 2 == 0 {
-                "multipart/form-data; boundary=fuzzB"
-            } else {
-                fuzz
-            }}
+            let hdrs: Map<string, string> = {
+                "cookie": fuzz,
+                "content-type": if i % 2 == 0 {
+                    "multipart/form-data; boundary=fuzzB"
+                } else {
+                    fuzz
+                }
+            }
 
-            let req = Request("POST", "/fuzz", "/fuzz?${fuzz}", url.parseQuery(fuzz), {}, HttpHeaders(hdrs), fuzz)
+            let req = Request(
+                "POST",
+                "/fuzz",
+                "/fuzz?${fuzz}",
+                url.parseQuery(fuzz),
+                {},
+                HttpHeaders(hdrs),
+                fuzz
+            )
+
             let _ = req.form()
             let _ = req.cookies()
             let mp = req.multipart()
@@ -303,7 +338,16 @@ fn main() {
         }
 
         // Valid multipart boundary + malformed body fuzzing
-        let validMpReq = Request("POST", "/upload", "/upload", {}, {}, HttpHeaders({"content-type": "multipart/form-data; boundary=abc123"}), "--abc123\r\nContent-Disposition: form-data; name=\"field\"\r\n\r\nhello\r\n--abc123--\r\n")
+        let validMpReq = Request(
+            "POST",
+            "/upload",
+            "/upload",
+            {},
+            {},
+            HttpHeaders({"content-type": "multipart/form-data; boundary=abc123"}),
+            "--abc123\r\nContent-Disposition: form-data; name=\"field\"\r\n\r\nhello\r\n--abc123--\r\n"
+        )
+
         let parts = validMpReq.multipart()
         assertOk(parts)
         assertEq(parts!.len, 1)

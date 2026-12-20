@@ -197,11 +197,15 @@ export class _TomlParser {
                                             sb.appendByte(12)
                                         } else {
                                             if multiline && (_isWsByte(esc) || _isNewlineByte(esc)) {
-                                                while self.pos < self.len && (_isWsByte(self.src.byteAt(self.pos)) || _isNewlineByte(self.src.byteAt(self.pos))) {
+                                                while self.pos < self.len && (_isWsByte(
+                                                    self.src.byteAt(self.pos)
+                                                ) || _isNewlineByte(self.src.byteAt(self.pos))) {
                                                     self.pos = self.pos + 1
                                                 }
                                             } else {
-                                                return error("Invalid escape sequence in TOML string at byte ${self.pos}")
+                                                return error(
+                                                    "Invalid escape sequence in TOML string at byte ${self.pos}"
+                                                )
                                             }
                                         }
                                     }

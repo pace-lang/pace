@@ -16,11 +16,17 @@ async fn runClientDemo(router: HttpRouter) -> Future<Result<Unit, string>> {
     let port = srv.localPort()?
     let srvFut = serveRequests(srv, 5)
 
-    let client = HttpClient(HttpClientConfig(baseUrl: "http://127.0.0.1:${port}", defaultHeaders: {"Accept": "application/json"}))
+    let client = HttpClient(HttpClientConfig(
+        baseUrl: "http://127.0.0.1:${port}",
+        defaultHeaders: {"Accept": "application/json"}
+    ))
 
     let health = client.get("/health")?
     let healthJson = json.parse(health.body)?
-    println("GET  /health       -> ${health.status}: ${healthJson.get("status")?.asString() ?? "unknown"}")
+
+    println(
+        "GET  /health       -> ${health.status}: ${healthJson.get("status")?.asString() ?? "unknown"}"
+    )
 
     let listRes = client.get("/api/tasks")?
     let listJson = json.parse(listRes.body)?
@@ -56,7 +62,9 @@ async fn main() -> Future<Unit> {
 
         match HttpServer.listen("127.0.0.1", port, router) {
             ok(server) => {
-                println("http_json_service v${packageVersion()} listening on http://127.0.0.1:${port}")
+                println(
+                    "http_json_service v${packageVersion()} listening on http://127.0.0.1:${port}"
+                )
                 match server.serve() {
                     ok(_) => {
                     }

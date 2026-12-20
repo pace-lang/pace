@@ -34,9 +34,12 @@ fn main() {
         let d2 = time.Duration.fromMinutes(1)
         assertEq(d2.ms, 60000)
 
-        assertPanics(() => {
-            let _ = dur.div(0)
-        }, "Duration.div(0) panics")
+        assertPanics(
+            () => {
+                let _ = dur.div(0)
+            },
+            "Duration.div(0) panics"
+        )
 
         let tMono = time.monotonicMs()
         let tMonoNs = time.monotonicNs()

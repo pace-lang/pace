@@ -245,7 +245,14 @@ export class ParsedNetworkUrl {
     }
 }
 
-export fn parseNetworkUrl(rawUrl: string, tlsScheme: string, tlsDefaultPort: int, plainScheme: string, plainDefaultPort: int, schemeErr: string) -> Result<ParsedNetworkUrl, string> {
+export fn parseNetworkUrl(
+    rawUrl: string,
+    tlsScheme: string,
+    tlsDefaultPort: int,
+    plainScheme: string,
+    plainDefaultPort: int,
+    schemeErr: string
+) -> Result<ParsedNetworkUrl, string> {
     var cleanUrl = rawUrl
     let hashIdx = cleanUrl.indexOf("#")
 

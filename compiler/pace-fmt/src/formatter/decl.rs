@@ -202,16 +202,17 @@ impl Formatter {
                             if let Some(gps) = generic_params {
                                 self.format_generic_params(gps);
                             }
-                            self.write("(");
-                            for (i, (p_name, p_ty)) in params.iter().enumerate() {
-                                if i > 0 {
-                                    self.write(", ");
-                                }
-                                self.write(&p_name.name);
-                                self.write(": ");
-                                self.format_type(p_ty);
-                            }
-                            self.write(")");
+                            self.format_delimited_items(
+                                "(",
+                                ")",
+                                params,
+                                false,
+                                |f, (p_name, p_ty)| {
+                                    f.write(&p_name.name);
+                                    f.write(": ");
+                                    f.format_type(p_ty);
+                                },
+                            );
                             if let Some(rt) = return_type {
                                 self.write(" -> ");
                                 self.format_type(rt);
@@ -265,20 +266,32 @@ impl Formatter {
                 if let Some(gps) = generic_params {
                     self.format_generic_params(gps);
                 }
-                self.write("(");
-                for (i, (p_name, p_ty)) in params.iter().enumerate() {
-                    if i > 0 {
-                        self.write(", ");
-                    }
-                    self.write(&p_name.name);
-                    self.write(": ");
-                    self.format_type(p_ty);
-                    if let Some(Some(def_expr)) = param_defaults.get(i) {
-                        self.write(" = ");
-                        self.format_expr(def_expr);
-                    }
-                }
-                self.write(")");
+                let param_items: Vec<_> = params
+                    .iter()
+                    .enumerate()
+                    .map(|(i, (p_name, p_ty))| {
+                        (
+                            p_name,
+                            p_ty,
+                            param_defaults.get(i).and_then(|d| d.as_ref()),
+                        )
+                    })
+                    .collect();
+                self.format_delimited_items(
+                    "(",
+                    ")",
+                    &param_items,
+                    false,
+                    |f, (p_name, p_ty, def_expr)| {
+                        f.write(&p_name.name);
+                        f.write(": ");
+                        f.format_type(p_ty);
+                        if let Some(def_expr) = def_expr {
+                            f.write(" = ");
+                            f.format_expr(def_expr);
+                        }
+                    },
+                );
                 if let Some(rt) = return_type {
                     self.write(" -> ");
                     self.format_type(rt);

@@ -106,11 +106,23 @@ async fn main() -> Future<Unit> {
     assert(list[2] as? bool == true, "List<Any>[2] as? bool")
     let pt = list[3] as? Point
     assert(pt != null && pt.x == 3 && pt.y == 4, "List<Any>[3] as? Point")
-    let obj: Map<string, Any> = {"name": "pace", "version": 7, "bag": Bag(label: "rc_test_label", items: [10, 20]), "status": Status.Err(code: 404, msg: "not found")}
+
+    let obj: Map<string, Any> = {
+        "name": "pace",
+        "version": 7,
+        "bag": Bag(label: "rc_test_label", items: [10, 20]),
+        "status": Status.Err(code: 404, msg: "not found")
+    }
+
     assert(obj["name"] as? string == "pace", "Map<string, Any> string")
     assert(obj["version"] as? int == 7, "Map<string, Any> int")
     let b = obj["bag"] as? Bag
-    assert(b != null && b.label == "rc_test_label" && b.items.len == 2, "Map<string, Any> struct with RC fields")
+
+    assert(
+        b != null && b.label == "rc_test_label" && b.items.len == 2,
+        "Map<string, Any> struct with RC fields"
+    )
+
     let st = obj["status"] as? Status
     assert(st != null, "Map<string, Any> enum")
 
@@ -162,7 +174,10 @@ async fn main() -> Future<Unit> {
     let directBag: Any = Bag(label: "direct_bag", items: [1, 2, 3])
 
     if directBag is Bag {
-        assert(directBag.label == "direct_bag" && directBag.items.len == 3, "is Bag narrowing with RC fields")
+        assert(
+            directBag.label == "direct_bag" && directBag.items.len == 3,
+            "is Bag narrowing with RC fields"
+        )
     } else {
         assert(false, "expected directBag to be Bag")
     }
@@ -201,10 +216,19 @@ async fn main() -> Future<Unit> {
     assert(holder.value as? int == 777, "class field Any overwrite")
     let beforeHolderOverwriteDeinit = trackDeinits
     exerciseHolderOverwriteDeinit()
-    assert(trackDeinits == beforeHolderOverwriteDeinit + 1, "Track in AnyHolder field released on overwrite")
+
+    assert(
+        trackDeinits == beforeHolderOverwriteDeinit + 1,
+        "Track in AnyHolder field released on overwrite"
+    )
+
     let beforeHolderDropDeinit = trackDeinits
     exerciseHolderDropDeinit()
-    assert(trackDeinits == beforeHolderDropDeinit + 1, "Track in AnyHolder field released on holder deinit")
+
+    assert(
+        trackDeinits == beforeHolderDropDeinit + 1,
+        "Track in AnyHolder field released on holder deinit"
+    )
 
     // Loops (for-in + while with continue/break) with Any and ARC deinit verification
     var intSum = 0
@@ -237,14 +261,26 @@ async fn main() -> Future<Unit> {
         loopIdx = loopIdx + 1
     }
 
-    assert(trackDeinits == beforeDeinit + 3, "Track instances in Any released on overwrite and break")
+    assert(
+        trackDeinits == beforeDeinit + 3,
+        "Track instances in Any released on overwrite and break"
+    )
 
     // Nested Map<string, Any> containing List<Any> and typed Map<string, int>
     let nested: Map<string, Any> = {"arr": [10, "twenty", false], "meta": {"k": 1}}
     let innerList = nested["arr"] as? List<Any>
-    assert(innerList != null && innerList.len == 3 && innerList[1] as? string == "twenty", "nested List<Any> in Map<string, Any>")
+
+    assert(
+        innerList != null && innerList.len == 3 && innerList[1] as? string == "twenty",
+        "nested List<Any> in Map<string, Any>"
+    )
+
     let metaMap = nested["meta"] as? Map<string, int>
-    assert(metaMap != null && metaMap["k"] == 1, "nested homogeneous Map<string, int> in Map<string, Any>")
+
+    assert(
+        metaMap != null && metaMap["k"] == 1,
+        "nested homogeneous Map<string, int> in Map<string, Any>"
+    )
 }
 
 fn pairSumIfInts(a: Any, b: Any) -> int {

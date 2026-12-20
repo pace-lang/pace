@@ -189,7 +189,11 @@ fn main() {
             let missingDir = path.join([os.tempDir(), "pace_stdlib_test_dir"])
             assertFalse(File.exists(missingDir))
             assertFalse(Directory.exists(path.join([missingDir, "hello.txt"])))
-            let missing = File.readText(path.join([os.tempDir(), "pace_nonexistent_file_xyz_999.txt"]))
+
+            let missing = File.readText(
+                path.join([os.tempDir(), "pace_nonexistent_file_xyz_999.txt"])
+            )
+
             assertTrue(missing.isError())
             let dirRead = File.readText(".")
             assertTrue(dirRead.isError())
@@ -204,7 +208,11 @@ fn main() {
             assertEq<string>(path.extname("/tmp/a/b.txt"), ".txt")
             assertEq<string>(path.extname("/tmp/a/.hidden"), "")
             assertOk<Unit, string>(checkFsOps())
-            assertErr<string, string>(File.readText(path.join([os.tempDir(), "pace_nonexistent_file_xyz_999.txt"])))
+
+            assertErr<string, string>(
+                File.readText(path.join([os.tempDir(), "pace_nonexistent_file_xyz_999.txt"]))
+            )
+
             let emptyFile = path.join([os.tempDir(), "pace_empty_test.txt"])
             assertOk<Unit, string>(File.writeText(emptyFile, ""))
 

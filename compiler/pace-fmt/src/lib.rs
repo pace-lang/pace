@@ -1,6 +1,6 @@
 pub mod formatter;
 
-pub use formatter::Formatter;
+pub use formatter::{DEFAULT_MAX_LINE_WIDTH, Formatter};
 
 /// Formats a complete AST module and returns the formatted source code as a string.
 pub fn format_module(module: &pace_ast::Module) -> String {
@@ -11,6 +11,16 @@ pub fn format_module(module: &pace_ast::Module) -> String {
 /// Formats a complete AST module using `source` to preserve intentional blank lines.
 pub fn format_module_with_source(module: &pace_ast::Module, source: &str) -> String {
     let mut formatter = Formatter::new_with_source(source);
+    formatter.format_module(module)
+}
+
+/// Formats a complete AST module using `source` and a custom maximum line width.
+pub fn format_module_with_source_and_width(
+    module: &pace_ast::Module,
+    source: &str,
+    max_line_width: usize,
+) -> String {
+    let mut formatter = Formatter::new_with_source_and_width(source, max_line_width);
     formatter.format_module(module)
 }
 
@@ -175,5 +185,58 @@ return x
     fn test_format_brace_imports() {
         let source = "export import sqlite.database { Database }\nimport std.math { sin, cos as c }\nimport std.time { * }\n";
         assert_eq!(format_source(source), source);
+    }
+
+    #[test]
+    fn test_format_wraps_long_function_params() {
+        let source = "fn configureServer(host: string, port: int, maxConnections: int, timeoutMs: int, keepAliveEnabled: bool) -> Result<int, string> {\n    return ok(port)\n}\n";
+        let expected = "fn configureServer(\n    host: string,\n    port: int,\n    maxConnections: int,\n    timeoutMs: int,\n    keepAliveEnabled: bool\n) -> Result<int, string> {\n    return ok(port)\n}\n";
+        let formatted = format_source(source);
+        assert_eq!(formatted, expected);
+        assert_eq!(format_source(&formatted), formatted);
+    }
+
+    #[test]
+    fn test_format_wraps_long_call_args_and_hugs_trailing_closure() {
+        let source = "fn main() {\n    let result = sendHttpRequest(baseUrl, endpointPath, requestMethod, requestHeaders, requestBodyPayload)\n    test(\"short name\", () => {\n        assertEq(result, 1)\n    })\n}\n";
+        let expected = "fn main() {\n    let result = sendHttpRequest(\n        baseUrl,\n        endpointPath,\n        requestMethod,\n        requestHeaders,\n        requestBodyPayload\n    )\n\n    test(\"short name\", () => {\n        assertEq(result, 1)\n    })\n}\n";
+        let formatted = format_source(source);
+        assert_eq!(formatted, expected);
+        assert_eq!(format_source(&formatted), formatted);
+    }
+
+    #[test]
+    fn test_format_wraps_long_method_chain() {
+        let source = "fn main() {\n    let out = builder.withHost(\"127.0.0.1\").withPort(8080).withTimeout(5000).withKeepAlive(true).build()\n}\n";
+        let expected = "fn main() {\n    let out = builder\n        .withHost(\"127.0.0.1\")\n        .withPort(8080)\n        .withTimeout(5000)\n        .withKeepAlive(true)\n        .build()\n}\n";
+        let formatted = format_source(source);
+        assert_eq!(formatted, expected);
+        assert_eq!(format_source(&formatted), formatted);
+    }
+
+    #[test]
+    fn test_format_wraps_long_collections_and_custom_width() {
+        let source = "fn main() {\n    let nums = [1000000, 2000000, 3000000, 4000000, 5000000, 6000000, 7000000, 8000000, 9000000, 10000000]\n    let cfg = {\"alpha\": \"one\", \"beta\": \"two\", \"gamma\": \"three\", \"delta\": \"four\", \"epsilon\": \"five\", \"zeta\": \"six\"}\n}\n";
+        let expected = "fn main() {\n    let nums = [\n        1000000,\n        2000000,\n        3000000,\n        4000000,\n        5000000,\n        6000000,\n        7000000,\n        8000000,\n        9000000,\n        10000000\n    ]\n\n    let cfg = {\n        \"alpha\": \"one\",\n        \"beta\": \"two\",\n        \"gamma\": \"three\",\n        \"delta\": \"four\",\n        \"epsilon\": \"five\",\n        \"zeta\": \"six\"\n    }\n}\n";
+        let formatted = format_source(source);
+        assert_eq!(formatted, expected);
+        assert_eq!(format_source(&formatted), formatted);
+
+        // Verify custom max line width API.
+        let short_src = "let xs = [1, 2, 3, 4]\n";
+        let mut sm = SourceMap::new();
+        let file_id = sm.add_file("w.pace".to_string(), short_src.to_string());
+        let (declarations, diags, comments) = Parser::new(Lexer::new(short_src, file_id)).parse_program();
+        assert!(diags.is_empty());
+        let module = pace_ast::Module {
+            name: pace_span::intern("w"),
+            file_id,
+            declarations,
+            comments,
+        };
+        assert_eq!(
+            format_module_with_source_and_width(&module, short_src, 15),
+            "let xs = [\n    1,\n    2,\n    3,\n    4\n]\n"
+        );
     }
 }

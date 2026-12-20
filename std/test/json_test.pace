@@ -46,7 +46,10 @@ fn main() {
     })
 
     test("std.json utf8 strings, escaping, and trailing fields", () => {
-        let parsed = json.parse("{\"name\":\"café\",\"lang\":\"日本語\",\"escaped\":\"café\\n\\u0041\",\"score\":4.25,\"active\":true}")
+        let parsed = json.parse(
+            "{\"name\":\"café\",\"lang\":\"日本語\",\"escaped\":\"café\\n\\u0041\",\"score\":4.25,\"active\":true}"
+        )
+
         assertOk(parsed)
         let root = parsed!
         assertEq(root.get("name")?.asString() ?? "", "café")
@@ -64,7 +67,14 @@ fn main() {
     })
 
     test("std.json modern constructors, JsonKind, and ergonomic accessors", () => {
-        let doc = json.object().set("name", "pace").set("port", 8080).set("ratio", 0.25).set("tls", true).set("tags", json.array().push("fast").push(7))
+        let doc = json
+            .object()
+            .set("name", "pace")
+            .set("port", 8080)
+            .set("ratio", 0.25)
+            .set("tls", true)
+            .set("tags", json.array().push("fast").push(7))
+
         assertEq(doc.getStringOr("name", ""), "pace")
         assertEq(doc.getStringOr("missing", "default"), "default")
         assertEq(doc.getIntOr("port", 0), 8080)
@@ -91,7 +101,12 @@ fn main() {
     })
 
     test("std.json List<JsonValue> and Map<string, JsonValue> encoding", () => {
-        let listOfVals: List<JsonValue> = [JsonValue.ofInt(1), JsonValue.ofString("two"), JsonValue.ofBool(true)]
+        let listOfVals: List<JsonValue> = [
+            JsonValue.ofInt(1),
+            JsonValue.ofString("two"),
+            JsonValue.ofBool(true)
+        ]
+
         assertEq(json.encode(listOfVals), "[1,\"two\",true]")
         let mapOfVals: Map<string, JsonValue> = {"k": JsonValue.ofInt(99)}
         assertEq(json.encode(mapOfVals), "{\"k\":99}")
@@ -130,7 +145,10 @@ fn main() {
     })
 
     test("std.json fast int parsing and large int fallback", () => {
-        let parsed = json.decodeObject("{\"zero\":0,\"neg\":-42,\"big\":9007199254740993,\"huge\":999999999999999999999999}")
+        let parsed = json.decodeObject(
+            "{\"zero\":0,\"neg\":-42,\"big\":9007199254740993,\"huge\":999999999999999999999999}"
+        )
+
         assertOk(parsed)
         let m = parsed!
         assertEq(m["zero"] as? int ?? -1, 0)

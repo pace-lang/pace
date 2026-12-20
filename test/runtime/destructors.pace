@@ -72,7 +72,11 @@ fn exerciseSharedStringFields() {
     let b2 = StrBox(s: shared)
     assert(b1.s == "hello-world" && b2.s == "hello-world", "shared string fields before reassign")
     b1.s = "${b}-${a}"
-    assert(b1.s == "world-hello" && b2.s == "hello-world", "reassigned string field leaves sibling intact")
+
+    assert(
+        b1.s == "world-hello" && b2.s == "hello-world",
+        "reassigned string field leaves sibling intact"
+    )
 }
 
 fn exerciseRcContainerAndOptionalFields() {

@@ -296,7 +296,16 @@ export class Request {
     var remoteAddr: string
 
     /// Creates a server `Request`.
-    fn init(method: string, path: string, rawTarget: string, query: Map<string, string>, params: Map<string, string>, headers: HttpHeaders, body: string, remoteAddr: string = "") {
+    fn init(
+        method: string,
+        path: string,
+        rawTarget: string,
+        query: Map<string, string>,
+        params: Map<string, string>,
+        headers: HttpHeaders,
+        body: string,
+        remoteAddr: string = ""
+    ) {
         self.method = method
         self.path = path
         self.rawTarget = rawTarget
@@ -521,7 +530,13 @@ export class MultipartPart {
     var body: string
 
     /// Creates a `MultipartPart`.
-    fn init(name: string, filename: string?, contentType: string, headers: HttpHeaders, body: string) {
+    fn init(
+        name: string,
+        filename: string?,
+        contentType: string,
+        headers: HttpHeaders,
+        body: string
+    ) {
         self.name = name
         self.filename = filename
         self.contentType = contentType
@@ -809,7 +824,11 @@ export class Response {
     }
 
     /// Returns a chunked streaming `Response` driven by `writerFn`.
-    static fn stream(writerFn: (StreamWriter) -> Unit, contentType: string = "application/octet-stream", status: int = 200) -> Response {
+    static fn stream(
+        writerFn: (StreamWriter) -> Unit,
+        contentType: string = "application/octet-stream",
+        status: int = 200
+    ) -> Response {
         let h = HttpHeaders()
         h.set("Content-Type", contentType)
         let resp = Response(status, h, "")
@@ -866,7 +885,11 @@ export class Response {
     }
 
     /// Returns a binary `Bytes` response (defaults to `application/octet-stream` and `200 OK`).
-    static fn bytes(data: Bytes, contentType: string = "application/octet-stream", status: int = 200) -> Response {
+    static fn bytes(
+        data: Bytes,
+        contentType: string = "application/octet-stream",
+        status: int = 200
+    ) -> Response {
         let h = HttpHeaders()
         h.set("Content-Type", contentType)
         return Response(status, h, data.toString())
@@ -944,7 +967,15 @@ export class Response {
     }
 
     /// Appends a `Set-Cookie` header from inline cookie parameters.
-    fn setCookie(name: string, value: string, path: string = "/", maxAge: int = -1, httpOnly: bool = false, secure: bool = false, sameSite: string = "") -> Response {
+    fn setCookie(
+        name: string,
+        value: string,
+        path: string = "/",
+        maxAge: int = -1,
+        httpOnly: bool = false,
+        secure: bool = false,
+        sameSite: string = ""
+    ) -> Response {
         var c = Cookie(name, value)
         c.path = path
         c.maxAge = maxAge
@@ -1085,7 +1116,15 @@ export class _HttpClientConn {
     }
 }
 
-export fn _readHttpMessage(stream: _HttpClientConn, timeoutMs: int, skipBody: bool = false, drainEof: bool = false, sendContinue: bool = false, maxHeaderBytes: int = 65536, maxBodyBytes: int = 67108864) -> Result<List<string>, string> {
+export fn _readHttpMessage(
+    stream: _HttpClientConn,
+    timeoutMs: int,
+    skipBody: bool = false,
+    drainEof: bool = false,
+    sendContinue: bool = false,
+    maxHeaderBytes: int = 65536,
+    maxBodyBytes: int = 67108864
+) -> Result<List<string>, string> {
     var singleChunk = ""
     var useBuf = false
     var buf = StringBuilder()
@@ -1104,7 +1143,9 @@ export fn _readHttpMessage(stream: _HttpClientConn, timeoutMs: int, skipBody: bo
         totalLen = totalLen + chunk.byteLen
 
         if totalLen > maxHeaderBytes {
-            return error("HEADER_TOO_LARGE: HTTP headers exceed maximum size (${maxHeaderBytes} bytes)")
+            return error(
+                "HEADER_TOO_LARGE: HTTP headers exceed maximum size (${maxHeaderBytes} bytes)"
+            )
         }
 
         if !useBuf && prevLen == 0 {
@@ -1206,7 +1247,10 @@ export fn _readHttpMessage(stream: _HttpClientConn, timeoutMs: int, skipBody: bo
                 let dataStart = crlfIdx + 2
 
                 if chunkSize == 0 {
-                    if dataStart + 2 <= pending.byteLen && pending.sliceBytes(dataStart, dataStart + 2) == "\r\n" {
+                    if dataStart + 2 <= pending.byteLen && pending.sliceBytes(
+                        dataStart,
+                        dataStart + 2
+                    ) == "\r\n" {
                         done = true
                         break
                     }
@@ -1226,7 +1270,9 @@ export fn _readHttpMessage(stream: _HttpClientConn, timeoutMs: int, skipBody: bo
                 }
 
                 if decoded.len + chunkSize > maxBodyBytes {
-                    return error("BODY_TOO_LARGE: Chunked HTTP body exceeds maximum size (${maxBodyBytes} bytes)")
+                    return error(
+                        "BODY_TOO_LARGE: Chunked HTTP body exceeds maximum size (${maxBodyBytes} bytes)"
+                    )
                 }
 
                 decoded.append(pending.sliceBytes(dataStart, dataEnd))
@@ -1242,7 +1288,9 @@ export fn _readHttpMessage(stream: _HttpClientConn, timeoutMs: int, skipBody: bo
                 }
 
                 if decoded.len + pendingSb.len > maxBodyBytes {
-                    return error("BODY_TOO_LARGE: Chunked HTTP body exceeds maximum size (${maxBodyBytes} bytes)")
+                    return error(
+                        "BODY_TOO_LARGE: Chunked HTTP body exceeds maximum size (${maxBodyBytes} bytes)"
+                    )
                 }
 
                 let more = stream.recv(32768, timeoutMs)?
@@ -1280,7 +1328,9 @@ export fn _readHttpMessage(stream: _HttpClientConn, timeoutMs: int, skipBody: bo
             let more = stream.recvBytes(32768, timeoutMs)?
 
             if more.len == 0 {
-                return error("Unexpected EOF in HTTP body: expected ${cl} bytes, got ${bodyBuf.len}")
+                return error(
+                    "Unexpected EOF in HTTP body: expected ${cl} bytes, got ${bodyBuf.len}"
+                )
             }
 
             bodyBuf.append(more)
@@ -1298,7 +1348,9 @@ export fn _readHttpMessage(stream: _HttpClientConn, timeoutMs: int, skipBody: bo
 
         while true {
             if bodyBuf.len > maxBodyBytes {
-                return error("BODY_TOO_LARGE: HTTP body exceeds maximum size (${maxBodyBytes} bytes)")
+                return error(
+                    "BODY_TOO_LARGE: HTTP body exceeds maximum size (${maxBodyBytes} bytes)"
+                )
             }
 
             let more = stream.recvBytes(32768, timeoutMs)?

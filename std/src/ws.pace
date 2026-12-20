@@ -161,7 +161,13 @@ export class WebSocket {
     var closed: bool
     var maxFrameBytes: int
 
-    fn init(tcp: TcpStream?, tls: TlsStream?, isClient: bool, initialBuf: string = "", maxFrameBytes: int = 16777216) {
+    fn init(
+        tcp: TcpStream?,
+        tls: TlsStream?,
+        isClient: bool,
+        initialBuf: string = "",
+        maxFrameBytes: int = 16777216
+    ) {
         self.tcp = tcp
         self.tls = tls
         self.isClient = isClient
@@ -236,7 +242,15 @@ export class WebSocket {
     }
 
     static fn connect(url: string, headers: Map<string, string> = {}, timeoutMs: int = 10000) -> Result<WebSocket, string> {
-        let parsed = _internal.parseNetworkUrl(url, "wss", 443, "ws", 80, "WebSocket URL must start with ws:// or wss://")?
+        let parsed = _internal.parseNetworkUrl(
+            url,
+            "wss",
+            443,
+            "ws",
+            80,
+            "WebSocket URL must start with ws:// or wss://"
+        )?
+
         let useTls = parsed.scheme == "wss"
         let host = parsed.host
         let port = parsed.port
@@ -335,7 +349,9 @@ export class WebSocket {
         let headStr = hdrBuf.toString().sliceBytes(0, hdrEnd)
         let lines = headStr.split("\r\n")
 
-        if lines.len == 0 || !lines[0].startsWith("HTTP/1.") || !lines[0].contains(" 101 ") && !lines[0].endsWith(" 101") {
+        if lines.len == 0 || !lines[0].startsWith("HTTP/1.") || !lines[0].contains(" 101 ") && !lines[0].endsWith(
+            " 101"
+        ) {
             ws.close()
             return error("WebSocket upgrade failed: ${headStr}")
         }
@@ -451,7 +467,9 @@ export class WebSocket {
         }
 
         if payloadLen > self.maxFrameBytes {
-            return error("WebSocket frame payload exceeds maximum size (${self.maxFrameBytes} bytes)")
+            return error(
+                "WebSocket frame payload exceeds maximum size (${self.maxFrameBytes} bytes)"
+            )
         }
 
         var maskKey = ""
@@ -522,7 +540,9 @@ export class WebSocket {
                 acc.append(next.text)
 
                 if acc.len > self.maxFrameBytes {
-                    return error("WebSocket message exceeds maximum size (${self.maxFrameBytes} bytes)")
+                    return error(
+                        "WebSocket message exceeds maximum size (${self.maxFrameBytes} bytes)"
+                    )
                 }
 
                 if next.fin {

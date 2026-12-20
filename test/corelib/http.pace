@@ -44,7 +44,14 @@ async fn checkHttpClientAndServer() -> Future<Result<Unit, string>> {
     var postHeaders: Map<string, string> = {}
     postHeaders["Content-Type"] = "application/json"
     postHeaders["X-Role"] = "admin"
-    let r2 = fetch("http://127.0.0.1:${port}/users/42", method: "POST", body: "{\"name\":\"ada\"}", headers: postHeaders)?
+
+    let r2 = fetch(
+        "http://127.0.0.1:${port}/users/42",
+        method: "POST",
+        body: "{\"name\":\"ada\"}",
+        headers: postHeaders
+    )?
+
     assertEq<int>(r2.status, 201)
     assertTrue(r2.isOk())
     let parsed = r2.json()?
@@ -75,7 +82,9 @@ async fn checkClientAndConfig() -> Future<Result<Unit, string>> {
     })
 
     router.post("/echo", (req: Request) -> Response => {
-        return Response.json({"body": req.body, "hdr": req.header("x-req") ?? "", "auth": req.header("x-api") ?? ""})
+        return Response.json(
+            {"body": req.body, "hdr": req.header("x-req") ?? "", "auth": req.header("x-api") ?? ""}
+        )
     })
 
     router.put("/item", (req: Request) -> Response => {
@@ -98,7 +107,11 @@ async fn checkClientAndConfig() -> Future<Result<Unit, string>> {
     let port = server.localPort()?
     let serverFut = runClientRefinementsServer(server)
     let base = "http://127.0.0.1:${port}"
-    let client = HttpClient(HttpClientConfig(baseUrl: base, timeoutMs: 2000).withHeader("X-Api", "secret"))
+
+    let client = HttpClient(
+        HttpClientConfig(baseUrl: base, timeoutMs: 2000).withHeader("X-Api", "secret")
+    )
+
     let pj = client.post("/echo", {"k": "v"})?
     assertEq<int>(pj.status, 200)
     assertTrue(pj.body.contains("v"))
@@ -118,7 +131,15 @@ async fn checkClientAndConfig() -> Future<Result<Unit, string>> {
     assertEq<string>(redirR.body, "hello redir")
     let noRedirR = client.fetch("/redir", followRedirects: false)?
     assertEq<int>(noRedirR.status, 302)
-    let r307 = client.fetch("/redir307", method: "POST", body: {"msg": "keep"}, headers: {"X-Req": "99"}, timeoutMs: 2000)?
+
+    let r307 = client.fetch(
+        "/redir307",
+        method: "POST",
+        body: {"msg": "keep"},
+        headers: {"X-Req": "99"},
+        timeoutMs: 2000
+    )?
+
     assertEq<int>(r307.status, 200)
     assertTrue(r307.body.contains("keep"))
     assertTrue(r307.body.contains("99"))
@@ -174,15 +195,20 @@ async fn checkServerRoutingAndKeepAlive() -> Future<Result<Unit, string>> {
 
     let server = HttpServer.listen("127.0.0.1", 0)?
 
-    let _ = server.use((req: Request, next: (Request) -> Response) -> Response => {
-        return next(req).withHeader("X-Global", "yes")
-    }).mount("/api", api).patch("/p", (req: Request) -> Response => {
-        return Response.ok("patched:${req.body}")
-    }).options("/opt", (_req: Request) -> Response => {
-        return Response.noContent()
-    }).any("/static/*", (req: Request) -> Response => {
-        return Response.ok(req.param("*") ?? "")
-    })
+    let _ = server
+        .use((req: Request, next: (Request) -> Response) -> Response => {
+            return next(req).withHeader("X-Global", "yes")
+        })
+        .mount("/api", api)
+        .patch("/p", (req: Request) -> Response => {
+            return Response.ok("patched:${req.body}")
+        })
+        .options("/opt", (_req: Request) -> Response => {
+            return Response.noContent()
+        })
+        .any("/static/*", (req: Request) -> Response => {
+            return Response.ok(req.param("*") ?? "")
+        })
 
     let port = server.localPort()?
     let serverFut = runServerV2(server)
@@ -214,7 +240,11 @@ async fn checkServerRoutingAndKeepAlive() -> Future<Result<Unit, string>> {
 
     // Expect: 100-continue
     let exp = TcpStream.connect("127.0.0.1", port, 2000)?
-    exp.sendAll("PATCH /p HTTP/1.1\r\nHost: 127.0.0.1\r\nExpect: 100-continue\r\nContent-Length: 5\r\nConnection: close\r\n\r\n")?
+
+    exp.sendAll(
+        "PATCH /p HTTP/1.1\r\nHost: 127.0.0.1\r\nExpect: 100-continue\r\nContent-Length: 5\r\nConnection: close\r\n\r\n"
+    )?
+
     let cont = exp.recv(1024, 2000)?
     assertTrue(cont.startsWith("HTTP/1.1 100 Continue"))
     exp.sendAll("hello")?
@@ -265,34 +295,49 @@ async fn checkCookiesFormsAndFiles() -> Future<Result<Unit, string>> {
     File.writeText(htmlPath, "<h1>Hello Pace</h1>")?
     let server = HttpServer.listen("127.0.0.1", 0)?
 
-    let _ = server.get("/cookies", (req: Request) -> Response => {
-        let sid = req.cookie("session") ?? ""
-        let theme = req.cookie("theme") ?? ""
-        let c1 = Cookie("sid", sid).withPath("/").withMaxAge(3600).withHttpOnly().withSecure().withSameSite("Lax")
-        return Response.ok("${sid}|${theme}").withCookie(c1).setCookie("prefs", "1", httpOnly: true)
-    }).post("/form", (req: Request) -> Response => {
-        let f = req.form()
-        let u = f.get("user") ?? ""
-        let msg = f.get("msg") ?? ""
-        return Response.ok("${u}:${msg}")
-    }).post("/upload", (req: Request) -> Response => {
-        let parts = req.multipart() catch err {
-            return Response.badRequest(err)
-        }
+    let _ = server
+        .get("/cookies", (req: Request) -> Response => {
+            let sid = req.cookie("session") ?? ""
+            let theme = req.cookie("theme") ?? ""
 
-        var sb = StringBuilder()
+            let c1 = Cookie("sid", sid)
+                .withPath("/")
+                .withMaxAge(3600)
+                .withHttpOnly()
+                .withSecure()
+                .withSameSite("Lax")
 
-        for p in parts {
-            let fnStr = p.filename ?? ""
-            sb.append("${p.name}[${fnStr}]=${p.body};")
-        }
+            return Response
+                .ok("${sid}|${theme}")
+                .withCookie(c1)
+                .setCookie("prefs", "1", httpOnly: true)
+        })
+        .post("/form", (req: Request) -> Response => {
+            let f = req.form()
+            let u = f.get("user") ?? ""
+            let msg = f.get("msg") ?? ""
+            return Response.ok("${u}:${msg}")
+        })
+        .post("/upload", (req: Request) -> Response => {
+            let parts = req.multipart() catch err {
+                return Response.badRequest(err)
+            }
 
-        return Response.ok(sb.toString())
-    }).get("/static-file", (_req: Request) -> Response => {
-        return Response.file(htmlPath)
-    }).get("/missing-file", (_req: Request) -> Response => {
-        return Response.file(missingPath)
-    })
+            var sb = StringBuilder()
+
+            for p in parts {
+                let fnStr = p.filename ?? ""
+                sb.append("${p.name}[${fnStr}]=${p.body};")
+            }
+
+            return Response.ok(sb.toString())
+        })
+        .get("/static-file", (_req: Request) -> Response => {
+            return Response.file(htmlPath)
+        })
+        .get("/missing-file", (_req: Request) -> Response => {
+            return Response.file(missingPath)
+        })
 
     let port = server.localPort()?
     let serverFut = runCookiesFormsServer(server)
@@ -300,22 +345,45 @@ async fn checkCookiesFormsAndFiles() -> Future<Result<Unit, string>> {
 
     // Cookies: request Cookie header + Set-Cookie builder
     let cSock = TcpStream.connect("127.0.0.1", port, 2000)?
-    cSock.sendAll("GET /cookies HTTP/1.1\r\nHost: 127.0.0.1\r\nCookie: session=abc123; theme=\"dark\"\r\nConnection: close\r\n\r\n")?
+
+    cSock.sendAll(
+        "GET /cookies HTTP/1.1\r\nHost: 127.0.0.1\r\nCookie: session=abc123; theme=\"dark\"\r\nConnection: close\r\n\r\n"
+    )?
+
     let cRaw = cSock.recv(4096, 2000)?
     cSock.close()
     assertTrue(cRaw.contains("abc123|dark"))
-    assertTrue(cRaw.contains("Set-Cookie: sid=abc123; Path=/; Max-Age=3600; HttpOnly; Secure; SameSite=Lax"))
+
+    assertTrue(
+        cRaw.contains(
+            "Set-Cookie: sid=abc123; Path=/; Max-Age=3600; HttpOnly; Secure; SameSite=Lax"
+        )
+    )
+
     assertTrue(cRaw.contains("Set-Cookie: prefs=1; Path=/; HttpOnly"))
 
     // application/x-www-form-urlencoded
-    let formResp = fetch("${base}/form", method: "POST", body: "user=alice+smith&msg=hi%21", headers: {"Content-Type": "application/x-www-form-urlencoded"})?
+    let formResp = fetch(
+        "${base}/form",
+        method: "POST",
+        body: "user=alice+smith&msg=hi%21",
+        headers: {"Content-Type": "application/x-www-form-urlencoded"}
+    )?
+
     assertEq<int>(formResp.status, 200)
     assertEq<string>(formResp.body, "alice smith:hi!")
 
     // multipart/form-data
     let boundary = "----PaceBoundary123"
     let mpBody = "--${boundary}\r\nContent-Disposition: form-data; name=\"title\"\r\n\r\nhello\r\n--${boundary}\r\nContent-Disposition: form-data; name=\"doc\"; filename=\"note.txt\"\r\nContent-Type: text/plain\r\n\r\nfile-data\r\n--${boundary}--\r\n"
-    let mpResp = fetch("${base}/upload", method: "POST", body: mpBody, headers: {"Content-Type": "multipart/form-data; boundary=${boundary}"})?
+
+    let mpResp = fetch(
+        "${base}/upload",
+        method: "POST",
+        body: mpBody,
+        headers: {"Content-Type": "multipart/form-data; boundary=${boundary}"}
+    )?
+
     assertEq<int>(mpResp.status, 200)
     assertEq<string>(mpResp.body, "title[]=hello;doc[note.txt]=file-data;")
 
@@ -389,9 +457,12 @@ async fn main() -> Future<Unit> {
             assertOk<Unit, string>(eofRes)
         })
 
-        test("HttpServer middleware, mount, wildcard, percent-decode, keep-alive, and 100-continue", () => {
-            assertOk<Unit, string>(srvV2Res)
-        })
+        test(
+            "HttpServer middleware, mount, wildcard, percent-decode, keep-alive, and 100-continue",
+            () => {
+                assertOk<Unit, string>(srvV2Res)
+            }
+        )
 
         test("HttpServer.serve() handles concurrent connections on fibers", () => {
             assertOk<Unit, string>(concRes)

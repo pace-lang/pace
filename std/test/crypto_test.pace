@@ -3,11 +3,23 @@ import std.encoding as encoding
 
 fn main() {
     test("std.crypto SHA-256 NIST vectors", () => {
-        assertEq(crypto.sha256Text(""), "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")
-        assertEq(crypto.sha256Text("abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+        assertEq(
+            crypto.sha256Text(""),
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        )
+
+        assertEq(
+            crypto.sha256Text("abc"),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        )
+
         let d = crypto.sha256(Bytes.fromString("abc"))
         assertEq(d.len, 32)
-        assertEq(crypto.sha256Hex(Bytes.fromString("abc")), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+
+        assertEq(
+            crypto.sha256Hex(Bytes.fromString("abc")),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        )
     })
 
     test("std.crypto HMAC-SHA256 RFC 4231 test case 2", () => {
@@ -24,9 +36,19 @@ fn main() {
     test("std.crypto PBKDF2-HMAC-SHA256 RFC 6070 vector", () => {
         let dk = crypto.pbkdf2Sha256(Bytes.fromString("password"), Bytes.fromString("salt"), 1, 32)
         assertOk(dk)
-        assertEq(encoding.hexEncode(dk!), "120fb6cffcf8b32c43e7225256c4f837a86548c92ccc35480805987cb70be17b")
-        assertTrue(crypto.pbkdf2Sha256(Bytes.fromString("p"), Bytes.fromString("s"), 0, 32).isError())
-        assertTrue(crypto.pbkdf2Sha256(Bytes.fromString("p"), Bytes.fromString("s"), 1, 0).isError())
+
+        assertEq(
+            encoding.hexEncode(dk!),
+            "120fb6cffcf8b32c43e7225256c4f837a86548c92ccc35480805987cb70be17b"
+        )
+
+        assertTrue(
+            crypto.pbkdf2Sha256(Bytes.fromString("p"), Bytes.fromString("s"), 0, 32).isError()
+        )
+
+        assertTrue(
+            crypto.pbkdf2Sha256(Bytes.fromString("p"), Bytes.fromString("s"), 1, 0).isError()
+        )
     })
 
     test("std.crypto constantTimeEq and randomBytes", () => {

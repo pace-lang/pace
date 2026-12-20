@@ -287,7 +287,12 @@ export class TestSummary {
 
 /// Returns the current test execution summary counts.
 export fn testSummary() -> TestSummary {
-    return TestSummary(__paceTestPassedCount, __paceTestFailedCount, __paceTestSkippedCount, __paceTestTodoCount)
+    return TestSummary(
+        __paceTestPassedCount,
+        __paceTestFailedCount,
+        __paceTestSkippedCount,
+        __paceTestTodoCount
+    )
 }
 
 /// Returns the number of passed `test()` cases so far.
@@ -326,6 +331,8 @@ export fn _paceTestFinalize() -> Unit {
     let total = __paceTestPassedCount + __paceTestFailedCount + __paceTestSkippedCount + __paceTestTodoCount
 
     if total > 0 {
-        println("    Summary: ${__paceTestPassedCount} passed, ${__paceTestFailedCount} failed, ${__paceTestSkippedCount} skipped, ${__paceTestTodoCount} todo")
+        println(
+            "    Summary: ${__paceTestPassedCount} passed, ${__paceTestFailedCount} failed, ${__paceTestSkippedCount} skipped, ${__paceTestTodoCount} todo"
+        )
     }
 }

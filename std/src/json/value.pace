@@ -27,7 +27,16 @@ export class JsonValue {
     var _arrVal: List<JsonValue>?
     var _objVal: Map<string, JsonValue>?
 
-    fn init(kind: int, boolVal: bool, floatVal: float, intVal: int, hasInt: bool, strVal: string, arrVal: List<JsonValue>?, objVal: Map<string, JsonValue>?) {
+    fn init(
+        kind: int,
+        boolVal: bool,
+        floatVal: float,
+        intVal: int,
+        hasInt: bool,
+        strVal: string,
+        arrVal: List<JsonValue>?,
+        objVal: Map<string, JsonValue>?
+    ) {
         self._kind = kind
         self._boolVal = boolVal
         self._floatVal = floatVal
@@ -1088,7 +1097,14 @@ export fn _appendSepAndIndent(sb: StringBuilder, idx: int, pretty: bool, depth: 
     }
 }
 
-export fn _appendObjKeyPrefix(sb: StringBuilder, key: string, idx: int, pretty: bool, depth: int, indent: int) -> Unit {
+export fn _appendObjKeyPrefix(
+    sb: StringBuilder,
+    key: string,
+    idx: int,
+    pretty: bool,
+    depth: int,
+    indent: int
+) -> Unit {
     _appendSepAndIndent(sb, idx, pretty, depth, indent)
     _appendJsonString(sb, key)
 
@@ -1099,7 +1115,14 @@ export fn _appendObjKeyPrefix(sb: StringBuilder, key: string, idx: int, pretty: 
     }
 }
 
-export fn _appendJsonTo(val: JsonValue, sb: StringBuilder, pretty: bool, depth: int, indent: int, maxDepth: int) -> Result<Unit, string> {
+export fn _appendJsonTo(
+    val: JsonValue,
+    sb: StringBuilder,
+    pretty: bool,
+    depth: int,
+    indent: int,
+    maxDepth: int
+) -> Result<Unit, string> {
     if depth > maxDepth {
         return error("Maximum JSON encoding depth (${maxDepth}) exceeded")
     }

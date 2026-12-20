@@ -160,7 +160,9 @@ export class _JsonParser {
                 self.pos = self.pos + 1
 
                 if self.pos >= self.len {
-                    return error(self.errAt(self.pos, "Unterminated escape sequence at end of input"))
+                    return error(
+                        self.errAt(self.pos, "Unterminated escape sequence at end of input")
+                    )
                 }
 
                 let esc = self.src.byteAt(self.pos)
@@ -194,28 +196,52 @@ export class _JsonParser {
                                                     let u1 = self.parseHex4()?
 
                                                     if u1 >= 55296 && u1 <= 56319 {
-                                                        if self.pos + 2 <= self.len && self.src.byteAt(self.pos) == 92 && self.src.byteAt(self.pos + 1) == 117 {
+                                                        if self.pos + 2 <= self.len && self
+                                                            .src
+                                                            .byteAt(self.pos) == 92 && self
+                                                            .src
+                                                            .byteAt(self.pos + 1) == 117 {
                                                             self.pos = self.pos + 2
                                                             let u2 = self.parseHex4()?
 
                                                             if u2 < 56320 || u2 > 57343 {
-                                                                return error(self.errAt(self.pos, "Invalid low surrogate in \\uXXXX escape"))
+                                                                return error(
+                                                                    self.errAt(
+                                                                        self.pos,
+                                                                        "Invalid low surrogate in \\uXXXX escape"
+                                                                    )
+                                                                )
                                                             }
 
                                                             let cp = 65536 + (u1 - 55296 << 10 | u2 - 56320)
                                                             _appendUtf8Codepoint(sb, cp)
                                                         } else {
-                                                            return error(self.errAt(self.pos, "Unpaired high surrogate in \\uXXXX escape"))
+                                                            return error(
+                                                                self.errAt(
+                                                                    self.pos,
+                                                                    "Unpaired high surrogate in \\uXXXX escape"
+                                                                )
+                                                            )
                                                         }
                                                     } else {
                                                         if u1 >= 56320 && u1 <= 57343 {
-                                                            return error(self.errAt(self.pos, "Unpaired low surrogate in \\uXXXX escape"))
+                                                            return error(
+                                                                self.errAt(
+                                                                    self.pos,
+                                                                    "Unpaired low surrogate in \\uXXXX escape"
+                                                                )
+                                                            )
                                                         } else {
                                                             _appendUtf8Codepoint(sb, u1)
                                                         }
                                                     }
                                                 } else {
-                                                    return error(self.errAt(self.pos - 1, "Invalid escape sequence"))
+                                                    return error(
+                                                        self.errAt(
+                                                            self.pos - 1,
+                                                            "Invalid escape sequence"
+                                                        )
+                                                    )
                                                 }
                                             }
                                         }
@@ -303,7 +329,9 @@ export class _JsonParser {
                     }
                 }
 
-                if self.pos >= self.len || self.src.byteAt(self.pos) < 48 || self.src.byteAt(self.pos) > 57 {
+                if self.pos >= self.len || self.src.byteAt(self.pos) < 48 || self
+                    .src
+                    .byteAt(self.pos) > 57 {
                     return error(self.errAt(self.pos, "Invalid exponent"))
                 }
 
@@ -410,7 +438,9 @@ export class _JsonParser {
         self.depth = self.depth + 1
 
         if self.depth > self.maxDepth {
-            return error(self.errAt(self.pos, "Maximum JSON nesting depth (${self.maxDepth}) exceeded"))
+            return error(
+                self.errAt(self.pos, "Maximum JSON nesting depth (${self.maxDepth}) exceeded")
+            )
         }
 
         self.pos = self.pos + 1
@@ -455,7 +485,9 @@ export class _JsonParser {
         self.depth = self.depth + 1
 
         if self.depth > self.maxDepth {
-            return error(self.errAt(self.pos, "Maximum JSON nesting depth (${self.maxDepth}) exceeded"))
+            return error(
+                self.errAt(self.pos, "Maximum JSON nesting depth (${self.maxDepth}) exceeded")
+            )
         }
 
         self.pos = self.pos + 1
@@ -570,7 +602,9 @@ export class _JsonParser {
         self.depth = self.depth + 1
 
         if self.depth > self.maxDepth {
-            return error(self.errAt(self.pos, "Maximum JSON nesting depth (${self.maxDepth}) exceeded"))
+            return error(
+                self.errAt(self.pos, "Maximum JSON nesting depth (${self.maxDepth}) exceeded")
+            )
         }
 
         self.pos = self.pos + 1
@@ -615,7 +649,9 @@ export class _JsonParser {
         self.depth = self.depth + 1
 
         if self.depth > self.maxDepth {
-            return error(self.errAt(self.pos, "Maximum JSON nesting depth (${self.maxDepth}) exceeded"))
+            return error(
+                self.errAt(self.pos, "Maximum JSON nesting depth (${self.maxDepth}) exceeded")
+            )
         }
 
         self.pos = self.pos + 1
@@ -767,7 +803,9 @@ export class _JsonParser {
                         }
 
                         if u1 >= 55296 && u1 <= 56319 {
-                            if self.pos + 2 <= self.len && self.src.byteAt(self.pos) == 92 && self.src.byteAt(self.pos + 1) == 117 {
+                            if self.pos + 2 <= self.len && self.src.byteAt(self.pos) == 92 && self
+                                .src
+                                .byteAt(self.pos + 1) == 117 {
                                 self.pos = self.pos + 2
 
                                 let u2 = self.parseHex4() catch _ {

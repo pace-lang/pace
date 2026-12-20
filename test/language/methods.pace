@@ -39,10 +39,20 @@ fn main() {
     println(b.val)
     assert(Box.add(3, 4) == 7, "static fn call")
     let u1 = UserRec(age: 30, name: "Alice")
-    assert(u1.name == "Alice" && u1.age == 30 && u1.middle == null, "reordered struct named args + omitted optional")
+
+    assert(
+        u1.name == "Alice" && u1.age == 30 && u1.middle == null,
+        "reordered struct named args + omitted optional"
+    )
+
     let b2 = Box(v: 99)
     assert(b2.val == 99, "named arg on init")
-    assert(formatGreeting(age: 25, name: "Bob") == "Hi Bob (25)", "reordered fn named args + omitted leading optional")
+
+    assert(
+        formatGreeting(age: 25, name: "Bob") == "Hi Bob (25)",
+        "reordered fn named args + omitted leading optional"
+    )
+
     let st = makeStatus(false)
 
     let code = match st {
@@ -62,14 +72,36 @@ fn main() {
     // Default parameters on fn, static fn, instance/optional methods, and init
     assert(greetDefault("World") == "Hello World", "fn default trailing args")
     assert(greetDefault("World", "Hi") == "Hi World", "fn partial positional override")
-    assert(greetDefault("World", excited: true) == "Hello World!", "fn named override skipping middle default")
-    assert(greetDefault(excited: true, name: "Pace") == "Hello Pace!", "fn reordered named args with default")
-    assert(ServerCfg.buildUrl("/api") == "http://127.0.0.1:8080/api", "static fn default param + Map default")
-    assert(ServerCfg.buildUrl("/api", headers: {"X-Test": "1"}) == "http://127.0.0.1:8080/api#1", "static fn Map default overridden")
+
+    assert(
+        greetDefault("World", excited: true) == "Hello World!",
+        "fn named override skipping middle default"
+    )
+
+    assert(
+        greetDefault(excited: true, name: "Pace") == "Hello Pace!",
+        "fn reordered named args with default"
+    )
+
+    assert(
+        ServerCfg.buildUrl("/api") == "http://127.0.0.1:8080/api",
+        "static fn default param + Map default"
+    )
+
+    assert(
+        ServerCfg.buildUrl("/api", headers: {"X-Test": "1"}) == "http://127.0.0.1:8080/api#1",
+        "static fn Map default overridden"
+    )
+
     let cfgDefault = ServerCfg()
     assert(cfgDefault.host == "127.0.0.1" && cfgDefault.port == 8080, "init all defaults")
     let cfgNamed = ServerCfg(port: 9000)
-    assert(cfgNamed.host == "127.0.0.1" && cfgNamed.port == 9000, "init named override with default")
+
+    assert(
+        cfgNamed.host == "127.0.0.1" && cfgNamed.port == 9000,
+        "init named override with default"
+    )
+
     let c2 = Counter(10)
     assert(c2.bump() == 11, "method default parameter")
     assert((m.get("a")?.bump() ?? 0) == 25, "optional chain method default parameter")
@@ -94,7 +126,12 @@ class ServerCfg {
         self.port = port
     }
 
-    static fn buildUrl(path: string, host: string = "127.0.0.1", port: int = 8080, headers: Map<string, string> = {}) -> string {
+    static fn buildUrl(
+        path: string,
+        host: string = "127.0.0.1",
+        port: int = 8080,
+        headers: Map<string, string> = {}
+    ) -> string {
         if headers.len > 0 {
             return "http://${host}:${port}${path}#${headers.len}"
         }

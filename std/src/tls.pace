@@ -35,7 +35,12 @@ export class TlsStream {
         }
 
         let handle = self.handle
-        return _internal.sendAllString(data, "TlsStream", (chunk: string) -> Result<int, string> => pace_tls_send(handle, chunk))
+
+        return _internal.sendAllString(
+            data,
+            "TlsStream",
+            (chunk: string) -> Result<int, string> => pace_tls_send(handle, chunk)
+        )
     }
 
     /// Writes `bytes` to the TLS stream, returning the number of bytes written.
@@ -54,7 +59,12 @@ export class TlsStream {
         }
 
         let handle = self.handle
-        return _internal.sendAllBytes(bytes, "TlsStream", (chunk: Bytes) -> Result<int, string> => pace_tls_send_bytes(handle, chunk))
+
+        return _internal.sendAllBytes(
+            bytes,
+            "TlsStream",
+            (chunk: Bytes) -> Result<int, string> => pace_tls_send_bytes(handle, chunk)
+        )
     }
 
     /// Reads up to `maxBytes` from the TLS stream.

@@ -43,9 +43,13 @@ async fn main() -> Future<Unit> {
             log.push("test2")
         })
 
-        test("skipped test should not run", () => {
-            fail("should not execute")
-        }, skip: true)
+        test(
+            "skipped test should not run",
+            () => {
+                fail("should not execute")
+            },
+            skip: true
+        )
     })
 
     test("verify lifecycle order", () => {
@@ -65,9 +69,12 @@ async fn main() -> Future<Unit> {
     test("assertThrows and assertPanics and optional messages", () => {
         assertThrows(() => alwaysErr(), "expected Err")
 
-        assertPanics(() => {
-            panic("intentional test panic")
-        }, "expected panic")
+        assertPanics(
+            () => {
+                panic("intentional test panic")
+            },
+            "expected panic"
+        )
 
         assertTrue(true, "assertTrue msg")
         assertFalse(false, "assertFalse msg")

@@ -136,26 +136,11 @@ impl Formatter {
                 }
             }
             Expr::Call { callee, args, .. } => {
-                self.format_expr_paren(callee, Self::is_low_prec_expr(callee));
-                self.write("(");
-                for (
-                    i,
-                    pace_ast::CallArg {
-                        label: name,
-                        expr: arg_expr,
-                    },
-                ) in args.iter().enumerate()
-                {
-                    if i > 0 {
-                        self.write(", ");
-                    }
-                    if let Some(n) = name {
-                        self.write(&n.name);
-                        self.write(": ");
-                    }
-                    self.format_expr(arg_expr);
+                if self.try_format_method_chain(expr) {
+                    return;
                 }
-                self.write(")");
+                self.format_expr_paren(callee, Self::is_low_prec_expr(callee));
+                self.format_call_args(args);
             }
             Expr::If {
                 cond,
@@ -235,18 +220,13 @@ impl Formatter {
                 body,
                 ..
             } => {
-                self.write("(");
-                for (i, param) in params.iter().enumerate() {
-                    if i > 0 {
-                        self.write(", ");
-                    }
-                    self.write(&param.name.name);
+                self.format_delimited_items("(", ")", params, false, |f, param| {
+                    f.write(&param.name.name);
                     if let Some(ty) = &param.ty {
-                        self.write(": ");
-                        self.format_type(ty);
+                        f.write(": ");
+                        f.format_type(ty);
                     }
-                }
-                self.write(")");
+                });
                 if let Some(ty) = return_type {
                     self.write(" -> ");
                     self.format_type(ty);
@@ -297,46 +277,26 @@ impl Formatter {
                 }
             }
             Expr::ListLiteral(elements, _) => {
-                self.write("[");
-                for (i, elem) in elements.iter().enumerate() {
-                    if i > 0 {
-                        self.write(", ");
-                    }
-                    self.format_expr(elem);
-                }
-                self.write("]");
+                self.format_delimited_items("[", "]", elements, false, |f, elem| {
+                    f.format_expr(elem);
+                });
             }
             Expr::MapLiteral(entries, _) => {
-                self.write("{");
-                for (i, (k, v)) in entries.iter().enumerate() {
-                    if i > 0 {
-                        self.write(", ");
-                    }
-                    self.format_expr(k);
-                    self.write(": ");
-                    self.format_expr(v);
-                }
-                self.write("}");
+                self.format_delimited_items("{", "}", entries, false, |f, (k, v)| {
+                    f.format_expr(k);
+                    f.write(": ");
+                    f.format_expr(v);
+                });
             }
             Expr::SetLiteral(elements, _) => {
-                self.write("{");
-                for (i, elem) in elements.iter().enumerate() {
-                    if i > 0 {
-                        self.write(", ");
-                    }
-                    self.format_expr(elem);
-                }
-                self.write("}");
+                self.format_delimited_items("{", "}", elements, false, |f, elem| {
+                    f.format_expr(elem);
+                });
             }
             Expr::Tuple(elements, _) => {
-                self.write("(");
-                for (i, elem) in elements.iter().enumerate() {
-                    if i > 0 {
-                        self.write(", ");
-                    }
-                    self.format_expr(elem);
-                }
-                self.write(")");
+                self.format_delimited_items("(", ")", elements, false, |f, elem| {
+                    f.format_expr(elem);
+                });
             }
             Expr::Index { target, index, .. } => {
                 self.format_expr_paren(target, Self::is_low_prec_expr(target));
@@ -351,6 +311,144 @@ impl Formatter {
                 self.write("]");
             }
         }
+    }
+
+    fn format_call_args(&mut self, args: &[pace_ast::CallArg]) {
+        self.format_delimited_items(
+            "(",
+            ")",
+            args,
+            true,
+            |f,
+             pace_ast::CallArg {
+                 label: name,
+                 expr: arg_expr,
+             }| {
+                if let Some(n) = name {
+                    f.write(&n.name);
+                    f.write(": ");
+                }
+                f.format_expr(arg_expr);
+            },
+        );
+    }
+
+    fn format_member_name(&mut self, member: &pace_ast::Ident) {
+        let name = member.name.as_str();
+        if let Some(idx) = name.strip_prefix('_')
+            && !idx.is_empty()
+            && idx.bytes().all(|b| b.is_ascii_digit())
+        {
+            self.write(idx);
+        } else {
+            self.write(name);
+        }
+    }
+
+    fn try_format_method_chain(&mut self, expr: &Expr) -> bool {
+        struct ChainStep<'a> {
+            optional: bool,
+            member: &'a pace_ast::Ident,
+            args: Option<&'a [pace_ast::CallArg]>,
+        }
+
+        let mut steps = Vec::new();
+        let mut curr = expr;
+        loop {
+            match curr {
+                Expr::Call { callee, args, .. } => match callee.as_ref() {
+                    Expr::MemberAccess { object, member, .. } => {
+                        steps.push(ChainStep {
+                            optional: false,
+                            member,
+                            args: Some(args),
+                        });
+                        curr = object;
+                    }
+                    Expr::OptionalMemberAccess { object, member, .. } => {
+                        steps.push(ChainStep {
+                            optional: true,
+                            member,
+                            args: Some(args),
+                        });
+                        curr = object;
+                    }
+                    _ => break,
+                },
+                Expr::MemberAccess { object, member, .. } => {
+                    steps.push(ChainStep {
+                        optional: false,
+                        member,
+                        args: None,
+                    });
+                    curr = object;
+                }
+                Expr::OptionalMemberAccess { object, member, .. } => {
+                    steps.push(ChainStep {
+                        optional: true,
+                        member,
+                        args: None,
+                    });
+                    curr = object;
+                }
+                _ => break,
+            }
+        }
+
+        if steps.len() < 2 {
+            return false;
+        }
+        steps.reverse();
+
+        // Check whether the single-line chain fits within `max_line_width`.
+        let mut inline_len = self.current_line_len();
+        let base_inline =
+            self.render_to_string(|f| f.format_expr_paren(curr, Self::is_low_prec_expr(curr)));
+        if base_inline.contains('\n') {
+            return false;
+        }
+        inline_len += base_inline.chars().count();
+        let mut fits = true;
+        for (idx, step) in steps.iter().enumerate() {
+            inline_len += if step.optional { 2 } else { 1 };
+            let name_rendered = self.render_to_string(|f| f.format_member_name(step.member));
+            inline_len += name_rendered.chars().count();
+            if let Some(args) = step.args {
+                let args_rendered = self.render_to_string(|f| f.format_call_args(args));
+                if let Some(nl_idx) = args_rendered.find('\n') {
+                    if idx + 1 == steps.len() {
+                        inline_len += args_rendered[..nl_idx].chars().count();
+                    } else {
+                        fits = false;
+                        break;
+                    }
+                } else {
+                    inline_len += args_rendered.chars().count();
+                }
+            }
+            if inline_len > self.max_line_width {
+                fits = false;
+                break;
+            }
+        }
+
+        if fits {
+            return false;
+        }
+
+        self.format_expr_paren(curr, Self::is_low_prec_expr(curr));
+        self.indent();
+        for step in steps {
+            self.newline();
+            self.write_indent();
+            self.write(if step.optional { "?." } else { "." });
+            self.format_member_name(step.member);
+            if let Some(args) = step.args {
+                self.format_call_args(args);
+            }
+        }
+        self.dedent();
+        true
     }
 
     fn binary_precedence(op: BinaryOp) -> u8 {
