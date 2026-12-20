@@ -339,8 +339,16 @@ fn fatal_exit(err: impl std::fmt::Display) -> ! {
     std::process::exit(1);
 }
 
-#[tokio::main]
-async fn main() {
+fn main() {
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .thread_stack_size(8 * 1024 * 1024)
+        .build()
+        .unwrap_or_else(|e| fatal_exit(format!("Error: failed to start runtime: {}", e)));
+    runtime.block_on(async_main());
+}
+
+async fn async_main() {
     let cli = Cli::parse();
 
     match cli.command {
