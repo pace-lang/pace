@@ -34,7 +34,7 @@ class UserDto with JsonSerializable {
         return ok(UserDto(
             id: j.requireInt("id")?,
             name: j.requireString("name")?,
-            email: j.getString("profile.email"),
+            email: j.getString("profile.email")
         ))
     }
 
@@ -46,8 +46,9 @@ class UserDto with JsonSerializable {
                 JsonValue.ofString(self.email!)
             } else {
                 JsonValue.ofNull()
-            },
+            }
         }
+
         return JsonValue.ofObject(m)
     }
 }

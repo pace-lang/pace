@@ -22,21 +22,33 @@ export fn _appendJsonString(sb: StringBuilder, s: string) -> Unit {
 
             if b == 34 {
                 sb.append("\\\"")
-            } else if b == 92 {
-                sb.append("\\\\")
-            } else if b == 8 {
-                sb.append("\\b")
-            } else if b == 12 {
-                sb.append("\\f")
-            } else if b == 10 {
-                sb.append("\\n")
-            } else if b == 13 {
-                sb.append("\\r")
-            } else if b == 9 {
-                sb.append("\\t")
             } else {
-                sb.append("\\u00")
-                _internal.appendHexLower(sb, b)
+                if b == 92 {
+                    sb.append("\\\\")
+                } else {
+                    if b == 8 {
+                        sb.append("\\b")
+                    } else {
+                        if b == 12 {
+                            sb.append("\\f")
+                        } else {
+                            if b == 10 {
+                                sb.append("\\n")
+                            } else {
+                                if b == 13 {
+                                    sb.append("\\r")
+                                } else {
+                                    if b == 9 {
+                                        sb.append("\\t")
+                                    } else {
+                                        sb.append("\\u00")
+                                        _internal.appendHexLower(sb, b)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
 
             chunkStart = i + 1

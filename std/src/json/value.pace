@@ -16,6 +16,7 @@ import std.json.path
 /// }
 /// ```
 export trait JsonSerializable {
+
     /// Converts this value into a JSON-compatible representation (`JsonValue`, `Map`, `List`, or scalar).
     fn toJson() -> Any {
         return null
@@ -172,22 +173,28 @@ fn _resolveJsonPath(root: JsonValue, path: string) -> JsonValue? {
 
                         if esc == 110 {
                             sb.appendByte(10)
-                        } else if esc == 114 {
-                            sb.appendByte(13)
-                        } else if esc == 116 {
-                            sb.appendByte(9)
                         } else {
-                            sb.appendByte(esc)
+                            if esc == 114 {
+                                sb.appendByte(13)
+                            } else {
+                                if esc == 116 {
+                                    sb.appendByte(9)
+                                } else {
+                                    sb.appendByte(esc)
+                                }
+                            }
                         }
 
                         i = i + 1
-                    } else if ch == quote {
-                        closed = true
-                        i = i + 1
-                        break
                     } else {
-                        sb.appendByte(ch)
-                        i = i + 1
+                        if ch == quote {
+                            closed = true
+                            i = i + 1
+                            break
+                        } else {
+                            sb.appendByte(ch)
+                            i = i + 1
+                        }
                     }
                 }
 

@@ -33,7 +33,7 @@ export fn _parseUnsignedInt(s: string) -> int {
     var i = 0
 
     while i < s.byteLen {
-        acc = acc * 10 + (s.byteAt(i) - 48)
+        acc = acc * 10 + s.byteAt(i) - 48
         i = i + 1
     }
 
@@ -94,12 +94,14 @@ export fn _validateJsonPath(path: string) -> Result<Unit, string> {
                         }
 
                         i = i + 1
-                    } else if ch == quote {
-                        closed = true
-                        i = i + 1
-                        break
                     } else {
-                        i = i + 1
+                        if ch == quote {
+                            closed = true
+                            i = i + 1
+                            break
+                        } else {
+                            i = i + 1
+                        }
                     }
                 }
 
