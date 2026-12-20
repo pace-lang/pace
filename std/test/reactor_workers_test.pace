@@ -1,0 +1,82 @@
+import std.net { TcpListener }
+import std.sync { Channel }
+
+fn main() {
+    test("thread-per-core reactor workers share Channel<int> safely", () => {
+        let ch = Channel<int>()
+        let workers = 4
+        let perWorker = 25
+
+        pace_reactor_run_workers_closure(workers, () -> Unit => {
+            let wid = pace_reactor_worker_id()
+            var i = 0
+
+            while i < perWorker {
+                let _ = ch.trySend(wid * 100 + i)
+                i = i + 1
+            }
+        })
+
+        let items = ch.drain()
+        assertEq(items.len, workers * perWorker)
+
+        var sum = 0
+
+        for v in items {
+            sum = sum + v
+        }
+
+        // Sum of wid*100 for wid in 0..4 repeated 25 times = 600 * 25 = 15000
+        // Sum of i in 0..25 repeated 4 times = 300 * 4 = 1200
+        assertEq(sum, 16200)
+    })
+
+    test("SO_REUSEPORT allows multiple reactor workers to bind same port", () => {
+        let primary = match TcpListener.bind("127.0.0.1", 0, reusePort: true) {
+            ok(l) => l
+            error(msg) => {
+                assertTrue(false, msg)
+                return
+            }
+        }
+
+        defer {
+            primary.close()
+        }
+
+        let port = match primary.localPort() {
+            ok(p) => p
+            error(msg) => {
+                assertTrue(false, msg)
+                return
+            }
+        }
+
+        assertTrue(port > 0)
+
+        let results = Channel<int>()
+
+        pace_reactor_run_workers_closure(2, () -> Unit => {
+            let wid = pace_reactor_worker_id()
+
+            if wid == 0 {
+                let _ = results.trySend(1)
+            } else {
+                match TcpListener.bind("127.0.0.1", port, reusePort: true) {
+                    ok(second) => {
+                        second.close()
+                        let _ = results.trySend(1)
+                    }
+                    error(_) => {
+                        let _ = results.trySend(0)
+                    }
+                }
+            }
+        })
+
+        let outcomes = results.drain()
+        assertEq(outcomes.len, 2)
+        assertEq(outcomes[0], 1)
+        assertEq(outcomes[1], 1)
+    })
+}

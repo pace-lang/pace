@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Cross-Platform CI & Reactor Worker Tests (`.github/workflows/ci.yml`, `std/test`):** Switched the macOS CI runner from `macos-15-intel` to `macos-latest` (`arm64`) to exercise `aarch64` `pace_ctx_swap`, added `std/test/reactor_workers_test.pace` covering `thread-per-core` workers sharing `Channel<int>` and `SO_REUSEPORT` multi-worker listeners, and added both `std/test/sync_test.pace` and `std/test/reactor_workers_test.pace` to the ThreadSanitizer job.
+
 ### Fixed
 - **Panic/Unwrap Paths in Compiler (`pace-ty`, `pace-mir`):** Replaced raw `.unwrap()`, `panic!`, and `unreachable!` calls in `pace-ty/src/typechecker/expr/calls.rs`, `pace-ty/src/typechecker/expr/members.rs`, and `pace-mir/src/builder/expr/mod.rs` with `ICE:` diagnostics, `let ... else` checks, and direct pattern matching.
 - **Unchecked `pthread_mutex_init` (`pace-rt`):** Checked the return value of `pthread_mutex_init` in `pace_mutex_new` (`runtime/src/concurrency.c`); on failure, frees the allocation, logs the error code to `stderr`, and aborts instead of returning a handle to an uninitialized mutex.
