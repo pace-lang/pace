@@ -27,6 +27,7 @@ typedef SOCKET pace_sock_t;
 #include <poll.h>
 #include <sys/socket.h>
 #include <sys/types.h>
+#include <sys/uio.h>
 #include <unistd.h>
 typedef int pace_sock_t;
 #define PACE_INVALID_SOCK (-1)
@@ -475,6 +476,214 @@ PaceResult pace_net_send_bytes(int64_t fd, PaceBytes* bytes) {
             return (PaceResult){0, NULL, pace_string_new("Socket sendBytes timed out")};
         }
     }
+}
+
+#ifdef _WIN32
+static PaceResult pace_net_send_all_wsabufs(pace_sock_t sock, WSABUF* bufs, size_t count) {
+    size_t idx = 0;
+    while (idx < count) {
+        if (bufs[idx].len == 0) {
+            idx++;
+            continue;
+        }
+        DWORD batch = (DWORD)((count - idx) > 1024 ? 1024 : (count - idx));
+        DWORD sent = 0;
+        int rc = WSASend(sock, bufs + idx, batch, &sent, 0, NULL, NULL);
+        if (rc == 0) {
+            if (sent == 0) {
+                return (PaceResult){0, NULL, pace_string_new("Socket sendAllVec wrote 0 bytes")};
+            }
+            size_t rem = (size_t)sent;
+            while (idx < count && rem > 0) {
+                if (rem >= (size_t)bufs[idx].len) {
+                    rem -= (size_t)bufs[idx].len;
+                    bufs[idx].len = 0;
+                    idx++;
+                } else {
+                    bufs[idx].buf += rem;
+                    bufs[idx].len -= (ULONG)rem;
+                    rem = 0;
+                }
+            }
+            continue;
+        }
+        int err = pace_net_last_err();
+        if (!pace_net_is_wouldblock(err)) {
+            return pace_net_err_str("Socket sendAllVec failed", err);
+        }
+        int ready = pace_net_wait_ready(sock, 1, 10000);
+        if (ready == 0) {
+            return (PaceResult){0, NULL, pace_string_new("Socket sendAllVec timed out")};
+        }
+        if (ready < 0) {
+            return pace_net_err_str("Socket sendAllVec poll failed", pace_net_last_err());
+        }
+    }
+    return (PaceResult){1, NULL, NULL};
+}
+#else
+#ifndef IOV_MAX
+#define IOV_MAX 1024
+#endif
+static PaceResult pace_net_send_all_iovecs(pace_sock_t sock, struct iovec* iov, size_t count) {
+    size_t idx = 0;
+    while (idx < count) {
+        if (iov[idx].iov_len == 0) {
+            idx++;
+            continue;
+        }
+        size_t batch = count - idx;
+        if (batch > (size_t)IOV_MAX) {
+            batch = (size_t)IOV_MAX;
+        }
+        struct msghdr msg;
+        memset(&msg, 0, sizeof(msg));
+        msg.msg_iov = iov + idx;
+        msg.msg_iovlen = batch;
+        ssize_t n = sendmsg(sock, &msg, MSG_NOSIGNAL);
+        if (n > 0) {
+            size_t rem = (size_t)n;
+            while (idx < count && rem > 0) {
+                if (rem >= iov[idx].iov_len) {
+                    rem -= iov[idx].iov_len;
+                    iov[idx].iov_len = 0;
+                    idx++;
+                } else {
+                    iov[idx].iov_base = (char*)iov[idx].iov_base + rem;
+                    iov[idx].iov_len -= rem;
+                    rem = 0;
+                }
+            }
+            continue;
+        }
+        if (n == 0) {
+            return (PaceResult){0, NULL, pace_string_new("Socket sendAllVec wrote 0 bytes")};
+        }
+        int err = pace_net_last_err();
+        if (!pace_net_is_wouldblock(err)) {
+            return pace_net_err_str("Socket sendAllVec failed", err);
+        }
+        int ready = pace_net_wait_ready(sock, 1, 10000);
+        if (ready == 0) {
+            return (PaceResult){0, NULL, pace_string_new("Socket sendAllVec timed out")};
+        }
+        if (ready < 0) {
+            return pace_net_err_str("Socket sendAllVec poll failed", pace_net_last_err());
+        }
+    }
+    return (PaceResult){1, NULL, NULL};
+}
+#endif
+
+PaceResult pace_net_send_all_pair(int64_t fd, struct PaceString* first, struct PaceString* second) {
+    pace_sock_t sock = (pace_sock_t)fd;
+    size_t count = 0;
+#ifdef _WIN32
+    WSABUF bufs[2];
+    if (first && first->data && first->length > 0) {
+        size_t off = 0;
+        while (off < first->length) {
+            int chunk = pace_net_clamp_win_len(first->length - off);
+            if (chunk <= 0) break;
+            if (count == 2) {
+                PaceResult r = pace_net_send_all_wsabufs(sock, bufs, count);
+                if (!r.is_ok) return r;
+                count = 0;
+            }
+            bufs[count].buf = (CHAR*)(first->data + off);
+            bufs[count].len = (ULONG)chunk;
+            count++;
+            off += (size_t)chunk;
+        }
+    }
+    if (second && second->data && second->length > 0) {
+        size_t off = 0;
+        while (off < second->length) {
+            int chunk = pace_net_clamp_win_len(second->length - off);
+            if (chunk <= 0) break;
+            if (count == 2) {
+                PaceResult r = pace_net_send_all_wsabufs(sock, bufs, count);
+                if (!r.is_ok) return r;
+                count = 0;
+            }
+            bufs[count].buf = (CHAR*)(second->data + off);
+            bufs[count].len = (ULONG)chunk;
+            count++;
+            off += (size_t)chunk;
+        }
+    }
+    if (count == 0) return (PaceResult){1, NULL, NULL};
+    return pace_net_send_all_wsabufs(sock, bufs, count);
+#else
+    struct iovec iov[2];
+    if (first && first->data && first->length > 0) {
+        iov[count].iov_base = (void*)first->data;
+        iov[count].iov_len = first->length;
+        count++;
+    }
+    if (second && second->data && second->length > 0) {
+        iov[count].iov_base = (void*)second->data;
+        iov[count].iov_len = second->length;
+        count++;
+    }
+    if (count == 0) return (PaceResult){1, NULL, NULL};
+    return pace_net_send_all_iovecs(sock, iov, count);
+#endif
+}
+
+PaceResult pace_net_send_all_vec(int64_t fd, PaceList* parts) {
+    if (!parts) return (PaceResult){1, NULL, NULL};
+    int64_t len = pace_list_len(parts);
+    if (len <= 0) return (PaceResult){1, NULL, NULL};
+    pace_sock_t sock = (pace_sock_t)fd;
+    size_t cap = (size_t)len;
+    size_t count = 0;
+#ifdef _WIN32
+    WSABUF stack_bufs[16];
+    WSABUF* bufs = cap <= 16 ? stack_bufs : (WSABUF*)mi_malloc(cap * sizeof(WSABUF));
+    if (!bufs) return (PaceResult){0, NULL, pace_string_new("Socket sendAllVec out of memory")};
+    PaceResult res = {1, NULL, NULL};
+    for (int64_t i = 0; i < len; i++) {
+        struct PaceString* s = (struct PaceString*)pace_list_get(parts, i);
+        if (!s || !s->data || s->length == 0) continue;
+        size_t off = 0;
+        while (off < s->length) {
+            int chunk = pace_net_clamp_win_len(s->length - off);
+            if (chunk <= 0) break;
+            if (count == cap) {
+                res = pace_net_send_all_wsabufs(sock, bufs, count);
+                if (!res.is_ok) goto win_done;
+                count = 0;
+            }
+            bufs[count].buf = (CHAR*)(s->data + off);
+            bufs[count].len = (ULONG)chunk;
+            count++;
+            off += (size_t)chunk;
+        }
+    }
+    if (count > 0) {
+        res = pace_net_send_all_wsabufs(sock, bufs, count);
+    }
+win_done:
+    if (bufs != stack_bufs) mi_free(bufs);
+    return res;
+#else
+    struct iovec stack_iov[16];
+    struct iovec* iov = cap <= 16 ? stack_iov : (struct iovec*)mi_malloc(cap * sizeof(struct iovec));
+    if (!iov) return (PaceResult){0, NULL, pace_string_new("Socket sendAllVec out of memory")};
+    for (int64_t i = 0; i < len; i++) {
+        struct PaceString* s = (struct PaceString*)pace_list_get(parts, i);
+        if (!s || !s->data || s->length == 0) continue;
+        iov[count].iov_base = (void*)s->data;
+        iov[count].iov_len = s->length;
+        count++;
+    }
+    PaceResult res = count == 0
+        ? (PaceResult){1, NULL, NULL}
+        : pace_net_send_all_iovecs(sock, iov, count);
+    if (iov != stack_iov) mi_free(iov);
+    return res;
+#endif
 }
 
 PaceResult pace_net_recv(int64_t fd, int64_t max_bytes, int64_t timeout_ms) {

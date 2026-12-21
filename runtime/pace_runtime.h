@@ -548,6 +548,8 @@ PaceResult pace_net_tcp_accept(int64_t listener_fd, int64_t timeout_ms);
 PaceResult pace_net_local_port(int64_t fd);
 PaceResult pace_net_send(int64_t fd, struct PaceString* data);
 PaceResult pace_net_send_bytes(int64_t fd, PaceBytes* bytes);
+PaceResult pace_net_send_all_pair(int64_t fd, struct PaceString* first, struct PaceString* second);
+PaceResult pace_net_send_all_vec(int64_t fd, PaceList* parts);
 PaceResult pace_net_recv(int64_t fd, int64_t max_bytes, int64_t timeout_ms);
 PaceResult pace_net_recv_bytes(int64_t fd, int64_t max_bytes, int64_t timeout_ms);
 PaceResult pace_os_random_bytes(int64_t len);

@@ -118,9 +118,62 @@ fn checkUdpOptions() -> Result<Unit, string> {
     return ok()
 }
 
+async fn tcpVectoredServer(listener: TcpListener) -> Future<Result<string, string>> {
+    let srv = listener.accept(2000)?
+    var sb = StringBuilder()
+
+    while true {
+        let chunk = srv.recv(1024, 2000)?
+
+        if chunk == "" {
+            break
+        }
+
+        sb.append(chunk)
+    }
+
+    srv.close()
+    return ok(sb.toString())
+}
+
+async fn checkTcpVectoredSend() -> Future<Result<Unit, string>> {
+    let listener = TcpListener.bind("127.0.0.1", 0)?
+    let port = listener.localPort()?
+    let serverTask = tcpVectoredServer(listener)
+    let client = TcpStream.connect("127.0.0.1", port, 2000)?
+    client.sendAllPair("HTTP/1.1 200 OK\r\n\r\n", "hello-pair")?
+    client.sendAllPair("", "")?
+    var parts: List<string> = []
+    var expected = StringBuilder()
+    expected.append("HTTP/1.1 200 OK\r\n\r\nhello-pair")
+    var i = 0
+
+    while i < 20 {
+        let part = if i == 5 {
+            ""
+        } else {
+            "[${i}]"
+        }
+
+        parts.push(part)
+        expected.append(part)
+        i = i + 1
+    }
+
+    client.sendAllVec(parts)?
+    client.sendAllVec([])?
+    client.shutdown("write")?
+    client.close()
+    let got = (await serverTask)?
+    listener.close()
+    assertEq<string>(got, expected.toString())
+    return ok()
+}
+
 async fn main() -> Future<Unit> {
     let tcpRes = await checkTcpFiberEcho()
     let tcpOptRes = await checkTcpOptions()
+    let tcpVecRes = await checkTcpVectoredSend()
 
     group("std.net", () => {
         test("non-blocking TCP echo across fibers", () => {
@@ -145,6 +198,10 @@ async fn main() -> Future<Unit> {
 
         test("UDP broadcast and multicast options", () => {
             assertOk<Unit, string>(checkUdpOptions())
+        })
+
+        test("TCP vectored writes (sendAllPair and sendAllVec)", () => {
+            assertOk<Unit, string>(tcpVecRes)
         })
     })
 }

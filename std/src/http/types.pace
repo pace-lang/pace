@@ -1028,6 +1028,15 @@ export class _HttpClientConn {
         return self.tcp!.sendAll(data)
     }
 
+    fn sendAllPair(first: string, second: string) -> Result<Unit, string> {
+        if self.tls != null {
+            self.tls!.sendAll(first)?
+            return self.tls!.sendAll(second)
+        }
+
+        return self.tcp!.sendAllPair(first, second)
+    }
+
     fn recv(maxBytes: int, timeoutMs: int = 10000) -> Result<string, string> {
         if self.tls != null {
             return self.tls!.recv(maxBytes, timeoutMs)

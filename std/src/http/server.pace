@@ -924,21 +924,13 @@ export fn _handleSingleRequest(
     } else {
         let hasBody = method != "HEAD" && resp.status != 204 && resp.status != 304 && resp.body.byteLen > 0
 
-        if hasBody && resp.body.byteLen <= 16384 {
-            sb.append(resp.body)
-
-            if client.sendAll(sb.toString()).isError() {
+        if hasBody {
+            if client.sendAllPair(sb.toString(), resp.body).isError() {
                 return false
             }
         } else {
             if client.sendAll(sb.toString()).isError() {
                 return false
-            }
-
-            if hasBody {
-                if client.sendAll(resp.body).isError() {
-                    return false
-                }
             }
         }
     }

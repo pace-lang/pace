@@ -327,10 +327,11 @@ export fn _sendOnConn(
     reqSb.append("\r\n")
 
     if body.byteLen > 0 {
-        reqSb.append(body)
+        let _ = stream.sendAllPair(reqSb.toString(), body)?
+    } else {
+        let _ = stream.sendAll(reqSb.toString())?
     }
 
-    let _ = stream.sendAll(reqSb.toString())?
     let isHead = method.toUpper() == "HEAD"
 
     let msg = _readHttpMessage(

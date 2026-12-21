@@ -77,6 +77,7 @@ pub fn lookup_pace_builtin(name: &str) -> Option<(&'static [BuiltinTy], BuiltinT
     const P_INT_INT_INT: &[BuiltinTy] = &[Int, Int, Int];
     const P_INT_STR: &[BuiltinTy] = &[Int, String];
     const P_INT_STR_STR: &[BuiltinTy] = &[Int, String, String];
+    const P_INT_LIST_STR: &[BuiltinTy] = &[Int, ListString];
     const P_INT_BYTES: &[BuiltinTy] = &[Int, Bytes];
     const P_INT_STR_STR_INT: &[BuiltinTy] = &[Int, String, String, Int];
     const P_FLOAT: &[BuiltinTy] = &[Float];
@@ -187,6 +188,8 @@ pub fn lookup_pace_builtin(name: &str) -> Option<(&'static [BuiltinTy], BuiltinT
         "pace_net_peer_addr" => Some((P_INT, ResStringString)),
         "pace_net_send" | "pace_tls_send" => Some((P_INT_STR, ResIntString)),
         "pace_net_send_bytes" | "pace_tls_send_bytes" => Some((P_INT_BYTES, ResIntString)),
+        "pace_net_send_all_pair" => Some((P_INT_STR_STR, ResVoidString)),
+        "pace_net_send_all_vec" => Some((P_INT_LIST_STR, ResVoidString)),
         "pace_net_recv" | "pace_tls_recv" => Some((P_INT_INT_INT, ResStringString)),
         "pace_net_recv_bytes" | "pace_tls_recv_bytes" => Some((P_INT_INT_INT, ResBytesString)),
         "pace_net_tcp_set_nodelay"

@@ -45,6 +45,25 @@ export class TcpStream {
         )
     }
 
+    /// Writes `first` followed by `second` using vectored I/O (`sendmsg`/`WSASend`),
+    /// avoiding buffer concatenation and multiple syscalls.
+    fn sendAllPair(first: string, second: string) -> Result<Unit, string> {
+        if self.closed {
+            return error("TcpStream is closed")
+        }
+
+        return pace_net_send_all_pair(self.fd, first, second)
+    }
+
+    /// Writes all strings in `parts` in order using vectored I/O (`sendmsg`/`WSASend`).
+    fn sendAllVec(parts: List<string>) -> Result<Unit, string> {
+        if self.closed {
+            return error("TcpStream is closed")
+        }
+
+        return pace_net_send_all_vec(self.fd, parts)
+    }
+
     /// Writes all bytes from `bytes` to the stream, looping on partial writes.
     fn sendAllBytes(bytes: Bytes) -> Result<Unit, string> {
         if self.closed {
