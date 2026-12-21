@@ -480,11 +480,46 @@ const fn make_ascii_strings() -> [StaticPaceString; 128] {
 
 static ASCII_PACE_STRINGS: [StaticPaceString; 128] = make_ascii_strings();
 
+fn pace_alloc_uninit(
+    size: usize,
+    deinit: Option<unsafe extern "C" fn(*mut c_void)>,
+) -> *mut c_void {
+    let header_size = core::mem::size_of::<ArcHeader>();
+    let total_size = header_size.checked_add(size).unwrap_or_else(|| {
+        pace_panic(c"Allocation size overflow".as_ptr());
+    });
+
+    let layout = Layout::from_size_align(total_size, core::mem::align_of::<ArcHeader>())
+        .unwrap_or_else(|_| {
+            pace_panic(c"Invalid allocation layout".as_ptr());
+        });
+
+    unsafe {
+        let ptr = alloc::alloc::alloc(layout);
+        if ptr.is_null() {
+            handle_alloc_error(layout);
+        }
+
+        let header = ptr as *mut ArcHeader;
+        core::ptr::write(
+            header,
+            ArcHeader {
+                ref_count: AtomicUsize::new(1),
+                weak_count: AtomicUsize::new(1),
+                size,
+                deinit,
+            },
+        );
+
+        ptr.add(header_size) as *mut c_void
+    }
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn pace_string_alloc(len: usize) -> *mut PaceString {
     unsafe {
         let total = core::mem::size_of::<PaceString>() + len + 1;
-        let obj_ptr = pace_alloc(total, None) as *mut PaceString;
+        let obj_ptr = pace_alloc_uninit(total, None) as *mut PaceString;
         let data_ptr = (obj_ptr as *mut u8).add(core::mem::size_of::<PaceString>()) as *mut c_char;
         *data_ptr.add(len) = 0;
         (*obj_ptr).data = data_ptr;
