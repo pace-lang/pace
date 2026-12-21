@@ -83,9 +83,10 @@ export class HttpHeaders {
             return []
         }
 
-        var out: List<string> = []
+        let src = listOpt!
+        var out = List<string>.withCapacity(src.len)
 
-        for v in listOpt! {
+        for v in src {
             out.push(v)
         }
 
@@ -107,7 +108,7 @@ export class HttpHeaders {
 
         self._map.remove(lk)
         self._display.remove(lk)
-        var newOrder: List<string> = []
+        var newOrder = List<string>.withCapacity(self._order.len)
 
         for k in self._order {
             if k != lk {
@@ -120,7 +121,7 @@ export class HttpHeaders {
 
     /// Returns all unique lowercased header names in insertion order.
     fn keys() -> List<string> {
-        var out: List<string> = []
+        var out = List<string>.withCapacity(self._order.len)
 
         for k in self._order {
             out.push(k)
@@ -136,7 +137,7 @@ export class HttpHeaders {
 
     /// Returns a flattened `Map<string, string>` mapping each lowercased header name to its first value.
     fn toMap() -> Map<string, string> {
-        var out: Map<string, string> = {}
+        var out = Map<string, string>.withCapacity(self._order.len)
 
         for lk in self._order {
             let listOpt = self._map.get(lk)

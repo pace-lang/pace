@@ -79,6 +79,14 @@ static inline uint64_t hash_str(struct PaceString* str) {
     return h ^ (h >> 31);
 }
 
+static inline size_t pace_hash_cap_for_count(size_t count) {
+    if (count == 0) return 0;
+    size_t needed = (count > (SIZE_MAX - 6) / 10) ? count : (count * 10 + 6) / 7;
+    size_t cap = 16;
+    while (cap < needed && cap <= (SIZE_MAX / 2)) cap *= 2;
+    return cap;
+}
+
 static inline int key_str_eq(struct PaceString* a, struct PaceString* b) {
     if (a == b) return 1;
     if (!a || !b) return 0;

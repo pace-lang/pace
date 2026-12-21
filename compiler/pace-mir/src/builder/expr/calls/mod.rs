@@ -344,7 +344,7 @@ impl<'a> MirBuilder<'a> {
             return temp;
         } else if let Expr::MemberAccess { object, member, .. } = callee
             && member == "withCapacity"
-            && let Expr::Ident(obj_id, obj_name, _, _) = &**object
+            && let Expr::Ident(obj_id, obj_name, generic_args, _) = &**object
             && (obj_name == "List" || obj_name == "Map" || obj_name == "StringBuilder")
         {
             let cap_local = self.build_expr(&args[0].expr);
@@ -356,12 +356,20 @@ impl<'a> MirBuilder<'a> {
                 ));
                 return temp;
             } else if obj_name == "List" {
-                let elem_ty = match self.local_types.get(obj_id) {
-                    Some(Ty::List(inner)) => *inner.clone(),
-                    _ => match &self.current_expected_ty {
+                let elem_ty = if let Some(gargs) = generic_args
+                    && gargs.len() == 1
+                    && let Some(resolved) =
+                        super::super::resolve_ast_type(self.named_types, &gargs[0])
+                {
+                    resolved
+                } else {
+                    match &self.current_expected_ty {
                         Some(Ty::List(inner)) => *inner.clone(),
-                        _ => Ty::Int,
-                    },
+                        _ => match self.local_types.get(obj_id) {
+                            Some(Ty::List(inner)) => *inner.clone(),
+                            _ => Ty::Int,
+                        },
+                    }
                 };
                 let temp = self.new_local(Ty::List(Box::new(elem_ty.clone())));
                 self.push_stmt(Statement::Assign(
@@ -370,12 +378,22 @@ impl<'a> MirBuilder<'a> {
                 ));
                 return temp;
             } else {
-                let (k_ty, v_ty) = match self.local_types.get(obj_id) {
-                    Some(Ty::Map(k, v)) => (*k.clone(), *v.clone()),
-                    _ => match &self.current_expected_ty {
+                let (k_ty, v_ty) = if let Some(gargs) = generic_args
+                    && gargs.len() == 2
+                    && let (Some(k), Some(v)) = (
+                        super::super::resolve_ast_type(self.named_types, &gargs[0]),
+                        super::super::resolve_ast_type(self.named_types, &gargs[1]),
+                    )
+                {
+                    (k, v)
+                } else {
+                    match &self.current_expected_ty {
                         Some(Ty::Map(k, v)) => (*k.clone(), *v.clone()),
-                        _ => (Ty::String, Ty::Int),
-                    },
+                        _ => match self.local_types.get(obj_id) {
+                            Some(Ty::Map(k, v)) => (*k.clone(), *v.clone()),
+                            _ => (Ty::String, Ty::Int),
+                        },
+                    }
                 };
                 let temp = self.new_local(Ty::Map(Box::new(k_ty.clone()), Box::new(v_ty.clone())));
                 self.push_stmt(Statement::Assign(

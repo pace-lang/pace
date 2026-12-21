@@ -221,6 +221,7 @@ typedef struct PaceMap PaceMap;
 typedef struct PaceSet PaceSet;
 
 PaceList* pace_list_new(size_t capacity, void (*elem_deinit)(void*));
+void pace_list_reserve(PaceList* list, int64_t additional);
 void pace_list_push(PaceList* list, void* val);
 void pace_list_push_opt(PaceList* list, int has_val, void* val);
 void* pace_list_pop(PaceList* list);
@@ -274,6 +275,7 @@ struct PaceString* pace_list_max_str(PaceList* list);
 struct PaceString* pace_list_join(PaceList* list, struct PaceString* sep);
 
 PaceMap* pace_map_new(size_t capacity, int key_is_string, void (*val_deinit)(void*));
+void pace_map_reserve(PaceMap* map, int64_t additional);
 void pace_map_set_int(PaceMap* map, int64_t key, void* val);
 void pace_map_set_int_opt(PaceMap* map, int64_t key, int has_val, void* val);
 void* pace_map_get_int(PaceMap* map, int64_t key, int* found);
@@ -308,6 +310,7 @@ PaceMap* pace_map_clone(PaceMap* map);
 PaceMap* pace_map_merge(PaceMap* a, PaceMap* b);
 
 PaceSet* pace_set_new(size_t capacity, int key_is_string);
+void pace_set_reserve(PaceSet* set, int64_t additional);
 int pace_set_add_int(PaceSet* set, int64_t key);
 int pace_set_has_int(PaceSet* set, int64_t key);
 int pace_set_remove_int(PaceSet* set, int64_t key);

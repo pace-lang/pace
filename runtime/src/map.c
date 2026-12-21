@@ -94,10 +94,7 @@ PaceMap* pace_map_new(size_t capacity, int key_is_string, void (*val_deinit)(voi
         map->val_deinit = val_deinit;
         return map;
     }
-    size_t cap = 16;
-    if (capacity > 16) {
-        while (cap < capacity) cap *= 2;
-    }
+    size_t cap = pace_hash_cap_for_count(capacity);
     map->entries = (PaceMapEntry*)mi_calloc(cap, sizeof(PaceMapEntry));
     if (!map->entries) {
         pace_panic("Fatal error: out of memory in pace_map_new");
@@ -108,6 +105,18 @@ PaceMap* pace_map_new(size_t capacity, int key_is_string, void (*val_deinit)(voi
     map->key_is_string = key_is_string;
     map->val_deinit = val_deinit;
     return map;
+}
+
+void pace_map_reserve(PaceMap* map, int64_t additional) {
+    if (!map || additional <= 0) return;
+    size_t add = (size_t)additional;
+    if (add > SIZE_MAX - map->count) {
+        pace_panic("Fatal error: capacity overflow in pace_map_reserve");
+    }
+    size_t needed_cap = pace_hash_cap_for_count(map->count + add);
+    if (needed_cap > map->capacity) {
+        pace_map_resize(map, needed_cap);
+    }
 }
 
 void pace_map_set_int_opt(PaceMap* map, int64_t key, int has_val, void* val) {
@@ -764,19 +773,58 @@ static void pace_map_insert_raw(PaceMap* dst, void* key, void* val) {
 }
 
 PaceMap* pace_map_clone(PaceMap* map) {
-    if (!map) return pace_map_new(4, 0, NULL);
-    PaceMap* out = pace_map_new(map->count < 4 ? 4 : map->count * 2, map->key_is_string, map->val_deinit);
+    if (!map || map->count == 0) {
+        return pace_map_new(0, map ? map->key_is_string : 0, map ? map->val_deinit : NULL);
+    }
+    PaceMap* out = pace_map_new(map->count, map->key_is_string, map->val_deinit);
+    if (out->capacity == map->capacity) {
+        memcpy(out->entries, map->entries, map->capacity * sizeof(PaceMapEntry));
+        out->count = map->count;
+        out->tombstones = map->tombstones;
+        if (map->key_is_string == 1 || map->val_deinit) {
+            for (size_t i = 0; i < out->capacity; i++) {
+                if (out->entries[i].state == MAP_STATE_OCCUPIED) {
+                    if (map->key_is_string == 1 && out->entries[i].key) {
+                        pace_retain_fast(out->entries[i].key);
+                    }
+                    if (map->val_deinit && out->entries[i].val) {
+                        pace_retain_fast(out->entries[i].val);
+                    }
+                }
+            }
+        }
+        return out;
+    }
+    uint64_t mask = (uint64_t)(out->capacity - 1);
     for (size_t i = 0; i < map->capacity; i++) {
         if (map->entries[i].state == MAP_STATE_OCCUPIED) {
-            pace_map_insert_raw(out, map->entries[i].key, map->entries[i].val);
+            PaceMapEntry entry = map->entries[i];
+            if (map->key_is_string == 1 && entry.key) pace_retain_fast(entry.key);
+            if (map->val_deinit && entry.val) pace_retain_fast(entry.val);
+            size_t idx = (size_t)(entry.hash & mask);
+            while (out->entries[idx].state == MAP_STATE_OCCUPIED) {
+                idx = (idx + 1) & mask;
+            }
+            out->entries[idx] = entry;
+            out->count++;
         }
     }
     return out;
 }
 
 PaceMap* pace_map_merge(PaceMap* a, PaceMap* b) {
-    PaceMap* out = a ? pace_map_clone(a)
-                     : pace_map_new(4, b ? b->key_is_string : 0, b ? b->val_deinit : NULL);
+    size_t count_a = a ? a->count : 0;
+    size_t count_b = b ? b->count : 0;
+    int key_is_str = a ? a->key_is_string : (b ? b->key_is_string : 0);
+    void (*val_deinit)(void*) = a ? a->val_deinit : (b ? b->val_deinit : NULL);
+    PaceMap* out = pace_map_new(count_a + count_b, key_is_str, val_deinit);
+    if (a) {
+        for (size_t i = 0; i < a->capacity; i++) {
+            if (a->entries[i].state == MAP_STATE_OCCUPIED) {
+                pace_map_insert_raw(out, a->entries[i].key, a->entries[i].val);
+            }
+        }
+    }
     if (b) {
         for (size_t i = 0; i < b->capacity; i++) {
             if (b->entries[i].state == MAP_STATE_OCCUPIED) {

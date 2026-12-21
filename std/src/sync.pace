@@ -140,7 +140,7 @@ export class Channel<T> {
             self._head = 0
         } else {
             if self._head > 64 && self._head * 2 >= self._items.len {
-                var next: List<T> = []
+                var next = List<T>.withCapacity(self._items.len - self._head)
                 var i = self._head
 
                 while i < self._items.len {
@@ -218,7 +218,7 @@ export class Channel<T> {
     fn drain() -> List<T> {
         pace_mutex_lock(self._lock)
 
-        var out: List<T> = []
+        var out = List<T>.withCapacity(self._items.len - self._head)
         var i = self._head
 
         while i < self._items.len {
@@ -324,8 +324,8 @@ export async fn select(cases: List<SelectCase>, timeoutMs: int = -1) -> Future<i
     }
 
     while true {
-        var handles: List<int> = []
-        var epochs: List<int> = []
+        var handles = List<int>.withCapacity(cases.len)
+        var epochs = List<int>.withCapacity(cases.len)
         var i = 0
 
         while i < cases.len {
@@ -428,7 +428,7 @@ export class TaskGroup<T> {
     async fn waitAll() -> Future<List<T>> {
         let pending = self._tasks
         self._tasks = []
-        var results: List<T> = []
+        var results = List<T>.withCapacity(pending.len)
         var i = 0
 
         while i < pending.len {

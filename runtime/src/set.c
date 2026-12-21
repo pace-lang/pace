@@ -77,8 +77,7 @@ PaceSet* pace_set_new(size_t capacity, int key_is_string) {
         set->key_is_string = key_is_string;
         return set;
     }
-    size_t cap = 16;
-    while (cap < capacity) cap *= 2;
+    size_t cap = pace_hash_cap_for_count(capacity);
     set->entries = (PaceSetEntry*)mi_calloc(cap, sizeof(PaceSetEntry));
     if (!set->entries) pace_panic("Fatal error: out of memory in pace_set_new");
     set->capacity = cap;
@@ -86,6 +85,18 @@ PaceSet* pace_set_new(size_t capacity, int key_is_string) {
     set->tombstones = 0;
     set->key_is_string = key_is_string;
     return set;
+}
+
+void pace_set_reserve(PaceSet* set, int64_t additional) {
+    if (!set || additional <= 0) return;
+    size_t add = (size_t)additional;
+    if (add > SIZE_MAX - set->count) {
+        pace_panic("Fatal error: capacity overflow in pace_set_reserve");
+    }
+    size_t needed_cap = pace_hash_cap_for_count(set->count + add);
+    if (needed_cap > set->capacity) {
+        pace_set_resize(set, needed_cap);
+    }
 }
 
 int pace_set_add_int(PaceSet* set, int64_t key) {
@@ -326,7 +337,8 @@ void* pace_set_bucket_key(PaceSet* set, int64_t idx) {
 
 PaceSet* pace_set_union(PaceSet* a, PaceSet* b) {
     int is_str = a ? a->key_is_string : (b ? b->key_is_string : 0);
-    PaceSet* out = pace_set_new(16, is_str);
+    size_t total = (a ? a->count : 0) + (b ? b->count : 0);
+    PaceSet* out = pace_set_new(total, is_str);
     if (a) {
         for (size_t i = 0; i < a->capacity; i++) {
             if (a->entries[i].state == MAP_STATE_OCCUPIED) {
