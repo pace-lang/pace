@@ -1,5 +1,4 @@
 // expect-error: Ambiguous extension method 'dup'
-
 extension ExtOne on string {
     fn dup() -> string {
         return self

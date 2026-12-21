@@ -7,4 +7,5 @@ extension BadOrphan on string with JsonSerializable {
     }
 }
 
-fn main() {}
+fn main() {
+}

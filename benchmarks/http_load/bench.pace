@@ -11,7 +11,10 @@ async fn main() -> Future<Unit> {
         return
     }
 
-    let _ = server.get("/json", (_req) => Response.json({"status": "ok", "service": "pace-bench", "version": 1}))
+    let _ = server.get(
+        "/json",
+        (_req) => Response.json({"status": "ok", "service": "pace-bench", "version": 1})
+    )
 
     server.serve() catch err {
         eprintln("Serve error: ${err}")

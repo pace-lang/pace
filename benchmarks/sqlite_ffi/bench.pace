@@ -33,10 +33,25 @@ unsafe fn main() {
         panic("sqlite3_open failed")
     }
 
-    let _ = sqlite3_exec(db, "CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT, score INTEGER)", Ptr.zero(), Ptr.zero(), Ptr.zero())
+    let _ = sqlite3_exec(
+        db,
+        "CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT, score INTEGER)",
+        Ptr.zero(),
+        Ptr.zero(),
+        Ptr.zero()
+    )
+
     let _ = sqlite3_exec(db, "BEGIN", Ptr.zero(), Ptr.zero(), Ptr.zero())
     let stmtBox = calloc(1, 8)
-    let _ = sqlite3_prepare_v2(db, "INSERT INTO items (id, name, score) VALUES (?1, ?2, ?3)", -1, stmtBox, Ptr.zero())
+
+    let _ = sqlite3_prepare_v2(
+        db,
+        "INSERT INTO items (id, name, score) VALUES (?1, ?2, ?3)",
+        -1,
+        stmtBox,
+        Ptr.zero()
+    )
+
     let stmt = stmtBox.readPtr()
     free(stmtBox)
     var i = 0
@@ -54,7 +69,15 @@ unsafe fn main() {
     let _ = sqlite3_finalize(stmt)
     let _ = sqlite3_exec(db, "COMMIT", Ptr.zero(), Ptr.zero(), Ptr.zero())
     let qBox = calloc(1, 8)
-    let _ = sqlite3_prepare_v2(db, "SELECT COUNT(*), SUM(score) FROM items WHERE score >= 500", -1, qBox, Ptr.zero())
+
+    let _ = sqlite3_prepare_v2(
+        db,
+        "SELECT COUNT(*), SUM(score) FROM items WHERE score >= 500",
+        -1,
+        qBox,
+        Ptr.zero()
+    )
+
     let qStmt = qBox.readPtr()
     free(qBox)
     let _ = sqlite3_step(qStmt)
