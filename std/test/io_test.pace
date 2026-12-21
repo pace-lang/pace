@@ -1,4 +1,10 @@
-import std.io { Directory, File, mimeType, withOpen }
+import std.io {
+    Directory,
+    File,
+    mimeType,
+    withOpen,
+    withTempDir,
+}
 import std.os as os
 import std.path as path
 
@@ -98,5 +104,34 @@ fn main() {
         assertOk(Directory.removeAll(base))
         assertFalse(Directory.exists(base))
         assertOk(Directory.removeAll(base))
+    })
+
+    test("std.io Directory walkAll, walkExt, createTemp, and withTempDir", () => {
+        var capturedDir = ""
+
+        let res = withTempDir("pace-io-walk-", (dir: string) -> Result<Any, string> => {
+            capturedDir = dir
+            assertTrue(Directory.exists(dir))
+            let sub = path.join([dir, "nested"])
+            Directory.makeAll(sub)?
+            File.writeText(path.join([dir, "a.pace"]), "fn main() {}")?
+            File.writeText(path.join([dir, "readme.md"]), "docs")?
+            File.writeText(path.join([sub, "b.pace"]), "fn b() {}")?
+
+            let allWithDirs = Directory.walkAll(dir, true)?
+            assertEq(allWithDirs.len, 4)
+
+            let onlyFiles = Directory.walkAll(dir, false)?
+            assertEq(onlyFiles.len, 3)
+
+            let paceFiles = Directory.walkExt(dir, ".pace")?
+            assertEq(paceFiles.len, 2)
+
+            return ok(paceFiles.len)
+        })
+
+        assertOk(res)
+        assertTrue(capturedDir.len > 0)
+        assertFalse(Directory.exists(capturedDir))
     })
 }

@@ -3,16 +3,38 @@
 import std.io.file
 import std.path as path
 
-fn _walkCollect(dirPath: string, out: List<string>) -> Result<Unit, string> {
+fn _walkCollect(dirPath: string, out: List<string>, includeDirs: bool = false) -> Result<Unit, string> {
     let entries = pace_dir_list(dirPath)?
 
     for name in entries {
         let full = path.join([dirPath, name])
 
         if pace_dir_exists(full) {
-            _walkCollect(full, out)?
+            if includeDirs {
+                out.push(full)
+            }
+
+            _walkCollect(full, out, includeDirs)?
         } else {
             out.push(full)
+        }
+    }
+
+    return ok()
+}
+
+fn _walkCollectExt(dirPath: string, ext: string, out: List<string>) -> Result<Unit, string> {
+    let entries = pace_dir_list(dirPath)?
+
+    for name in entries {
+        let full = path.join([dirPath, name])
+
+        if pace_dir_exists(full) {
+            _walkCollectExt(full, ext, out)?
+        } else {
+            if name.endsWith(ext) {
+                out.push(full)
+            }
         }
     }
 
@@ -62,8 +84,43 @@ export class Directory {
     /// Recursively lists full paths of all files under `dirPath`.
     static fn walk(dirPath: string) -> Result<List<string>, string> {
         var out: List<string> = []
-        _walkCollect(dirPath, out)?
+        _walkCollect(dirPath, out, false)?
         return ok(out)
+    }
+
+    /// Recursively lists full paths of all files (and optionally subdirectories) under `dirPath`.
+    static fn walkAll(dirPath: string, includeDirs: bool = true) -> Result<List<string>, string> {
+        var out: List<string> = []
+        _walkCollect(dirPath, out, includeDirs)?
+        return ok(out)
+    }
+
+    /// Recursively lists full paths of all files under `dirPath` whose name ends with `ext` (e.g. `".pace"`).
+    static fn walkExt(dirPath: string, ext: string) -> Result<List<string>, string> {
+        var out: List<string> = []
+        _walkCollectExt(dirPath, ext, out)?
+        return ok(out)
+    }
+
+    /// Creates a unique temporary directory under the system temp directory and returns its path.
+    static fn createTemp(prefix: string = "pace-") -> Result<string, string> {
+        let base = pace_os_temp_dir()
+        let pid = pace_os_pid()
+        var attempt = 0
+
+        while attempt < 64 {
+            let ns = pace_time_monotonic_ns()
+            let candidate = path.join([base, "${prefix}${pid}-${ns}-${attempt}"])
+
+            if !pace_dir_exists(candidate) {
+                pace_dir_make_all(candidate)?
+                return ok(candidate)
+            }
+
+            attempt = attempt + 1
+        }
+
+        return error("Failed to create unique temporary directory")
     }
 
     /// Returns `true` if `dirPath` contains no entries.
@@ -120,4 +177,29 @@ export class Directory {
 
         return pace_dir_remove(dirPath)
     }
+}
+
+/// Creates a temporary directory, passes its path to `body`, and always removes it afterwards.
+export fn withTempDir(prefix: string = "pace-", body: (string) -> Result<Any, string>) -> Result<Any, string> {
+    let dir = Directory.createTemp(prefix)?
+
+    defer {
+        let _ = Directory.removeAll(dir)
+    }
+
+    return body(dir)
+}
+
+/// Creates a temporary directory, passes its path to `body`, and always removes it afterwards.
+export fn withTempDir(
+    prefix: string = "pace-",
+    body: (string) -> Result<Any, string>
+) -> Result<Any, string> {
+    let dir = Directory.createTemp(prefix)?
+
+    defer {
+        let _ = Directory.removeAll(dir)
+    }
+
+    return body(dir)
 }
