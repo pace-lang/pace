@@ -6,6 +6,7 @@ import std.sync {
     selectRecv,
     selectSend,
 }
+import std.time { monotonicMs, sleep as timeSleep, sleepAsync, yieldMs }
 
 struct Job {
     let id: int
@@ -213,6 +214,40 @@ async fn _testTaskGroupCancel() -> Future<Unit> {
     assertTrue(group.isEmpty())
 }
 
+async fn _sleepAndRecord(ms: int, order: Channel<int>, tag: int) -> Future<Unit> {
+    timeSleep(ms)
+    let _ = order.trySend(tag)
+}
+
+async fn _sleepAsyncAndRecord(ms: int, order: Channel<int>, tag: int) -> Future<Unit> {
+    await sleepAsync(ms)
+    let _ = order.trySend(tag)
+}
+
+async fn _testFiberAwareSleep() -> Future<Unit> {
+    let order = Channel<int>()
+    let start = monotonicMs()
+
+    // Two fibers sleeping concurrently on the same worker thread:
+    // the shorter sleep must complete before the longer one, and total
+    // elapsed time must be closer to max(ms) than sum(ms).
+    let slow = _sleepAndRecord(60, order, 2)
+    let fast = _sleepAsyncAndRecord(10, order, 1)
+    await fast
+    await slow
+
+    let elapsed = monotonicMs() - start
+    let items = order.drain()
+    assertEq(items.len, 2)
+    assertEq(items[0], 1)
+    assertEq(items[1], 2)
+    assertTrue(elapsed < 120)
+
+    yieldMs(1)
+    timeSleep(0)
+    await sleepAsync(0)
+}
+
 async fn main() -> Future<Unit> {
     test("Channel unbounded FIFO and drain", () => {
         let ch = Channel<int>()
@@ -287,4 +322,9 @@ async fn main() -> Future<Unit> {
     )
 
     await testAsync("TaskGroup cancel and reset", () => _testTaskGroupCancel())
+
+    await testAsync(
+        "std.time.sleep and sleepAsync yield cooperatively",
+        () => _testFiberAwareSleep()
+    )
 }

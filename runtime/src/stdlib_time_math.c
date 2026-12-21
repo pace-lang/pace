@@ -81,6 +81,10 @@ int64_t pace_time_monotonic_ns(void) {
 
 void pace_time_sleep_ms(int64_t ms) {
     if (ms <= 0) return;
+    if (pace_in_fiber()) {
+        pace_fiber_yield_ms(ms);
+        return;
+    }
 #ifdef _WIN32
     Sleep((DWORD)ms);
 #else

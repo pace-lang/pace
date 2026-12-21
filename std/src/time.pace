@@ -19,14 +19,29 @@ export fn monotonicNs() -> int {
 }
 
 /// Pauses the current fiber/thread for `ms` milliseconds.
+/// Yields cooperatively without blocking the worker thread when called inside an `async fn` fiber.
 export fn sleep(ms: int) -> Unit {
     pace_time_sleep_ms(ms)
 }
 
 /// Pauses the current fiber/thread for `d`.
+/// Yields cooperatively without blocking the worker thread when called inside an `async fn` fiber.
 export fn sleepDuration(d: Duration) -> Unit {
     if d.ms > 0 {
         pace_time_sleep_ms(d.ms)
+    }
+}
+
+/// Yields the current fiber for at least `ms` milliseconds without stalling other fibers on the worker thread.
+/// Falls back to a blocking OS sleep when called outside a fiber.
+export fn yieldMs(ms: int) -> Unit {
+    pace_fiber_yield_ms(ms)
+}
+
+/// Asynchronously pauses the current fiber for `ms` milliseconds without blocking the worker thread.
+export async fn sleepAsync(ms: int) -> Future<Unit> {
+    if ms > 0 {
+        pace_fiber_yield_ms(ms)
     }
 }
 
