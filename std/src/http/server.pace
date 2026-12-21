@@ -971,9 +971,83 @@ export fn _handleClientConnection(client: TcpStream, router: HttpRouter, config:
 
 export class _ActiveFiberTracker {
     var count: int
+    var _lock: int
+    var _idleNotify: int
 
     fn init() {
         self.count = 0
+        self._lock = pace_mutex_new()
+        self._idleNotify = pace_notify_new()
+    }
+
+    fn deinit() {
+        if self._idleNotify != 0 {
+            pace_notify_free(self._idleNotify)
+            self._idleNotify = 0
+        }
+
+        if self._lock != 0 {
+            pace_mutex_free(self._lock)
+            self._lock = 0
+        }
+    }
+
+    fn enter() -> Unit {
+        pace_mutex_lock(self._lock)
+        self.count = self.count + 1
+        pace_mutex_unlock(self._lock)
+    }
+
+    fn leave() -> Unit {
+        pace_mutex_lock(self._lock)
+
+        if self.count > 0 {
+            self.count = self.count - 1
+        }
+
+        let isIdle = self.count == 0
+        pace_mutex_unlock(self._lock)
+
+        if isIdle {
+            pace_notify_wake(self._idleNotify)
+        }
+    }
+
+    fn waitIdle(timeoutMs: int) -> Unit {
+        let deadlineMs = if timeoutMs >= 0 {
+            pace_time_monotonic_ms() + timeoutMs
+        } else {
+            -1
+        }
+
+        while true {
+            let ep = pace_notify_epoch(self._idleNotify)
+            pace_mutex_lock(self._lock)
+            let active = self.count
+            pace_mutex_unlock(self._lock)
+
+            if active <= 0 {
+                return
+            }
+
+            if timeoutMs == 0 {
+                return
+            }
+
+            var waitMs = -1
+
+            if deadlineMs >= 0 {
+                waitMs = deadlineMs - pace_time_monotonic_ms()
+
+                if waitMs <= 0 {
+                    return
+                }
+            }
+
+            if !pace_notify_wait(self._idleNotify, ep, waitMs) {
+                return
+            }
+        }
     }
 }
 
@@ -984,9 +1058,7 @@ export async fn _serveClientFiber(
     tracker: _ActiveFiberTracker
 ) -> Future<Unit> {
     defer {
-        if tracker.count > 0 {
-            tracker.count = tracker.count - 1
-        }
+        tracker.leave()
     }
 
     _handleClientConnection(client, router, config)
@@ -1002,18 +1074,13 @@ export async fn _serveWorkerAcceptLoop(
 ) -> Future<Unit> {
     defer {
         workerListener.close()
-        var waited = 0
-
-        while tracker.count > 0 && waited < config.shutdownTimeoutMs {
-            pace_fiber_yield_ms(10)
-            waited = waited + 10
-        }
+        tracker.waitIdle(config.shutdownTimeoutMs)
     }
 
     while !stopFlag.closed && !workerListener.closed {
         match workerListener.accept(pollMs) {
             ok(client) => {
-                tracker.count = tracker.count + 1
+                tracker.enter()
                 let _ = _serveClientFiber(client, router, config, tracker)
             }
             error(_) => {
@@ -1171,7 +1238,7 @@ export class HttpServer {
 
             if clientRes.isOk() {
                 let client = clientRes?
-                self._tracker.count = self._tracker.count + 1
+                self._tracker.enter()
                 let _ = _serveClientFiber(client, self.router, self.config, self._tracker)
             }
         }
@@ -1195,7 +1262,7 @@ export class HttpServer {
 
                 if clientRes.isOk() {
                     let client = clientRes?
-                    self._tracker.count = self._tracker.count + 1
+                    self._tracker.enter()
                     let _ = _serveClientFiber(client, self.router, self.config, self._tracker)
                 }
             }
@@ -1252,11 +1319,6 @@ export class HttpServer {
     fn close() -> Unit {
         let l = self.listener
         l.close()
-        var waited = 0
-
-        while self._tracker.count > 0 && waited < self.config.shutdownTimeoutMs {
-            pace_fiber_yield_ms(10)
-            waited = waited + 10
-        }
+        self._tracker.waitIdle(self.config.shutdownTimeoutMs)
     }
 }

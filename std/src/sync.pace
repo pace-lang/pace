@@ -14,6 +14,8 @@ export class Channel<T> {
     var _head: int
     var _closed: bool
     var _lock: int
+    var _recvNotify: int
+    var _sendNotify: int
 
     /// Creates a new `Channel<T>`. Pass `capacity <= 0` for an unbounded channel.
     fn init(capacity: int = 0) {
@@ -27,9 +29,21 @@ export class Channel<T> {
         self._head = 0
         self._closed = false
         self._lock = pace_mutex_new()
+        self._recvNotify = pace_notify_new()
+        self._sendNotify = pace_notify_new()
     }
 
     fn deinit() {
+        if self._recvNotify != 0 {
+            pace_notify_free(self._recvNotify)
+            self._recvNotify = 0
+        }
+
+        if self._sendNotify != 0 {
+            pace_notify_free(self._sendNotify)
+            self._sendNotify = 0
+        }
+
         if self._lock != 0 {
             pace_mutex_free(self._lock)
             self._lock = 0
@@ -75,12 +89,14 @@ export class Channel<T> {
     /// Closes the channel. Subsequent sends fail and receivers drain remaining items before seeing `null`.
     fn close() -> Unit {
         pace_mutex_lock(self._lock)
-
-        defer {
-            pace_mutex_unlock(self._lock)
-        }
-
+        let alreadyClosed = self._closed
         self._closed = true
+        pace_mutex_unlock(self._lock)
+
+        if !alreadyClosed {
+            pace_notify_wake(self._recvNotify)
+            pace_notify_wake(self._sendNotify)
+        }
     }
 
     /// Attempts to enqueue `value` without yielding.
@@ -88,21 +104,21 @@ export class Channel<T> {
     fn trySend(value: T) -> Result<Unit, string> {
         pace_mutex_lock(self._lock)
 
-        defer {
-            pace_mutex_unlock(self._lock)
-        }
-
         if self._closed {
+            pace_mutex_unlock(self._lock)
             return error("Channel is closed")
         }
 
         let count = self._items.len - self._head
 
         if self.capacity > 0 && count >= self.capacity {
+            pace_mutex_unlock(self._lock)
             return error("Channel is full")
         }
 
         self._items.push(value)
+        pace_mutex_unlock(self._lock)
+        pace_notify_wake(self._recvNotify)
         return ok()
     }
 
@@ -111,11 +127,8 @@ export class Channel<T> {
     fn tryRecv() -> T? {
         pace_mutex_lock(self._lock)
 
-        defer {
-            pace_mutex_unlock(self._lock)
-        }
-
         if self._head >= self._items.len {
+            pace_mutex_unlock(self._lock)
             return null
         }
 
@@ -140,13 +153,20 @@ export class Channel<T> {
             }
         }
 
+        pace_mutex_unlock(self._lock)
+
+        if self.capacity > 0 {
+            pace_notify_wake(self._sendNotify)
+        }
+
         return value
     }
 
-    /// Sends `value`, yielding the current fiber if the channel is bounded and full.
+    /// Sends `value`, suspending the current fiber until space is available or the channel closes.
     /// Returns `error(...)` if the channel is closed before space becomes available.
     async fn send(value: T) -> Future<Result<Unit, string>> {
         while true {
+            let ep = pace_notify_epoch(self._sendNotify)
             let res = self.trySend(value)
 
             if res.isOk() {
@@ -157,16 +177,17 @@ export class Channel<T> {
                 return error("Channel is closed")
             }
 
-            pace_fiber_yield_ms(1)
+            let _ = pace_notify_wait(self._sendNotify, ep, -1)
         }
 
         return error("Channel is closed")
     }
 
-    /// Receives the next item, yielding the current fiber while the buffer is empty and open.
+    /// Receives the next item, suspending the current fiber while the buffer is empty and open.
     /// Returns `null` once the channel is closed and all buffered items have been drained.
     async fn recv() -> Future<T?> {
         while true {
+            let ep = pace_notify_epoch(self._recvNotify)
             let item = self.tryRecv()
 
             if item != null {
@@ -177,19 +198,25 @@ export class Channel<T> {
                 return null
             }
 
-            pace_fiber_yield_ms(1)
+            let _ = pace_notify_wait(self._recvNotify, ep, -1)
         }
 
         return null
     }
 
+    /// Returns the internal receive-readiness notification handle for use with `SelectCase` / `select()`.
+    fn recvNotifyHandle() -> int {
+        return self._recvNotify
+    }
+
+    /// Returns the internal send-readiness notification handle for use with `SelectCase` / `select()`.
+    fn sendNotifyHandle() -> int {
+        return self._sendNotify
+    }
+
     /// Drains all currently buffered items in FIFO order without yielding.
     fn drain() -> List<T> {
         pace_mutex_lock(self._lock)
-
-        defer {
-            pace_mutex_unlock(self._lock)
-        }
 
         var out: List<T> = []
         var i = self._head
@@ -201,8 +228,147 @@ export class Channel<T> {
 
         self._items = []
         self._head = 0
+        pace_mutex_unlock(self._lock)
+
+        if self.capacity > 0 && out.len > 0 {
+            pace_notify_wake(self._sendNotify)
+        }
+
         return out
     }
+}
+
+/// A single channel operation registered with `select()`.
+///
+/// Construct with `selectRecv()` / `selectSend()`, or directly using a
+/// channel's `recvNotifyHandle()` / `sendNotifyHandle()` and a non-blocking
+/// poll closure that returns `true` when the operation succeeded (or observed
+/// channel closure).
+export class SelectCase {
+    var _notifyHandle: int
+    var _pollFn: () -> bool
+
+    /// Creates a new `SelectCase` waiting on `notifyHandle` and checking `pollFn`.
+    fn init(notifyHandle: int, pollFn: () -> bool) {
+        self._notifyHandle = notifyHandle
+        self._pollFn = pollFn
+    }
+}
+
+/// Creates a receive case for `select()` on `ch`.
+/// Calls `onRecv(value)` when an item is received, or `onClosed()` if the channel is closed and drained.
+export fn selectRecv<T>(ch: Channel<T>, onRecv: (T) -> Unit, onClosed: (() -> Unit)? = null) -> SelectCase {
+    return SelectCase(ch._recvNotify, () -> bool => {
+        let item = ch.tryRecv()
+
+        if item != null {
+            onRecv(item!)
+            return true
+        }
+
+        if ch.isClosed() {
+            if onClosed != null {
+                onClosed!()
+            }
+
+            return true
+        }
+
+        return false
+    })
+}
+
+/// Creates a send case for `select()` on `ch`.
+/// Calls `onSend()` when `value` is enqueued, or `onClosed()` if the channel is closed.
+export fn selectSend<T>(
+    ch: Channel<T>,
+    value: T,
+    onSend: (() -> Unit)? = null,
+    onClosed: (() -> Unit)? = null
+) -> SelectCase {
+    return SelectCase(ch._sendNotify, () -> bool => {
+        let res = ch.trySend(value)
+
+        if res.isOk() {
+            if onSend != null {
+                onSend!()
+            }
+
+            return true
+        }
+
+        if ch.isClosed() {
+            if onClosed != null {
+                onClosed!()
+            }
+
+            return true
+        }
+
+        return false
+    })
+}
+
+/// Waits until any case in `cases` becomes ready, executes that case's handler,
+/// and returns its 0-based index. Returns `-1` if `cases` is empty or `timeoutMs` expires.
+/// Pass `timeoutMs < 0` (the default) to wait indefinitely, or `0` for a non-blocking poll.
+export async fn select(cases: List<SelectCase>, timeoutMs: int = -1) -> Future<int> {
+    if cases.len == 0 {
+        return -1
+    }
+
+    let deadlineMs = if timeoutMs >= 0 {
+        pace_time_monotonic_ms() + timeoutMs
+    } else {
+        -1
+    }
+
+    while true {
+        var handles: List<int> = []
+        var epochs: List<int> = []
+        var i = 0
+
+        while i < cases.len {
+            let h = cases[i]._notifyHandle
+            handles.push(h)
+            epochs.push(pace_notify_epoch(h))
+            i = i + 1
+        }
+
+        i = 0
+
+        while i < cases.len {
+            let pollFn = cases[i]._pollFn
+
+            if pollFn() {
+                return i
+            }
+
+            i = i + 1
+        }
+
+        if timeoutMs == 0 {
+            return -1
+        }
+
+        var waitMs = -1
+
+        if deadlineMs >= 0 {
+            waitMs = deadlineMs - pace_time_monotonic_ms()
+
+            if waitMs <= 0 {
+                return -1
+            }
+        }
+
+        let woke = pace_notify_wait_many(handles, epochs, waitMs)
+
+        if !woke {
+            return -1
+        }
+    }
+
+    return -1
 }
 
 async fn _runTaskClosure<T>(work: () -> T) -> Future<T> {
@@ -219,10 +385,12 @@ async fn _runTaskClosure<T>(work: () -> T) -> Future<T> {
 /// ```
 export class TaskGroup<T> {
     var _tasks: List<Future<T>>
+    var _cancelled: bool
 
     /// Creates an empty `TaskGroup<T>`.
     fn init() {
         self._tasks = []
+        self._cancelled = false
     }
 
     /// Registers an existing `Future<T>` task with the group.
@@ -243,6 +411,16 @@ export class TaskGroup<T> {
     /// Returns `true` if no tasks are currently registered.
     fn isEmpty() -> bool {
         return self._tasks.len == 0
+    }
+
+    /// Requests cancellation of this group. Cooperating tasks can check `isCancelled()`.
+    fn cancel() -> Unit {
+        self._cancelled = true
+    }
+
+    /// Returns `true` if `cancel()` has been called on this group.
+    fn isCancelled() -> bool {
+        return self._cancelled
     }
 
     /// Awaits all registered tasks in registration order and returns their results.
@@ -272,5 +450,11 @@ export class TaskGroup<T> {
     /// Drops references to all registered tasks without awaiting them.
     fn clear() -> Unit {
         self._tasks = []
+    }
+
+    /// Drops pending tasks and clears the cancelled flag so the group can be reused cleanly.
+    fn reset() -> Unit {
+        self._tasks = []
+        self._cancelled = false
     }
 }

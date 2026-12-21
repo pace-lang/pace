@@ -941,6 +941,14 @@ impl TypeChecker {
                     scope.private_symbols.insert(name.to_string());
                 }
                 if generic_params.is_some() {
+                    let mangled_name = format!("{}_{}", module_name, name);
+                    self.generic_templates
+                        .insert(mangled_name.clone(), decl.clone());
+                    self.generic_templates_by_id
+                        .insert(*func_id, mangled_name.clone());
+                    if let Some(scope) = self.module_scopes.get_mut(module_name) {
+                        scope.visible_symbols.insert(name.to_string(), mangled_name);
+                    }
                     continue;
                 }
                 let mut param_tys = Vec::new();

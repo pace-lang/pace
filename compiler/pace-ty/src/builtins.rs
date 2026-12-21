@@ -90,6 +90,7 @@ pub fn lookup_pace_builtin(name: &str) -> Option<(&'static [BuiltinTy], BuiltinT
     const P_BYTES_BYTES: &[BuiltinTy] = &[Bytes, Bytes];
     const P_BYTES_BYTES_INT_INT: &[BuiltinTy] = &[Bytes, Bytes, Int, Int];
     const P_LIST_STR: &[BuiltinTy] = &[ListString];
+    const P_LIST_INT_LIST_INT_INT: &[BuiltinTy] = &[ListInt, ListInt, Int];
     const P_7INT: &[BuiltinTy] = &[Int, Int, Int, Int, Int, Int, Int];
     const P_CLOSURE_VOID: &[BuiltinTy] = &[ClosureVoid];
     const P_INT_CLOSURE_VOID: &[BuiltinTy] = &[Int, ClosureVoid];
@@ -168,6 +169,11 @@ pub fn lookup_pace_builtin(name: &str) -> Option<(&'static [BuiltinTy], BuiltinT
         "pace_reactor_worker_id" => Some((P0, Int)),
         "pace_mutex_new" => Some((P0, Int)),
         "pace_mutex_lock" | "pace_mutex_unlock" | "pace_mutex_free" => Some((P_INT, Void)),
+        "pace_notify_new" => Some((P0, Int)),
+        "pace_notify_free" | "pace_notify_wake" => Some((P_INT, Void)),
+        "pace_notify_epoch" => Some((P_INT, Int)),
+        "pace_notify_wait" => Some((P_INT_INT_INT, Bool)),
+        "pace_notify_wait_many" => Some((P_LIST_INT_LIST_INT_INT, Bool)),
         "pace_arena_new" | "pace_arena_used" | "pace_arena_capacity" => Some((P_INT, Int)),
         "pace_arena_alloc" => Some((P_INT_INT_INT, RawPtr)),
         "pace_arena_reset" | "pace_arena_free" => Some((P_INT, Void)),

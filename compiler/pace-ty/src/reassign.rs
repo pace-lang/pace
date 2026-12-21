@@ -228,7 +228,17 @@ pub fn reassign_expr_ids(
         | Expr::BoolLiteral(..)
         | Expr::StringLiteral(..)
         | Expr::Null(_) => {}
-        Expr::Closure { params, body, .. } => {
+        Expr::Closure {
+            params,
+            body,
+            captured_vars,
+            ..
+        } => {
+            for cap in captured_vars.iter_mut() {
+                if let Some(new_id) = id_map.get(cap) {
+                    *cap = *new_id;
+                }
+            }
             for param in params {
                 let new_id = tc.generate_id();
                 id_map.insert(param.id, new_id);
