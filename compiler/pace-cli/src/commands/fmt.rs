@@ -64,7 +64,7 @@ fn format_dir_recursively(
             if path.is_dir() {
                 let skip = path.file_name().and_then(|n| n.to_str()).is_some_and(|n| {
                     matches!(n, "target" | ".git" | "node_modules" | "build" | ".cargo")
-                });
+                }) || crate::commands::test::is_negative_test_path(&path);
                 if !skip {
                     format_dir_recursively(&path, write, check, needs_fmt, errors);
                 }
