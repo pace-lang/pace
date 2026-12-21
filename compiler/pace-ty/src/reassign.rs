@@ -312,12 +312,13 @@ pub fn reassign_pattern_ids(
                 }
             }
         }
-        Pattern::Or(pats, _) => {
+        Pattern::Or(pats, _) | Pattern::Tuple(pats, _) => {
             for p in pats {
                 reassign_pattern_ids(tc, p, id_map);
             }
         }
-        Pattern::IntLiteral(_, _)
+        Pattern::Range { .. }
+        | Pattern::IntLiteral(_, _)
         | Pattern::BoolLiteral(_, _)
         | Pattern::StringLiteral(_, _)
         | Pattern::Null(_)

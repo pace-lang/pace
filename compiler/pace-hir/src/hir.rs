@@ -518,7 +518,13 @@ impl Program {
                     Self::remap_pattern_ids(p, id_map, next_id);
                 }
             }
+            Pattern::Tuple(pats, _) => {
+                for p in pats {
+                    Self::remap_pattern_ids(p, id_map, next_id);
+                }
+            }
             Pattern::Variant { fields: None, .. }
+            | Pattern::Range { .. }
             | Pattern::IntLiteral(_, _)
             | Pattern::BoolLiteral(_, _)
             | Pattern::StringLiteral(_, _)
@@ -880,6 +886,13 @@ pub enum Pattern {
     Variant {
         name: Symbol,
         fields: Option<Vec<(HirId, Symbol, Span)>>,
+        span: Span,
+    },
+    Tuple(Vec<Pattern>, Span),
+    Range {
+        start: String,
+        end: String,
+        inclusive: bool,
         span: Span,
     },
     IntLiteral(String, Span),

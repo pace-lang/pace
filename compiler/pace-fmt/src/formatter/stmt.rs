@@ -1,4 +1,4 @@
-use pace_ast::{Block, Stmt};
+use pace_ast::{Block, DestructureTarget, Stmt};
 
 use super::Formatter;
 
@@ -17,6 +17,20 @@ impl Formatter {
         self.dedent();
         self.write_indent();
         self.write("}");
+    }
+
+    fn format_destructure_tuple(&mut self, targets: &[DestructureTarget]) {
+        self.write("(");
+        for (i, t) in targets.iter().enumerate() {
+            if i > 0 {
+                self.write(", ");
+            }
+            match t {
+                DestructureTarget::Ident(n) => self.write(&n.name),
+                DestructureTarget::Tuple(nested, _) => self.format_destructure_tuple(nested),
+            }
+        }
+        self.write(")");
     }
 
     pub(super) fn format_stmt(&mut self, stmt: &Stmt) {
@@ -72,19 +86,14 @@ impl Formatter {
                 self.newline();
             }
             Stmt::TupleDestructure {
-                names,
+                targets,
                 is_mut,
                 value,
                 ..
             } => {
-                self.write(if *is_mut { "var (" } else { "let (" });
-                for (i, n) in names.iter().enumerate() {
-                    if i > 0 {
-                        self.write(", ");
-                    }
-                    self.write(&n.name);
-                }
-                self.write(") = ");
+                self.write(if *is_mut { "var " } else { "let " });
+                self.format_destructure_tuple(targets);
+                self.write(" = ");
                 self.format_expr(value);
                 self.newline();
             }

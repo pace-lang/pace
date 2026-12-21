@@ -251,6 +251,21 @@ pub struct Block {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+pub enum DestructureTarget {
+    Ident(Ident),
+    Tuple(Vec<DestructureTarget>, Span),
+}
+
+impl DestructureTarget {
+    pub fn span(&self) -> Span {
+        match self {
+            DestructureTarget::Ident(id) => id.span,
+            DestructureTarget::Tuple(_, span) => *span,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub enum Stmt {
     Let {
         name: Ident,
@@ -265,7 +280,7 @@ pub enum Stmt {
         span: Span,
     },
     TupleDestructure {
-        names: Vec<Ident>,
+        targets: Vec<DestructureTarget>,
         is_mut: bool,
         value: Expr,
         span: Span,
@@ -441,6 +456,13 @@ pub enum Pattern {
         fields: Option<Vec<Ident>>,
         span: Span,
     },
+    Tuple(Vec<Pattern>, Span),
+    Range {
+        start: String,
+        end: String,
+        inclusive: bool,
+        span: Span,
+    },
     IntLiteral(String, Span),
     BoolLiteral(bool, Span),
     StringLiteral(String, Span),
@@ -454,6 +476,8 @@ impl Pattern {
         match self {
             Pattern::Ident(id) => id.span,
             Pattern::Variant { span, .. }
+            | Pattern::Tuple(_, span)
+            | Pattern::Range { span, .. }
             | Pattern::IntLiteral(_, span)
             | Pattern::BoolLiteral(_, span)
             | Pattern::StringLiteral(_, span)

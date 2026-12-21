@@ -518,6 +518,26 @@ impl Formatter {
                     self.write(")");
                 }
             }
+            Pattern::Tuple(pats, _) => {
+                self.write("(");
+                for (i, p) in pats.iter().enumerate() {
+                    if i > 0 {
+                        self.write(", ");
+                    }
+                    self.format_pattern(p);
+                }
+                self.write(")");
+            }
+            Pattern::Range {
+                start,
+                end,
+                inclusive,
+                ..
+            } => {
+                self.write(start);
+                self.write(if *inclusive { "..=" } else { ".." });
+                self.write(end);
+            }
             Pattern::IntLiteral(v, _) => self.write(v),
             Pattern::BoolLiteral(b, _) => self.write(if *b { "true" } else { "false" }),
             Pattern::StringLiteral(s, _) => self.write(s),

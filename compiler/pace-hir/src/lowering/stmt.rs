@@ -4,6 +4,64 @@ use pace_ast as ast;
 use super::LoweringContext;
 
 impl LoweringContext {
+    fn lower_destructure_tuple(
+        &mut self,
+        targets: Vec<ast::DestructureTarget>,
+        is_mut: bool,
+        lowered_val: Expr,
+        span: pace_span::Span,
+        statements: &mut Vec<Stmt>,
+    ) {
+        let tmp_id = self.generate_id();
+        let tmp_sym = pace_span::intern(&format!("__tuple_{}", tmp_id.0));
+        self.bind_local(tmp_sym, tmp_id);
+        statements.push(Stmt::Let {
+            id: tmp_id,
+            name: tmp_sym,
+            ty: None,
+            value: Some(lowered_val),
+            span,
+        });
+        for (idx, target) in targets.into_iter().enumerate() {
+            let tspan = target.span();
+            let member_access = Expr::MemberAccess {
+                object: Box::new(Expr::Ident(tmp_id, tmp_sym, None, tspan)),
+                member: pace_span::intern(&format!("_{}", idx)),
+                span: tspan,
+            };
+            match target {
+                ast::DestructureTarget::Ident(ident) => {
+                    if ident.name.as_str() == "_" {
+                        continue;
+                    }
+                    let id = self.generate_id();
+                    self.name_spans.insert(id, ident.span);
+                    self.bind_local(ident.name, id);
+                    if is_mut {
+                        statements.push(Stmt::Var {
+                            id,
+                            name: ident.name,
+                            ty: None,
+                            value: Some(member_access),
+                            span: ident.span,
+                        });
+                    } else {
+                        statements.push(Stmt::Let {
+                            id,
+                            name: ident.name,
+                            ty: None,
+                            value: Some(member_access),
+                            span: ident.span,
+                        });
+                    }
+                }
+                ast::DestructureTarget::Tuple(nested, nspan) => {
+                    self.lower_destructure_tuple(nested, is_mut, member_access, nspan, statements);
+                }
+            }
+        }
+    }
+
     pub fn lower_block(&mut self, block: ast::Block) -> Result<Block, String> {
         let mut statements = Vec::new();
         let outer_scope = self.push_scope();
@@ -52,49 +110,13 @@ impl LoweringContext {
                     });
                 }
                 ast::Stmt::TupleDestructure {
-                    names,
+                    targets,
                     is_mut,
                     value,
                     span,
                 } => {
                     let lowered_val = self.lower_expr(value)?;
-                    let tmp_id = self.generate_id();
-                    let tmp_sym = pace_span::intern(&format!("__tuple_{}", tmp_id.0));
-                    self.bind_local(tmp_sym, tmp_id);
-                    statements.push(Stmt::Let {
-                        id: tmp_id,
-                        name: tmp_sym,
-                        ty: None,
-                        value: Some(lowered_val),
-                        span,
-                    });
-                    for (idx, ident) in names.into_iter().enumerate() {
-                        let id = self.generate_id();
-                        self.name_spans.insert(id, ident.span);
-                        self.bind_local(ident.name, id);
-                        let member_access = Expr::MemberAccess {
-                            object: Box::new(Expr::Ident(tmp_id, tmp_sym, None, ident.span)),
-                            member: pace_span::intern(&format!("_{}", idx)),
-                            span: ident.span,
-                        };
-                        if is_mut {
-                            statements.push(Stmt::Var {
-                                id,
-                                name: ident.name,
-                                ty: None,
-                                value: Some(member_access),
-                                span: ident.span,
-                            });
-                        } else {
-                            statements.push(Stmt::Let {
-                                id,
-                                name: ident.name,
-                                ty: None,
-                                value: Some(member_access),
-                                span: ident.span,
-                            });
-                        }
-                    }
+                    self.lower_destructure_tuple(targets, is_mut, lowered_val, span, &mut statements);
                 }
                 ast::Stmt::ExprStmt(expr, span) => {
                     statements.push(Stmt::ExprStmt(self.lower_expr(expr)?, span));

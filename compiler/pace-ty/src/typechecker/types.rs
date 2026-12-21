@@ -145,14 +145,23 @@ impl TypeChecker {
         container: &str,
     ) -> Result<(), String> {
         if matches!(ty, Ty::Int | Ty::Float | Ty::String | Ty::Bool) {
-            Ok(())
-        } else {
-            Err(format!(
-                "{} key/element type '{}' is not hashable (expected int, float, string, or bool)",
-                container,
-                self.display_ty(ty)
-            ))
+            return Ok(());
         }
+        if let Ty::Struct(sid) = ty
+            && let Some(name) = self.resolved_global_names.get(sid)
+            && name.contains("__Tuple_")
+            && let Some(fields) = self.struct_defs.get(sid)
+        {
+            for f in fields {
+                self.validate_hashable_collection_key(&f.ty, container)?;
+            }
+            return Ok(());
+        }
+        Err(format!(
+            "{} key/element type '{}' is not hashable (expected int, float, string, bool, or tuple of hashable types)",
+            container,
+            self.display_ty(ty)
+        ))
     }
 
     pub(crate) fn validate_list_comparable_elem(

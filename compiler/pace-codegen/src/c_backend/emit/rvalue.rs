@@ -427,6 +427,21 @@ impl CGenerator {
             Rvalue::BuiltinCall(name, args) => {
                 if matches!(
                     name.as_str(),
+                    "pace_map_has_custom"
+                        | "pace_map_remove_custom"
+                        | "pace_set_add_custom"
+                        | "pace_set_has_custom"
+                        | "pace_set_remove_custom"
+                ) && args.len() == 2
+                {
+                    let _ = write!(
+                        &mut self.output,
+                        "{}(_{}, (const void*)&_{})",
+                        name, args[0].0, args[1].0
+                    );
+                    return;
+                } else if matches!(
+                    name.as_str(),
                     "pace_list_contains_opt_int"
                         | "pace_list_contains_opt_float"
                         | "pace_list_index_of_opt_int"
@@ -1011,7 +1026,15 @@ impl CGenerator {
                 } else {
                     "NULL"
                 };
-                let _ = write!(&mut self.output, "pace_map_new(0, {}, {})", key_kind, dtor);
+                if let Ty::Struct(sid) = k_ty {
+                    let _ = write!(
+                        &mut self.output,
+                        "pace_map_new_custom(0, &pace_key_ops_{}, {})",
+                        sid.0, dtor
+                    );
+                } else {
+                    let _ = write!(&mut self.output, "pace_map_new(0, {}, {})", key_kind, dtor);
+                }
             }
             Rvalue::MapNewWithCap(k_ty, v_ty, cap_local) => {
                 let key_kind = match k_ty {
@@ -1039,46 +1062,77 @@ impl CGenerator {
                 } else {
                     "NULL"
                 };
-                let _ = write!(
-                    &mut self.output,
-                    "pace_map_new(_{}, {}, {})",
-                    cap_local.0, key_kind, dtor
-                );
+                if let Ty::Struct(sid) = k_ty {
+                    let _ = write!(
+                        &mut self.output,
+                        "pace_map_new_custom(_{}, &pace_key_ops_{}, {})",
+                        cap_local.0, sid.0, dtor
+                    );
+                } else {
+                    let _ = write!(
+                        &mut self.output,
+                        "pace_map_new(_{}, {}, {})",
+                        cap_local.0, key_kind, dtor
+                    );
+                }
             }
             Rvalue::SetNew(elem_ty) => {
-                let key_kind = match elem_ty {
-                    Ty::String => "1",
-                    Ty::Float => "2",
-                    _ => "0",
-                };
-                let _ = write!(&mut self.output, "pace_set_new(0, {})", key_kind);
+                if let Ty::Struct(sid) = elem_ty {
+                    let _ = write!(
+                        &mut self.output,
+                        "pace_set_new_custom(0, &pace_key_ops_{})",
+                        sid.0
+                    );
+                } else {
+                    let key_kind = match elem_ty {
+                        Ty::String => "1",
+                        Ty::Float => "2",
+                        _ => "0",
+                    };
+                    let _ = write!(&mut self.output, "pace_set_new(0, {})", key_kind);
+                }
             }
             Rvalue::MapGet(map_local, key_local) => {
-                let key_suffix = match &locals[key_local.0 as usize] {
-                    Ty::String => "str",
-                    Ty::Float => "float",
-                    _ => "int",
-                };
-                let _ = write!(
-                    &mut self.output,
-                    "pace_map_get_{}(_{}, _{}, NULL)",
-                    key_suffix, map_local.0, key_local.0
-                );
+                if matches!(&locals[key_local.0 as usize], Ty::Struct(_)) {
+                    let _ = write!(
+                        &mut self.output,
+                        "pace_map_get_custom(_{}, (const void*)&_{}, NULL)",
+                        map_local.0, key_local.0
+                    );
+                } else {
+                    let key_suffix = match &locals[key_local.0 as usize] {
+                        Ty::String => "str",
+                        Ty::Float => "float",
+                        _ => "int",
+                    };
+                    let _ = write!(
+                        &mut self.output,
+                        "pace_map_get_{}(_{}, _{}, NULL)",
+                        key_suffix, map_local.0, key_local.0
+                    );
+                }
             }
             Rvalue::MapSet(map_local, key_local, val_local) => {
                 let key_ty = &locals[key_local.0 as usize];
                 let val_ty = &locals[val_local.0 as usize];
+                let is_custom = matches!(key_ty, Ty::Struct(_));
                 let key_suffix = match key_ty {
                     Ty::String => "str",
                     Ty::Float => "float",
+                    Ty::Struct(_) => "custom",
                     _ => "int",
+                };
+                let key_arg = if is_custom {
+                    format!("(const void*)&_{}", key_local.0)
+                } else {
+                    format!("_{}", key_local.0)
                 };
                 if Self::is_opt_int_or_float(val_ty) {
                     let raw_ptr = Self::emit_opt_raw_val_ptr(*val_local, val_ty);
                     let _ = write!(
                         &mut self.output,
-                        "pace_map_set_{}_opt(_{}, _{}, _{}.has_value, {})",
-                        key_suffix, map_local.0, key_local.0, val_local.0, raw_ptr
+                        "pace_map_set_{}_opt(_{}, {}, _{}.has_value, {})",
+                        key_suffix, map_local.0, key_arg, val_local.0, raw_ptr
                     );
                 } else {
                     let val_cast = self.emit_box_for_collection(*val_local, val_ty);
@@ -1089,8 +1143,8 @@ impl CGenerator {
                     };
                     let _ = write!(
                         &mut self.output,
-                        "pace_map_set_{}{}(_{}, _{}, {})",
-                        key_suffix, take_suffix, map_local.0, key_local.0, val_cast
+                        "pace_map_set_{}{}(_{}, {}, {})",
+                        key_suffix, take_suffix, map_local.0, key_arg, val_cast
                     );
                 }
             }

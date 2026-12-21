@@ -579,6 +579,7 @@ impl<'a> MirBuilder<'a> {
                     let add_fn = match &elem_t {
                         Ty::String => "pace_set_add_str",
                         Ty::Float => "pace_set_add_float",
+                        Ty::Struct(_) => "pace_set_add_custom",
                         _ => "pace_set_add_int",
                     };
                     let len_local = self.new_local(Ty::Int);
@@ -1404,6 +1405,7 @@ impl<'a> MirBuilder<'a> {
                     let key_suffix = match k_ty.as_ref() {
                         Ty::String => "str",
                         Ty::Float => "float",
+                        Ty::Struct(_) => "custom",
                         _ => "int",
                     };
                     let fn_name = format!("pace_map_has_{}", key_suffix);
@@ -1425,6 +1427,7 @@ impl<'a> MirBuilder<'a> {
                     let key_suffix = match k_ty.as_ref() {
                         Ty::String => "str",
                         Ty::Float => "float",
+                        Ty::Struct(_) => "custom",
                         _ => "int",
                     };
                     let has_fn = format!("pace_map_has_{}", key_suffix);
@@ -1472,6 +1475,7 @@ impl<'a> MirBuilder<'a> {
                     let key_suffix = match k_ty.as_ref() {
                         Ty::String => "str",
                         Ty::Float => "float",
+                        Ty::Struct(_) => "custom",
                         _ => "int",
                     };
                     let has_fn = format!("pace_map_has_{}", key_suffix);
@@ -1901,6 +1905,7 @@ impl<'a> MirBuilder<'a> {
                     let key_suffix = match k_ty.as_ref() {
                         Ty::String => "str",
                         Ty::Float => "float",
+                        Ty::Struct(_) => "custom",
                         _ => "int",
                     };
                     let fn_name = format!("pace_map_remove_{}", key_suffix);
@@ -1974,6 +1979,8 @@ impl<'a> MirBuilder<'a> {
                         "str"
                     } else if matches!(elem_ty.as_ref(), Ty::Float) {
                         "float"
+                    } else if matches!(elem_ty.as_ref(), Ty::Struct(_)) {
+                        "custom"
                     } else {
                         "int"
                     };
@@ -2185,6 +2192,7 @@ impl<'a> MirBuilder<'a> {
                             let add_fn = match &elem_t {
                                 Ty::String => "pace_set_add_str",
                                 Ty::Float => "pace_set_add_float",
+                                Ty::Struct(_) => "pace_set_add_custom",
                                 _ => "pace_set_add_int",
                             };
                             let add_bb = self.new_block();

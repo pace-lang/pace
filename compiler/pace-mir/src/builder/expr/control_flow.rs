@@ -68,6 +68,104 @@ impl<'a> MirBuilder<'a> {
                 ));
                 Some(cond)
             }
+            pace_hir::Pattern::Range {
+                start,
+                end,
+                inclusive,
+                ..
+            } => {
+                let (val_local, opt_some) = if let Ty::Optional(_) = subject_ty {
+                    let is_some = self.new_local(Ty::Bool);
+                    self.push_stmt(Statement::Assign(
+                        Lvalue::Local(is_some),
+                        Rvalue::OptionIsSome(subject_local),
+                    ));
+                    let unwrapped = self.new_local(Ty::Int);
+                    self.push_stmt(Statement::Assign(
+                        Lvalue::Local(unwrapped),
+                        Rvalue::Use(subject_local),
+                    ));
+                    (unwrapped, Some(is_some))
+                } else {
+                    (subject_local, None)
+                };
+                let lo = self.new_local(Ty::Int);
+                self.push_stmt(Statement::Assign(
+                    Lvalue::Local(lo),
+                    Rvalue::Constant(Constant::Int(start.clone())),
+                ));
+                let hi = self.new_local(Ty::Int);
+                self.push_stmt(Statement::Assign(
+                    Lvalue::Local(hi),
+                    Rvalue::Constant(Constant::Int(end.clone())),
+                ));
+                let ge = self.new_local(Ty::Bool);
+                self.push_stmt(Statement::Assign(
+                    Lvalue::Local(ge),
+                    Rvalue::BinaryOp(pace_ast::BinaryOp::GtEq, val_local, lo),
+                ));
+                let upper_op = if *inclusive {
+                    pace_ast::BinaryOp::LtEq
+                } else {
+                    pace_ast::BinaryOp::Lt
+                };
+                let le = self.new_local(Ty::Bool);
+                self.push_stmt(Statement::Assign(
+                    Lvalue::Local(le),
+                    Rvalue::BinaryOp(upper_op, val_local, hi),
+                ));
+                let in_range = self.new_local(Ty::Bool);
+                self.push_stmt(Statement::Assign(
+                    Lvalue::Local(in_range),
+                    Rvalue::BinaryOp(pace_ast::BinaryOp::And, ge, le),
+                ));
+                if let Some(is_some) = opt_some {
+                    let cond = self.new_local(Ty::Bool);
+                    self.push_stmt(Statement::Assign(
+                        Lvalue::Local(cond),
+                        Rvalue::BinaryOp(pace_ast::BinaryOp::And, is_some, in_range),
+                    ));
+                    Some(cond)
+                } else {
+                    Some(in_range)
+                }
+            }
+            pace_hir::Pattern::Tuple(pats, _) => {
+                let field_tys: Vec<Ty> = if let Ty::Struct(sid) = subject_ty
+                    && let Some(fields) = self.struct_defs.get(sid)
+                {
+                    fields.iter().map(|f| f.ty.clone()).collect()
+                } else {
+                    return None;
+                };
+                let mut acc: Option<Local> = None;
+                for (i, p) in pats.iter().enumerate() {
+                    if i >= field_tys.len() {
+                        break;
+                    }
+                    let elem_local = self.new_local(field_tys[i].clone());
+                    self.push_stmt(Statement::Assign(
+                        Lvalue::Local(elem_local),
+                        Rvalue::FieldAccess(subject_local, format!("_{}", i)),
+                    ));
+                    if let Some(sub) =
+                        self.build_match_pattern_cond(elem_local, &field_tys[i], p, None)
+                    {
+                        acc = Some(match acc {
+                            None => sub,
+                            Some(prev) => {
+                                let combined = self.new_local(Ty::Bool);
+                                self.push_stmt(Statement::Assign(
+                                    Lvalue::Local(combined),
+                                    Rvalue::BinaryOp(pace_ast::BinaryOp::And, prev, sub),
+                                ));
+                                combined
+                            }
+                        });
+                    }
+                }
+                acc
+            }
             pace_hir::Pattern::IntLiteral(v, _) => {
                 if let Ty::Optional(_) = subject_ty {
                     let is_some = self.new_local(Ty::Bool);
@@ -251,6 +349,26 @@ impl<'a> MirBuilder<'a> {
                             self.retain_if_rc(f_local);
                         }
                     }
+                }
+            }
+            pace_hir::Pattern::Tuple(pats, _) => {
+                let field_tys: Vec<Ty> = if let Ty::Struct(sid) = subject_ty
+                    && let Some(fields) = self.struct_defs.get(sid)
+                {
+                    fields.iter().map(|f| f.ty.clone()).collect()
+                } else {
+                    return;
+                };
+                for (i, p) in pats.iter().enumerate() {
+                    if i >= field_tys.len() {
+                        break;
+                    }
+                    let elem_local = self.new_local(field_tys[i].clone());
+                    self.push_stmt(Statement::Assign(
+                        Lvalue::Local(elem_local),
+                        Rvalue::FieldAccess(subject_local, format!("_{}", i)),
+                    ));
+                    self.bind_match_pattern_vars(elem_local, &field_tys[i], p);
                 }
             }
             _ => {}

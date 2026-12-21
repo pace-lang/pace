@@ -814,6 +814,7 @@ impl CGenerator {
         self.output.push_str("static inline void pace_map_set_int_take(struct PaceMap* m, long long k, void* p) { pace_map_set_int(m, k, p); pace_release(p); }\n");
         self.output.push_str("static inline void pace_map_set_float_take(struct PaceMap* m, double k, void* p) { pace_map_set_float(m, k, p); pace_release(p); }\n");
         self.output.push_str("static inline void pace_map_set_str_take(struct PaceMap* m, struct PaceString* k, void* p) { pace_map_set_str(m, k, p); pace_release(p); }\n");
+        self.output.push_str("static inline void pace_map_set_custom_take(struct PaceMap* m, const void* k, void* p) { pace_map_set_custom(m, k, p); pace_release(p); }\n");
         self.output.push_str("static inline struct PaceString* pace_ffi_cstr_to_pace(const char* s) { return pace_string_new(s ? s : \"\"); }\n");
         self.output.push_str("static inline const char* pace_ffi_pace_to_cstr(struct PaceString* s) { return (s && s->data) ? s->data : \"\"; }\n");
         self.output.push_str("static inline int64_t pace_ffi_cstr_len(const char* s) { return s ? (int64_t)strlen(s) : 0; }\n");
@@ -1041,6 +1042,106 @@ impl CGenerator {
                     .push_str(&format!("    if (!({})) return 0;\n", eq_expr));
             }
             self.output.push_str("    return 1;\n}\n\n");
+        }
+        // Hashable key ops for tuple structs used as Map/Set keys
+        let is_hashable_struct = |sid: pace_hir::HirId, defs: &std::collections::HashMap<pace_hir::HirId, Vec<pace_ty::ResolvedField>>| -> bool {
+            fn check(ty: &Ty, defs: &std::collections::HashMap<pace_hir::HirId, Vec<pace_ty::ResolvedField>>) -> bool {
+                match ty {
+                    Ty::Int | Ty::Float | Ty::String | Ty::Bool => true,
+                    Ty::Struct(id) => defs.get(id).is_some_and(|fs| fs.iter().all(|f| check(&f.ty, defs))),
+                    _ => false,
+                }
+            }
+            check(&Ty::Struct(sid), defs)
+        };
+        let mut key_struct_ids: Vec<_> = struct_ids
+            .iter()
+            .copied()
+            .filter(|id| is_hashable_struct(*id, &program.struct_defs))
+            .collect();
+        key_struct_ids.sort_by_key(|id| id.0);
+        for id in &key_struct_ids {
+            self.output.push_str(&format!(
+                "static uint64_t pace_hash_struct_{}(const void* p);\n",
+                id.0
+            ));
+        }
+        for id in &key_struct_ids {
+            let fields = &program.struct_defs[id];
+            self.output.push_str(&format!(
+                "static uint64_t pace_hash_struct_{}(const void* p) {{\n    const struct pace_{}* s = (const struct pace_{}*)p;\n    uint64_t h = 0;\n",
+                id.0, id.0, id.0
+            ));
+            for f in fields {
+                let expr = match &f.ty {
+                    Ty::Int | Ty::Bool => format!("pace_hash_int_pub((int64_t)s->{})", f.name),
+                    Ty::Float => format!("pace_hash_float_pub(s->{})", f.name),
+                    Ty::String => format!("pace_hash_str_pub(s->{})", f.name),
+                    Ty::Struct(fid) => format!("pace_hash_struct_{}(&s->{})", fid.0, f.name),
+                    _ => "0".to_string(),
+                };
+                self.output
+                    .push_str(&format!("    h = pace_hash_combine(h, {});\n", expr));
+            }
+            self.output.push_str("    return h;\n}\n");
+            self.output.push_str(&format!(
+                "static int pace_key_eq_struct_{}(const void* a, const void* b) {{\n    return pace_eq_struct_{}(*(const struct pace_{}*)a, *(const struct pace_{}*)b);\n}}\n",
+                id.0, id.0, id.0, id.0
+            ));
+            fn emit_retain_fields(
+                out: &mut String,
+                prefix: &str,
+                fields: &[pace_ty::ResolvedField],
+                defs: &std::collections::HashMap<pace_hir::HirId, Vec<pace_ty::ResolvedField>>,
+            ) {
+                for f in fields {
+                    let path = format!("{}.{}", prefix, f.name);
+                    match &f.ty {
+                        Ty::String => out.push_str(&format!("    pace_retain({});\n", path)),
+                        Ty::Struct(fid) => {
+                            if let Some(sub) = defs.get(fid) {
+                                emit_retain_fields(out, &path, sub, defs);
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            fn emit_release_fields(
+                out: &mut String,
+                prefix: &str,
+                fields: &[pace_ty::ResolvedField],
+                defs: &std::collections::HashMap<pace_hir::HirId, Vec<pace_ty::ResolvedField>>,
+            ) {
+                for f in fields {
+                    let path = format!("{}.{}", prefix, f.name);
+                    match &f.ty {
+                        Ty::String => out.push_str(&format!("    pace_release({});\n", path)),
+                        Ty::Struct(fid) => {
+                            if let Some(sub) = defs.get(fid) {
+                                emit_release_fields(out, &path, sub, defs);
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            self.output.push_str(&format!(
+                "static void* pace_key_clone_struct_{}(const void* p) {{\n    struct pace_{}* d = (struct pace_{}*)mi_malloc(sizeof(struct pace_{}));\n    *d = *(const struct pace_{}*)p;\n",
+                id.0, id.0, id.0, id.0, id.0
+            ));
+            emit_retain_fields(&mut self.output, "(*d)", fields, &program.struct_defs);
+            self.output.push_str("    return d;\n}\n");
+            self.output.push_str(&format!(
+                "static void pace_key_deinit_struct_{}(void* p) {{\n    struct pace_{}* d = (struct pace_{}*)p;\n",
+                id.0, id.0, id.0
+            ));
+            emit_release_fields(&mut self.output, "(*d)", fields, &program.struct_defs);
+            self.output.push_str("    mi_free(d);\n}\n");
+            self.output.push_str(&format!(
+                "static const PaceKeyOps pace_key_ops_{} = {{ pace_hash_struct_{}, pace_key_eq_struct_{}, pace_key_clone_struct_{}, pace_key_deinit_struct_{} }};\n\n",
+                id.0, id.0, id.0, id.0, id.0
+            ));
         }
         for id in &enum_ids {
             let variants = &program.enum_defs[id];

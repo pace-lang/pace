@@ -733,10 +733,17 @@ impl CGenerator {
                             if let Rvalue::MapGet(map_local, key_local) = rval {
                                 let is_opt_if_elem = !is_niche_bool
                                     && matches!(&locals[map_local.0 as usize], Ty::Map(_, e) if Self::is_opt_int_or_float(e));
+                                let is_custom = matches!(&locals[key_local.0 as usize], Ty::Struct(_));
                                 let key_suffix = match &locals[key_local.0 as usize] {
                                     Ty::String => "str",
                                     Ty::Float => "float",
+                                    Ty::Struct(_) => "custom",
                                     _ => "int",
+                                };
+                                let key_arg = if is_custom {
+                                    format!("(const void*)&_{}", key_local.0)
+                                } else {
+                                    format!("_{}", key_local.0)
                                 };
                                 if is_opt_if_elem {
                                     let val_expr = if opt_name == "PaceOptFloat" {
@@ -746,8 +753,8 @@ impl CGenerator {
                                     };
                                     let _ = write!(
                                         &mut self.output,
-                                        "    {{ int __found = 0; int __has = 0; void* __p = pace_map_get_{}_opt(_{}, _{}, &__found, &__has); ",
-                                        key_suffix, map_local.0, key_local.0
+                                        "    {{ int __found = 0; int __has = 0; void* __p = pace_map_get_{}_opt(_{}, {}, &__found, &__has); ",
+                                        key_suffix, map_local.0, key_arg
                                     );
                                     self.generate_lvalue(lval, locals);
                                     let _ = writeln!(
@@ -766,8 +773,8 @@ impl CGenerator {
                                 };
                                 let _ = write!(
                                     &mut self.output,
-                                    "    {{ int __found = 0; void* __p = pace_map_get_{}(_{}, _{}, &__found); ",
-                                    key_suffix, map_local.0, key_local.0
+                                    "    {{ int __found = 0; void* __p = pace_map_get_{}(_{}, {}, &__found); ",
+                                    key_suffix, map_local.0, key_arg
                                 );
                                 self.generate_lvalue(lval, locals);
                                 let _ =

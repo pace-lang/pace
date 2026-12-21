@@ -16,6 +16,7 @@ typedef struct PaceSet {
     size_t count;
     size_t tombstones;
     int key_is_string;
+    const PaceKeyOps* key_ops;
 } PaceSet;
 
 static inline void* pace_set_float_to_ptr(double d) {
@@ -39,6 +40,12 @@ static void pace_set_deinit(void* obj) {
             for (size_t i = 0; i < set->capacity; i++) {
                 if (set->entries[i].state == MAP_STATE_OCCUPIED && set->entries[i].key) {
                     pace_release(set->entries[i].key);
+                }
+            }
+        } else if (set->key_is_string == 3 && set->key_ops && set->key_ops->deinit) {
+            for (size_t i = 0; i < set->capacity; i++) {
+                if (set->entries[i].state == MAP_STATE_OCCUPIED && set->entries[i].key) {
+                    set->key_ops->deinit(set->entries[i].key);
                 }
             }
         }
@@ -85,6 +92,77 @@ PaceSet* pace_set_new(size_t capacity, int key_is_string) {
     set->tombstones = 0;
     set->key_is_string = key_is_string;
     return set;
+}
+
+PaceSet* pace_set_new_custom(size_t capacity, const PaceKeyOps* ops) {
+    PaceSet* set = pace_set_new(capacity, 3);
+    set->key_ops = ops;
+    return set;
+}
+
+int pace_set_add_custom(PaceSet* set, const void* key) {
+    if (!set || !set->key_ops || !key) return 0;
+    if ((set->count + set->tombstones + 1) * 10 >= set->capacity * 7) {
+        size_t new_cap = (set->capacity == 0) ? 16 : ((set->count * 2 < set->capacity) ? set->capacity : set->capacity * 2);
+        pace_set_resize(set, new_cap);
+    }
+    uint64_t h = set->key_ops->hash(key);
+    uint64_t mask = (uint64_t)(set->capacity - 1);
+    size_t idx = (size_t)(h & mask);
+    size_t first_tomb = (size_t)-1;
+    while (1) {
+        PaceSetEntry* e = &set->entries[idx];
+        if (e->state == MAP_STATE_EMPTY) {
+            size_t target = (first_tomb != (size_t)-1) ? first_tomb : idx;
+            if (first_tomb != (size_t)-1) set->tombstones--;
+            void* stored_key = set->key_ops->clone ? set->key_ops->clone(key) : (void*)key;
+            set->entries[target].hash = h;
+            set->entries[target].key = stored_key;
+            set->entries[target].state = MAP_STATE_OCCUPIED;
+            set->count++;
+            return 1;
+        }
+        if (e->state == MAP_STATE_TOMBSTONE) {
+            if (first_tomb == (size_t)-1) first_tomb = idx;
+        } else if (e->hash == h && set->key_ops->eq(e->key, key)) {
+            return 0;
+        }
+        idx = (idx + 1) & mask;
+    }
+}
+
+int pace_set_has_custom(PaceSet* set, const void* key) {
+    if (!set || !set->key_ops || !key || set->capacity == 0) return 0;
+    uint64_t h = set->key_ops->hash(key);
+    uint64_t mask = (uint64_t)(set->capacity - 1);
+    size_t idx = (size_t)(h & mask);
+    while (1) {
+        PaceSetEntry* e = &set->entries[idx];
+        if (e->state == MAP_STATE_EMPTY) return 0;
+        if (e->state == MAP_STATE_OCCUPIED && e->hash == h && set->key_ops->eq(e->key, key)) return 1;
+        idx = (idx + 1) & mask;
+    }
+}
+
+int pace_set_remove_custom(PaceSet* set, const void* key) {
+    if (!set || !set->key_ops || !key || set->capacity == 0) return 0;
+    uint64_t h = set->key_ops->hash(key);
+    uint64_t mask = (uint64_t)(set->capacity - 1);
+    size_t idx = (size_t)(h & mask);
+    while (1) {
+        PaceSetEntry* e = &set->entries[idx];
+        if (e->state == MAP_STATE_EMPTY) return 0;
+        if (e->state == MAP_STATE_OCCUPIED && e->hash == h && set->key_ops->eq(e->key, key)) {
+            void* old_key = e->key;
+            e->state = MAP_STATE_TOMBSTONE;
+            e->key = NULL;
+            set->count--;
+            set->tombstones++;
+            if (set->key_ops->deinit && old_key) set->key_ops->deinit(old_key);
+            return 1;
+        }
+        idx = (idx + 1) & mask;
+    }
 }
 
 void pace_set_reserve(PaceSet* set, int64_t additional) {

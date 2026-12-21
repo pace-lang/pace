@@ -318,6 +318,55 @@ impl TypeChecker {
                     }
                 }
             }
+            pace_hir::Pattern::Tuple(pats, pspan) => {
+                let field_tys: Vec<Ty> = if let Ty::Struct(sid) = subject_ty
+                    && let Some(fields) = self.struct_defs.get(sid)
+                {
+                    fields.iter().map(|f| f.ty.clone()).collect()
+                } else {
+                    let msg = format!(
+                        "Tuple pattern requires a tuple subject, found {}",
+                        self.display_ty(subject_ty)
+                    );
+                    self.reporter
+                        .report(Diagnostic::error(msg.clone()).with_span(*pspan));
+                    return Err(msg);
+                };
+                if field_tys.len() != pats.len() {
+                    let msg = format!(
+                        "Tuple pattern has {} elements, expected {}",
+                        pats.len(),
+                        field_tys.len()
+                    );
+                    self.reporter
+                        .report(Diagnostic::error(msg.clone()).with_span(*pspan));
+                    return Err(msg);
+                }
+                let mut all_irrefutable = true;
+                for (p, fty) in pats.iter().zip(field_tys.iter()) {
+                    let mut sub_cov = MatchCoverage::new();
+                    self.check_match_pattern(p, fty, &None, has_guard, arm_env, &mut sub_cov)?;
+                    if !sub_cov.has_catch_all {
+                        all_irrefutable = false;
+                    }
+                }
+                if all_irrefutable && !has_guard {
+                    cov.has_catch_all = true;
+                }
+            }
+            pace_hir::Pattern::Range { span: pspan, .. } => {
+                if *subject_ty != Ty::Int
+                    && !matches!(subject_ty, Ty::Optional(inner) if matches!(&**inner, Ty::Int))
+                {
+                    let msg = format!(
+                        "Range pattern requires int subject, found {}",
+                        self.display_ty(subject_ty)
+                    );
+                    self.reporter
+                        .report(Diagnostic::error(msg.clone()).with_span(*pspan));
+                    return Err(msg);
+                }
+            }
             pace_hir::Pattern::IntLiteral(_, pspan) => {
                 if *subject_ty != Ty::Int
                     && !matches!(subject_ty, Ty::Optional(inner) if matches!(&**inner, Ty::Int))

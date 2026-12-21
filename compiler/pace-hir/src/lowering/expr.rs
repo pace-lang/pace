@@ -376,6 +376,21 @@ impl LoweringContext {
                     span: p_span,
                 }
             }
+            ast::Pattern::Tuple(pats, s) => {
+                let lpats = pats.into_iter().map(|p| self.lower_pattern(p)).collect();
+                crate::hir::Pattern::Tuple(lpats, s)
+            }
+            ast::Pattern::Range {
+                start,
+                end,
+                inclusive,
+                span,
+            } => crate::hir::Pattern::Range {
+                start,
+                end,
+                inclusive,
+                span,
+            },
             ast::Pattern::IntLiteral(v, s) => crate::hir::Pattern::IntLiteral(v, s),
             ast::Pattern::BoolLiteral(b, s) => crate::hir::Pattern::BoolLiteral(b, s),
             ast::Pattern::StringLiteral(v, s) => crate::hir::Pattern::StringLiteral(v, s),

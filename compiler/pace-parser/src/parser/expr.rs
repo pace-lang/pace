@@ -663,38 +663,129 @@ impl<'a> Parser<'a> {
         }
     }
 
+    fn parse_pattern_int_literal(&mut self) -> Result<(String, pace_span::Span), Diagnostic> {
+        let neg = if self.check(&TokenKind::Minus) {
+            let sp = self.current_span();
+            self.advance();
+            Some(sp)
+        } else {
+            None
+        };
+        if let Some(Token {
+            kind: TokenKind::Int(val),
+            span,
+        }) = &self.current
+        {
+            let v = if neg.is_some() {
+                format!("-{}", val)
+            } else {
+                val.to_string()
+            };
+            let sp = neg.map_or(*span, |m| m.merge(*span));
+            self.advance();
+            return Ok((v, sp));
+        }
+        Err(
+            Diagnostic::error("Expected integer literal in pattern")
+                .with_span(self.current_span()),
+        )
+    }
+
+    pub(crate) fn parse_destructure_tuple(
+        &mut self,
+    ) -> Result<(Vec<pace_ast::DestructureTarget>, pace_span::Span), Diagnostic> {
+        let lparen = self.expect(TokenKind::LParen)?;
+        let mut targets = Vec::new();
+        while !self.check(&TokenKind::RParen) && self.current.is_some() {
+            if self.check(&TokenKind::LParen) {
+                let (nested, nspan) = self.parse_destructure_tuple()?;
+                targets.push(pace_ast::DestructureTarget::Tuple(nested, nspan));
+            } else {
+                let n_tok = self.current.take().ok_or_else(|| {
+                    Diagnostic::error("Expected identifier in tuple destructuring")
+                        .with_span(self.current_span())
+                })?;
+                match n_tok.kind {
+                    TokenKind::Ident(n) => {
+                        targets.push(pace_ast::DestructureTarget::Ident(Ident {
+                            name: pace_span::intern(n),
+                            span: n_tok.span,
+                        }));
+                    }
+                    _ => {
+                        return Err(Diagnostic::error(
+                            "Expected identifier or nested tuple in tuple destructuring",
+                        )
+                        .with_span(n_tok.span));
+                    }
+                }
+                self.advance();
+            }
+            if self.check(&TokenKind::Comma) {
+                self.advance();
+            } else {
+                break;
+            }
+        }
+        let rparen = self.expect(TokenKind::RParen)?;
+        if targets.len() < 2 {
+            return Err(Diagnostic::error(
+                "Tuple destructuring requires at least two bindings",
+            )
+            .with_span(lparen.span.merge(rparen.span)));
+        }
+        Ok((targets, lparen.span.merge(rparen.span)))
+    }
+
     fn parse_pattern_atom(&mut self) -> Result<Pattern, Diagnostic> {
         if self.check(&TokenKind::Null) {
             let sp = self.current_span();
             self.advance();
             return Ok(Pattern::Null(sp));
         }
-        if self.check(&TokenKind::Minus) {
-            let minus_sp = self.current_span();
-            self.advance();
-            if let Some(Token {
-                kind: TokenKind::Int(val),
-                span,
-            }) = &self.current
-            {
-                let v = format!("-{}", val);
-                let sp = minus_sp.merge(*span);
-                self.advance();
-                return Ok(Pattern::IntLiteral(v, sp));
+        if self.check(&TokenKind::LParen) {
+            let lparen = self.expect(TokenKind::LParen)?;
+            let mut elems = Vec::new();
+            while !self.check(&TokenKind::RParen) && self.current.is_some() {
+                elems.push(self.parse_pattern()?);
+                if self.check(&TokenKind::Comma) {
+                    self.advance();
+                } else {
+                    break;
+                }
             }
-            return Err(
-                Diagnostic::error("Expected integer literal after '-' in pattern")
-                    .with_span(self.current_span()),
-            );
+            let rparen = self.expect(TokenKind::RParen)?;
+            if elems.len() == 1 {
+                return Ok(elems.into_iter().next().unwrap());
+            }
+            if elems.len() < 2 {
+                return Err(Diagnostic::error("Empty tuple pattern is not supported")
+                    .with_span(lparen.span.merge(rparen.span)));
+            }
+            return Ok(Pattern::Tuple(elems, lparen.span.merge(rparen.span)));
+        }
+        if self.check(&TokenKind::Minus)
+            || matches!(
+                self.current.as_ref().map(|t| &t.kind),
+                Some(TokenKind::Int(_))
+            )
+        {
+            let (start, start_sp) = self.parse_pattern_int_literal()?;
+            if self.check(&TokenKind::DotDot) || self.check(&TokenKind::DotDotEq) {
+                let inclusive = self.check(&TokenKind::DotDotEq);
+                self.advance();
+                let (end, end_sp) = self.parse_pattern_int_literal()?;
+                return Ok(Pattern::Range {
+                    start,
+                    end,
+                    inclusive,
+                    span: start_sp.merge(end_sp),
+                });
+            }
+            return Ok(Pattern::IntLiteral(start, start_sp));
         }
         if let Some(Token { kind, span }) = &self.current {
             match kind {
-                TokenKind::Int(val) => {
-                    let v = val.to_string();
-                    let sp = *span;
-                    self.advance();
-                    return Ok(Pattern::IntLiteral(v, sp));
-                }
                 TokenKind::RawString(val) => {
                     let v = raw_string_to_escaped_literal(val);
                     let sp = *span;

@@ -44,39 +44,7 @@ impl<'a> Parser<'a> {
                 TokenKind::Let
             })?;
             if self.check(&TokenKind::LParen) {
-                self.advance();
-                let mut names = Vec::new();
-                while !self.check(&TokenKind::RParen) && self.current.is_some() {
-                    let n_tok = self.current.take().ok_or_else(|| {
-                        Diagnostic::error("Expected identifier in tuple destructuring")
-                            .with_span(self.current_span())
-                    })?;
-                    match n_tok.kind {
-                        TokenKind::Ident(n) => names.push(Ident {
-                            name: pace_span::intern(n),
-                            span: n_tok.span,
-                        }),
-                        _ => {
-                            return Err(Diagnostic::error(
-                                "Expected identifier in tuple destructuring",
-                            )
-                            .with_span(n_tok.span));
-                        }
-                    }
-                    self.advance();
-                    if self.check(&TokenKind::Comma) {
-                        self.advance();
-                    } else {
-                        break;
-                    }
-                }
-                let _rparen = self.expect(TokenKind::RParen)?;
-                if names.len() < 2 {
-                    return Err(Diagnostic::error(
-                        "Tuple destructuring requires at least two bindings",
-                    )
-                    .with_span(start_tok.span));
-                }
+                let (targets, _) = self.parse_destructure_tuple()?;
                 self.expect(TokenKind::Eq)?;
                 let value = self.parse_expr()?;
                 let span = start_tok.span.merge(value.span());
@@ -84,7 +52,7 @@ impl<'a> Parser<'a> {
                     self.advance();
                 }
                 return Ok(Stmt::TupleDestructure {
-                    names,
+                    targets,
                     is_mut,
                     value,
                     span,

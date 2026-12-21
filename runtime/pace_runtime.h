@@ -274,7 +274,27 @@ struct PaceString* pace_list_min_str(PaceList* list);
 struct PaceString* pace_list_max_str(PaceList* list);
 struct PaceString* pace_list_join(PaceList* list, struct PaceString* sep);
 
+typedef struct PaceKeyOps {
+    uint64_t (*hash)(const void* key);
+    int (*eq)(const void* a, const void* b);
+    void* (*clone)(const void* key);
+    void (*deinit)(void* key);
+} PaceKeyOps;
+
+uint64_t pace_hash_int_pub(int64_t x);
+uint64_t pace_hash_float_pub(double x);
+uint64_t pace_hash_str_pub(struct PaceString* s);
+uint64_t pace_hash_combine(uint64_t h, uint64_t k);
+
 PaceMap* pace_map_new(size_t capacity, int key_is_string, void (*val_deinit)(void*));
+PaceMap* pace_map_new_custom(size_t capacity, const PaceKeyOps* ops, void (*val_deinit)(void*));
+void pace_map_set_custom(PaceMap* map, const void* key, void* val);
+void pace_map_set_custom_opt(PaceMap* map, const void* key, int has_val, void* val);
+void* pace_map_get_custom(PaceMap* map, const void* key, int* found);
+void* pace_map_get_custom_opt(PaceMap* map, const void* key, int* found, int* has_val);
+int pace_map_has_custom(PaceMap* map, const void* key);
+void* pace_map_remove_custom(PaceMap* map, const void* key);
+void* pace_map_remove_custom_opt(PaceMap* map, const void* key, int* has_val);
 void pace_map_reserve(PaceMap* map, int64_t additional);
 void pace_map_set_int(PaceMap* map, int64_t key, void* val);
 void pace_map_set_int_opt(PaceMap* map, int64_t key, int has_val, void* val);
@@ -310,6 +330,10 @@ PaceMap* pace_map_clone(PaceMap* map);
 PaceMap* pace_map_merge(PaceMap* a, PaceMap* b);
 
 PaceSet* pace_set_new(size_t capacity, int key_is_string);
+PaceSet* pace_set_new_custom(size_t capacity, const PaceKeyOps* ops);
+int pace_set_add_custom(PaceSet* set, const void* key);
+int pace_set_has_custom(PaceSet* set, const void* key);
+int pace_set_remove_custom(PaceSet* set, const void* key);
 void pace_set_reserve(PaceSet* set, int64_t additional);
 int pace_set_add_int(PaceSet* set, int64_t key);
 int pace_set_has_int(PaceSet* set, int64_t key);
