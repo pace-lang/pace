@@ -155,6 +155,8 @@ impl TypeChecker {
                     if generic_params.is_some() {
                         self.generic_templates
                             .insert(mangled_name.clone(), decl.clone());
+                        self.generic_template_modules
+                            .insert(mangled_name.clone(), module_name.to_string());
                         self.generic_templates_by_id
                             .insert(*id, mangled_name.clone());
                         if let Some(scope) = self.module_scopes.get_mut(module_name) {
@@ -186,6 +188,8 @@ impl TypeChecker {
                     if generic_params.is_some() {
                         self.generic_templates
                             .insert(mangled_name.clone(), decl.clone());
+                        self.generic_template_modules
+                            .insert(mangled_name.clone(), module_name.to_string());
                         self.generic_templates_by_id
                             .insert(*id, mangled_name.clone());
                         if let Some(scope) = self.module_scopes.get_mut(module_name) {
@@ -217,6 +221,8 @@ impl TypeChecker {
                     if generic_params.is_some() {
                         self.generic_templates
                             .insert(mangled_name.clone(), decl.clone());
+                        self.generic_template_modules
+                            .insert(mangled_name.clone(), module_name.to_string());
                         self.generic_templates_by_id
                             .insert(*id, mangled_name.clone());
                         if let Some(scope) = self.module_scopes.get_mut(module_name) {
@@ -285,6 +291,8 @@ impl TypeChecker {
                     if generic_params.is_some() {
                         self.generic_templates
                             .insert(mangled_name.clone(), decl.clone());
+                        self.generic_template_modules
+                            .insert(mangled_name.clone(), module_name.to_string());
                         self.generic_templates_by_id
                             .insert(*id, mangled_name.clone());
                         if let Some(scope) = self.module_scopes.get_mut(module_name) {
@@ -944,6 +952,8 @@ impl TypeChecker {
                     let mangled_name = format!("{}_{}", module_name, name);
                     self.generic_templates
                         .insert(mangled_name.clone(), decl.clone());
+                    self.generic_template_modules
+                        .insert(mangled_name.clone(), module_name.to_string());
                     self.generic_templates_by_id
                         .insert(*func_id, mangled_name.clone());
                     if let Some(scope) = self.module_scopes.get_mut(module_name) {

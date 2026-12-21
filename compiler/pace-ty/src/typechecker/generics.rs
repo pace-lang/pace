@@ -393,7 +393,13 @@ impl TypeChecker {
 
         crate::reassign::reassign_decl_ids(self, &mut new_decl);
 
-        if let pace_hir::Decl::Function {
+        let prev_module = self.current_module.clone();
+        let rollback_name = mono_name.clone();
+        if let Some(def_mod) = self.generic_template_modules.get(template_name).cloned() {
+            self.current_module = Some(def_mod);
+        }
+        let res = (|| -> Result<(Ty, String), String> {
+            if let pace_hir::Decl::Function {
             id,
             name,
             params,
@@ -635,6 +641,12 @@ impl TypeChecker {
             }
             _ => Err("Unsupported declaration".to_string()),
         }
+        })();
+        self.current_module = prev_module;
+        if res.is_err() {
+            self.named_types.remove(&rollback_name);
+        }
+        res
     }
 }
 
