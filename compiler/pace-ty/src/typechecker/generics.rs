@@ -68,17 +68,7 @@ impl TypeChecker {
             generic_params.into_iter().zip(final_args.iter())
         {
             let arg_ty = self.resolve_type(arg)?;
-            let mapped_arg = if let pace_ast::Type::Named(ident) = arg
-                && let Ok(mangled) = self.resolve_named_mangled(ident.name.as_str())
-                && self.named_types.contains_key(&mangled)
-            {
-                pace_ast::Type::Named(pace_ast::Ident {
-                    name: pace_span::intern(&mangled),
-                    span: ident.span,
-                })
-            } else {
-                arg.clone()
-            };
+            let mapped_arg = self.pre_mangle_type_in_caller(arg);
             mapping.insert(param_name, mapped_arg);
 
             // Check trait bounds
@@ -658,6 +648,56 @@ impl TypeChecker {
             self.named_types.remove(&rollback_name);
         }
         res
+    }
+
+    fn pre_mangle_type_in_caller(&self, ty: &pace_ast::Type) -> pace_ast::Type {
+        match ty {
+            pace_ast::Type::Named(ident) => {
+                if let Ok(mangled) = self.resolve_named_mangled(ident.name.as_str())
+                    && (self.named_types.contains_key(&mangled)
+                        || self.generic_templates.contains_key(&mangled))
+                {
+                    pace_ast::Type::Named(pace_ast::Ident {
+                        name: pace_span::intern(&mangled),
+                        span: ident.span,
+                    })
+                } else {
+                    ty.clone()
+                }
+            }
+            pace_ast::Type::Generic(base, args, span) => {
+                let m_base = self.pre_mangle_type_in_caller(base);
+                let m_args = args
+                    .iter()
+                    .map(|a| self.pre_mangle_type_in_caller(a))
+                    .collect();
+                pace_ast::Type::Generic(Box::new(m_base), m_args, *span)
+            }
+            pace_ast::Type::Optional(inner, span) => {
+                pace_ast::Type::Optional(Box::new(self.pre_mangle_type_in_caller(inner)), *span)
+            }
+            pace_ast::Type::Closure(params, ret, span) => {
+                let m_params = params
+                    .iter()
+                    .map(|p| self.pre_mangle_type_in_caller(p))
+                    .collect();
+                pace_ast::Type::Closure(
+                    m_params,
+                    Box::new(self.pre_mangle_type_in_caller(ret)),
+                    *span,
+                )
+            }
+            pace_ast::Type::Tuple(elems, span) => {
+                let m_elems = elems
+                    .iter()
+                    .map(|e| self.pre_mangle_type_in_caller(e))
+                    .collect();
+                pace_ast::Type::Tuple(m_elems, *span)
+            }
+            pace_ast::Type::DynTrait(inner, span) => {
+                pace_ast::Type::DynTrait(Box::new(self.pre_mangle_type_in_caller(inner)), *span)
+            }
+        }
     }
 }
 
