@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 
 use crate::mir::{
     BasicBlock, Local, Lvalue, MirBody, MirFunction, MirProgram, Rvalue, Statement, Terminator,
@@ -8,8 +8,9 @@ use crate::mir::{
 /// 1. Eliminates redundant `Retain(x)` ... `Release(x)` pairs within a basic block
 ///    when no intervening statement can drop an external reference or escape `x`.
 /// 2. Elides `Retain(x)` ... `Release(x)` borrows of read-only function parameters
-///    (and their single-definition `Use` aliases) since the caller holds a live
-///    reference for the duration of the call.
+///    (and their single-definition `Use` aliases) both within a block and across
+///    the whole function CFG (when retain/release balance is proven 0 at every return),
+///    since the caller holds a live reference for the duration of the call.
 pub struct ArcPeephole;
 
 impl Default for ArcPeephole {
@@ -45,9 +46,111 @@ impl ArcPeephole {
             name,
             "pace_list_len"
                 | "pace_list_is_empty"
+                | "pace_list_get"
+                | "pace_list_get_opt"
+                | "pace_list_contains_int"
+                | "pace_list_contains_float"
+                | "pace_list_contains_str"
+                | "pace_list_contains_ptr"
+                | "pace_list_contains_opt_int"
+                | "pace_list_contains_opt_float"
+                | "pace_list_index_of_int"
+                | "pace_list_index_of_float"
+                | "pace_list_index_of_str"
+                | "pace_list_index_of_ptr"
+                | "pace_list_index_of_opt_int"
+                | "pace_list_index_of_opt_float"
+                | "pace_list_last_index_of_int"
+                | "pace_list_last_index_of_float"
+                | "pace_list_last_index_of_str"
+                | "pace_list_sum_int"
+                | "pace_list_sum_float"
+                | "pace_list_min_int"
+                | "pace_list_max_int"
+                | "pace_list_min_float"
+                | "pace_list_max_float"
+                | "pace_list_min_str"
+                | "pace_list_max_str"
+                | "pace_list_join"
+                | "pace_list_slice"
+                | "pace_list_reversed"
+                | "pace_list_clone"
                 | "pace_string_len"
+                | "pace_string_byte_len"
+                | "pace_string_byte_at"
+                | "pace_string_index_of"
+                | "pace_string_index_of_from"
+                | "pace_string_last_index_of"
+                | "pace_string_contains"
+                | "pace_string_starts_with"
+                | "pace_string_starts_with_at"
+                | "pace_string_ends_with"
+                | "pace_string_equals"
+                | "pace_string_trim"
+                | "pace_string_trim_start"
+                | "pace_string_trim_end"
+                | "pace_string_slice"
+                | "pace_string_slice_bytes"
+                | "pace_string_to_lower"
+                | "pace_string_to_upper"
+                | "pace_string_replace"
+                | "pace_string_repeat"
+                | "pace_string_split"
+                | "pace_string_lines"
+                | "pace_string_to_int"
+                | "pace_string_to_float"
+                | "pace_string_char_at"
+                | "pace_string_chars"
+                | "pace_string_bytes"
                 | "pace_map_len"
+                | "pace_map_capacity"
+                | "pace_map_get_int"
+                | "pace_map_get_int_opt"
+                | "pace_map_get_float"
+                | "pace_map_get_float_opt"
+                | "pace_map_get_str"
+                | "pace_map_get_str_opt"
+                | "pace_map_has_int"
+                | "pace_map_has_float"
+                | "pace_map_has_str"
+                | "pace_map_keys"
+                | "pace_map_values"
+                | "pace_map_bucket_occupied"
+                | "pace_map_bucket_key"
+                | "pace_map_bucket_val"
+                | "pace_map_bucket_val_opt"
+                | "pace_map_clone"
                 | "pace_set_len"
+                | "pace_set_has_int"
+                | "pace_set_has_float"
+                | "pace_set_has_str"
+                | "pace_set_to_list"
+                | "pace_set_is_subset"
+                | "pace_set_is_superset"
+                | "pace_set_is_disjoint"
+                | "pace_set_clone"
+                | "pace_bytes_len"
+                | "pace_bytes_get"
+                | "pace_bytes_slice"
+                | "pace_bytes_eq"
+                | "pace_bytes_to_string"
+                | "pace_bytes_to_list"
+                | "pace_sb_len"
+                | "pace_sb_append"
+                | "pace_sb_append_line"
+                | "pace_sb_to_string"
+                | "pace_any_is"
+                | "pace_any_try_int"
+                | "pace_any_try_float"
+                | "pace_any_try_bool"
+                | "pace_any_unbox_int"
+                | "pace_any_unbox_float"
+                | "pace_any_unbox_bool"
+                | "pace_any_eq"
+                | "pace_any_to_string"
+                | "pace_http_parse_head"
+                | "pace_http_scan_meta"
+                | "pace_ws_accept_key"
                 | "pace_print_int"
                 | "pace_print_float"
                 | "pace_print_bool"
@@ -181,7 +284,10 @@ impl ArcPeephole {
     }
 
     /// Returns `true` if `stmt` is safe inside a read-only parameter borrow window
-    /// (does not reassign `x` and does not escape `x`).
+    /// (does not reassign `x` and does not escape/store `x`).
+    /// Note: Pace's function/method call convention is non-owning (borrowed):
+    /// callees retain arguments themselves when storing or returning them, so
+    /// passing a read-only parameter to a call does not require a caller-side borrow.
     fn is_safe_param_borrow_stmt(stmt: &Statement, x: Local) -> bool {
         match stmt {
             Statement::Assign(Lvalue::Local(dst), rval) if *dst != x => {
@@ -191,19 +297,30 @@ impl ArcPeephole {
                 match rval {
                     Rvalue::FieldAccess(o, _)
                     | Rvalue::OptionalFieldAccess(o, _)
+                    | Rvalue::EnumFieldAccess(o, _, _)
                     | Rvalue::OptionIsSome(o)
                     | Rvalue::ResultIsOk(o)
                     | Rvalue::EnumTag(o)
+                    | Rvalue::AnyIs(o, _)
+                    | Rvalue::AnyAsOpt(o, _)
+                    | Rvalue::UnboxAny(o, _)
+                    | Rvalue::UnaryOp(_, o)
                         if *o == x =>
                     {
                         true
                     }
+                    Rvalue::ListGet(list, _) | Rvalue::MapGet(list, _) if *list == x => true,
+                    Rvalue::ListGet(_, idx) | Rvalue::MapGet(_, idx) if *idx == x => true,
                     Rvalue::BinaryOp(
                         pace_ast::BinaryOp::EqEq | pace_ast::BinaryOp::NotEq,
                         _,
                         _,
                     ) => true,
                     Rvalue::BuiltinCall(name, _) if Self::is_readonly_builtin(name) => true,
+                    Rvalue::GlobalCall(_, _)
+                    | Rvalue::VirtualCall(_, _, _)
+                    | Rvalue::DynCall(_, _, _, _)
+                    | Rvalue::Call(_, _) => true,
                     _ => false,
                 }
             }
@@ -220,6 +337,124 @@ impl ArcPeephole {
             },
             _ => false,
         }
+    }
+
+    /// Proves via forward CFG balance analysis that every `Retain(p)` and `Release(p)`
+    /// on a read-only parameter `p` is strictly matched with net balance 0 at every return
+    /// (and never drops below 0), while no statement in the function escapes or mutates `p`.
+    fn can_elide_whole_fn_param_borrow(body: &MirBody, p: Local) -> bool {
+        if body.blocks.is_empty() {
+            return false;
+        }
+        let mut saw_any = false;
+        for block in &body.blocks {
+            for stmt in &block.statements {
+                match stmt {
+                    Statement::Retain(Lvalue::Local(l))
+                    | Statement::Release(Lvalue::Local(l))
+                        if *l == p =>
+                    {
+                        saw_any = true;
+                    }
+                    Statement::Line(_) => {}
+                    _ => {
+                        if !Self::is_safe_param_borrow_stmt(stmt, p) {
+                            return false;
+                        }
+                    }
+                }
+            }
+            if matches!(&block.terminator, Some(Terminator::Return(l)) if *l == p) {
+                return false;
+            }
+        }
+        if !saw_any {
+            return false;
+        }
+
+        let n = body.blocks.len();
+        let mut entry_bal: Vec<Option<i64>> = vec![None; n];
+        entry_bal[0] = Some(0);
+        let mut worklist = VecDeque::new();
+        worklist.push_back(0usize);
+
+        while let Some(bi) = worklist.pop_front() {
+            let mut bal = match entry_bal[bi] {
+                Some(b) => b,
+                None => continue,
+            };
+            for stmt in &body.blocks[bi].statements {
+                match stmt {
+                    Statement::Retain(Lvalue::Local(l)) if *l == p => {
+                        bal += 1;
+                    }
+                    Statement::Release(Lvalue::Local(l)) if *l == p => {
+                        bal -= 1;
+                        if bal < 0 {
+                            return false;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            match &body.blocks[bi].terminator {
+                Some(Terminator::Return(_)) => {
+                    if bal != 0 {
+                        return false;
+                    }
+                }
+                Some(Terminator::Goto(target)) => {
+                    let ti = target.0 as usize;
+                    if ti < n {
+                        match entry_bal[ti] {
+                            None => {
+                                entry_bal[ti] = Some(bal);
+                                worklist.push_back(ti);
+                            }
+                            Some(prev) if prev != bal => return false,
+                            Some(_) => {}
+                        }
+                    }
+                }
+                Some(Terminator::Branch {
+                    then_block,
+                    else_block,
+                    ..
+                }) => {
+                    for target in [*then_block, *else_block] {
+                        let ti = target.0 as usize;
+                        if ti < n {
+                            match entry_bal[ti] {
+                                None => {
+                                    entry_bal[ti] = Some(bal);
+                                    worklist.push_back(ti);
+                                }
+                                Some(prev) if prev != bal => return false,
+                                Some(_) => {}
+                            }
+                        }
+                    }
+                }
+                None => {}
+            }
+        }
+
+        // Reject if any block with Retain/Release(p) was unreachable (unmatched)
+        for (bi, block) in body.blocks.iter().enumerate() {
+            if entry_bal[bi].is_none()
+                && block.statements.iter().any(|s| {
+                    matches!(
+                        s,
+                        Statement::Retain(Lvalue::Local(l))
+                            | Statement::Release(Lvalue::Local(l))
+                            if *l == p
+                    )
+                })
+            {
+                return false;
+            }
+        }
+        true
     }
 
     pub fn optimize_body(body: &mut MirBody, params: &[Local]) -> bool {
@@ -240,6 +475,32 @@ impl ArcPeephole {
             }
         }
 
+        let mut changed = false;
+
+        // Pass A: Whole-function cross-block balanced borrow elision for read-only parameters.
+        for &p in params {
+            if def_counts.get(&p).copied().unwrap_or(0) == 0
+                && !returned_locals.contains(&p)
+                && Self::can_elide_whole_fn_param_borrow(body, p)
+            {
+                for block in &mut body.blocks {
+                    let before = block.statements.len();
+                    block.statements.retain(|s| {
+                        !matches!(
+                            s,
+                            Statement::Retain(Lvalue::Local(l))
+                                | Statement::Release(Lvalue::Local(l))
+                                if *l == p
+                        )
+                    });
+                    if block.statements.len() != before {
+                        changed = true;
+                        released_locals.remove(&p);
+                    }
+                }
+            }
+        }
+
         // Read-only parameters: never reassigned, never released, never returned.
         let ro_params: HashSet<Local> = params
             .iter()
@@ -251,21 +512,28 @@ impl ArcPeephole {
             })
             .collect();
 
-        // Single-def `Use(p)` aliases of read-only parameters (if not returned).
+        // Single-def `Use(src)` aliases of read-only parameters (if not returned), fixed-point.
         let mut ro_param_aliases: HashSet<Local> = ro_params.clone();
-        for block in &body.blocks {
-            for stmt in &block.statements {
-                if let Statement::Assign(Lvalue::Local(dst), Rvalue::Use(src)) = stmt
-                    && ro_params.contains(src)
-                    && def_counts.get(dst).copied().unwrap_or(0) == 1
-                    && !returned_locals.contains(dst)
-                {
-                    ro_param_aliases.insert(*dst);
+        loop {
+            let mut added = false;
+            for block in &body.blocks {
+                for stmt in &block.statements {
+                    if let Statement::Assign(Lvalue::Local(dst), Rvalue::Use(src)) = stmt
+                        && ro_param_aliases.contains(src)
+                        && def_counts.get(dst).copied().unwrap_or(0) == 1
+                        && !returned_locals.contains(dst)
+                        && ro_param_aliases.insert(*dst)
+                    {
+                        added = true;
+                    }
                 }
+            }
+            if !added {
+                break;
             }
         }
 
-        let mut changed = false;
+        // Pass B: Single-block Retain/Release peephole for general locals and param aliases.
         for block in &mut body.blocks {
             let mut to_remove: HashSet<usize> = HashSet::new();
             let stmts = &block.statements;
@@ -439,5 +707,102 @@ mod tests {
 
         assert!(!ArcPeephole::optimize_function(&mut func));
         assert_eq!(func.body.blocks[0].statements.len(), 3);
+    }
+
+    #[test]
+    fn test_elides_cross_block_balanced_param_borrow() {
+        let mut func = MirFunction {
+            name: "read_len_branch".to_string(),
+            params: vec![Local(0)],
+            return_type: Ty::Int,
+            is_async: false,
+            is_inline: false,
+            env_layout: None,
+            body: MirBody {
+                locals: vec![Ty::String, Ty::Int, Ty::Bool, Ty::Int],
+                blocks: vec![
+                    BasicBlock {
+                        statements: vec![
+                            Statement::Retain(Lvalue::Local(Local(0))),
+                            Statement::Assign(
+                                Lvalue::Local(Local(1)),
+                                Rvalue::BuiltinCall(
+                                    "pace_string_contains".to_string(),
+                                    vec![Local(0), Local(0)],
+                                ),
+                            ),
+                        ],
+                        terminator: Some(Terminator::Branch {
+                            cond: Local(1),
+                            then_block: BasicBlockId(1),
+                            else_block: BasicBlockId(2),
+                        }),
+                    },
+                    BasicBlock {
+                        statements: vec![
+                            Statement::Assign(
+                                Lvalue::Local(Local(3)),
+                                Rvalue::BuiltinCall(
+                                    "pace_string_len".to_string(),
+                                    vec![Local(0)],
+                                ),
+                            ),
+                            Statement::Release(Lvalue::Local(Local(0))),
+                        ],
+                        terminator: Some(Terminator::Return(Local(3))),
+                    },
+                    BasicBlock {
+                        statements: vec![Statement::Release(Lvalue::Local(Local(0)))],
+                        terminator: Some(Terminator::Return(Local(3))),
+                    },
+                ],
+            },
+        };
+
+        assert!(ArcPeephole::optimize_function(&mut func));
+        for block in &func.body.blocks {
+            assert!(
+                !block
+                    .statements
+                    .iter()
+                    .any(|s| matches!(s, Statement::Retain(_) | Statement::Release(_)))
+            );
+        }
+    }
+
+    #[test]
+    fn test_does_not_elide_unbalanced_cross_block_param_borrow() {
+        let mut func = MirFunction {
+            name: "unbalanced".to_string(),
+            params: vec![Local(0)],
+            return_type: Ty::Int,
+            is_async: false,
+            is_inline: false,
+            env_layout: None,
+            body: MirBody {
+                locals: vec![Ty::String, Ty::Bool, Ty::Int],
+                blocks: vec![
+                    BasicBlock {
+                        statements: vec![Statement::Retain(Lvalue::Local(Local(0)))],
+                        terminator: Some(Terminator::Branch {
+                            cond: Local(1),
+                            then_block: BasicBlockId(1),
+                            else_block: BasicBlockId(2),
+                        }),
+                    },
+                    BasicBlock {
+                        statements: vec![Statement::Release(Lvalue::Local(Local(0)))],
+                        terminator: Some(Terminator::Return(Local(2))),
+                    },
+                    BasicBlock {
+                        // Missing Release on else branch -> must NOT elide!
+                        statements: vec![],
+                        terminator: Some(Terminator::Return(Local(2))),
+                    },
+                ],
+            },
+        };
+
+        assert!(!ArcPeephole::optimize_function(&mut func));
     }
 }
