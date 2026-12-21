@@ -542,7 +542,7 @@ impl TypeChecker {
         res
     }
 
-    fn resolve_named_mangled(&self, name: &str) -> Result<String, String> {
+    pub(super) fn resolve_named_mangled(&self, name: &str) -> Result<String, String> {
         self.resolve_named_mangled_in(name, self.current_module.as_deref())
     }
 

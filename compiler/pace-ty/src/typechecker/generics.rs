@@ -67,8 +67,19 @@ impl TypeChecker {
         for ((param_name, trait_bounds, _), arg) in
             generic_params.into_iter().zip(final_args.iter())
         {
-            mapping.insert(param_name, arg.clone());
             let arg_ty = self.resolve_type(arg)?;
+            let mapped_arg = if let pace_ast::Type::Named(ident) = arg
+                && let Ok(mangled) = self.resolve_named_mangled(ident.name.as_str())
+                && self.named_types.contains_key(&mangled)
+            {
+                pace_ast::Type::Named(pace_ast::Ident {
+                    name: pace_span::intern(&mangled),
+                    span: ident.span,
+                })
+            } else {
+                arg.clone()
+            };
+            mapping.insert(param_name, mapped_arg);
 
             // Check trait bounds
             if !trait_bounds.is_empty() {
