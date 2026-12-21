@@ -74,7 +74,11 @@ fn main() {
         assertEq(parsed.requirePositional(0, "command")!, "build", "requirePositional ok")
         assertErr(parsed.requirePositional(5, "target"), "requirePositional err")
 
-        let typed = cli.parseArgs(["--verbose", "input.pace", "--port", "8080", "--bad", "nope"], ["verbose", "v"])
+        let typed = cli.parseArgs(
+            ["--verbose", "input.pace", "--port", "8080", "--bad", "nope"],
+            ["verbose", "v"]
+        )
+
         assertTrue(typed.hasFlag("verbose"), "boolFlags keeps --verbose as flag")
         assertEq(typed.positional(0) ?? "", "input.pace", "boolFlags preserves next positional")
         assertEq(typed.getInt("port") ?? 0, 8080, "getInt")

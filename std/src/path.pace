@@ -158,6 +158,7 @@ export fn normalize(p: string) -> string {
 
 fn _trimTrailingSlashes(s: string) -> string {
     var end = s.byteLen
+
     let minEnd = if _isDrivePrefix(s) {
         3
     } else {
@@ -278,10 +279,12 @@ export fn withExtension(p: string, ext: string) -> string {
 
     let newExt = if ext == "" {
         ""
-    } else if ext.startsWith(".") {
-        ext
     } else {
-        ".${ext}"
+        if ext.startsWith(".") {
+            ext
+        } else {
+            ".${ext}"
+        }
     }
 
     let name = "${stem(base)}${newExt}"
@@ -330,6 +333,7 @@ export fn relative(from: string, to: string) -> string {
     }
 
     let emptyParts: List<string> = []
+
     let fromParts = if normFrom == "." || normFrom == "/" {
         emptyParts
     } else {

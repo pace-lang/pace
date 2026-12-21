@@ -26,6 +26,7 @@ fn _walkCollect(dirPath: string, out: List<string>) -> Result<Unit, string> {
 /// let files = Directory.walk("build")?
 /// ```
 export class Directory {
+
     /// Returns `true` if `path` exists and is a directory (follows symlinks; returns `false` for regular files).
     static fn exists(path: string) -> bool {
         return pace_dir_exists(path)

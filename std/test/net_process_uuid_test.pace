@@ -100,7 +100,12 @@ async fn main() -> Future<Unit> {
         assertEq(escOut.stdout.trim(), "hello 'world'")
 
         assertEq(os.isUnix(), !os.isWindows())
-        assertEq(os.pathListSep(), if os.isWindows() { ";" } else { ":" })
+
+        assertEq(os.pathListSep(), if os.isWindows() {
+            ";"
+        } else {
+            ":"
+        })
 
         assertEq(process.exec("true")!, 0)
         assertNull(process.which("definitely_missing_pace_cmd_99999"))

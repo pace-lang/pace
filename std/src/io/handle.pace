@@ -117,11 +117,7 @@ export class FileHandle {
 }
 
 /// Opens `path`, passes the handle to `body`, and always closes it before returning.
-export fn withOpen(
-    path: string,
-    mode: string = "r",
-    body: (FileHandle) -> Result<Any, string>
-) -> Result<Any, string> {
+export fn withOpen(path: string, mode: string = "r", body: (FileHandle) -> Result<Any, string>) -> Result<Any, string> {
     let fh = FileHandle.open(path, mode)?
 
     defer {

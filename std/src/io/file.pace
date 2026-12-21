@@ -9,6 +9,7 @@ import std.io.mime
 /// let text = File.readText("hello.txt")?
 /// ```
 export class File {
+
     /// Returns `true` if `path` exists and is a regular file (follows symlinks; returns `false` for directories).
     static fn exists(path: string) -> bool {
         return pace_file_exists(path)

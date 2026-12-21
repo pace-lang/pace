@@ -181,36 +181,46 @@ export fn parseArgs(argv: List<string>, boolFlags: List<string> = []) -> ParsedA
                 let v = body.slice(eq + 1, body.len)
                 options[k] = v
                 flags[k] = true
-            } else if !_containsName(boolFlags, body) && i + 1 < argv.len && _isOptionValue(argv[i + 1]) {
-                options[body] = argv[i + 1]
-                flags[body] = true
-                i = i + 1
             } else {
-                flags[body] = true
-            }
-        } else if arg.startsWith("-") && arg.len > 1 && !_isNegativeNumber(arg) {
-            let shortBody = arg.slice(1, arg.len)
-            let eq = shortBody.indexOf("=")
-
-            if eq >= 0 {
-                let k = shortBody.slice(0, eq)
-                let v = shortBody.slice(eq + 1, shortBody.len)
-                options[k] = v
-                flags[k] = true
-            } else if shortBody.len == 1 && !_containsName(boolFlags, shortBody) && i + 1 < argv.len && _isOptionValue(argv[i + 1]) {
-                options[shortBody] = argv[i + 1]
-                flags[shortBody] = true
-                i = i + 1
-            } else {
-                var j = 0
-
-                while j < shortBody.len {
-                    flags[shortBody.slice(j, j + 1)] = true
-                    j = j + 1
+                if !_containsName(boolFlags, body) && i + 1 < argv.len && _isOptionValue(
+                    argv[i + 1]
+                ) {
+                    options[body] = argv[i + 1]
+                    flags[body] = true
+                    i = i + 1
+                } else {
+                    flags[body] = true
                 }
             }
         } else {
-            positionals.push(arg)
+            if arg.startsWith("-") && arg.len > 1 && !_isNegativeNumber(arg) {
+                let shortBody = arg.slice(1, arg.len)
+                let eq = shortBody.indexOf("=")
+
+                if eq >= 0 {
+                    let k = shortBody.slice(0, eq)
+                    let v = shortBody.slice(eq + 1, shortBody.len)
+                    options[k] = v
+                    flags[k] = true
+                } else {
+                    if shortBody.len == 1 && !_containsName(boolFlags, shortBody) && i + 1 < argv.len && _isOptionValue(
+                        argv[i + 1]
+                    ) {
+                        options[shortBody] = argv[i + 1]
+                        flags[shortBody] = true
+                        i = i + 1
+                    } else {
+                        var j = 0
+
+                        while j < shortBody.len {
+                            flags[shortBody.slice(j, j + 1)] = true
+                            j = j + 1
+                        }
+                    }
+                }
+            } else {
+                positionals.push(arg)
+            }
         }
 
         i = i + 1

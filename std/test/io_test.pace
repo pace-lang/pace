@@ -53,11 +53,13 @@ fn main() {
             fh.writeLine("beta")?
             return ok(true)
         })
+
         assertOk(written)
 
         let text = withOpen(file, "r", (fh) => {
             return ok(fh.readAll()?)
         })! as? string ?? ""
+
         assertEq(text, "alpha\nbeta\n")
     })
 
