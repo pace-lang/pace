@@ -1127,7 +1127,7 @@ impl CGenerator {
                 }
             }
             self.output.push_str(&format!(
-                "static void* pace_key_clone_struct_{}(const void* p) {{\n    struct pace_{}* d = (struct pace_{}*)mi_malloc(sizeof(struct pace_{}));\n    *d = *(const struct pace_{}*)p;\n",
+                "static void* pace_key_clone_struct_{}(const void* p) {{\n    struct pace_{}* d = (struct pace_{}*)pace_raw_calloc(1, sizeof(struct pace_{}));\n    *d = *(const struct pace_{}*)p;\n",
                 id.0, id.0, id.0, id.0, id.0
             ));
             emit_retain_fields(&mut self.output, "(*d)", fields, &program.struct_defs);
@@ -1137,7 +1137,7 @@ impl CGenerator {
                 id.0, id.0, id.0
             ));
             emit_release_fields(&mut self.output, "(*d)", fields, &program.struct_defs);
-            self.output.push_str("    mi_free(d);\n}\n");
+            self.output.push_str("    pace_raw_free(d);\n}\n");
             self.output.push_str(&format!(
                 "static const PaceKeyOps pace_key_ops_{} = {{ pace_hash_struct_{}, pace_key_eq_struct_{}, pace_key_clone_struct_{}, pace_key_deinit_struct_{} }};\n\n",
                 id.0, id.0, id.0, id.0, id.0
