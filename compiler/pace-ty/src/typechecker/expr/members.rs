@@ -142,6 +142,12 @@ impl TypeChecker {
         {
             return true;
         }
+        if ext.with_traits.iter().any(|t| {
+            let trait_mangled = format!("{}_{}", ext.module_name, t);
+            scope.visible_symbols.values().any(|v| v == &trait_mangled)
+        }) {
+            return true;
+        }
         let filter_matches = |filter: &Option<pace_hir::ImportFilter>| match filter {
             None | Some(pace_hir::ImportFilter::Wildcard) => true,
             Some(pace_hir::ImportFilter::Named(items)) => items.iter().any(|item| {
