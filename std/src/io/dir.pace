@@ -189,17 +189,3 @@ export fn withTempDir(prefix: string = "pace-", body: (string) -> Result<Any, st
 
     return body(dir)
 }
-
-/// Creates a temporary directory, passes its path to `body`, and always removes it afterwards.
-export fn withTempDir(
-    prefix: string = "pace-",
-    body: (string) -> Result<Any, string>
-) -> Result<Any, string> {
-    let dir = Directory.createTemp(prefix)?
-
-    defer {
-        let _ = Directory.removeAll(dir)
-    }
-
-    return body(dir)
-}
