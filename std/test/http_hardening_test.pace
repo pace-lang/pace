@@ -35,4 +35,15 @@ fn main() {
         let parts = res!
         assertEq(parts[1], "hello world")
     })
+
+    test("std.http rejects bare LF and bare CR in request/header lines", () => {
+        let badLf = "GET / HTTP/1.1\nHost: localhost\r\n\r\n"
+        assertErr(pace_http_parse_head(badLf))
+
+        let badCr = "GET / HTTP/1.1\r\nX-Test: a\rb\r\n"
+        assertErr(pace_http_parse_head(badCr))
+
+        let badHeaderLf = "GET / HTTP/1.1\r\nX-Test: a\nb\r\n"
+        assertErr(pace_http_parse_head(badHeaderLf))
+    })
 }

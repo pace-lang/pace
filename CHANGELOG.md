@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **HTTP Head-Parser Control-Byte Hardening (`pace-rt`, `std.http`):** Added `pace_http_has_forbidden_ctrl()` in `runtime/src/http.c` to reject bare `\r`, bare `\n`, and `NUL` (`\0`) bytes in HTTP request and header lines with `400 Bad Request` (RFC 9112 §2.2 smuggling hardening). Added regression test coverage in `std/test/http_hardening_test.pace`.
 - **Module-Scoped Type Resolution in MIR (`pace-ty`, `pace-mir`):** Added `TypeChecker::get_type_in_module(module, ty)` and `tc_get_type_in(tc, module, ty)` so `pace-mir` resolves return types, extern function signatures, and static/const fields inside their declaring module instead of falling back to an order-dependent `HashMap` suffix scan (`ends_with("_Name")`). Fixed cross-package struct type collisions when two imported packages export the same struct name (e.g. `pace_lexer.Span` and `pace_ast.Span`), allowing `selfhost/pace-ast` and `selfhost/pace-parser` to revert `AstSpan` back to `Span`.
 - **C Trigraph Escaping in String Literals (`pace-codegen`):** Added `escape_c_trigraphs()` in `pace-codegen/src/c_backend/mod.rs` to escape `??=`, `??/`, `??'`, `??(`, `??)`, `??!`, `??<`, `??>`, and `??-` as `?\?<ch>` when emitting `PaceStaticString` literals, eliminating `-Wtrigraphs` warnings with zero runtime cost and unit test coverage (`test_string_literal_escapes_c_trigraphs`).
 
@@ -50,6 +51,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Windows Fast Fiber Context Swap (`pace-rt`):** Added native `x86_64` and `ARM64` assembly `pace_ctx_swap` implementations for both MSVC (`runtime/src/fiber_ctx_win64.asm`, `runtime/src/fiber_ctx_win_arm64.asm`) and MinGW/Clang-GNU (`runtime/src/fiber_ctx.S`), wired target selection in `runtime/build.rs`, enabled `PACE_USE_ASM_CTX` on Windows `x86_64`/`ARM64` (keeping Windows Fibers API under `PACE_USE_WIN_FIBERS` as fallback for other architectures), added NT_TIB stack bounds save/restore (`StackBase`, `StackLimit`, `DeallocationStack`), implemented `VirtualAlloc`/`VirtualProtect` guarded stacks, and enabled `PooledFiberCtx` (`FIBER_POOL_MAX = 64`) reuse on Windows.
 
 ### Removed
+- **Redundant `sha1` Crate from `pace-rt` (`runtime/Cargo.toml`, `runtime/src/tls.rs`):** Replaced `sha1` with `ring::digest::SHA1_FOR_LEGACY_USE_ONLY` (already in `pace-rt` for crypto/TLS) for WebSocket handshake hashing, reducing runtime dependencies.
 - **Legacy Module-Level Constructor Aliases (`std.json`):** Removed duplicate `nullVal`, `obj`, `arr`, `boolVal`, `numberVal`, `intVal`, `stringVal`, `arrayVal`, and `objectVal` exports from `std/src/json/value.pace` in favor of `JsonValue.of*`, `json.object()`, `json.array()`, and `json.nullValue()`, and updated `test/corelib/json.pace` and `test/corelib/http.pace`.
 
 ### Fixed

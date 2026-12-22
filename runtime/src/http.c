@@ -92,6 +92,16 @@ static struct PaceString* pace_http_lower_ascii_str(const char* s, size_t len) {
     return out;
 }
 
+static int pace_http_has_forbidden_ctrl(const char* p, const char* end) {
+    for (const char* q = p; q < end; q++) {
+        unsigned char c = (unsigned char)*q;
+        if (c == '\0' || c == '\r' || c == '\n') {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 PaceResult pace_http_parse_head(struct PaceString* head) {
     if (!head || !head->data || head->length == 0) {
         return (PaceResult){0, NULL, pace_string_new("Bad Request")};
@@ -103,6 +113,9 @@ PaceResult pace_http_parse_head(struct PaceString* head) {
     // Locate end of request line (\r\n)
     const char* line_end = pace_find_crlf(p, end);
     const char* req_end = line_end ? line_end : end;
+    if (pace_http_has_forbidden_ctrl(p, req_end)) {
+        return (PaceResult){0, NULL, pace_string_new("Bad Request")};
+    }
 
     // Parse METHOD SP target SP version
     const char* sp1 = (const char*)memchr(p, ' ', (size_t)(req_end - p));
@@ -160,6 +173,10 @@ PaceResult pace_http_parse_head(struct PaceString* head) {
             const char* next_crlf = pace_find_crlf(cur, end);
             const char* h_end = next_crlf ? next_crlf : end;
             if (h_end > cur) {
+                if (pace_http_has_forbidden_ctrl(cur, h_end)) {
+                    pace_release(out);
+                    return (PaceResult){0, NULL, pace_string_new("Bad Request")};
+                }
                 const char* colon = (const char*)memchr(cur, ':', (size_t)(h_end - cur));
                 if (!colon || colon == cur) {
                     pace_release(out);

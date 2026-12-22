@@ -15,7 +15,7 @@ use rustls::unbuffered::{
 };
 use rustls::{ClientConfig, RootCertStore};
 use rustls_pki_types::{ServerName, UnixTime};
-use sha1::{Digest, Sha1};
+use ring::digest;
 
 use crate::PaceString;
 
@@ -80,10 +80,11 @@ pub extern "C" fn pace_ws_accept_key(key: *mut PaceString) -> *mut PaceString {
         &[]
     };
 
-    let mut hasher = Sha1::new();
-    hasher.update(key_bytes);
-    hasher.update(GUID);
-    let digest = hasher.finalize();
+    let mut ctx = digest::Context::new(&digest::SHA1_FOR_LEGACY_USE_ONLY);
+    ctx.update(key_bytes);
+    ctx.update(GUID);
+    let digest = ctx.finish();
+    let digest = digest.as_ref();
 
     let mut out = [0u8; 32];
     let mut oi = 0usize;
