@@ -765,7 +765,7 @@ fn parseStringOrInterpolated(p: Parser, val: string, span: Span) -> Result<int, 
                 segStart = span.start + 1 + i
             }
             if i + 1 < n && inner.byteAt(i + 1) == 36 {
-                cur = "${cur}$"
+                cur = "${cur}\\$"
                 i = i + 2
             } else if i + 1 < n {
                 cur = "${cur}${inner.sliceBytes(i, i + 2)}"
@@ -829,6 +829,7 @@ fn parseStringOrInterpolated(p: Parser, val: string, span: Span) -> Result<int, 
                     continue
                 }
                 let sub = Parser(exprText, p.fileId, absStart)
+                sub.store = p.store
                 let subRes = parseExpr(sub)
                 match subRes {
                     ok(subExprId) => {

@@ -1,0 +1,115 @@
+import pace_ast { GenericParam, Ident, TypeKind }
+import formatter { Formatter }
+
+/// Formats a `TypeNode` by ID from `f.store.types`.
+export fn formatType(f: Formatter, tyId: int) {
+    if tyId < 0 {
+        return
+    }
+    let node = f.store.types[tyId]
+    match node.kind {
+        Named => {
+            f.write(f.identText(node.name.sym))
+        }
+        Generic => {
+            formatType(f, node.base)
+            f.write("<")
+            var i = 0
+            while i < node.args.len {
+                if i > 0 {
+                    f.write(", ")
+                }
+                formatType(f, node.args[i])
+                i = i + 1
+            }
+            f.write(">")
+        }
+        Optional => {
+            formatType(f, node.base)
+            f.write("?")
+        }
+        Closure => {
+            f.write("(")
+            var i = 0
+            while i < node.args.len {
+                if i > 0 {
+                    f.write(", ")
+                }
+                formatType(f, node.args[i])
+                i = i + 1
+            }
+            f.write(") -> ")
+            formatType(f, node.base)
+        }
+        Tuple => {
+            f.write("(")
+            var i = 0
+            while i < node.args.len {
+                if i > 0 {
+                    f.write(", ")
+                }
+                formatType(f, node.args[i])
+                i = i + 1
+            }
+            f.write(")")
+        }
+        Array => {
+            f.write("[")
+            formatType(f, node.base)
+            f.write("; ${node.arrayLen}]")
+        }
+        DynTrait => {
+            f.write("dyn ")
+            formatType(f, node.base)
+        }
+    }
+}
+
+/// Formats `<T: A + B = Default, ...>` generic parameter lists.
+export fn formatGenericParams(f: Formatter, params: List<GenericParam>) {
+    if params.len == 0 {
+        return
+    }
+    f.write("<")
+    var i = 0
+    while i < params.len {
+        if i > 0 {
+            f.write(", ")
+        }
+        let gp = params[i]
+        f.write(f.identText(gp.name.sym))
+        if gp.traitBounds.len > 0 {
+            f.write(": ")
+            var j = 0
+            while j < gp.traitBounds.len {
+                if j > 0 {
+                    f.write(" + ")
+                }
+                formatType(f, gp.traitBounds[j])
+                j = j + 1
+            }
+        }
+        if gp.defaultType >= 0 {
+            f.write(" = ")
+            formatType(f, gp.defaultType)
+        }
+        i = i + 1
+    }
+    f.write(">")
+}
+
+/// Formats `with TraitA, TraitB` clauses.
+export fn formatWithClause(f: Formatter, traits: List<Ident>) {
+    if traits.len == 0 {
+        return
+    }
+    f.write(" with ")
+    var i = 0
+    while i < traits.len {
+        if i > 0 {
+            f.write(", ")
+        }
+        f.write(f.identText(traits[i].sym))
+        i = i + 1
+    }
+}

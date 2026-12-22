@@ -18,7 +18,7 @@ export class Parser {
     let fileId: int
     let baseOffset: int
     let tokens: TokenBuffer
-    let store: AstStore
+    var store: AstStore
     var diagnostics: List<ParseError>
     var comments: List<Comment>
 

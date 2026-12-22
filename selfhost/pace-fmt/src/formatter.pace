@@ -1,0 +1,224 @@
+import pace_ast { AstStore, Comment, Span }
+
+export const DEFAULT_MAX_LINE_WIDTH: int = 100
+
+/// Stateful AST-to-source formatter with indentation, blank-line preservation,
+/// comment emission, and line-width measurement helpers.
+export class Formatter {
+    let store: AstStore
+    var indentLevel: int
+    var maxLineWidth: int
+    var output: string
+    var comments: List<Comment>
+    var commentIdx: int
+    var lineStarts: List<int>
+    var hasLastEmittedEnd: bool
+    var lastEmittedEnd: int
+    var inTypeBody: bool
+
+    fn init(store: AstStore, source: string = "", maxLineWidth: int = 100) {
+        self.store = store
+        self.indentLevel = 0
+        self.maxLineWidth = maxLineWidth
+        self.output = ""
+        self.comments = []
+        self.commentIdx = 0
+        self.lineStarts = []
+        self.hasLastEmittedEnd = false
+        self.lastEmittedEnd = 0
+        self.inTypeBody = false
+
+        if source.byteLen > 0 {
+            self.lineStarts.push(0)
+            let n = source.byteLen
+            var i = 0
+            while i < n {
+                if source.byteAt(i) == 10 {
+                    self.lineStarts.push(i + 1)
+                }
+                i = i + 1
+            }
+        }
+    }
+
+    fn identText(sym: int) -> string {
+        return self.store.interner.get(sym)
+    }
+
+    fn write(s: string) {
+        self.output = "${self.output}${s}"
+    }
+
+    fn newline() {
+        self.output = "${self.output}\n"
+    }
+
+    fn indent() {
+        self.indentLevel = self.indentLevel + 1
+    }
+
+    fn dedent() {
+        if self.indentLevel > 0 {
+            self.indentLevel = self.indentLevel - 1
+        }
+    }
+
+    fn writeIndent() {
+        var i = 0
+        while i < self.indentLevel {
+            self.output = "${self.output}    "
+            i = i + 1
+        }
+    }
+
+    fn currentLineLen() -> int {
+        let idx = self.output.lastIndexOf("\n")
+        if idx < 0 {
+            return self.output.byteLen
+        }
+        return self.output.byteLen - (idx + 1)
+    }
+
+    fn subFormatter() -> Formatter {
+        let sub = Formatter(self.store, "", self.maxLineWidth)
+        sub.indentLevel = self.indentLevel
+        sub.inTypeBody = self.inTypeBody
+        return sub
+    }
+
+    fn lineOf(bytePos: int) -> int {
+        let n = self.lineStarts.len
+        if n == 0 {
+            return -1
+        }
+        var lo = 0
+        var hi = n
+        while lo < hi {
+            let mid = (lo + hi) / 2
+            if self.lineStarts[mid] <= bytePos {
+                lo = mid + 1
+            } else {
+                hi = mid
+            }
+        }
+        if lo == 0 {
+            return 0
+        }
+        return lo - 1
+    }
+
+    fn emitBlankLine() {
+        if self.output.byteLen > 0 && !self.output.endsWith("\n\n") {
+            self.output = "${self.output}\n"
+        }
+    }
+
+    fn maybePreserveBlankLine(nextStart: int) {
+        if !self.hasLastEmittedEnd {
+            return
+        }
+        let prevLine = self.lineOf(self.lastEmittedEnd)
+        let nextLine = self.lineOf(nextStart)
+        if prevLine >= 0 && nextLine >= 0 && nextLine >= prevLine + 2 {
+            self.emitBlankLine()
+        }
+    }
+
+    fn setLastEmittedEnd(endPos: int) {
+        self.hasLastEmittedEnd = true
+        self.lastEmittedEnd = endPos
+    }
+
+    fn printPendingCommentsBefore(span: Span, blankBeforeFirst: bool = false) -> bool {
+        var printedAny = false
+        while self.commentIdx < self.comments.len {
+            let c = self.comments[self.commentIdx]
+            if c.span.start < span.start {
+                if !printedAny && blankBeforeFirst {
+                    self.emitBlankLine()
+                } else {
+                    self.maybePreserveBlankLine(c.span.start)
+                }
+                self.writeIndent()
+                self.write(c.text)
+                self.newline()
+                self.setLastEmittedEnd(c.span.end)
+                self.commentIdx = self.commentIdx + 1
+                printedAny = true
+            } else {
+                break
+            }
+        }
+        return printedAny
+    }
+
+    fn printRemainingComments() {
+        while self.commentIdx < self.comments.len {
+            let c = self.comments[self.commentIdx]
+            self.writeIndent()
+            self.write(c.text)
+            self.newline()
+            self.commentIdx = self.commentIdx + 1
+        }
+    }
+
+    fn formatDelimitedStrings(open: string, close: string, items: List<string>, hugLastMultiline: bool = false) {
+        if items.len == 0 {
+            self.write(open)
+            self.write(close)
+            return
+        }
+
+        var inlineLen = open.byteLen + close.byteLen
+        var mustWrap = false
+        var i = 0
+        while i < items.len {
+            if i > 0 {
+                inlineLen = inlineLen + 2
+            }
+            let item = items[i]
+            let nlIdx = item.indexOf("\n")
+            if nlIdx >= 0 {
+                if hugLastMultiline && i + 1 == items.len {
+                    inlineLen = inlineLen + nlIdx
+                } else {
+                    mustWrap = true
+                }
+            } else {
+                inlineLen = inlineLen + item.byteLen
+            }
+            i = i + 1
+        }
+
+        let fits = !mustWrap && (self.currentLineLen() + inlineLen <= self.maxLineWidth)
+        if fits {
+            self.write(open)
+            i = 0
+            while i < items.len {
+                if i > 0 {
+                    self.write(", ")
+                }
+                self.write(items[i])
+                i = i + 1
+            }
+            self.write(close)
+        } else {
+            self.write(open)
+            self.newline()
+            self.indent()
+            i = 0
+            while i < items.len {
+                self.writeIndent()
+                self.write(items[i])
+                if i + 1 < items.len {
+                    self.write(",")
+                }
+                self.newline()
+                i = i + 1
+            }
+            self.dedent()
+            self.writeIndent()
+            self.write(close)
+        }
+    }
+}

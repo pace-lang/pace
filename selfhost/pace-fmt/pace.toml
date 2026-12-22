@@ -1,0 +1,18 @@
+[package]
+name = "pace_fmt"
+version = "0.4.0-dev"
+description = "Self-hosted Pace formatter built on pace-ast and pace-parser"
+license = "MIT"
+authors = ["Pace Contributors"]
+repository = "https://github.com/Pace-Lang/pace"
+
+[dependencies]
+pace_ast = { path = "../pace-ast" }
+pace_parser = { path = "../pace-parser" }
+
+[[bin]]
+name = "pace-fmt"
+path = "src/main.pace"
+
+[environment]
+sdk = ">=0.3.0"

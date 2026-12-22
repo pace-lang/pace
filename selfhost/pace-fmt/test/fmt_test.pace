@@ -1,0 +1,39 @@
+import pace_parser { Parser, parseProgram }
+import formatter { DEFAULT_MAX_LINE_WIDTH, Formatter }
+import decl { formatModule }
+
+fn _fmt(source: string) -> string {
+    let p = Parser(source, 0, 0)
+    let mod = parseProgram(p, "test")
+    assertEq(p.diagnostics.len, 0)
+    let f = Formatter(p.store, source, DEFAULT_MAX_LINE_WIDTH)
+    return formatModule(f, mod)
+}
+
+fn main() {
+    test("formats imports sorted and separates declarations", () => {
+        let src = "import std.process\nimport std.io { File }\nfn   add(a:int,b:int)->int{return a+b}\n"
+        let once = _fmt(src)
+        let twice = _fmt(once)
+        assertEq(once, twice)
+        assertEq(once, "import std.io { File }\nimport std.process\n\nfn add(a: int, b: int) -> int {\n    return a + b\n}\n")
+    })
+
+    test("formats struct, enum, trait, and inline array idempotently", () => {
+        let src = "@repr(C)\nstruct Packet{var data:[int;4]}\nenum State{Idle,Active(code:int)}\ntrait Show{fn show()->string}\n"
+        let once = _fmt(src)
+        let twice = _fmt(once)
+        assertEq(once, twice)
+        assertTrue(once.contains("[int; 4]"))
+        assertTrue(once.contains("Idle\n    Active(code: int)"))
+    })
+
+    test("formats match, closures, and comments idempotently", () => {
+        let src = "// header comment\nfn demo(x: int) -> int {\n    let f = (v: int) => v * 2\n    return match x {\n        0..=9 => f(x)\n        _ => 0\n    }\n}\n"
+        let once = _fmt(src)
+        let twice = _fmt(once)
+        assertEq(once, twice)
+        assertTrue(once.contains("// header comment"))
+        assertTrue(once.contains("0..=9 => f(x)"))
+    })
+}

@@ -1,0 +1,73 @@
+import std.io
+import std.process as process
+import pace_parser { Parser, parseProgram }
+import formatter { DEFAULT_MAX_LINE_WIDTH, Formatter }
+import decl { formatModule }
+
+/// Self-hosted `pace-fmt` CLI.
+///
+/// Usage: `pace-fmt [--check] <file1> [file2 ...]`
+/// - Without `--check`: prints formatted output for a single file, or rewrites in place for multiple files.
+/// - With `--check`: exits with status 1 if any file differs from its formatted output.
+fn main() {
+    let args = process.args()
+    var checkOnly = false
+    var files: List<string> = []
+    var i = 1
+    while i < args.len {
+        let arg = args[i]
+        if arg == "--check" {
+            checkOnly = true
+        } else {
+            files.push(arg)
+        }
+        i = i + 1
+    }
+
+    if files.len == 0 {
+        print("usage: pace-fmt [--check] <file1> [file2 ...]\n")
+        process.exit(1)
+    }
+
+    var unformatted = 0
+    var errors = 0
+    i = 0
+    while i < files.len {
+        let path = files[i]
+        let readRes = File.readText(path)
+        let delta = match readRes {
+            ok(source) => {
+                let p = Parser(source, i, 0)
+                let mod = parseProgram(p, path)
+                if p.diagnostics.len > 0 {
+                    print("parse error in ${path}: ${p.diagnostics[0].message}\n")
+                    errors = errors + 1
+                } else {
+                    let f = Formatter(p.store, source, DEFAULT_MAX_LINE_WIDTH)
+                    let formatted = formatModule(f, mod)
+                    if checkOnly {
+                        if formatted != source {
+                            print("would reformat ${path}\n")
+                            unformatted = unformatted + 1
+                        }
+                    } else if files.len == 1 {
+                        print(formatted)
+                    } else {
+                        let _ = File.writeText(path, formatted)
+                    }
+                }
+                0
+            }
+            error(err) => {
+                print("error reading ${path}: ${err}\n")
+                1
+            }
+        }
+        errors = errors + delta
+        i = i + 1
+    }
+
+    if errors > 0 || unformatted > 0 {
+        process.exit(1)
+    }
+}

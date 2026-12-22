@@ -1,0 +1,88 @@
+import formatter { Formatter }
+
+/// Formats a nested destructuring tuple target `(a, (b, c))`.
+export fn formatDestructureTuple(f: Formatter, targets: List<int>) {
+    f.write("(")
+    var i = 0
+    while i < targets.len {
+        if i > 0 {
+            f.write(", ")
+        }
+        let t = f.store.targets[targets[i]]
+        match t.kind {
+            Ident => f.write(f.identText(t.name.sym))
+            Tuple => formatDestructureTuple(f, t.children)
+        }
+        i = i + 1
+    }
+    f.write(")")
+}
+
+/// Formats a `match` pattern node by ID.
+export fn formatPattern(f: Formatter, patId: int) {
+    if patId < 0 {
+        return
+    }
+    let p = f.store.patterns[patId]
+    match p.kind {
+        Ident => {
+            f.write(f.identText(p.name.sym))
+        }
+        Variant => {
+            f.write(f.identText(p.name.sym))
+            if p.hasFields {
+                f.write("(")
+                var i = 0
+                while i < p.fields.len {
+                    if i > 0 {
+                        f.write(", ")
+                    }
+                    f.write(f.identText(p.fields[i].sym))
+                    i = i + 1
+                }
+                f.write(")")
+            }
+        }
+        Tuple => {
+            f.write("(")
+            var i = 0
+            while i < p.children.len {
+                if i > 0 {
+                    f.write(", ")
+                }
+                formatPattern(f, p.children[i])
+                i = i + 1
+            }
+            f.write(")")
+        }
+        Range => {
+            let op = if p.inclusive { "..=" } else { ".." }
+            f.write("${p.textA}${op}${p.textB}")
+        }
+        IntLiteral => {
+            f.write(p.textA)
+        }
+        BoolLiteral => {
+            f.write(if p.boolVal { "true" } else { "false" })
+        }
+        StringLiteral => {
+            f.write(p.textA)
+        }
+        Null => {
+            f.write("null")
+        }
+        Or => {
+            var i = 0
+            while i < p.children.len {
+                if i > 0 {
+                    f.write(" | ")
+                }
+                formatPattern(f, p.children[i])
+                i = i + 1
+            }
+        }
+        CatchAll => {
+            f.write("_")
+        }
+    }
+}
