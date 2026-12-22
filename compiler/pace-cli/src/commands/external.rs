@@ -39,10 +39,7 @@ fn is_executable_file(path: &Path) -> bool {
 }
 
 fn default_pace_bin_dir() -> Option<PathBuf> {
-    let home = std::env::var_os("HOME")
-        .or_else(|| std::env::var_os("USERPROFILE"))
-        .map(PathBuf::from)?;
-    Some(home.join(".pace").join("bin"))
+    pace_pkg::pace_home_dir().ok().map(|h| h.join("bin"))
 }
 
 pub(crate) fn find_external_subcommand_with(

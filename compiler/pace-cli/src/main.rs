@@ -208,8 +208,25 @@ enum Commands {
         #[arg(long)]
         offline: bool,
     },
-    /// Install dependencies from pace.toml and pace.lock
+    /// Install dependencies from pace.toml and pace.lock, or install a binary globally
     Install {
+        /// Package to install globally (e.g. "pace_husk" or "pace_husk@0.1.0")
+        package: Option<String>,
+        /// Install a binary package globally into ~/.pace/bin/
+        #[arg(short = 'g', long)]
+        global: bool,
+        /// Install a binary package globally from a local directory
+        #[arg(long, conflicts_with = "package")]
+        path: Option<String>,
+        /// Overwrite existing binaries in ~/.pace/bin/
+        #[arg(long)]
+        force: bool,
+        /// Build global binary in debug mode instead of release
+        #[arg(long)]
+        debug: bool,
+        /// List globally installed binaries in ~/.pace/bin/
+        #[arg(long, conflicts_with_all = ["package", "path"])]
+        list: bool,
         /// Fail if pace.lock is missing or out of sync with pace.toml
         #[arg(long)]
         locked: bool,
@@ -222,6 +239,11 @@ enum Commands {
         /// Skip dev-dependencies (useful for production/CI builds)
         #[arg(long, alias = "production")]
         no_dev: bool,
+    },
+    /// Uninstall a globally installed Pace binary package from ~/.pace/bin/
+    Uninstall {
+        /// Package name or installed binary name to remove
+        name: String,
     },
     /// List outdated dependencies
     Outdated {
@@ -557,17 +579,46 @@ async fn async_main() {
             );
         }
         Commands::Install {
+            package,
+            global,
+            path,
+            force,
+            debug,
+            list,
             locked,
             frozen,
             offline,
             no_dev,
         } => {
-            commands::pkg::unwrap_pkg_result(
-                pace_pkg::commands::install_dependencies_with_options(
-                    locked, frozen, offline, no_dev,
-                )
-                .await,
-            );
+            if list {
+                commands::pkg::unwrap_pkg_result(commands::install::execute_list_global());
+            } else if global || package.is_some() || path.is_some() {
+                let lock_opts = LockOptions {
+                    locked,
+                    frozen,
+                    offline,
+                };
+                commands::pkg::unwrap_pkg_result(
+                    commands::install::execute_install_global(
+                        package.as_deref(),
+                        path.as_deref(),
+                        lock_opts,
+                        force,
+                        debug,
+                    )
+                    .await,
+                );
+            } else {
+                commands::pkg::unwrap_pkg_result(
+                    pace_pkg::commands::install_dependencies_with_options(
+                        locked, frozen, offline, no_dev,
+                    )
+                    .await,
+                );
+            }
+        }
+        Commands::Uninstall { name } => {
+            commands::pkg::unwrap_pkg_result(commands::install::execute_uninstall_global(&name));
         }
         Commands::Update {
             package,

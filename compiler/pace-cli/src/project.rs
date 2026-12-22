@@ -214,6 +214,33 @@ pub(crate) async fn watch_run_loop(
     }
 }
 
+fn select_single_bin<'a>(
+    bins: &'a [pace_pkg::ResolvedBin],
+    package_name: &str,
+) -> Result<&'a pace_pkg::ResolvedBin, String> {
+    if bins.is_empty() {
+        return Err(
+            "Cannot run a library package (no [[bin]] target or src/main.pace found; use `pace build` or `pace test`)."
+                .to_string(),
+        );
+    }
+    if bins.len() == 1 {
+        return Ok(&bins[0]);
+    }
+    if let Some(matched) = bins.iter().find(|b| b.name == package_name) {
+        return Ok(matched);
+    }
+    let names = bins
+        .iter()
+        .map(|b| b.name.as_str())
+        .collect::<Vec<_>>()
+        .join(", ");
+    Err(format!(
+        "Multiple [[bin]] targets found ({}); pass a file path to `pace run <path>`",
+        names
+    ))
+}
+
 async fn execute_build_for_watch(
     file: Option<String>,
     release: bool,
@@ -252,16 +279,18 @@ async fn execute_build_for_watch(
         let toml = pace_pkg::parse_manifest(&manifest_path)?;
         let dependencies =
             resolve_package_deps_for_toml(&root, &toml, true, false, lock_opts).await?;
-        let main_file = root.join("src/main.pace");
-        if !main_file.exists() {
-            return Err(
-                "Cannot run a library package (no src/main.pace found; use `pace build` or `pace test`)."
-                    .to_string(),
-            );
+        let bins = toml.resolved_bins(&root);
+        let selected = select_single_bin(&bins, &project_name)?;
+        if !selected.path.exists() {
+            return Err(format!(
+                "Binary target '{}' source file not found: {}",
+                selected.name,
+                selected.path.display()
+            ));
         }
         (
-            main_file,
-            project_name,
+            selected.path.clone(),
+            selected.name.clone(),
             Some(root.clone()),
             dependencies,
             false,
@@ -393,23 +422,8 @@ pub(crate) async fn execute_build_or_run(
         let dependencies =
             resolve_package_deps_for_toml(&root, &toml, !check, check, lock_opts).await?;
 
-        let main_file = root.join("src/main.pace");
+        let bins = toml.resolved_bins(&root);
         let lib_file = root.join("src/lib.pace");
-        let is_lib = !main_file.exists() && lib_file.exists();
-        if run && is_lib {
-            return Err(
-                "Cannot run a library package (no src/main.pace found; use `pace build` or `pace test`)."
-                    .to_string(),
-            );
-        }
-
-        let target_file = if main_file.exists() {
-            main_file
-        } else if lib_file.exists() {
-            lib_file
-        } else {
-            return Err("Neither src/main.pace nor src/lib.pace found".to_string());
-        };
 
         let mut _temp_run_guard = None;
         let output_dir = if run {
@@ -428,24 +442,85 @@ pub(crate) async fn execute_build_or_run(
             load_dotenv_files(&root);
         }
         let run_cache_dir = run.then(|| pace_driver::cache::pace_cache_root().join("run"));
-        pace_driver::compile_file(pace_driver::CompileOptions {
-            file_path: &target_file,
-            output_dir: &output_dir,
-            output_name: &project_name,
-            run,
-            check_only: check,
-            release,
-            dependencies: &dependencies,
-            is_lib,
-            capture_output: false,
-            workspace_root: Some(&root),
-            check_target_file: None,
-            allow_missing_main: false,
-            cache_dir: run_cache_dir.as_deref(),
-            run_args,
-            emit_c: extra.emit_c,
-            json_diagnostics: extra.json_diagnostics,
-        })
+
+        if run {
+            let selected = select_single_bin(&bins, &project_name)?;
+            if !selected.path.exists() {
+                return Err(format!(
+                    "Binary target '{}' source file not found: {}",
+                    selected.name,
+                    selected.path.display()
+                ));
+            }
+            pace_driver::compile_file(pace_driver::CompileOptions {
+                file_path: &selected.path,
+                output_dir: &output_dir,
+                output_name: &selected.name,
+                run: true,
+                check_only: false,
+                release,
+                dependencies: &dependencies,
+                is_lib: false,
+                capture_output: false,
+                workspace_root: Some(&root),
+                check_target_file: None,
+                allow_missing_main: false,
+                cache_dir: run_cache_dir.as_deref(),
+                run_args,
+                emit_c: extra.emit_c,
+                json_diagnostics: extra.json_diagnostics,
+            })
+        } else if !bins.is_empty() {
+            for bin in &bins {
+                if !bin.path.exists() {
+                    return Err(format!(
+                        "Binary target '{}' source file not found: {}",
+                        bin.name,
+                        bin.path.display()
+                    ));
+                }
+                pace_driver::compile_file(pace_driver::CompileOptions {
+                    file_path: &bin.path,
+                    output_dir: &output_dir,
+                    output_name: &bin.name,
+                    run: false,
+                    check_only: check,
+                    release,
+                    dependencies: &dependencies,
+                    is_lib: false,
+                    capture_output: false,
+                    workspace_root: Some(&root),
+                    check_target_file: None,
+                    allow_missing_main: false,
+                    cache_dir: None,
+                    run_args: &[],
+                    emit_c: extra.emit_c,
+                    json_diagnostics: extra.json_diagnostics,
+                })?;
+            }
+            Ok(())
+        } else if lib_file.exists() {
+            pace_driver::compile_file(pace_driver::CompileOptions {
+                file_path: &lib_file,
+                output_dir: &output_dir,
+                output_name: &project_name,
+                run: false,
+                check_only: check,
+                release,
+                dependencies: &dependencies,
+                is_lib: true,
+                capture_output: false,
+                workspace_root: Some(&root),
+                check_target_file: None,
+                allow_missing_main: false,
+                cache_dir: None,
+                run_args: &[],
+                emit_c: extra.emit_c,
+                json_diagnostics: extra.json_diagnostics,
+            })
+        } else {
+            Err("Neither [[bin]] target, src/main.pace, nor src/lib.pace found".to_string())
+        }
     }
 }
 

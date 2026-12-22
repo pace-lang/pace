@@ -14,12 +14,55 @@ use std::collections::HashMap;
 pub struct PaceToml {
     pub package: Package,
     pub environment: Environment,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub bin: Vec<BinTarget>,
     #[serde(default)]
     pub dependencies: HashMap<String, Dependency>,
     #[serde(default, rename = "dev-dependencies")]
     pub dev_dependencies: HashMap<String, Dependency>,
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     pub tool: HashMap<String, toml::Value>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct BinTarget {
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ResolvedBin {
+    pub name: String,
+    pub path: PathBuf,
+}
+
+impl PaceToml {
+    /// Resolves declared `[[bin]]` targets against `root`.
+    /// Falls back to `(package.name, src/main.pace)` when no `[[bin]]` entries are declared
+    /// and `src/main.pace` exists.
+    pub fn resolved_bins(&self, root: &Path) -> Vec<ResolvedBin> {
+        if !self.bin.is_empty() {
+            return self
+                .bin
+                .iter()
+                .map(|b| ResolvedBin {
+                    name: b.name.clone(),
+                    path: root.join(b.path.as_deref().unwrap_or("src/main.pace")),
+                })
+                .collect();
+        }
+        let default_main = root.join("src/main.pace");
+        if default_main.exists() {
+            vec![ResolvedBin {
+                name: self.package.name.clone(),
+                path: default_main,
+            }]
+        } else {
+            Vec::new()
+        }
+    }
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -322,6 +365,49 @@ pub fn find_manifest(current_dir: &Path) -> Option<PathBuf> {
     None
 }
 
+pub fn validate_bin_name(name: &str) -> Result<(), String> {
+    if name.is_empty() || name.len() > 64 {
+        return Err("Binary name must be between 1 and 64 characters long".into());
+    }
+    let mut chars = name.chars();
+    let first = chars.next().ok_or("Binary name cannot be empty")?;
+    if !first.is_ascii_alphanumeric() {
+        return Err("Binary name must start with a letter or digit".into());
+    }
+    for c in chars {
+        if !c.is_ascii_alphanumeric() && c != '_' && c != '-' {
+            return Err("Binary name can only contain letters, numbers, '_', and '-'".into());
+        }
+    }
+    Ok(())
+}
+
+pub fn validate_bin_path(path: &str) -> Result<(), String> {
+    use std::path::Component;
+    if path.trim().is_empty() {
+        return Err("Binary path cannot be empty".into());
+    }
+    let p = Path::new(path);
+    if p.is_absolute() {
+        return Err(format!(
+            "Binary path '{}' must be relative to the package root",
+            path
+        ));
+    }
+    for comp in p.components() {
+        if matches!(
+            comp,
+            Component::ParentDir | Component::Prefix(_) | Component::RootDir
+        ) {
+            return Err(format!(
+                "Binary path '{}' must stay inside the package directory",
+                path
+            ));
+        }
+    }
+    Ok(())
+}
+
 pub fn validate_manifest(toml: &PaceToml) -> Result<(), String> {
     validate_package_name(&toml.package.name)
         .map_err(|e| format!("Invalid [package].name in pace.toml: {}", e))?;
@@ -337,6 +423,21 @@ pub fn validate_manifest(toml: &PaceToml) -> Result<(), String> {
             toml.environment.sdk, e
         )
     })?;
+    let mut seen_bins = std::collections::HashSet::new();
+    for bin in &toml.bin {
+        validate_bin_name(&bin.name)
+            .map_err(|e| format!("Invalid [[bin]].name '{}' in pace.toml: {}", bin.name, e))?;
+        if !seen_bins.insert(bin.name.as_str()) {
+            return Err(format!(
+                "Duplicate [[bin]].name '{}' in pace.toml",
+                bin.name
+            ));
+        }
+        if let Some(ref p) = bin.path {
+            validate_bin_path(p)
+                .map_err(|e| format!("Invalid [[bin]].path in pace.toml: {}", e))?;
+        }
+    }
     Ok(())
 }
 
@@ -509,6 +610,77 @@ mod tests {
                 .and_then(|v| v.as_bool()),
             Some(true)
         );
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_manifest_bin_targets_validation_and_resolution() {
+        let dir = std::env::temp_dir().join(format!("pace_bin_targets_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("src")).unwrap();
+        fs::write(dir.join("src/main.pace"), "fn main() {}\n").unwrap();
+        let path = dir.join("pace.toml");
+
+        // Default fallback when no [[bin]] is declared
+        fs::write(
+            &path,
+            "[package]\nname = \"husk_cli\"\nversion = \"0.1.0\"\n\n[environment]\nsdk = \">=0.1.0\"\n",
+        )
+        .unwrap();
+        let parsed = parse_manifest(&path).unwrap();
+        assert_eq!(
+            parsed.resolved_bins(&dir),
+            vec![ResolvedBin {
+                name: "husk_cli".to_string(),
+                path: dir.join("src/main.pace"),
+            }]
+        );
+
+        // Explicit [[bin]] with hyphenated names and default/custom paths
+        fs::write(
+            &path,
+            "[package]\nname = \"husk_cli\"\nversion = \"0.1.0\"\n\n[environment]\nsdk = \">=0.1.0\"\n\n[[bin]]\nname = \"pace-husk\"\n\n[[bin]]\nname = \"pace-create-husk-app\"\npath = \"src/create.pace\"\n",
+        )
+        .unwrap();
+        let parsed = parse_manifest(&path).unwrap();
+        assert_eq!(
+            parsed.resolved_bins(&dir),
+            vec![
+                ResolvedBin {
+                    name: "pace-husk".to_string(),
+                    path: dir.join("src/main.pace"),
+                },
+                ResolvedBin {
+                    name: "pace-create-husk-app".to_string(),
+                    path: dir.join("src/create.pace"),
+                },
+            ]
+        );
+
+        // Duplicate bin names rejected
+        fs::write(
+            &path,
+            "[package]\nname = \"husk_cli\"\nversion = \"0.1.0\"\n\n[environment]\nsdk = \">=0.1.0\"\n\n[[bin]]\nname = \"pace-husk\"\n\n[[bin]]\nname = \"pace-husk\"\npath = \"src/other.pace\"\n",
+        )
+        .unwrap();
+        assert!(parse_manifest(&path).unwrap_err().contains("Duplicate"));
+
+        // Invalid bin name rejected
+        fs::write(
+            &path,
+            "[package]\nname = \"husk_cli\"\nversion = \"0.1.0\"\n\n[environment]\nsdk = \">=0.1.0\"\n\n[[bin]]\nname = \"../escape\"\n",
+        )
+        .unwrap();
+        assert!(parse_manifest(&path).is_err());
+
+        // Escaping bin path rejected
+        fs::write(
+            &path,
+            "[package]\nname = \"husk_cli\"\nversion = \"0.1.0\"\n\n[environment]\nsdk = \">=0.1.0\"\n\n[[bin]]\nname = \"pace-husk\"\npath = \"../outside.pace\"\n",
+        )
+        .unwrap();
+        assert!(parse_manifest(&path).is_err());
 
         let _ = fs::remove_dir_all(&dir);
     }

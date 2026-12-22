@@ -320,3 +320,109 @@ fn test_fmt_check_stdout_and_test_runner_reliability_e2e() {
 
     let _ = fs::remove_dir_all(&base);
 }
+
+#[test]
+fn test_cli_bin_target_global_install_list_and_uninstall_e2e() {
+    let base = std::env::temp_dir().join(format!("pace_global_install_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&base);
+    let pace_home = base.join("pace_home");
+    let tool_dir = base.join("husk_cli");
+    fs::create_dir_all(tool_dir.join("src")).unwrap();
+    fs::write(
+        tool_dir.join("pace.toml"),
+        "[package]\nname = \"husk_cli\"\nversion = \"0.1.0\"\n\n[environment]\nsdk = \">=0.1.0\"\n\n[[bin]]\nname = \"pace-husk-demo\"\npath = \"src/cli.pace\"\n",
+    )
+    .unwrap();
+    fs::write(
+        tool_dir.join("src/cli.pace"),
+        "fn main() {\n    println(\"husk-demo-ok\")\n}\n",
+    )
+    .unwrap();
+
+    let pace = env!("CARGO_BIN_EXE_pace");
+
+    // 1. Local `pace build` outputs build/pace-husk-demo
+    let build = Command::new(pace)
+        .args(["build"])
+        .current_dir(&tool_dir)
+        .env("PACE_HOME", &pace_home)
+        .output()
+        .unwrap();
+    assert!(
+        build.status.success(),
+        "build failed: {}",
+        String::from_utf8_lossy(&build.stderr)
+    );
+    let built_exe = tool_dir.join("build").join(if cfg!(windows) {
+        "pace-husk-demo.exe"
+    } else {
+        "pace-husk-demo"
+    });
+    assert!(built_exe.is_file(), "expected {}", built_exe.display());
+
+    // 2. `pace install --path <dir> --debug` installs into $PACE_HOME/bin/
+    let install = Command::new(pace)
+        .args(["install", "--path", tool_dir.to_str().unwrap(), "--debug"])
+        .current_dir(&base)
+        .env("PACE_HOME", &pace_home)
+        .output()
+        .unwrap();
+    assert!(
+        install.status.success(),
+        "install failed: {}\nstdout: {}",
+        String::from_utf8_lossy(&install.stderr),
+        String::from_utf8_lossy(&install.stdout)
+    );
+    let installed_exe = pace_home.join("bin").join(if cfg!(windows) {
+        "pace-husk-demo.exe"
+    } else {
+        "pace-husk-demo"
+    });
+    assert!(installed_exe.is_file());
+
+    // 3. External subcommand forwarding finds it in $PACE_HOME/bin/
+    let run_sub = Command::new(pace)
+        .args(["husk-demo"])
+        .current_dir(&base)
+        .env("PACE_HOME", &pace_home)
+        .output()
+        .unwrap();
+    assert!(
+        run_sub.status.success(),
+        "forwarding failed: {}",
+        String::from_utf8_lossy(&run_sub.stderr)
+    );
+    assert!(String::from_utf8_lossy(&run_sub.stdout).contains("husk-demo-ok"));
+
+    // 4. `pace install --list` shows installed package and binary
+    let list = Command::new(pace)
+        .args(["install", "--list"])
+        .current_dir(&base)
+        .env("PACE_HOME", &pace_home)
+        .output()
+        .unwrap();
+    assert!(list.status.success());
+    let list_out = String::from_utf8_lossy(&list.stdout);
+    assert!(list_out.contains("husk_cli"), "list output: {}", list_out);
+    assert!(
+        list_out.contains("pace-husk-demo"),
+        "list output: {}",
+        list_out
+    );
+
+    // 5. `pace uninstall` removes binary and record
+    let uninstall = Command::new(pace)
+        .args(["uninstall", "husk_cli"])
+        .current_dir(&base)
+        .env("PACE_HOME", &pace_home)
+        .output()
+        .unwrap();
+    assert!(
+        uninstall.status.success(),
+        "uninstall failed: {}",
+        String::from_utf8_lossy(&uninstall.stderr)
+    );
+    assert!(!installed_exe.exists());
+
+    let _ = fs::remove_dir_all(&base);
+}

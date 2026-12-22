@@ -58,6 +58,51 @@ pub struct RegistryResponse {
     pub version_info: Vec<VersionInfo>,
 }
 
+/// Selects the highest non-yanked registry version matching `req` (if given) and `sdk_version`.
+pub fn select_registry_version(
+    name: &str,
+    info: &RegistryResponse,
+    req: Option<&str>,
+    sdk_version: &semver::Version,
+) -> Result<VersionInfo, String> {
+    let constraint = match req {
+        Some(r) => Some(crate::semver_req::VersionConstraint::parse(r)?),
+        None => None,
+    };
+    let mut candidates: Vec<(semver::Version, &VersionInfo)> = info
+        .version_info
+        .iter()
+        .filter(|vi| !vi.yanked)
+        .filter_map(|vi| {
+            let parsed = semver::Version::parse(&vi.version).ok()?;
+            if let Some(ref c) = constraint
+                && !c.matches(&parsed)
+            {
+                return None;
+            }
+            if !is_sdk_compatible(vi.sdk.as_deref(), sdk_version) {
+                return None;
+            }
+            Some((parsed, vi))
+        })
+        .collect();
+    candidates.sort_by(|a, b| b.0.cmp(&a.0));
+    candidates
+        .into_iter()
+        .next()
+        .map(|(_, vi)| vi.clone())
+        .ok_or_else(|| match req {
+            Some(r) => format!(
+                "No compatible non-yanked version of '{}' satisfies '{}' for SDK {}",
+                name, r, sdk_version
+            ),
+            None => format!(
+                "No compatible non-yanked version of '{}' found for SDK {}",
+                name, sdk_version
+            ),
+        })
+}
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct VersionInfo {
     pub version: String,
