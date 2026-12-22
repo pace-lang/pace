@@ -1,0 +1,40 @@
+import std.os as os
+import std.process as process
+import std.signal as signal
+
+fn main() {
+    test("std.signal trap, pending, take, and reset", () => {
+        assertTrue(signal.trapShutdown())
+        assertFalse(signal.isPending(signal.SIGINT))
+        assertFalse(signal.isPending(signal.SIGTERM))
+        assertFalse(signal.shouldShutdown())
+        assertFalse(signal.take(signal.SIGINT))
+        assertFalse(signal.take(signal.SIGTERM))
+
+        // Unsupported signal number returns false cleanly.
+        assertFalse(signal.trap(999))
+        assertFalse(signal.isPending(999))
+        assertFalse(signal.take(999))
+        assertFalse(signal.reset(999))
+
+        assertTrue(signal.reset(signal.SIGINT))
+        assertTrue(signal.reset(signal.SIGTERM))
+    })
+
+    test("std.signal catches self-sent SIGTERM on POSIX", () => {
+        if os.isWindows() {
+            return
+        }
+
+        assertTrue(signal.trap(signal.SIGTERM))
+        assertFalse(signal.shouldShutdown())
+
+        let _ = process.run("kill -TERM \$PPID")
+        assertTrue(signal.isPending(signal.SIGTERM))
+        assertTrue(signal.shouldShutdown())
+        assertTrue(signal.take(signal.SIGTERM))
+        assertFalse(signal.isPending(signal.SIGTERM))
+        assertFalse(signal.shouldShutdown())
+        assertTrue(signal.reset(signal.SIGTERM))
+    })
+}

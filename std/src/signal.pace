@@ -1,0 +1,83 @@
+import std.time { sleepAsync }
+
+/// Hangup signal (`SIGHUP`, POSIX only).
+export let SIGHUP: int = 1
+
+/// Interrupt signal (`SIGINT`, e.g. Ctrl+C).
+export let SIGINT: int = 2
+
+/// Termination signal (`SIGTERM`).
+export let SIGTERM: int = 15
+
+/// Installs an async-signal-safe handler that records pending delivery of `sig`.
+/// Returns `true` if the signal is supported and the handler was installed.
+export fn trap(sig: int) -> bool {
+    return pace_signal_install(sig) != 0
+}
+
+/// Installs handlers for both `SIGINT` and `SIGTERM` for graceful daemon shutdown.
+/// Returns `true` if both handlers were installed.
+export fn trapShutdown() -> bool {
+    let intOk = trap(SIGINT)
+    let termOk = trap(SIGTERM)
+    return intOk && termOk
+}
+
+/// Returns `true` if `sig` has been received since it was last cleared.
+export fn isPending(sig: int) -> bool {
+    return pace_signal_pending(sig) != 0
+}
+
+/// Atomically checks and clears the pending flag for `sig`.
+/// Returns `true` if `sig` was pending.
+export fn take(sig: int) -> bool {
+    return pace_signal_take(sig) != 0
+}
+
+/// Returns `true` if either `SIGINT` or `SIGTERM` is currently pending.
+export fn shouldShutdown() -> bool {
+    return isPending(SIGINT) || isPending(SIGTERM)
+}
+
+/// Clears the pending flag for `sig` and restores the default OS signal behavior.
+/// Returns `true` if `sig` is supported and was reset.
+export fn reset(sig: int) -> bool {
+    return pace_signal_reset(sig) != 0
+}
+
+/// Cooperatively waits inside an async fiber until `sig` is delivered, then clears it.
+export async fn wait(sig: int, pollMs: int = 25) -> Future<Unit> {
+    let step = if pollMs < 1 {
+        1
+    } else {
+        pollMs
+    }
+
+    while !take(sig) {
+        await sleepAsync(step)
+    }
+}
+
+/// Cooperatively waits inside an async fiber until `SIGINT` or `SIGTERM` is delivered,
+/// clears the pending flag, and returns the received signal number.
+export async fn waitShutdown(pollMs: int = 25) -> Future<int> {
+    let step = if pollMs < 1 {
+        1
+    } else {
+        pollMs
+    }
+
+    while true {
+        if take(SIGINT) {
+            return SIGINT
+        }
+
+        if take(SIGTERM) {
+            return SIGTERM
+        }
+
+        await sleepAsync(step)
+    }
+
+    return SIGTERM
+}

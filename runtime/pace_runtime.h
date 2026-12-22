@@ -629,6 +629,12 @@ void* pace_any_unbox_boxed_ptr(PaceAny* a, uint32_t tag, uint32_t type_id);
 long long pace_any_eq(PaceAny* a, PaceAny* b);
 struct PaceString* pace_any_to_string(PaceAny* a);
 
+// Signal handling API (async-signal-safe pending flags)
+int64_t pace_signal_install(int64_t sig);
+int64_t pace_signal_pending(int64_t sig);
+int64_t pace_signal_take(int64_t sig);
+int64_t pace_signal_reset(int64_t sig);
+
 #ifdef __cplusplus
 }
 #endif

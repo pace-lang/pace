@@ -275,3 +275,159 @@ uint64_t pace_hash_seed(void) {
     return expected;
 #endif
 }
+
+// ---------------------------------------------------------------------------
+// Async-signal-safe signal handling (std.signal)
+// ---------------------------------------------------------------------------
+#include <signal.h>
+
+#define PACE_SIG_HUP  1
+#define PACE_SIG_INT  2
+#define PACE_SIG_TERM 15
+
+#ifdef _WIN32
+static volatile LONG pace_sig_int_flag = 0;
+static volatile LONG pace_sig_term_flag = 0;
+static volatile LONG pace_sig_ctrl_installed = 0;
+
+static BOOL WINAPI pace_win_ctrl_handler(DWORD ctrl_type) {
+    if (ctrl_type == CTRL_C_EVENT || ctrl_type == CTRL_BREAK_EVENT) {
+        InterlockedExchange(&pace_sig_int_flag, 1);
+        return TRUE;
+    }
+    if (ctrl_type == CTRL_CLOSE_EVENT || ctrl_type == CTRL_SHUTDOWN_EVENT) {
+        InterlockedExchange(&pace_sig_term_flag, 1);
+        return TRUE;
+    }
+    return FALSE;
+}
+
+static void pace_win_sigterm_handler(int sig) {
+    (void)sig;
+    InterlockedExchange(&pace_sig_term_flag, 1);
+}
+
+int64_t pace_signal_install(int64_t sig) {
+    if (sig == PACE_SIG_INT) {
+        InterlockedExchange(&pace_sig_int_flag, 0);
+        if (InterlockedCompareExchange(&pace_sig_ctrl_installed, 1, 0) == 0) {
+            if (!SetConsoleCtrlHandler(pace_win_ctrl_handler, TRUE)) {
+                InterlockedExchange(&pace_sig_ctrl_installed, 0);
+                return 0;
+            }
+        }
+        return 1;
+    }
+    if (sig == PACE_SIG_TERM) {
+        InterlockedExchange(&pace_sig_term_flag, 0);
+        if (InterlockedCompareExchange(&pace_sig_ctrl_installed, 1, 0) == 0) {
+            SetConsoleCtrlHandler(pace_win_ctrl_handler, TRUE);
+        }
+        return signal(SIGTERM, pace_win_sigterm_handler) != SIG_ERR ? 1 : 0;
+    }
+    return 0;
+}
+
+int64_t pace_signal_pending(int64_t sig) {
+    if (sig == PACE_SIG_INT) {
+        return InterlockedCompareExchange(&pace_sig_int_flag, 0, 0) != 0 ? 1 : 0;
+    }
+    if (sig == PACE_SIG_TERM) {
+        return InterlockedCompareExchange(&pace_sig_term_flag, 0, 0) != 0 ? 1 : 0;
+    }
+    return 0;
+}
+
+int64_t pace_signal_take(int64_t sig) {
+    if (sig == PACE_SIG_INT) {
+        return InterlockedExchange(&pace_sig_int_flag, 0) != 0 ? 1 : 0;
+    }
+    if (sig == PACE_SIG_TERM) {
+        return InterlockedExchange(&pace_sig_term_flag, 0) != 0 ? 1 : 0;
+    }
+    return 0;
+}
+
+int64_t pace_signal_reset(int64_t sig) {
+    if (sig == PACE_SIG_INT) {
+        InterlockedExchange(&pace_sig_int_flag, 0);
+        return 1;
+    }
+    if (sig == PACE_SIG_TERM) {
+        InterlockedExchange(&pace_sig_term_flag, 0);
+        signal(SIGTERM, SIG_DFL);
+        return 1;
+    }
+    return 0;
+}
+#else
+static volatile sig_atomic_t pace_sig_hup_flag = 0;
+static volatile sig_atomic_t pace_sig_int_flag = 0;
+static volatile sig_atomic_t pace_sig_term_flag = 0;
+
+static void pace_posix_sig_handler(int sig) {
+    if (sig == SIGHUP) {
+        pace_sig_hup_flag = 1;
+    } else if (sig == SIGINT) {
+        pace_sig_int_flag = 1;
+    } else if (sig == SIGTERM) {
+        pace_sig_term_flag = 1;
+    }
+}
+
+static int pace_sig_to_posix(int64_t sig) {
+    if (sig == PACE_SIG_HUP) return SIGHUP;
+    if (sig == PACE_SIG_INT) return SIGINT;
+    if (sig == PACE_SIG_TERM) return SIGTERM;
+    return -1;
+}
+
+static volatile sig_atomic_t* pace_sig_flag_ptr(int64_t sig) {
+    if (sig == PACE_SIG_HUP) return &pace_sig_hup_flag;
+    if (sig == PACE_SIG_INT) return &pace_sig_int_flag;
+    if (sig == PACE_SIG_TERM) return &pace_sig_term_flag;
+    return NULL;
+}
+
+int64_t pace_signal_install(int64_t sig) {
+    int posix_sig = pace_sig_to_posix(sig);
+    volatile sig_atomic_t* flag = pace_sig_flag_ptr(sig);
+    if (posix_sig < 0 || !flag) return 0;
+    *flag = 0;
+    struct sigaction sa;
+    memset(&sa, 0, sizeof(sa));
+    sa.sa_handler = pace_posix_sig_handler;
+    sigemptyset(&sa.sa_mask);
+    sa.sa_flags = 0;
+    return sigaction(posix_sig, &sa, NULL) == 0 ? 1 : 0;
+}
+
+int64_t pace_signal_pending(int64_t sig) {
+    volatile sig_atomic_t* flag = pace_sig_flag_ptr(sig);
+    if (!flag) return 0;
+    return *flag != 0 ? 1 : 0;
+}
+
+int64_t pace_signal_take(int64_t sig) {
+    volatile sig_atomic_t* flag = pace_sig_flag_ptr(sig);
+    if (!flag) return 0;
+    sig_atomic_t val = *flag;
+    if (val != 0) {
+        *flag = 0;
+        return 1;
+    }
+    return 0;
+}
+
+int64_t pace_signal_reset(int64_t sig) {
+    int posix_sig = pace_sig_to_posix(sig);
+    volatile sig_atomic_t* flag = pace_sig_flag_ptr(sig);
+    if (posix_sig < 0 || !flag) return 0;
+    *flag = 0;
+    struct sigaction sa;
+    memset(&sa, 0, sizeof(sa));
+    sa.sa_handler = SIG_DFL;
+    sigemptyset(&sa.sa_mask);
+    return sigaction(posix_sig, &sa, NULL) == 0 ? 1 : 0;
+}
+#endif

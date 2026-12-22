@@ -178,6 +178,10 @@ pub fn lookup_pace_builtin(name: &str) -> Option<(&'static [BuiltinTy], BuiltinT
         "pace_arena_new" | "pace_arena_used" | "pace_arena_capacity" => Some((P_INT, Int)),
         "pace_arena_alloc" => Some((P_INT_INT_INT, RawPtr)),
         "pace_arena_reset" | "pace_arena_free" => Some((P_INT, Void)),
+        "pace_signal_install"
+        | "pace_signal_pending"
+        | "pace_signal_take"
+        | "pace_signal_reset" => Some((P_INT, Int)),
         "pace_net_close" | "pace_tls_close" => Some((P_INT, Void)),
         "pace_net_tcp_connect" | "pace_tls_connect" => Some((P_STR_INT_INT, ResIntString)),
         "pace_net_tcp_listen" | "pace_net_tcp_listen_reuseport" => {
