@@ -358,24 +358,23 @@ fn drive_until_traffic_or_write(
     }
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn pace_tls_connect(
+fn tls_handshake_on_fd(
+    fd: i64,
     host: *mut PaceString,
-    port: i64,
     timeout_ms: i64,
-) -> PaceResult {
-    if host.is_null() || port <= 0 || port > 65535 {
-        return pace_str_err("Invalid TLS host or port");
+) -> Result<*mut c_void, String> {
+    if host.is_null() {
+        return Err("Invalid TLS host".to_string());
     }
     let host_str = unsafe {
         let h = &*host;
         if h.data.is_null() || h.length == 0 {
-            return pace_str_err("Invalid TLS host or port");
+            return Err("Invalid TLS host".to_string());
         }
         let bytes = core::slice::from_raw_parts(h.data as *const u8, h.length);
         match core::str::from_utf8(bytes) {
             Ok(s) => s.to_string(),
-            Err(_) => return pace_str_err("Invalid UTF-8 in TLS host"),
+            Err(_) => return Err("Invalid UTF-8 in TLS host".to_string()),
         }
     };
 
@@ -385,36 +384,15 @@ pub extern "C" fn pace_tls_connect(
         None
     };
 
-    let tcp_res = unsafe { pace_net_tcp_connect(host, port, timeout_ms) };
-    if tcp_res.is_ok == 0 {
-        return tcp_res;
-    }
-    let fd = tcp_res.value as usize as i64;
     let _ = unsafe { pace_net_tcp_set_nodelay(fd, 1) };
 
-    let server_name = match ServerName::try_from(host_str) {
-        Ok(sn) => sn,
-        Err(_) => {
-            unsafe { pace_net_close(fd) };
-            return pace_str_err("Invalid TLS server name");
-        }
-    };
+    let server_name =
+        ServerName::try_from(host_str).map_err(|_| "Invalid TLS server name".to_string())?;
 
-    let config = match build_client_config() {
-        Ok(c) => c,
-        Err(e) => {
-            unsafe { pace_net_close(fd) };
-            return pace_str_err(&e);
-        }
-    };
+    let config = build_client_config()?;
 
-    let conn = match UnbufferedClientConnection::new(config, server_name) {
-        Ok(c) => c,
-        Err(e) => {
-            unsafe { pace_net_close(fd) };
-            return pace_str_err(&format!("TLS init failed: {}", e));
-        }
-    };
+    let conn = UnbufferedClientConnection::new(config, server_name)
+        .map_err(|e| format!("TLS init failed: {}", e))?;
 
     let mut tls = Box::new(PaceTlsConn {
         fd,
@@ -428,23 +406,56 @@ pub extern "C" fn pace_tls_connect(
     });
 
     match drive_until_traffic_or_write(&mut tls, deadline_ms, false) {
-        Ok(true) => {}
-        Ok(false) => {
-            unsafe { pace_net_close(fd) };
-            return pace_str_err("TLS handshake failed: connection closed by peer");
-        }
+        Ok(true) => Ok(Box::into_raw(tls) as *mut c_void),
+        Ok(false) => Err("TLS handshake failed: connection closed by peer".to_string()),
         Err(e) => {
-            unsafe { pace_net_close(fd) };
-            let msg = if e.contains("timed out") {
-                "TLS handshake timed out".to_string()
+            if e.contains("timed out") {
+                Err("TLS handshake timed out".to_string())
             } else {
-                format!("TLS connect failed: {}", e)
-            };
-            return pace_str_err(&msg);
+                Err(format!("TLS connect failed: {}", e))
+            }
         }
     }
+}
 
-    pace_ok_ptr(Box::into_raw(tls) as *mut c_void)
+#[unsafe(no_mangle)]
+pub extern "C" fn pace_tls_connect(
+    host: *mut PaceString,
+    port: i64,
+    timeout_ms: i64,
+) -> PaceResult {
+    if host.is_null() || port <= 0 || port > 65535 {
+        return pace_str_err("Invalid TLS host or port");
+    }
+
+    let tcp_res = unsafe { pace_net_tcp_connect(host, port, timeout_ms) };
+    if tcp_res.is_ok == 0 {
+        return tcp_res;
+    }
+    let fd = tcp_res.value as usize as i64;
+
+    match tls_handshake_on_fd(fd, host, timeout_ms) {
+        Ok(ptr) => pace_ok_ptr(ptr),
+        Err(msg) => {
+            unsafe { pace_net_close(fd) };
+            pace_str_err(&msg)
+        }
+    }
+}
+
+/// Upgrades an existing connected TCP socket `fd` to TLS in place (StartTLS).
+///
+/// On error, `fd` is NOT closed so the caller's `TcpStream` retains ownership
+/// and can close it cleanly without double-closing.
+#[unsafe(no_mangle)]
+pub extern "C" fn pace_tls_upgrade(fd: i64, host: *mut PaceString, timeout_ms: i64) -> PaceResult {
+    if fd < 0 {
+        return pace_str_err("Invalid socket fd for TLS upgrade");
+    }
+    match tls_handshake_on_fd(fd, host, timeout_ms) {
+        Ok(ptr) => pace_ok_ptr(ptr),
+        Err(msg) => pace_str_err(&msg),
+    }
 }
 
 fn tls_send_slice(tls: &mut PaceTlsConn, payload: &[u8]) -> PaceResult {

@@ -1,4 +1,5 @@
 import _internal as _internal
+import std.net { TcpStream }
 
 /// Fiber-aware TLS client stream.
 export class TlsStream {
@@ -17,6 +18,20 @@ export class TlsStream {
     /// Opens a TLS connection to `host:port` with the given timeout in milliseconds.
     static fn connect(host: string, port: int = 443, timeoutMs: int = 10000) -> Result<TlsStream, string> {
         let handle = pace_tls_connect(host, port, timeoutMs)?
+        return ok(TlsStream(handle))
+    }
+
+    /// Upgrades an existing `TcpStream` to TLS in place (e.g., PostgreSQL `SSLRequest` or SMTP `STARTTLS`).
+    ///
+    /// On success, ownership of the underlying socket transfers to the returned `TlsStream`
+    /// and `stream.closed` is set to `true` so `stream` will not double-close it.
+    static fn upgrade(stream: TcpStream, host: string, timeoutMs: int = 10000) -> Result<TlsStream, string> {
+        if stream.closed {
+            return error("TcpStream is closed")
+        }
+
+        let handle = pace_tls_upgrade(stream.fd, host, timeoutMs)?
+        stream.closed = true
         return ok(TlsStream(handle))
     }
 

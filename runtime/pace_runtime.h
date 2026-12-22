@@ -572,6 +572,7 @@ int pace_net_wait_fd(int64_t fd, int write_ready, int64_t timeout_ms);
 PaceResult pace_http_parse_head(struct PaceString* head);
 PaceList* pace_http_scan_meta(struct PaceString* head);
 PaceResult pace_tls_connect(struct PaceString* host, int64_t port, int64_t timeout_ms);
+PaceResult pace_tls_upgrade(int64_t fd, struct PaceString* host, int64_t timeout_ms);
 PaceResult pace_tls_send(int64_t handle, struct PaceString* data);
 PaceResult pace_tls_send_bytes(int64_t handle, PaceBytes* bytes);
 PaceResult pace_tls_recv(int64_t handle, int64_t max_bytes, int64_t timeout_ms);

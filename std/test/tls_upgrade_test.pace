@@ -1,0 +1,36 @@
+import std.net { TcpListener, TcpStream }
+import std.tls { TlsStream }
+
+fn main() {
+    test("TlsStream.upgrade rejects closed stream", () => {
+        let stream = TcpStream(-1)
+        stream.close()
+        let res = TlsStream.upgrade(stream, "example.com", 500)
+        assertErr(res)
+    })
+
+    test("TlsStream.upgrade validates host and preserves ownership on failure", () => {
+        let stream = TcpStream(1)
+        let res = TlsStream.upgrade(stream, "", 500)
+        assertErr(res)
+        assertFalse(stream.closed)
+
+        // Prevent deinit from attempting to close dummy fd 1 (stdout).
+        stream.closed = true
+    })
+
+    test("TlsStream.upgrade fails cleanly when loopback peer closes", () => {
+        let listener = TcpListener.bind("127.0.0.1", 0)!
+        let port = listener.localPort()!
+        let client = TcpStream.connect("127.0.0.1", port, 2000)!
+        let server = listener.accept(2000)!
+        server.close()
+
+        let upgraded = TlsStream.upgrade(client, "localhost", 1000)
+        assertErr(upgraded)
+        assertFalse(client.closed)
+
+        client.close()
+        listener.close()
+    })
+}

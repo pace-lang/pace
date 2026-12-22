@@ -76,6 +76,7 @@ pub fn lookup_pace_builtin(name: &str) -> Option<(&'static [BuiltinTy], BuiltinT
     const P_INT_INT: &[BuiltinTy] = &[Int, Int];
     const P_INT_INT_INT: &[BuiltinTy] = &[Int, Int, Int];
     const P_INT_STR: &[BuiltinTy] = &[Int, String];
+    const P_INT_STR_INT: &[BuiltinTy] = &[Int, String, Int];
     const P_INT_STR_STR: &[BuiltinTy] = &[Int, String, String];
     const P_INT_LIST_STR: &[BuiltinTy] = &[Int, ListString];
     const P_INT_BYTES: &[BuiltinTy] = &[Int, Bytes];
@@ -184,6 +185,7 @@ pub fn lookup_pace_builtin(name: &str) -> Option<(&'static [BuiltinTy], BuiltinT
         | "pace_signal_reset" => Some((P_INT, Int)),
         "pace_net_close" | "pace_tls_close" => Some((P_INT, Void)),
         "pace_net_tcp_connect" | "pace_tls_connect" => Some((P_STR_INT_INT, ResIntString)),
+        "pace_tls_upgrade" => Some((P_INT_STR_INT, ResIntString)),
         "pace_net_tcp_listen" | "pace_net_tcp_listen_reuseport" => {
             Some((P_STR_INT_INT, ResIntString))
         }
