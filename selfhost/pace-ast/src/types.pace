@@ -1,0 +1,42 @@
+import ast_span { Ident, AstSpan }
+
+/// Kind tag for `TypeNode` entries in `AstStore.types`.
+export enum TypeKind {
+    Named
+    Generic
+    Optional
+    Closure
+    Tuple
+    Array
+    DynTrait
+}
+
+/// Flat AST representation of a Pace type expression.
+export struct TypeNode {
+    let kind: TypeKind
+    let name: Ident
+    let base: int
+    let args: List<int>
+    let arrayLen: int
+    let span: AstSpan
+}
+
+/// Generic type parameter `T: Bound1 + Bound2 = Default`.
+export struct GenericParam {
+    let name: Ident
+    let traitBounds: List<int>
+    let defaultType: int
+    let span: AstSpan
+}
+
+export fn typeKindName(kind: TypeKind) -> string {
+    return match kind {
+        Named => "Named"
+        Generic => "Generic"
+        Optional => "Optional"
+        Closure => "Closure"
+        Tuple => "Tuple"
+        Array => "Array"
+        DynTrait => "DynTrait"
+    }
+}

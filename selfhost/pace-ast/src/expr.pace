@@ -1,0 +1,134 @@
+import ast_span { Ident, AstSpan }
+
+export enum BinaryOp {
+    Add
+    Sub
+    Mul
+    Div
+    Mod
+    EqEq
+    NotEq
+    Gt
+    Lt
+    GtEq
+    LtEq
+    NullCoalesce
+    And
+    Or
+    BitAnd
+    BitOr
+    BitXor
+    Shl
+    Shr
+}
+
+export enum UnaryOp {
+    Neg
+    Not
+}
+
+export enum ExprKind {
+    IntLiteral
+    FloatLiteral
+    StringLiteral
+    InterpolatedString
+    Null
+    Ident
+    Binary
+    MemberAccess
+    OptionalMemberAccess
+    Call
+    If
+    While
+    Assign
+    CompoundAssign
+    Range
+    Match
+    Closure
+    Await
+    Try
+    ForceUnwrap
+    Is
+    AsOpt
+    Catch
+    ListLiteral
+    Tuple
+    MapLiteral
+    SetLiteral
+    Index
+    OptionalIndex
+    Unary
+    Unsafe
+}
+
+export struct CallArg {
+    let hasLabel: bool
+    let label: Ident
+    let expr: int
+}
+
+export struct ClosureParam {
+    let name: Ident
+    let ty: int
+}
+
+/// Flat AST representation of a Pace expression.
+/// Child references (`lhs`, `rhs`, `cond`, `block`, `ty`, lists) are indices into `AstStore`,
+/// with `-1` representing `None` / absent.
+export struct ExprNode {
+    let kind: ExprKind
+    let text: string
+    let ident: Ident
+    let op: BinaryOp
+    let unaryOp: UnaryOp
+    let flag: bool
+    let lhs: int
+    let rhs: int
+    let blockA: int
+    let blockB: int
+    let ty: int
+    let typeArgs: List<int>
+    let items: List<int>
+    let callArgs: List<CallArg>
+    let mapKeys: List<int>
+    let mapVals: List<int>
+    let matchArms: List<int>
+    let closureParams: List<ClosureParam>
+    let span: AstSpan
+}
+
+export fn exprKindName(kind: ExprKind) -> string {
+    return match kind {
+        IntLiteral => "IntLiteral"
+        FloatLiteral => "FloatLiteral"
+        StringLiteral => "StringLiteral"
+        InterpolatedString => "InterpolatedString"
+        Null => "Null"
+        Ident => "Ident"
+        Binary => "Binary"
+        MemberAccess => "MemberAccess"
+        OptionalMemberAccess => "OptionalMemberAccess"
+        Call => "Call"
+        If => "If"
+        While => "While"
+        Assign => "Assign"
+        CompoundAssign => "CompoundAssign"
+        Range => "Range"
+        Match => "Match"
+        Closure => "Closure"
+        Await => "Await"
+        Try => "Try"
+        ForceUnwrap => "ForceUnwrap"
+        Is => "Is"
+        AsOpt => "AsOpt"
+        Catch => "Catch"
+        ListLiteral => "ListLiteral"
+        Tuple => "Tuple"
+        MapLiteral => "MapLiteral"
+        SetLiteral => "SetLiteral"
+        Index => "Index"
+        OptionalIndex => "OptionalIndex"
+        Unary => "Unary"
+        Unsafe => "Unsafe"
+    }
+}

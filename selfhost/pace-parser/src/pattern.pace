@@ -1,0 +1,273 @@
+import pace_ast { DestructureKind, Ident, PatternKind, PatternNode, AstSpan }
+import pace_lexer { TokenKind }
+import cursor { Parser }
+import error { ParseError, parseError }
+import node_builders { dummyIdent, makePattern, makeTarget }
+import strings { rawStringToEscapedLiteral }
+
+export fn parseDestructureTuple(p: Parser) -> Result<(List<int>, AstSpan), ParseError> {
+    let lparen = p.expect(TokenKind.LParen)?
+    var targets: List<int> = []
+    while !p.check(TokenKind.RParen) && p.hasCurrent {
+        if p.check(TokenKind.LParen) {
+            let (nested, nspan) = parseDestructureTuple(p)?
+            targets.push(p.store.addTarget(makeTarget(DestructureKind.Tuple, dummyIdent(nspan), nested, nspan)))
+        } else if p.checkTag(35) {
+            let id = p.expectIdent("Expected identifier in tuple destructuring")?
+            targets.push(p.store.addTarget(makeTarget(DestructureKind.Ident, id, [], id.span)))
+        } else {
+            return error(parseError("Expected identifier or nested tuple in tuple destructuring", p.currentSpan()))
+        }
+        if p.check(TokenKind.Comma) {
+            p.advance()
+        } else {
+            break
+        }
+    }
+    let rparen = p.expect(TokenKind.RParen)?
+    let span = lparen.merge(rparen)
+    if targets.len < 2 {
+        return error(parseError("Tuple destructuring requires at least two bindings", span))
+    }
+    return ok((targets, span))
+}
+
+fn parsePatternIntLiteral(p: Parser) -> Result<(string, AstSpan), ParseError> {
+    var hasNeg = false
+    var negSpan = AstSpan.dummy()
+    if p.check(TokenKind.Minus) {
+        negSpan = p.currentSpan()
+        hasNeg = true
+        p.advance()
+    }
+    if p.checkTag(37) {
+        let raw = p.currentText()
+        let sp = p.currentSpan()
+        p.advance()
+        let txt = if hasNeg { "-${raw}" } else { raw }
+        let fullSpan = if hasNeg { negSpan.merge(sp) } else { sp }
+        return ok((txt, fullSpan))
+    }
+    return error(parseError("Expected integer literal in pattern", p.currentSpan()))
+}
+
+fn parsePatternAtom(p: Parser) -> Result<int, ParseError> {
+    if p.check(TokenKind.Null) {
+        let sp = p.currentSpan()
+        p.advance()
+        return ok(p.store.addPattern(makePattern(PatternKind.Null, sp)))
+    }
+
+    if p.check(TokenKind.LParen) {
+        let lparen = p.expect(TokenKind.LParen)?
+        var elems: List<int> = []
+        while !p.check(TokenKind.RParen) && p.hasCurrent {
+            elems.push(parsePattern(p)?)
+            if p.check(TokenKind.Comma) {
+                p.advance()
+            } else {
+                break
+            }
+        }
+        let rparen = p.expect(TokenKind.RParen)?
+        if elems.len == 1 {
+            return ok(elems[0])
+        }
+        let span = lparen.merge(rparen)
+        if elems.len < 2 {
+            return error(parseError("Empty tuple pattern is not supported", span))
+        }
+        var node = makePattern(PatternKind.Tuple, span)
+        return ok(p.store.addPattern(PatternNode(
+            kind: node.kind,
+            name: node.name,
+            hasFields: false,
+            fields: [],
+            children: elems,
+            textA: "",
+            textB: "",
+            boolVal: false,
+            inclusive: false,
+            span: span
+        )))
+    }
+
+    if p.check(TokenKind.Minus) || p.checkTag(37) {
+        let (startText, startSp) = parsePatternIntLiteral(p)?
+        if p.check(TokenKind.DotDot) || p.check(TokenKind.DotDotEq) {
+            let inclusive = p.check(TokenKind.DotDotEq)
+            p.advance()
+            let (endText, endSp) = parsePatternIntLiteral(p)?
+            let span = startSp.merge(endSp)
+            return ok(p.store.addPattern(PatternNode(
+                kind: PatternKind.Range,
+                name: dummyIdent(span),
+                hasFields: false,
+                fields: [],
+                children: [],
+                textA: startText,
+                textB: endText,
+                boolVal: false,
+                inclusive: inclusive,
+                span: span
+            )))
+        }
+        return ok(p.store.addPattern(PatternNode(
+            kind: PatternKind.IntLiteral,
+            name: dummyIdent(startSp),
+            hasFields: false,
+            fields: [],
+            children: [],
+            textA: startText,
+            textB: "",
+            boolVal: false,
+            inclusive: false,
+            span: startSp
+        )))
+    }
+
+    if p.checkTag(38) {
+        let val = rawStringToEscapedLiteral(p.currentText())
+        let sp = p.currentSpan()
+        p.advance()
+        return ok(p.store.addPattern(PatternNode(
+            kind: PatternKind.StringLiteral,
+            name: dummyIdent(sp),
+            hasFields: false,
+            fields: [],
+            children: [],
+            textA: val,
+            textB: "",
+            boolVal: false,
+            inclusive: false,
+            span: sp
+        )))
+    }
+
+    if p.checkTag(40) {
+        let val = p.currentText()
+        let sp = p.currentSpan()
+        p.advance()
+        return ok(p.store.addPattern(PatternNode(
+            kind: PatternKind.StringLiteral,
+            name: dummyIdent(sp),
+            hasFields: false,
+            fields: [],
+            children: [],
+            textA: val,
+            textB: "",
+            boolVal: false,
+            inclusive: false,
+            span: sp
+        )))
+    }
+
+    if p.checkTag(35) {
+        let name = p.currentText()
+        let sp = p.currentSpan()
+        if name == "_" {
+            p.advance()
+            return ok(p.store.addPattern(makePattern(PatternKind.CatchAll, sp)))
+        }
+        if name == "true" {
+            p.advance()
+            return ok(p.store.addPattern(PatternNode(
+                kind: PatternKind.BoolLiteral,
+                name: dummyIdent(sp),
+                hasFields: false,
+                fields: [],
+                children: [],
+                textA: "",
+                textB: "",
+                boolVal: true,
+                inclusive: false,
+                span: sp
+            )))
+        }
+        if name == "false" {
+            p.advance()
+            return ok(p.store.addPattern(PatternNode(
+                kind: PatternKind.BoolLiteral,
+                name: dummyIdent(sp),
+                hasFields: false,
+                fields: [],
+                children: [],
+                textA: "",
+                textB: "",
+                boolVal: false,
+                inclusive: false,
+                span: sp
+            )))
+        }
+
+        let ident = Ident(sym: p.store.interner.intern(name), span: sp)
+        p.advance()
+        if p.check(TokenKind.LParen) {
+            p.advance()
+            var fields: List<Ident> = []
+            while !p.check(TokenKind.RParen) && p.hasCurrent {
+                fields.push(p.expectIdent("Expected identifier in match pattern")?)
+                if p.check(TokenKind.Comma) {
+                    p.advance()
+                }
+            }
+            let rparen = p.expect(TokenKind.RParen)?
+            let span = ident.span.merge(rparen)
+            return ok(p.store.addPattern(PatternNode(
+                kind: PatternKind.Variant,
+                name: ident,
+                hasFields: true,
+                fields: fields,
+                children: [],
+                textA: "",
+                textB: "",
+                boolVal: false,
+                inclusive: false,
+                span: span
+            )))
+        }
+        return ok(p.store.addPattern(PatternNode(
+            kind: PatternKind.Ident,
+            name: ident,
+            hasFields: false,
+            fields: [],
+            children: [],
+            textA: "",
+            textB: "",
+            boolVal: false,
+            inclusive: false,
+            span: sp
+        )))
+    }
+
+    return error(parseError("Expected pattern", p.currentSpan()))
+}
+
+export fn parsePattern(p: Parser) -> Result<int, ParseError> {
+    let first = parsePatternAtom(p)?
+    if !p.check(TokenKind.Pipe) {
+        return ok(first)
+    }
+    let firstSpan = p.store.patterns[first].span
+    var pats: List<int> = [first]
+    var lastSpan = firstSpan
+    while p.check(TokenKind.Pipe) {
+        p.advance()
+        let next = parsePatternAtom(p)?
+        lastSpan = p.store.patterns[next].span
+        pats.push(next)
+    }
+    let span = firstSpan.merge(lastSpan)
+    return ok(p.store.addPattern(PatternNode(
+        kind: PatternKind.Or,
+        name: dummyIdent(span),
+        hasFields: false,
+        fields: [],
+        children: pats,
+        textA: "",
+        textB: "",
+        boolVal: false,
+        inclusive: false,
+        span: span
+    )))
+}

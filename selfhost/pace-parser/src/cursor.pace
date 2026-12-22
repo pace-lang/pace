@@ -1,0 +1,223 @@
+import pace_ast { AstStore, Comment, Ident, AstSpan }
+import pace_lexer { Lexer, TokenBuffer, TokenKind, tokenKindDisplayName, tokenKindTag }
+import error { ParseError, parseError }
+
+/// Cursor snapshot for O(1) backtracking during lookahead.
+export struct ParserSnapshot {
+    let idx: int
+    let hasCurrent: bool
+    let curTag: int
+    let curStart: int
+    let curEnd: int
+    let diagLen: int
+}
+
+/// Core token stream + AST store state shared across parser submodules.
+export class Parser {
+    let source: string
+    let fileId: int
+    let baseOffset: int
+    let tokens: TokenBuffer
+    let store: AstStore
+    var diagnostics: List<ParseError>
+    var comments: List<Comment>
+
+    var idx: int
+    var hasCurrent: bool
+    var curTag: int
+    var curStart: int
+    var curEnd: int
+
+    fn init(source: string, fileId: int = 0, baseOffset: int = 0) {
+        self.source = source
+        self.fileId = fileId
+        self.baseOffset = baseOffset
+        self.tokens = TokenBuffer(fileId, 512)
+        let lex = Lexer(source, fileId, baseOffset)
+        lex.tokenizeInto(self.tokens)
+        self.store = AstStore()
+        self.diagnostics = []
+        self.comments = []
+        self.idx = 0
+        self.hasCurrent = false
+        self.curTag = -1
+        self.curStart = 0
+        self.curEnd = 0
+        self.advance()
+    }
+
+    fn save() -> ParserSnapshot {
+        return ParserSnapshot(
+            idx: self.idx,
+            hasCurrent: self.hasCurrent,
+            curTag: self.curTag,
+            curStart: self.curStart,
+            curEnd: self.curEnd,
+            diagLen: self.diagnostics.len
+        )
+    }
+
+    fn restore(snap: ParserSnapshot) {
+        self.idx = snap.idx
+        self.hasCurrent = snap.hasCurrent
+        self.curTag = snap.curTag
+        self.curStart = snap.curStart
+        self.curEnd = snap.curEnd
+        while self.diagnostics.len > snap.diagLen {
+            self.diagnostics.pop()
+        }
+    }
+
+    fn currentSpan() -> AstSpan {
+        if self.hasCurrent {
+            return AstSpan(fileId: self.fileId, start: self.curStart, end: self.curEnd)
+        }
+        return AstSpan.dummy()
+    }
+
+    fn currentText() -> string {
+        if !self.hasCurrent {
+            return ""
+        }
+        let s = self.curStart - self.baseOffset
+        let e = self.curEnd - self.baseOffset
+        return self.source.sliceBytes(s, e)
+    }
+
+    fn textFor(start: int, end: int) -> string {
+        return self.source.sliceBytes(start - self.baseOffset, end - self.baseOffset)
+    }
+
+    fn addError(msg: string, span: AstSpan) {
+        self.diagnostics.push(parseError(msg, span))
+    }
+
+    fn advance() {
+        let count = self.tokens.len()
+        while self.idx < count {
+            let i = self.idx
+            self.idx = i + 1
+            let s = self.tokens.startAt(i)
+            let e = self.tokens.endAt(i)
+            if self.tokens.isError(i) {
+                self.addError("Unrecognized token", AstSpan(fileId: self.fileId, start: s, end: e))
+                continue
+            }
+            let kind = self.tokens.kindAt(i)
+            let tag = tokenKindTag(kind)
+            if tag == 0 || tag == 1 {
+                // Comment / DocComment
+                self.comments.push(Comment(
+                    span: AstSpan(fileId: self.fileId, start: s, end: e),
+                    text: self.textFor(s, e)
+                ))
+                continue
+            }
+            self.hasCurrent = true
+            self.curTag = tag
+            self.curStart = s
+            self.curEnd = e
+            return
+        }
+        self.hasCurrent = false
+        self.curTag = -1
+        self.curStart = 0
+        self.curEnd = 0
+    }
+
+    fn check(kind: TokenKind) -> bool {
+        return self.hasCurrent && self.curTag == tokenKindTag(kind)
+    }
+
+    fn checkTag(tag: int) -> bool {
+        return self.hasCurrent && self.curTag == tag
+    }
+
+    fn checkIdent(text: string) -> bool {
+        return self.hasCurrent && self.curTag == 35 && self.currentText() == text
+    }
+
+    fn expect(kind: TokenKind) -> Result<AstSpan, ParseError> {
+        let want = tokenKindTag(kind)
+        if self.hasCurrent && self.curTag == want {
+            let sp = self.currentSpan()
+            self.advance()
+            return ok(sp)
+        }
+        return error(parseError("Expected ${tokenKindDisplayName(kind)}", self.currentSpan()))
+    }
+
+    fn expectIdent(msg: string) -> Result<Ident, ParseError> {
+        if self.hasCurrent && self.curTag == 35 {
+            let sp = self.currentSpan()
+            let sym = self.store.interner.intern(self.currentText())
+            self.advance()
+            return ok(Ident(sym: sym, span: sp))
+        }
+        return error(parseError(msg, self.currentSpan()))
+    }
+
+    fn splitShrToGt() -> AstSpan {
+        let first = AstSpan(fileId: self.fileId, start: self.curStart, end: self.curStart + 1)
+        self.curTag = 60
+        // TokenKind.Gt
+        self.curStart = self.curStart + 1
+        return first
+    }
+
+    fn synchronizeTop() {
+        self.advance()
+        while self.hasCurrent {
+            let t = self.curTag
+            if t == 27 || t == 7 || t == 6 || t == 10 || t == 9 || t == 5 || t == 2 || t == 3 || t == 4 || t == 8 || t == 29 || t == 34 {
+                return
+            }
+            self.advance()
+        }
+    }
+
+    fn synchronizeInBlock() {
+        self.advance()
+        while self.hasCurrent {
+            let t = self.curTag
+            if t == 44 || t == 2 || t == 4 || t == 22 || t == 13 || t == 15 || t == 16 || t == 19 || t == 20 || t == 18 || t == 5 || t == 6 || t == 7 || t == 10 || t == 9 || t == 8 {
+                return
+            }
+            self.advance()
+        }
+    }
+
+    fn synchronizeInTypeBody() {
+        self.advance()
+        while self.hasCurrent {
+            let t = self.curTag
+            if t == 44 || t == 5 || t == 29 || t == 12 || t == 2 || t == 4 || t == 3 || t == 34 || t == 89 {
+                return
+            }
+            if t == 35 && self.currentText() == "init" {
+                return
+            }
+            self.advance()
+        }
+    }
+
+    /// Lookahead helper for non-comment token starting at raw `self.idx`.
+    fn nextNonCommentTagFrom(startIdx: int) -> (int, string, int) {
+        let count = self.tokens.len()
+        var i = startIdx
+        while i < count {
+            if self.tokens.isError(i) {
+                i = i + 1
+                continue
+            }
+            let tag = tokenKindTag(self.tokens.kindAt(i))
+            if tag == 0 || tag == 1 {
+                i = i + 1
+                continue
+            }
+            let txt = self.textFor(self.tokens.startAt(i), self.tokens.endAt(i))
+            return (tag, txt, i + 1)
+        }
+        return (-1, "", count)
+    }
+}

@@ -1,0 +1,12 @@
+import pace_ast { AstSpan }
+
+/// Parser diagnostic with message and byte span.
+export struct ParseError {
+    let message: string
+    let span: AstSpan
+}
+
+/// Helper to create a `ParseError`.
+export fn parseError(message: string, span: AstSpan) -> ParseError {
+    return ParseError(message: message, span: span)
+}

@@ -1,0 +1,91 @@
+import decl { DeclNode }
+import expr { ExprNode }
+import intern { StringInterner }
+import pattern { DestructureTarget, MatchArm, PatternNode }
+import ast_span { Comment }
+import stmt { Block, StmtNode }
+import types { TypeNode }
+
+/// Index-based AST storage backing a parsed module.
+///
+/// All child references are dense integer indices into the typed node pools below,
+/// with `-1` denoting an absent optional child.
+export class AstStore {
+    var interner: StringInterner
+    var types: List<TypeNode>
+    var targets: List<DestructureTarget>
+    var patterns: List<PatternNode>
+    var matchArms: List<MatchArm>
+    var exprs: List<ExprNode>
+    var stmts: List<StmtNode>
+    var blocks: List<Block>
+    var decls: List<DeclNode>
+
+    fn init() {
+        self.interner = StringInterner()
+        self.types = []
+        self.targets = []
+        self.patterns = []
+        self.matchArms = []
+        self.exprs = []
+        self.stmts = []
+        self.blocks = []
+        self.decls = []
+    }
+
+    fn addType(node: TypeNode) -> int {
+        let id = self.types.len
+        self.types.push(node)
+        return id
+    }
+
+    fn addTarget(node: DestructureTarget) -> int {
+        let id = self.targets.len
+        self.targets.push(node)
+        return id
+    }
+
+    fn addPattern(node: PatternNode) -> int {
+        let id = self.patterns.len
+        self.patterns.push(node)
+        return id
+    }
+
+    fn addMatchArm(arm: MatchArm) -> int {
+        let id = self.matchArms.len
+        self.matchArms.push(arm)
+        return id
+    }
+
+    fn addExpr(node: ExprNode) -> int {
+        let id = self.exprs.len
+        self.exprs.push(node)
+        return id
+    }
+
+    fn addStmt(node: StmtNode) -> int {
+        let id = self.stmts.len
+        self.stmts.push(node)
+        return id
+    }
+
+    fn addBlock(block: Block) -> int {
+        let id = self.blocks.len
+        self.blocks.push(block)
+        return id
+    }
+
+    fn addDecl(node: DeclNode) -> int {
+        let id = self.decls.len
+        self.decls.push(node)
+        return id
+    }
+}
+
+/// Top-level parsed module containing declaration IDs and preserved comments.
+export struct Module {
+    let name: int
+    let fileId: int
+    let declarations: List<int>
+    let comments: List<Comment>
+}

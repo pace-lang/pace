@@ -1,0 +1,74 @@
+import pace_ast { DeclKind, declKindName }
+import cursor { Parser }
+import decl { parseProgram }
+
+fn main() {
+    test("parses imports, functions, structs, enums, and traits", () => {
+        let src = """
+import std.io { File }
+export fn add(a: int, b: int = 1) -> int {
+    return a + b
+}
+struct Point {
+    var x: float
+    var y: float
+}
+enum Status {
+    Ok
+    Err(code: int, msg: string)
+}
+trait Show {
+    fn show() -> string
+}
+"""
+        let p = Parser(src, 0, 0)
+        let mod = parseProgram(p, "sample")
+        assertEq(p.diagnostics.len, 0)
+        assertEq(mod.declarations.len, 5)
+        assertEq(declKindName(p.store.decls[mod.declarations[0]].kind), "Import")
+        assertEq(declKindName(p.store.decls[mod.declarations[1]].kind), "Function")
+        assertEq(declKindName(p.store.decls[mod.declarations[2]].kind), "Struct")
+        assertEq(declKindName(p.store.decls[mod.declarations[3]].kind), "Enum")
+        assertEq(declKindName(p.store.decls[mod.declarations[4]].kind), "Trait")
+    })
+
+    test("parses match, ranges, tuples, closures, and inline arrays", () => {
+        let src = """
+fn demo(arr: [int; 3], m: Map<string, List<int>>) -> int {
+    let (a, b) = (1, 2)
+    let f = (x: int) => x * 2
+    let r = match a {
+        0..=9 => f(b)
+        _ => arr[0]
+    }
+    return r
+}
+"""
+        let p = Parser(src, 0, 0)
+        let mod = parseProgram(p, "demo")
+        assertEq(p.diagnostics.len, 0)
+        assertEq(mod.declarations.len, 1)
+    })
+
+    test("parses extensions, extern blocks, and annotations", () => {
+        let src = """
+@repr(C)
+struct Raw {
+    var v: int
+}
+extern "C" {
+    fn foo(x: int) -> int
+}
+extension on Raw {
+    fn get() -> int => self.v
+}
+"""
+        let p = Parser(src, 0, 0)
+        let mod = parseProgram(p, "ext")
+        assertEq(p.diagnostics.len, 0)
+        assertEq(mod.declarations.len, 3)
+        assertEq(declKindName(p.store.decls[mod.declarations[0]].kind), "Struct")
+        assertEq(declKindName(p.store.decls[mod.declarations[1]].kind), "ExternBlock")
+        assertEq(declKindName(p.store.decls[mod.declarations[2]].kind), "Extension")
+    })
+}

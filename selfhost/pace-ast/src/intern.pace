@@ -1,0 +1,37 @@
+/// Append-only string interner mapping unique strings to dense `int` symbol IDs.
+export class StringInterner {
+    private var _strings: List<string>
+    private var _lookup: Map<string, int>
+
+    fn init() {
+        self._strings = []
+        self._lookup = {}
+    }
+
+    fn intern(text: string) -> int {
+        let existing = self._lookup.get(text)
+        if existing != null {
+            return existing!
+        }
+        let id = self._strings.len
+        self._strings.push(text)
+        self._lookup[text] = id
+        return id
+    }
+
+    fn get(id: int) -> string {
+        if id < 0 || id >= self._strings.len {
+            return ""
+        }
+        return self._strings[id]
+    }
+
+    fn len() -> int {
+        return self._strings.len
+    }
+
+    fn reset() {
+        self._strings = []
+        self._lookup = {}
+    }
+}

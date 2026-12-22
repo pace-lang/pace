@@ -1,0 +1,586 @@
+import pace_ast {
+    Annotation,
+    CallArg,
+    ConstFieldDef,
+    DeclKind,
+    DeclNode,
+    EnumVariant,
+    FieldDef,
+    GenericParam,
+    Ident,
+    ImportFilterKind,
+    ImportItem,
+    Param,
+    AstSpan,
+    StaticFieldDef,
+}
+import pace_lexer { TokenKind }
+import cursor { Parser }
+import error { ParseError, parseError }
+import expr { parseExpr }
+import node_builders { dummyIdent, makeDecl, withDeclAnnotations, withDeclStatic }
+import types { parseGenericParams, parseType, parseWithClause }
+
+export fn parseAnnotations(p: Parser) -> Result<List<Annotation>, ParseError> {
+    var annots: List<Annotation> = []
+    while p.check(TokenKind.At) {
+        let atSpan = p.expect(TokenKind.At)?
+        let name = p.expectIdent("Expected annotation name after '@'")?
+        let nameText = p.store.interner.get(name.sym)
+        var endSpan = name.span
+        var hasArgs = false
+        var callArgs: List<CallArg> = []
+        if p.check(TokenKind.LParen) {
+            hasArgs = true
+            p.advance()
+            while !p.check(TokenKind.RParen) && p.hasCurrent {
+                var hasLabel = false
+                var label = dummyIdent(p.currentSpan())
+                if p.checkTag(35) {
+                    let lblText = p.currentText()
+                    let lblSpan = p.currentSpan()
+                    let snap = p.save()
+                    p.advance()
+                    if p.check(TokenKind.Colon) || (nameText == "cfg" && p.check(TokenKind.Eq)) {
+                        p.advance()
+                        hasLabel = true
+                        label = Ident(sym: p.store.interner.intern(lblText), span: lblSpan)
+                    } else {
+                        p.restore(snap)
+                    }
+                }
+                let eId = parseExpr(p)?
+                callArgs.push(CallArg(hasLabel: hasLabel, label: label, expr: eId))
+                if p.check(TokenKind.Comma) {
+                    p.advance()
+                } else {
+                    break
+                }
+            }
+            endSpan = p.expect(TokenKind.RParen)?
+        }
+        annots.push(Annotation(
+            name: name,
+            hasArgs: hasArgs,
+            args: callArgs,
+            span: atSpan.merge(endSpan)
+        ))
+    }
+    return ok(annots)
+}
+
+export fn isExtensionDeclStart(p: Parser) -> bool {
+    if !p.checkIdent("extension") {
+        return false
+    }
+    let (t1, txt1, nextIdx) = p.nextNonCommentTagFrom(p.idx)
+    if (t1 == 35 && txt1 == "on") || t1 == 56 {
+        // 'on' or '<'
+        return true
+    }
+    if t1 == 35 {
+        let (t2, txt2, _n2) = p.nextNonCommentTagFrom(nextIdx)
+        return (t2 == 35 && txt2 == "on") || t2 == 56
+    }
+    return false
+}
+
+fn parseStructLikeMembers(
+    p: Parser,
+    parseFn: (Parser, bool, bool, bool, bool, bool, AstSpan) -> Result<int, ParseError>,
+    allowStatic: bool,
+    allowConst: bool,
+    kindLabel: string
+) -> Result<(List<FieldDef>, List<StaticFieldDef>, List<ConstFieldDef>, List<int>), ParseError> {
+    var fields: List<FieldDef> = []
+    var staticFields: List<StaticFieldDef> = []
+    var constFields: List<ConstFieldDef> = []
+    var methods: List<int> = []
+
+    p.expect(TokenKind.LBrace)?
+    while !p.check(TokenKind.RBrace) && p.hasCurrent {
+        let res = parseOneMember(p, parseFn, allowStatic, allowConst, kindLabel, fields, staticFields, constFields, methods)
+        match res {
+            ok(_u) => {}
+            error(diag) => {
+                p.addError(diag.message, diag.span)
+                p.synchronizeInTypeBody()
+            }
+        }
+    }
+    return ok((fields, staticFields, constFields, methods))
+}
+
+fn parseOneMember(
+    p: Parser,
+    parseFn: (Parser, bool, bool, bool, bool, bool, AstSpan) -> Result<int, ParseError>,
+    allowStatic: bool,
+    allowConst: bool,
+    kindLabel: string,
+    fields: List<FieldDef>,
+    staticFields: List<StaticFieldDef>,
+    constFields: List<ConstFieldDef>,
+    methods: List<int>
+) -> Result<Unit, ParseError> {
+    let memberAnnots = parseAnnotations(p)?
+    var isPrivate = false
+    if p.check(TokenKind.Private) {
+        p.advance()
+        isPrivate = true
+    }
+
+    if allowConst && p.check(TokenKind.Const) {
+        p.advance()
+        let fname = p.expectIdent("Expected identifier after 'const'")?
+        p.expect(TokenKind.Colon)?
+        let fty = parseType(p)?
+        p.expect(TokenKind.Eq)?
+        let fval = parseExpr(p)?
+        constFields.push(ConstFieldDef(name: fname, ty: fty, value: fval, isPrivate: isPrivate))
+        if p.check(TokenKind.Comma) { p.advance() }
+        return ok()
+    }
+
+    if allowStatic && p.check(TokenKind.Static) {
+        p.advance()
+        var isAsync = false
+        if p.check(TokenKind.Async) {
+            p.advance()
+            isAsync = true
+        }
+        if p.check(TokenKind.Fn) {
+            let fnId = parseFn(p, isPrivate, isAsync, false, false, false, p.currentSpan())?
+            p.store.decls[fnId] = withDeclStatic(p.store.decls[fnId], true, memberAnnots)
+            methods.push(fnId)
+            return ok()
+        }
+        let fname = p.expectIdent("Expected function or identifier after 'static'")?
+        p.expect(TokenKind.Colon)?
+        let fty = parseType(p)?
+        p.expect(TokenKind.Eq)?
+        let fval = parseExpr(p)?
+        staticFields.push(StaticFieldDef(name: fname, ty: fty, value: fval, isPrivate: isPrivate))
+        if p.check(TokenKind.Comma) { p.advance() }
+        return ok()
+    }
+
+    if p.checkIdent("override") {
+        return error(parseError("The 'override' keyword is not supported", p.currentSpan()))
+    }
+
+    if p.check(TokenKind.Async) {
+        p.advance()
+        let fnId = parseFn(p, isPrivate, true, false, false, false, p.currentSpan())?
+        p.store.decls[fnId] = withDeclAnnotations(p.store.decls[fnId], memberAnnots)
+        methods.push(fnId)
+        return ok()
+    }
+
+    if p.check(TokenKind.Fn) {
+        let fnId = parseFn(p, isPrivate, false, false, false, false, p.currentSpan())?
+        p.store.decls[fnId] = withDeclAnnotations(p.store.decls[fnId], memberAnnots)
+        methods.push(fnId)
+        return ok()
+    }
+
+    if p.check(TokenKind.Let) || p.check(TokenKind.Var) || p.checkTag(35) {
+        var isMut = false
+        if p.check(TokenKind.Let) {
+            p.advance()
+        } else if p.check(TokenKind.Var) {
+            isMut = true
+            p.advance()
+        }
+        if p.checkIdent("init") {
+            return error(parseError("Constructors must be declared with 'fn init(...)'", p.currentSpan()))
+        }
+        let fname = p.expectIdent("Expected field name after let/var")?
+        p.expect(TokenKind.Colon)?
+        let fty = parseType(p)?
+        var fval = -1
+        if p.check(TokenKind.Eq) {
+            p.advance()
+            fval = parseExpr(p)?
+        }
+        fields.push(FieldDef(
+            name: fname,
+            ty: fty,
+            defaultValue: fval,
+            isMut: isMut,
+            isPrivate: isPrivate,
+            annotations: memberAnnots
+        ))
+        if p.check(TokenKind.Comma) || p.check(TokenKind.Semi) {
+            p.advance()
+        }
+        return ok()
+    }
+
+    return error(parseError("Expected field or method in ${kindLabel}", p.currentSpan()))
+}
+
+export fn parseTypeDecl(
+    p: Parser,
+    kind: DeclKind,
+    kw: TokenKind,
+    label: string,
+    isPrivate: bool,
+    startSpan: AstSpan,
+    parseFn: (Parser, bool, bool, bool, bool, bool, AstSpan) -> Result<int, ParseError>
+) -> Result<int, ParseError> {
+    let kwSpan = p.expect(kw)?
+    let name = p.expectIdent("Expected identifier after '${label}'")?
+    let gparams = parseGenericParams(p)?
+    let withTraits = parseWithClause(p)?
+    let allowSC = kind == DeclKind.Struct || kind == DeclKind.Class
+    let members = parseStructLikeMembers(p, parseFn, allowSC, allowSC, label)?
+    let (fields, staticFields, constFields, methods) = members
+    let endSpan = p.expect(TokenKind.RBrace)?
+    let span = (if isPrivate { startSpan } else { kwSpan }).merge(endSpan)
+    return ok(p.store.addDecl(DeclNode(
+        kind: kind,
+        name: name,
+        hasName: true,
+        path: [],
+        hasAlias: false,
+        alias: dummyIdent(span),
+        filterKind: ImportFilterKind.None,
+        importItems: [],
+        abi: "",
+        ty: -1,
+        value: -1,
+        body: -1,
+        genericParams: gparams,
+        params: [],
+        withTraits: withTraits,
+        fields: fields,
+        staticFields: staticFields,
+        constFields: constFields,
+        methods: methods,
+        variants: [],
+        isExport: !isPrivate,
+        isStatic: false,
+        isPrivate: isPrivate,
+        isAsync: false,
+        isExtern: false,
+        isUnsafe: false,
+        annotations: [],
+        span: span
+    )))
+}
+
+export fn parseTraitDecl(
+    p: Parser,
+    isPrivate: bool,
+    startSpan: AstSpan,
+    parseFn: (Parser, bool, bool, bool, bool, bool, AstSpan) -> Result<int, ParseError>
+) -> Result<int, ParseError> {
+    let kwSpan = p.expect(TokenKind.Trait)?
+    let name = p.expectIdent("Expected identifier after 'trait'")?
+    let gparams = parseGenericParams(p)?
+    p.expect(TokenKind.LBrace)?
+    var methods: List<int> = []
+    while !p.check(TokenKind.RBrace) && p.hasCurrent {
+        let res = parseTraitMember(p, parseFn, methods)
+        match res {
+            ok(_u) => {}
+            error(diag) => {
+                p.addError(diag.message, diag.span)
+                p.synchronizeInTypeBody()
+            }
+        }
+    }
+    let endSpan = p.expect(TokenKind.RBrace)?
+    let span = (if isPrivate { startSpan } else { kwSpan }).merge(endSpan)
+    var d = makeDecl(DeclKind.Trait, span)
+    return ok(p.store.addDecl(DeclNode(
+        kind: d.kind,
+        name: name,
+        hasName: true,
+        path: [],
+        hasAlias: false,
+        alias: dummyIdent(span),
+        filterKind: ImportFilterKind.None,
+        importItems: [],
+        abi: "",
+        ty: -1,
+        value: -1,
+        body: -1,
+        genericParams: gparams,
+        params: [],
+        withTraits: [],
+        fields: [],
+        staticFields: [],
+        constFields: [],
+        methods: methods,
+        variants: [],
+        isExport: !isPrivate,
+        isStatic: false,
+        isPrivate: isPrivate,
+        isAsync: false,
+        isExtern: false,
+        isUnsafe: false,
+        annotations: [],
+        span: span
+    )))
+}
+
+fn parseTraitMember(
+    p: Parser,
+    parseFn: (Parser, bool, bool, bool, bool, bool, AstSpan) -> Result<int, ParseError>,
+    methods: List<int>
+) -> Result<Unit, ParseError> {
+    let annots = parseAnnotations(p)?
+    var isPrivate = false
+    if p.check(TokenKind.Private) {
+        p.advance()
+        isPrivate = true
+    }
+    if p.check(TokenKind.Async) {
+        p.advance()
+        let fnId = parseFn(p, isPrivate, true, false, false, true, p.currentSpan())?
+        p.store.decls[fnId] = withDeclAnnotations(p.store.decls[fnId], annots)
+        methods.push(fnId)
+        return ok()
+    }
+    if p.check(TokenKind.Fn) {
+        let fnId = parseFn(p, isPrivate, false, false, false, true, p.currentSpan())?
+        p.store.decls[fnId] = withDeclAnnotations(p.store.decls[fnId], annots)
+        methods.push(fnId)
+        return ok()
+    }
+    return error(parseError("Expected method in trait", p.currentSpan()))
+}
+
+export fn parseExtensionDecl(
+    p: Parser,
+    isPrivate: bool,
+    startSpan: AstSpan,
+    parseFn: (Parser, bool, bool, bool, bool, bool, AstSpan) -> Result<int, ParseError>
+) -> Result<int, ParseError> {
+    let extSpan = p.currentSpan()
+    p.advance()
+    // consume 'extension'
+    var hasName = false
+    var name = dummyIdent(extSpan)
+    if p.checkTag(35) && !p.checkIdent("on") {
+        hasName = true
+        name = p.expectIdent("Expected extension name")?
+    }
+    let gparams = parseGenericParams(p)?
+    if !p.checkIdent("on") {
+        return error(parseError("Expected 'on' before target type in extension", p.currentSpan()))
+    }
+    p.advance()
+    let targetTy = parseType(p)?
+    let withTraits = parseWithClause(p)?
+    p.expect(TokenKind.LBrace)?
+    var methods: List<int> = []
+    while !p.check(TokenKind.RBrace) && p.hasCurrent {
+        let res = parseExtMember(p, parseFn, methods)
+        match res {
+            ok(_u) => {}
+            error(diag) => {
+                p.addError(diag.message, diag.span)
+                p.synchronizeInTypeBody()
+            }
+        }
+    }
+    let endSpan = p.expect(TokenKind.RBrace)?
+    let span = (if isPrivate { extSpan } else { startSpan }).merge(endSpan)
+    return ok(p.store.addDecl(DeclNode(
+        kind: DeclKind.Extension,
+        name: name,
+        hasName: hasName,
+        path: [],
+        hasAlias: false,
+        alias: dummyIdent(span),
+        filterKind: ImportFilterKind.None,
+        importItems: [],
+        abi: "",
+        ty: targetTy,
+        value: -1,
+        body: -1,
+        genericParams: gparams,
+        params: [],
+        withTraits: withTraits,
+        fields: [],
+        staticFields: [],
+        constFields: [],
+        methods: methods,
+        variants: [],
+        isExport: !isPrivate,
+        isStatic: false,
+        isPrivate: isPrivate,
+        isAsync: false,
+        isExtern: false,
+        isUnsafe: false,
+        annotations: [],
+        span: span
+    )))
+}
+
+fn parseExtMember(
+    p: Parser,
+    parseFn: (Parser, bool, bool, bool, bool, bool, AstSpan) -> Result<int, ParseError>,
+    methods: List<int>
+) -> Result<Unit, ParseError> {
+    let annots = parseAnnotations(p)?
+    var isPrivate = false
+    if p.check(TokenKind.Private) {
+        p.advance()
+        isPrivate = true
+    }
+    if p.check(TokenKind.Static) {
+        p.advance()
+        var isAsync = false
+        if p.check(TokenKind.Async) {
+            p.advance()
+            isAsync = true
+        }
+        let fnId = parseFn(p, isPrivate, isAsync, false, false, false, p.currentSpan())?
+        p.store.decls[fnId] = withDeclStatic(p.store.decls[fnId], true, annots)
+        methods.push(fnId)
+        return ok()
+    }
+    if p.check(TokenKind.Async) {
+        p.advance()
+        let fnId = parseFn(p, isPrivate, true, false, false, false, p.currentSpan())?
+        p.store.decls[fnId] = withDeclAnnotations(p.store.decls[fnId], annots)
+        methods.push(fnId)
+        return ok()
+    }
+    if p.check(TokenKind.Fn) {
+        let fnId = parseFn(p, isPrivate, false, false, false, false, p.currentSpan())?
+        p.store.decls[fnId] = withDeclAnnotations(p.store.decls[fnId], annots)
+        methods.push(fnId)
+        return ok()
+    }
+    return error(parseError("Expected method in extension block", p.currentSpan()))
+}
+
+export fn parseEnumDecl(p: Parser, isPrivate: bool, startSpan: AstSpan) -> Result<int, ParseError> {
+    let kwSpan = p.expect(TokenKind.Enum)?
+    let name = p.expectIdent("Expected identifier after 'enum'")?
+    let gparams = parseGenericParams(p)?
+    p.expect(TokenKind.LBrace)?
+    var variants: List<EnumVariant> = []
+    while !p.check(TokenKind.RBrace) && p.hasCurrent {
+        let res = parseOneVariant(p, variants)
+        match res {
+            ok(_u) => {}
+            error(diag) => {
+                p.addError(diag.message, diag.span)
+                p.synchronizeInTypeBody()
+            }
+        }
+    }
+    let endSpan = p.expect(TokenKind.RBrace)?
+    let span = (if isPrivate { startSpan } else { kwSpan }).merge(endSpan)
+    return ok(p.store.addDecl(DeclNode(
+        kind: DeclKind.Enum,
+        name: name,
+        hasName: true,
+        path: [],
+        hasAlias: false,
+        alias: dummyIdent(span),
+        filterKind: ImportFilterKind.None,
+        importItems: [],
+        abi: "",
+        ty: -1,
+        value: -1,
+        body: -1,
+        genericParams: gparams,
+        params: [],
+        withTraits: [],
+        fields: [],
+        staticFields: [],
+        constFields: [],
+        methods: [],
+        variants: variants,
+        isExport: !isPrivate,
+        isStatic: false,
+        isPrivate: isPrivate,
+        isAsync: false,
+        isExtern: false,
+        isUnsafe: false,
+        annotations: [],
+        span: span
+    )))
+}
+
+fn parseOneVariant(p: Parser, variants: List<EnumVariant>) -> Result<Unit, ParseError> {
+    let annots = parseAnnotations(p)?
+    let vname = p.expectIdent("Expected variant name")?
+    var hasFields = false
+    var fnames: List<Ident> = []
+    var ftypes: List<int> = []
+    var endSpan = vname.span
+    if p.check(TokenKind.LParen) {
+        hasFields = true
+        p.advance()
+        while !p.check(TokenKind.RParen) && p.hasCurrent {
+            let fnName = p.expectIdent("Expected field name")?
+            p.expect(TokenKind.Colon)?
+            let fty = parseType(p)?
+            fnames.push(fnName)
+            ftypes.push(fty)
+            if p.check(TokenKind.Comma) {
+                p.advance()
+            }
+        }
+        endSpan = p.expect(TokenKind.RParen)?
+    }
+    if p.check(TokenKind.Comma) {
+        p.advance()
+    }
+    variants.push(EnumVariant(
+        name: vname,
+        hasFields: hasFields,
+        fieldNames: fnames,
+        fieldTypes: ftypes,
+        annotations: annots,
+        span: vname.span.merge(endSpan)
+    ))
+    return ok()
+}
+
+export fn parseTypeAliasDecl(p: Parser, isPrivate: bool, startSpan: AstSpan) -> Result<int, ParseError> {
+    let kwSpan = p.expect(TokenKind.Type)?
+    let name = p.expectIdent("Expected identifier after 'type'")?
+    let gparams = parseGenericParams(p)?
+    p.expect(TokenKind.Eq)?
+    let ty = parseType(p)?
+    let endSpan = p.store.types[ty].span
+    let span = (if isPrivate { startSpan } else { kwSpan }).merge(endSpan)
+    return ok(p.store.addDecl(DeclNode(
+        kind: DeclKind.TypeAlias,
+        name: name,
+        hasName: true,
+        path: [],
+        hasAlias: false,
+        alias: dummyIdent(span),
+        filterKind: ImportFilterKind.None,
+        importItems: [],
+        abi: "",
+        ty: ty,
+        value: -1,
+        body: -1,
+        genericParams: gparams,
+        params: [],
+        withTraits: [],
+        fields: [],
+        staticFields: [],
+        constFields: [],
+        methods: [],
+        variants: [],
+        isExport: !isPrivate,
+        isStatic: false,
+        isPrivate: isPrivate,
+        isAsync: false,
+        isExtern: false,
+        isUnsafe: false,
+        annotations: [],
+        span: span
+    )))
+}

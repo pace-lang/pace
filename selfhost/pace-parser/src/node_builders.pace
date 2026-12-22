@@ -1,0 +1,243 @@
+import pace_ast {
+    Annotation,
+    BinaryOp,
+    CallArg,
+    ClosureParam,
+    ConstFieldDef,
+    DeclKind,
+    DeclNode,
+    DestructureKind,
+    DestructureTarget,
+    EnumVariant,
+    ExprKind,
+    ExprNode,
+    FieldDef,
+    GenericParam,
+    Ident,
+    ImportFilterKind,
+    ImportItem,
+    Param,
+    PatternKind,
+    PatternNode,
+    AstSpan,
+    StaticFieldDef,
+    StmtKind,
+    StmtNode,
+    TypeKind,
+    TypeNode,
+    UnaryOp,
+}
+
+export fn dummyIdent(span: AstSpan) -> Ident {
+    return Ident(sym: -1, span: span)
+}
+
+export fn makeType(
+    kind: TypeKind,
+    name: Ident,
+    base: int,
+    args: List<int>,
+    arrayLen: int,
+    span: AstSpan
+) -> TypeNode {
+    return TypeNode(
+        kind: kind,
+        name: name,
+        base: base,
+        args: args,
+        arrayLen: arrayLen,
+        span: span
+    )
+}
+
+export fn makeTarget(
+    kind: DestructureKind,
+    name: Ident,
+    children: List<int>,
+    span: AstSpan
+) -> DestructureTarget {
+    return DestructureTarget(
+        kind: kind,
+        name: name,
+        children: children,
+        span: span
+    )
+}
+
+export fn makePattern(kind: PatternKind, span: AstSpan) -> PatternNode {
+    return PatternNode(
+        kind: kind,
+        name: dummyIdent(span),
+        hasFields: false,
+        fields: [],
+        children: [],
+        textA: "",
+        textB: "",
+        boolVal: false,
+        inclusive: false,
+        span: span
+    )
+}
+
+export fn makeExpr(kind: ExprKind, span: AstSpan) -> ExprNode {
+    return ExprNode(
+        kind: kind,
+        text: "",
+        ident: dummyIdent(span),
+        op: BinaryOp.Add,
+        unaryOp: UnaryOp.Neg,
+        flag: false,
+        lhs: -1,
+        rhs: -1,
+        blockA: -1,
+        blockB: -1,
+        ty: -1,
+        typeArgs: [],
+        items: [],
+        callArgs: [],
+        mapKeys: [],
+        mapVals: [],
+        matchArms: [],
+        closureParams: [],
+        span: span
+    )
+}
+
+export fn makeStmt(kind: StmtKind, span: AstSpan) -> StmtNode {
+    return StmtNode(
+        kind: kind,
+        name: dummyIdent(span),
+        ty: -1,
+        expr: -1,
+        iterExpr: -1,
+        block: -1,
+        targets: [],
+        isMut: false,
+        span: span
+    )
+}
+
+export fn makeDecl(kind: DeclKind, span: AstSpan) -> DeclNode {
+    return DeclNode(
+        kind: kind,
+        name: dummyIdent(span),
+        hasName: false,
+        path: [],
+        hasAlias: false,
+        alias: dummyIdent(span),
+        filterKind: ImportFilterKind.None,
+        importItems: [],
+        abi: "",
+        ty: -1,
+        value: -1,
+        body: -1,
+        genericParams: [],
+        params: [],
+        withTraits: [],
+        fields: [],
+        staticFields: [],
+        constFields: [],
+        methods: [],
+        variants: [],
+        isExport: false,
+        isStatic: false,
+        isPrivate: true,
+        isAsync: false,
+        isExtern: false,
+        isUnsafe: false,
+        annotations: [],
+        span: span
+    )
+}
+
+export fn withDeclAnnotations(decl: DeclNode, annots: List<Annotation>) -> DeclNode {
+    return DeclNode(
+        kind: decl.kind,
+        name: decl.name,
+        hasName: decl.hasName,
+        path: decl.path,
+        hasAlias: decl.hasAlias,
+        alias: decl.alias,
+        filterKind: decl.filterKind,
+        importItems: decl.importItems,
+        abi: decl.abi,
+        ty: decl.ty,
+        value: decl.value,
+        body: decl.body,
+        genericParams: decl.genericParams,
+        params: decl.params,
+        withTraits: decl.withTraits,
+        fields: decl.fields,
+        staticFields: decl.staticFields,
+        constFields: decl.constFields,
+        methods: decl.methods,
+        variants: decl.variants,
+        isExport: decl.isExport,
+        isStatic: decl.isStatic,
+        isPrivate: decl.isPrivate,
+        isAsync: decl.isAsync,
+        isExtern: decl.isExtern,
+        isUnsafe: decl.isUnsafe,
+        annotations: annots,
+        span: decl.span
+    )
+}
+
+export fn withDeclStatic(decl: DeclNode, isStatic: bool, extraAnnots: List<Annotation>) -> DeclNode {
+    var annots: List<Annotation> = []
+    for a in decl.annotations {
+        annots.push(a)
+    }
+    for a in extraAnnots {
+        annots.push(a)
+    }
+    return DeclNode(
+        kind: decl.kind,
+        name: decl.name,
+        hasName: decl.hasName,
+        path: decl.path,
+        hasAlias: decl.hasAlias,
+        alias: decl.alias,
+        filterKind: decl.filterKind,
+        importItems: decl.importItems,
+        abi: decl.abi,
+        ty: decl.ty,
+        value: decl.value,
+        body: decl.body,
+        genericParams: decl.genericParams,
+        params: decl.params,
+        withTraits: decl.withTraits,
+        fields: decl.fields,
+        staticFields: decl.staticFields,
+        constFields: decl.constFields,
+        methods: decl.methods,
+        variants: decl.variants,
+        isExport: decl.isExport,
+        isStatic: isStatic,
+        isPrivate: decl.isPrivate,
+        isAsync: decl.isAsync,
+        isExtern: decl.isExtern,
+        isUnsafe: decl.isUnsafe,
+        annotations: annots,
+        span: decl.span
+    )
+}
+
+export fn parseUintNoUnderscore(text: string) -> int {
+    var val = 0
+    let n = text.byteLen
+    var i = 0
+    while i < n {
+        let b = text.byteAt(i)
+        if b == 95 {
+            i = i + 1
+            continue
+        }
+        if b < 48 || b > 57 {
+            return -1
+        }
+        val = val * 10 + (b - 48)
+        i = i + 1
+    }
+    return val
+}

@@ -1,0 +1,131 @@
+import ast_span { Ident, AstSpan }
+import expr { CallArg }
+import types { GenericParam }
+
+export struct Annotation {
+    let name: Ident
+    let hasArgs: bool
+    let args: List<CallArg>
+    let span: AstSpan
+}
+
+export struct FieldDef {
+    let name: Ident
+    let ty: int
+    let defaultValue: int
+    let isMut: bool
+    let isPrivate: bool
+    let annotations: List<Annotation>
+}
+
+export struct StaticFieldDef {
+    let name: Ident
+    let ty: int
+    let value: int
+    let isPrivate: bool
+}
+
+export struct ConstFieldDef {
+    let name: Ident
+    let ty: int
+    let value: int
+    let isPrivate: bool
+}
+
+export struct Param {
+    let name: Ident
+    let ty: int
+    let defaultValue: int
+}
+
+export struct EnumVariant {
+    let name: Ident
+    let hasFields: bool
+    let fieldNames: List<Ident>
+    let fieldTypes: List<int>
+    let annotations: List<Annotation>
+    let span: AstSpan
+}
+
+export struct ImportItem {
+    let name: Ident
+    let hasAlias: bool
+    let alias: Ident
+    let span: AstSpan
+}
+
+export enum ImportFilterKind {
+    None
+    Named
+    Wildcard
+}
+
+export enum DeclKind {
+    Import
+    Let
+    Var
+    Const
+    ExternConst
+    ExternBlock
+    Function
+    Struct
+    Class
+    Actor
+    Trait
+    Extension
+    Enum
+    TypeAlias
+    Expr
+}
+
+/// Flat AST representation of a top-level or member declaration.
+export struct DeclNode {
+    let kind: DeclKind
+    let name: Ident
+    let hasName: bool
+    let path: List<Ident>
+    let hasAlias: bool
+    let alias: Ident
+    let filterKind: ImportFilterKind
+    let importItems: List<ImportItem>
+    let abi: string
+    let ty: int
+    let value: int
+    let body: int
+    let genericParams: List<GenericParam>
+    let params: List<Param>
+    let withTraits: List<Ident>
+    let fields: List<FieldDef>
+    let staticFields: List<StaticFieldDef>
+    let constFields: List<ConstFieldDef>
+    let methods: List<int>
+    let variants: List<EnumVariant>
+    let isExport: bool
+    let isStatic: bool
+    let isPrivate: bool
+    let isAsync: bool
+    let isExtern: bool
+    let isUnsafe: bool
+    let annotations: List<Annotation>
+    let span: AstSpan
+}
+
+export fn declKindName(kind: DeclKind) -> string {
+    return match kind {
+        Import => "Import"
+        Let => "Let"
+        Var => "Var"
+        Const => "Const"
+        ExternConst => "ExternConst"
+        ExternBlock => "ExternBlock"
+        Function => "Function"
+        Struct => "Struct"
+        Class => "Class"
+        Actor => "Actor"
+        Trait => "Trait"
+        Extension => "Extension"
+        Enum => "Enum"
+        TypeAlias => "TypeAlias"
+        Expr => "Expr"
+    }
+}

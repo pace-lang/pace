@@ -1,0 +1,19 @@
+/// Self-hosted Pace AST using index-based node pools.
+///
+/// Module layout:
+/// - `span`    — `AstSpan`, `Ident`, `Comment`
+/// - `intern`  — `StringInterner`
+/// - `types`   — `TypeKind`, `TypeNode`, `GenericParam`
+/// - `pattern` — `DestructureTarget`, `PatternKind`, `PatternNode`, `MatchArm`
+/// - `expr`    — `BinaryOp`, `UnaryOp`, `ExprKind`, `ExprNode`, `CallArg`, `ClosureParam`
+/// - `stmt`    — `StmtKind`, `StmtNode`, `Block`
+/// - `decl`    — `DeclKind`, `DeclNode`, `Annotation`, `FieldDef`, `EnumVariant`, `ImportItem`
+/// - `module`  — `AstStore`, `Module`
+export import ast_span
+export import intern
+export import types
+export import pattern
+export import expr
+export import stmt
+export import decl
+export import module

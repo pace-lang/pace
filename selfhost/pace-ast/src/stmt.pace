@@ -1,0 +1,47 @@
+import ast_span { Ident, AstSpan }
+
+export enum StmtKind {
+    Let
+    Var
+    TupleDestructure
+    ExprStmt
+    Return
+    Break
+    Continue
+    Defer
+    For
+}
+
+/// Flat AST representation of a Pace statement.
+/// Child references are indices into `AstStore` (`-1` means absent).
+export struct StmtNode {
+    let kind: StmtKind
+    let name: Ident
+    let ty: int
+    let expr: int
+    let iterExpr: int
+    let block: int
+    let targets: List<int>
+    let isMut: bool
+    let span: AstSpan
+}
+
+/// Block of statement indices stored in `AstStore.blocks`.
+export struct Block {
+    let statements: List<int>
+    let span: AstSpan
+}
+
+export fn stmtKindName(kind: StmtKind) -> string {
+    return match kind {
+        Let => "Let"
+        Var => "Var"
+        TupleDestructure => "TupleDestructure"
+        ExprStmt => "ExprStmt"
+        Return => "Return"
+        Break => "Break"
+        Continue => "Continue"
+        Defer => "Defer"
+        For => "For"
+    }
+}

@@ -1,0 +1,68 @@
+import ast_span { Ident, AstSpan }
+
+/// Kind tag for `DestructureTarget` entries in `AstStore.targets`.
+export enum DestructureKind {
+    Ident
+    Tuple
+}
+
+/// Target of a `let`/`var` destructuring binding (possibly nested).
+export struct DestructureTarget {
+    let kind: DestructureKind
+    let name: Ident
+    let children: List<int>
+    let span: AstSpan
+}
+
+/// Kind tag for `PatternNode` entries in `AstStore.patterns`.
+export enum PatternKind {
+    Ident
+    Variant
+    Tuple
+    Range
+    IntLiteral
+    BoolLiteral
+    StringLiteral
+    Null
+    Or
+    CatchAll
+}
+
+/// Flat AST representation of a `match` arm pattern.
+export struct PatternNode {
+    let kind: PatternKind
+    let name: Ident
+    let hasFields: bool
+    let fields: List<Ident>
+    let children: List<int>
+    let textA: string
+    let textB: string
+    let boolVal: bool
+    let inclusive: bool
+    let span: AstSpan
+}
+
+/// Single arm of a `match` expression.
+export struct MatchArm {
+    let pattern: int
+    let guard: int
+    let isBlock: bool
+    let bodyExpr: int
+    let bodyBlock: int
+    let span: AstSpan
+}
+
+export fn patternKindName(kind: PatternKind) -> string {
+    return match kind {
+        Ident => "Ident"
+        Variant => "Variant"
+        Tuple => "Tuple"
+        Range => "Range"
+        IntLiteral => "IntLiteral"
+        BoolLiteral => "BoolLiteral"
+        StringLiteral => "StringLiteral"
+        Null => "Null"
+        Or => "Or"
+        CatchAll => "CatchAll"
+    }
+}

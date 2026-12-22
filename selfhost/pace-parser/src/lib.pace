@@ -1,0 +1,21 @@
+/// Self-hosted Pace parser built on `pace-lexer` and `pace-ast`.
+///
+/// Module layout:
+/// - `error`         — `ParseError`
+/// - `strings`       — raw & multiline string normalization
+/// - `node_builders` — AST node constructor helpers
+/// - `cursor`        — `Parser`, `ParserSnapshot`, token stream cursor & recovery
+/// - `types`         — `parseType`, `parseGenericParams`, `parseGenericArgs`, `parseWithClause`
+/// - `pattern`       — `parseDestructureTuple`, `parsePattern`
+/// - `expr`          — `parseExpr`, `parsePostfixExpr`, `parseBlock`, `parseStmt`
+/// - `decl_types`    — `parseAnnotations`, `parseTypeDecl`, `parseTraitDecl`, `parseExtensionDecl`, `parseEnumDecl`, `parseTypeAliasDecl`
+/// - `decl`          — `parseDecl`, `parseFnDeclInner`, `parseProgram`
+export import error
+export import strings
+export import node_builders
+export import cursor
+export import types
+export import pattern
+export import expr
+export import decl_types
+export import decl

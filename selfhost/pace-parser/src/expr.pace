@@ -1,0 +1,1103 @@
+import pace_ast {
+    BinaryOp,
+    Block,
+    CallArg,
+    ClosureParam,
+    ExprKind,
+    ExprNode,
+    Ident,
+    MatchArm,
+    AstSpan,
+    StmtKind,
+    StmtNode,
+    UnaryOp,
+}
+import pace_lexer { TokenKind }
+import cursor { Parser }
+import error { ParseError, parseError }
+import node_builders { dummyIdent, makeExpr, makeStmt }
+import pattern { parseDestructureTuple, parsePattern }
+import strings { multilineStringToEscapedInner, rawStringToEscapedLiteral }
+import types { parseGenericArgs, parseType }
+
+fn peekBinaryOp(p: Parser) -> (bool, BinaryOp, int) {
+    if p.check(TokenKind.OrOr) { return (true, BinaryOp.Or, 1) }
+    if p.check(TokenKind.AndAnd) { return (true, BinaryOp.And, 2) }
+    if p.check(TokenKind.NullCoalesce) { return (true, BinaryOp.NullCoalesce, 3) }
+    if p.check(TokenKind.Pipe) { return (true, BinaryOp.BitOr, 4) }
+    if p.check(TokenKind.Caret) { return (true, BinaryOp.BitXor, 5) }
+    if p.check(TokenKind.Amp) { return (true, BinaryOp.BitAnd, 6) }
+    if p.check(TokenKind.EqEq) { return (true, BinaryOp.EqEq, 7) }
+    if p.check(TokenKind.NotEq) { return (true, BinaryOp.NotEq, 7) }
+    if p.check(TokenKind.Gt) { return (true, BinaryOp.Gt, 8) }
+    if p.check(TokenKind.Lt) { return (true, BinaryOp.Lt, 8) }
+    if p.check(TokenKind.GtEq) { return (true, BinaryOp.GtEq, 8) }
+    if p.check(TokenKind.LtEq) { return (true, BinaryOp.LtEq, 8) }
+    if p.check(TokenKind.Shl) { return (true, BinaryOp.Shl, 9) }
+    if p.check(TokenKind.Shr) { return (true, BinaryOp.Shr, 9) }
+    if p.check(TokenKind.Plus) { return (true, BinaryOp.Add, 10) }
+    if p.check(TokenKind.Minus) { return (true, BinaryOp.Sub, 10) }
+    if p.check(TokenKind.Star) { return (true, BinaryOp.Mul, 11) }
+    if p.check(TokenKind.Slash) { return (true, BinaryOp.Div, 11) }
+    if p.check(TokenKind.Percent) { return (true, BinaryOp.Mod, 11) }
+    return (false, BinaryOp.Add, 0)
+}
+
+fn peekRhsPrec(p: Parser) -> int {
+    if p.check(TokenKind.Is) || p.check(TokenKind.As) {
+        return 8
+    }
+    if p.check(TokenKind.Catch) {
+        return 3
+    }
+    let (hasOp, _op, prec) = peekBinaryOp(p)
+    if hasOp {
+        return prec
+    }
+    return 0
+}
+
+fn peekCompoundOp(p: Parser) -> (bool, BinaryOp) {
+    if p.check(TokenKind.PlusEq) { return (true, BinaryOp.Add) }
+    if p.check(TokenKind.MinusEq) { return (true, BinaryOp.Sub) }
+    if p.check(TokenKind.StarEq) { return (true, BinaryOp.Mul) }
+    if p.check(TokenKind.SlashEq) { return (true, BinaryOp.Div) }
+    if p.check(TokenKind.PercentEq) { return (true, BinaryOp.Mod) }
+    if p.check(TokenKind.AmpEq) { return (true, BinaryOp.BitAnd) }
+    if p.check(TokenKind.PipeEq) { return (true, BinaryOp.BitOr) }
+    if p.check(TokenKind.CaretEq) { return (true, BinaryOp.BitXor) }
+    if p.check(TokenKind.ShlEq) { return (true, BinaryOp.Shl) }
+    if p.check(TokenKind.ShrEq) { return (true, BinaryOp.Shr) }
+    return (false, BinaryOp.Add)
+}
+
+fn isGenericArgsFollower(p: Parser) -> bool {
+    if !p.hasCurrent {
+        return true
+    }
+    let t = p.curTag
+    return t == 41 || t == 48 || t == 47 || t == 42 || t == 46 || t == 44 || t == 51 || t == 86 || t == 87
+}
+
+fn tryParseGenericArgsExpr(p: Parser) -> (bool, List<int>) {
+    if !p.check(TokenKind.Lt) {
+        return (false, [])
+    }
+    let snap = p.save()
+    let res = parseGenericArgs(p)
+    match res {
+        ok(args) => {
+            if args.len > 0 && isGenericArgsFollower(p) {
+                return (true, args)
+            }
+            p.restore(snap)
+            return (false, [])
+        }
+        error(_err) => {
+            p.restore(snap)
+            return (false, [])
+        }
+    }
+}
+
+fn addExprNode(
+    p: Parser,
+    kind: ExprKind,
+    text: string,
+    ident: Ident,
+    op: BinaryOp,
+    unaryOp: UnaryOp,
+    flag: bool,
+    lhs: int,
+    rhs: int,
+    blockA: int,
+    blockB: int,
+    ty: int,
+    typeArgs: List<int>,
+    items: List<int>,
+    callArgs: List<CallArg>,
+    mapKeys: List<int>,
+    mapVals: List<int>,
+    matchArms: List<int>,
+    closureParams: List<ClosureParam>,
+    span: AstSpan
+) -> int {
+    return p.store.addExpr(ExprNode(
+        kind: kind,
+        text: text,
+        ident: ident,
+        op: op,
+        unaryOp: unaryOp,
+        flag: flag,
+        lhs: lhs,
+        rhs: rhs,
+        blockA: blockA,
+        blockB: blockB,
+        ty: ty,
+        typeArgs: typeArgs,
+        items: items,
+        callArgs: callArgs,
+        mapKeys: mapKeys,
+        mapVals: mapVals,
+        matchArms: matchArms,
+        closureParams: closureParams,
+        span: span
+    ))
+}
+
+export fn parseBlock(p: Parser) -> Result<int, ParseError> {
+    let startTok = p.expect(TokenKind.LBrace)?
+    var stmts: List<int> = []
+    while !p.check(TokenKind.RBrace) && p.hasCurrent {
+        let res = parseStmt(p)
+        match res {
+            ok(stmtId) => {
+                stmts.push(stmtId)
+            }
+            error(diag) => {
+                p.addError(diag.message, diag.span)
+                p.synchronizeInBlock()
+            }
+        }
+    }
+    let endTok = p.expect(TokenKind.RBrace)?
+    return ok(p.store.addBlock(Block(statements: stmts, span: startTok.merge(endTok))))
+}
+
+export fn parseStmt(p: Parser) -> Result<int, ParseError> {
+    if p.check(TokenKind.Let) || p.check(TokenKind.Var) {
+        let isMut = p.check(TokenKind.Var)
+        let startTok = p.expect(if isMut { TokenKind.Var } else { TokenKind.Let })?
+        if p.check(TokenKind.LParen) {
+            let (targets, _tspan) = parseDestructureTuple(p)?
+            p.expect(TokenKind.Eq)?
+            let val = parseExpr(p)?
+            let span = startTok.merge(p.store.exprs[val].span)
+            if p.check(TokenKind.Semi) {
+                p.advance()
+            }
+            return ok(p.store.addStmt(StmtNode(
+                kind: StmtKind.TupleDestructure,
+                name: dummyIdent(span),
+                ty: -1,
+                expr: val,
+                iterExpr: -1,
+                block: -1,
+                targets: targets,
+                isMut: isMut,
+                span: span
+            )))
+        }
+        let msg = if isMut { "Expected identifier after 'var'" } else { "Expected identifier after 'let'" }
+        let name = p.expectIdent(msg)?
+        var ty = -1
+        if p.check(TokenKind.Colon) {
+            p.advance()
+            ty = parseType(p)?
+        }
+        var val = -1
+        var endSpan = startTok
+        if p.check(TokenKind.Eq) {
+            p.advance()
+            val = parseExpr(p)?
+            endSpan = p.store.exprs[val].span
+        } else {
+            if ty < 0 {
+                return error(parseError("Type annotation is required when an initializer is omitted", p.currentSpan()))
+            }
+        }
+        if p.check(TokenKind.Semi) {
+            p.advance()
+        }
+        let span = startTok.merge(endSpan)
+        let kind = if isMut { StmtKind.Var } else { StmtKind.Let }
+        return ok(p.store.addStmt(StmtNode(
+            kind: kind,
+            name: name,
+            ty: ty,
+            expr: val,
+            iterExpr: -1,
+            block: -1,
+            targets: [],
+            isMut: isMut,
+            span: span
+        )))
+    }
+
+    if p.check(TokenKind.Return) {
+        let startTok = p.expect(TokenKind.Return)?
+        var exprId = -1
+        var endSpan = startTok
+        if !p.check(TokenKind.RBrace) {
+            exprId = parseExpr(p)?
+            endSpan = endSpan.merge(p.store.exprs[exprId].span)
+        }
+        let span = startTok.merge(endSpan)
+        return ok(p.store.addStmt(StmtNode(
+            kind: StmtKind.Return,
+            name: dummyIdent(span),
+            ty: -1,
+            expr: exprId,
+            iterExpr: -1,
+            block: -1,
+            targets: [],
+            isMut: false,
+            span: span
+        )))
+    }
+
+    if p.check(TokenKind.Break) {
+        let sp = p.expect(TokenKind.Break)?
+        return ok(p.store.addStmt(makeStmt(StmtKind.Break, sp)))
+    }
+
+    if p.check(TokenKind.Continue) {
+        let sp = p.expect(TokenKind.Continue)?
+        return ok(p.store.addStmt(makeStmt(StmtKind.Continue, sp)))
+    }
+
+    if p.check(TokenKind.Defer) {
+        let sp = p.expect(TokenKind.Defer)?
+        let blk = parseBlock(p)?
+        let span = sp.merge(p.store.blocks[blk].span)
+        return ok(p.store.addStmt(StmtNode(
+            kind: StmtKind.Defer,
+            name: dummyIdent(span),
+            ty: -1,
+            expr: -1,
+            iterExpr: -1,
+            block: blk,
+            targets: [],
+            isMut: false,
+            span: span
+        )))
+    }
+
+    if p.check(TokenKind.For) {
+        let startTok = p.expect(TokenKind.For)?
+        let v = p.expectIdent("Expected variable name after 'for'")?
+        p.expect(TokenKind.In)?
+        let iterExpr = parseExpr(p)?
+        let body = parseBlock(p)?
+        let span = startTok.merge(p.store.blocks[body].span)
+        return ok(p.store.addStmt(StmtNode(
+            kind: StmtKind.For,
+            name: v,
+            ty: -1,
+            expr: -1,
+            iterExpr: iterExpr,
+            block: body,
+            targets: [],
+            isMut: false,
+            span: span
+        )))
+    }
+
+    if p.check(TokenKind.Catch) {
+        let sp = p.currentSpan()
+        p.advance()
+        return error(parseError("'catch' must follow an expression", sp))
+    }
+
+    let exprId = parseExpr(p)?
+    let sp = p.store.exprs[exprId].span
+    return ok(p.store.addStmt(StmtNode(
+        kind: StmtKind.ExprStmt,
+        name: dummyIdent(sp),
+        ty: -1,
+        expr: exprId,
+        iterExpr: -1,
+        block: -1,
+        targets: [],
+        isMut: false,
+        span: sp
+    )))
+}
+
+export fn parseExpr(p: Parser) -> Result<int, ParseError> {
+    let left = parseUnaryExpr(p)?
+
+    if p.check(TokenKind.Eq) {
+        p.advance()
+        let right = parseExpr(p)?
+        let span = p.store.exprs[left].span.merge(p.store.exprs[right].span)
+        return ok(addExprNode(
+            p, ExprKind.Assign, "", dummyIdent(span), BinaryOp.Add, UnaryOp.Neg, false,
+            left, right, -1, -1, -1, [], [], [], [], [], [], [], span
+        ))
+    }
+
+    let (isComp, compOp) = peekCompoundOp(p)
+    if isComp {
+        p.advance()
+        let right = parseExpr(p)?
+        let span = p.store.exprs[left].span.merge(p.store.exprs[right].span)
+        return ok(addExprNode(
+            p, ExprKind.CompoundAssign, "", dummyIdent(span), compOp, UnaryOp.Neg, false,
+            left, right, -1, -1, -1, [], [], [], [], [], [], [], span
+        ))
+    }
+
+    let expr = parseBinaryRhs(p, left, 1)?
+    if p.check(TokenKind.DotDot) || p.check(TokenKind.DotDotEq) {
+        let inclusive = p.check(TokenKind.DotDotEq)
+        p.advance()
+        let endHead = parseUnaryExpr(p)?
+        let endExpr = parseBinaryRhs(p, endHead, 1)?
+        let span = p.store.exprs[expr].span.merge(p.store.exprs[endExpr].span)
+        return ok(addExprNode(
+            p, ExprKind.Range, "", dummyIdent(span), BinaryOp.Add, UnaryOp.Neg, inclusive,
+            expr, endExpr, -1, -1, -1, [], [], [], [], [], [], [], span
+        ))
+    }
+
+    return ok(expr)
+}
+
+fn parseBinaryRhs(p: Parser, initialLeft: int, minPrec: int) -> Result<int, ParseError> {
+    var left = initialLeft
+    while true {
+        if p.check(TokenKind.Is) && 8 >= minPrec {
+            p.advance()
+            let ty = parseType(p)?
+            let span = p.store.exprs[left].span.merge(p.store.types[ty].span)
+            left = addExprNode(
+                p, ExprKind.Is, "", dummyIdent(span), BinaryOp.Add, UnaryOp.Neg, false,
+                left, -1, -1, -1, ty, [], [], [], [], [], [], [], span
+            )
+            continue
+        }
+        if p.check(TokenKind.As) && 8 >= minPrec {
+            p.advance()
+            p.expect(TokenKind.Question)?
+            let ty = parseType(p)?
+            let span = p.store.exprs[left].span.merge(p.store.types[ty].span)
+            left = addExprNode(
+                p, ExprKind.AsOpt, "", dummyIdent(span), BinaryOp.Add, UnaryOp.Neg, false,
+                left, -1, -1, -1, ty, [], [], [], [], [], [], [], span
+            )
+            continue
+        }
+        if p.check(TokenKind.Catch) && 3 >= minPrec {
+            p.advance()
+            var binding = dummyIdent(p.currentSpan())
+            if p.checkTag(35) {
+                binding = Ident(sym: p.store.interner.intern(p.currentText()), span: p.currentSpan())
+                p.advance()
+            }
+            var bodyExpr = -1
+            var bodyBlock = -1
+            var isBlock = false
+            var endSpan = p.currentSpan()
+            if p.check(TokenKind.FatArrow) {
+                p.advance()
+                let head = parseUnaryExpr(p)?
+                bodyExpr = parseBinaryRhs(p, head, 4)?
+                endSpan = p.store.exprs[bodyExpr].span
+            } else {
+                bodyBlock = parseBlock(p)?
+                isBlock = true
+                endSpan = p.store.blocks[bodyBlock].span
+            }
+            let span = p.store.exprs[left].span.merge(endSpan)
+            left = addExprNode(
+                p, ExprKind.Catch, "", binding, BinaryOp.Add, UnaryOp.Neg, isBlock,
+                left, bodyExpr, bodyBlock, -1, -1, [], [], [], [], [], [], [], span
+            )
+            continue
+        }
+
+        let (hasOp, op, prec) = peekBinaryOp(p)
+        if !hasOp || prec < minPrec {
+            break
+        }
+        p.advance()
+        var right = parseUnaryExpr(p)?
+        while true {
+            let nextPrec = peekRhsPrec(p)
+            if nextPrec > prec {
+                right = parseBinaryRhs(p, right, prec + 1)?
+            } else {
+                break
+            }
+        }
+        let span = p.store.exprs[left].span.merge(p.store.exprs[right].span)
+        left = addExprNode(
+            p, ExprKind.Binary, "", dummyIdent(span), op, UnaryOp.Neg, false,
+            left, right, -1, -1, -1, [], [], [], [], [], [], [], span
+        )
+    }
+    return ok(left)
+}
+
+fn parseUnaryExpr(p: Parser) -> Result<int, ParseError> {
+    if p.check(TokenKind.Minus) || p.check(TokenKind.Bang) {
+        let isNeg = p.check(TokenKind.Minus)
+        let sp = p.currentSpan()
+        p.advance()
+        let inner = parseUnaryExpr(p)?
+        let span = sp.merge(p.store.exprs[inner].span)
+        let uop = if isNeg { UnaryOp.Neg } else { UnaryOp.Not }
+        return ok(addExprNode(
+            p, ExprKind.Unary, "", dummyIdent(span), BinaryOp.Add, uop, false,
+            inner, -1, -1, -1, -1, [], [], [], [], [], [], [], span
+        ))
+    }
+    return parsePostfixExpr(p, true)
+}
+
+export fn parsePostfixExpr(p: Parser, allowTryBang: bool) -> Result<int, ParseError> {
+    var left = -1
+    if p.check(TokenKind.Await) {
+        let sp = p.expect(TokenKind.Await)?
+        let inner = parsePostfixExpr(p, false)?
+        let span = sp.merge(p.store.exprs[inner].span)
+        left = addExprNode(
+            p, ExprKind.Await, "", dummyIdent(span), BinaryOp.Add, UnaryOp.Neg, false,
+            inner, -1, -1, -1, -1, [], [], [], [], [], [], [], span
+        )
+    } else {
+        left = parsePrimary(p)?
+    }
+
+    while true {
+        if p.check(TokenKind.Dot) || p.check(TokenKind.OptChain) {
+            let isOpt = p.check(TokenKind.OptChain)
+            p.advance()
+            var member = dummyIdent(p.currentSpan())
+            if p.checkTag(35) {
+                member = Ident(sym: p.store.interner.intern(p.currentText()), span: p.currentSpan())
+                p.advance()
+            } else if p.checkTag(37) {
+                let n = p.currentText()
+                member = Ident(sym: p.store.interner.intern("_${n}"), span: p.currentSpan())
+                p.advance()
+            } else {
+                return error(parseError("Expected member name after '.' or '?.'", p.currentSpan()))
+            }
+            let span = p.store.exprs[left].span.merge(member.span)
+            let kind = if isOpt { ExprKind.OptionalMemberAccess } else { ExprKind.MemberAccess }
+            left = addExprNode(
+                p, kind, "", member, BinaryOp.Add, UnaryOp.Neg, false,
+                left, -1, -1, -1, -1, [], [], [], [], [], [], [], span
+            )
+        } else if p.check(TokenKind.LParen) {
+            p.advance()
+            var args: List<CallArg> = []
+            if !p.check(TokenKind.RParen) {
+                while true {
+                    var argExpr = parseExpr(p)?
+                    var hasLabel = false
+                    var label = dummyIdent(p.currentSpan())
+                    let node = p.store.exprs[argExpr]
+                    if node.kind == ExprKind.Ident && p.check(TokenKind.Colon) {
+                        p.advance()
+                        hasLabel = true
+                        label = node.ident
+                        argExpr = parseExpr(p)?
+                    }
+                    args.push(CallArg(hasLabel: hasLabel, label: label, expr: argExpr))
+                    if p.check(TokenKind.Comma) {
+                        p.advance()
+                        if p.check(TokenKind.RParen) {
+                            break
+                        }
+                    } else {
+                        break
+                    }
+                }
+            }
+            let rparen = p.expect(TokenKind.RParen)?
+            let span = p.store.exprs[left].span.merge(rparen)
+            left = addExprNode(
+                p, ExprKind.Call, "", dummyIdent(span), BinaryOp.Add, UnaryOp.Neg, false,
+                left, -1, -1, -1, -1, [], [], args, [], [], [], [], span
+            )
+        } else if allowTryBang && p.check(TokenKind.Question) {
+            let qsp = p.expect(TokenKind.Question)?
+            let span = p.store.exprs[left].span.merge(qsp)
+            left = addExprNode(
+                p, ExprKind.Try, "", dummyIdent(span), BinaryOp.Add, UnaryOp.Neg, false,
+                left, -1, -1, -1, -1, [], [], [], [], [], [], [], span
+            )
+        } else if allowTryBang && p.check(TokenKind.Bang) {
+            let bsp = p.expect(TokenKind.Bang)?
+            let span = p.store.exprs[left].span.merge(bsp)
+            left = addExprNode(
+                p, ExprKind.ForceUnwrap, "", dummyIdent(span), BinaryOp.Add, UnaryOp.Neg, false,
+                left, -1, -1, -1, -1, [], [], [], [], [], [], [], span
+            )
+        } else if p.check(TokenKind.LBracket) || p.check(TokenKind.OptIndex) {
+            let isOpt = p.check(TokenKind.OptIndex)
+            p.advance()
+            let idxExpr = parseExpr(p)?
+            let rb = p.expect(TokenKind.RBracket)?
+            let span = p.store.exprs[left].span.merge(rb)
+            let kind = if isOpt { ExprKind.OptionalIndex } else { ExprKind.Index }
+            left = addExprNode(
+                p, kind, "", dummyIdent(span), BinaryOp.Add, UnaryOp.Neg, false,
+                left, idxExpr, -1, -1, -1, [], [], [], [], [], [], [], span
+            )
+        } else {
+            break
+        }
+    }
+
+    return ok(left)
+}
+
+fn tryParseClosureExpr(p: Parser) -> Result<int, ParseError> {
+    if !p.check(TokenKind.LParen) {
+        return ok(-1)
+    }
+    let snap = p.save()
+    let startSpan = p.currentSpan()
+    p.advance()
+
+    var params: List<ClosureParam> = []
+    var valid = true
+
+    if !p.check(TokenKind.RParen) {
+        while true {
+            if !p.checkTag(35) {
+                valid = false
+                break
+            }
+            let ident = Ident(sym: p.store.interner.intern(p.currentText()), span: p.currentSpan())
+            p.advance()
+            var ty = -1
+            if p.check(TokenKind.Colon) {
+                p.advance()
+                let tRes = parseType(p)
+                match tRes {
+                    ok(tId) => {
+                        ty = tId
+                    }
+                    error(_e) => {
+                        valid = false
+                        break
+                    }
+                }
+            }
+            params.push(ClosureParam(name: ident, ty: ty))
+            if p.check(TokenKind.Comma) {
+                p.advance()
+                if p.check(TokenKind.RParen) {
+                    break
+                }
+            } else {
+                break
+            }
+        }
+    }
+
+    if !valid || !p.check(TokenKind.RParen) {
+        p.restore(snap)
+        return ok(-1)
+    }
+    p.advance()
+
+    var retTy = -1
+    if p.check(TokenKind.Arrow) {
+        p.advance()
+        let rRes = parseType(p)
+        match rRes {
+            ok(rId) => {
+                retTy = rId
+            }
+            error(_e) => {
+                p.restore(snap)
+                return ok(-1)
+            }
+        }
+    }
+
+    if !p.check(TokenKind.FatArrow) {
+        p.restore(snap)
+        return ok(-1)
+    }
+    p.advance()
+
+    var bodyExpr = -1
+    var bodyBlock = -1
+    var isBlock = false
+    var endSpan = startSpan
+    if p.check(TokenKind.LBrace) {
+        bodyBlock = parseBlock(p)?
+        isBlock = true
+        endSpan = p.store.blocks[bodyBlock].span
+    } else {
+        bodyExpr = parseExpr(p)?
+        endSpan = p.store.exprs[bodyExpr].span
+    }
+
+    let span = startSpan.merge(endSpan)
+    return ok(addExprNode(
+        p, ExprKind.Closure, "", dummyIdent(span), BinaryOp.Add, UnaryOp.Neg, isBlock,
+        bodyExpr, -1, bodyBlock, -1, retTy, [], [], [], [], [], [], params, span
+    ))
+}
+
+fn parseIfExpr(p: Parser) -> Result<int, ParseError> {
+    let startTok = p.expect(TokenKind.If)?
+    let cond = parseExpr(p)?
+    let thenBlock = parseBlock(p)?
+    var elseBlock = -1
+    var endSpan = p.store.blocks[thenBlock].span
+    if p.check(TokenKind.Else) {
+        p.advance()
+        if p.check(TokenKind.If) {
+            let nested = parseIfExpr(p)?
+            let nSpan = p.store.exprs[nested].span
+            let sId = p.store.addStmt(StmtNode(
+                kind: StmtKind.ExprStmt,
+                name: dummyIdent(nSpan),
+                ty: -1,
+                expr: nested,
+                iterExpr: -1,
+                block: -1,
+                targets: [],
+                isMut: false,
+                span: nSpan
+            ))
+            elseBlock = p.store.addBlock(Block(statements: [sId], span: nSpan))
+            endSpan = nSpan
+        } else {
+            elseBlock = parseBlock(p)?
+            endSpan = p.store.blocks[elseBlock].span
+        }
+    }
+    let span = startTok.merge(endSpan)
+    return ok(addExprNode(
+        p, ExprKind.If, "", dummyIdent(span), BinaryOp.Add, UnaryOp.Neg, false,
+        cond, -1, thenBlock, elseBlock, -1, [], [], [], [], [], [], [], span
+    ))
+}
+
+fn parseMatchArm(p: Parser) -> Result<int, ParseError> {
+    let patId = parsePattern(p)?
+    var guard = -1
+    if p.check(TokenKind.If) {
+        p.advance()
+        guard = parseExpr(p)?
+    }
+    p.expect(TokenKind.FatArrow)?
+    var isBlock = false
+    var bodyExpr = -1
+    var bodyBlock = -1
+    var endSpan = p.store.patterns[patId].span
+    if p.check(TokenKind.LBrace) {
+        bodyBlock = parseBlock(p)?
+        isBlock = true
+        endSpan = p.store.blocks[bodyBlock].span
+    } else {
+        bodyExpr = parseExpr(p)?
+        endSpan = p.store.exprs[bodyExpr].span
+    }
+    if p.check(TokenKind.Comma) {
+        p.advance()
+    }
+    let span = p.store.patterns[patId].span.merge(endSpan)
+    return ok(p.store.addMatchArm(MatchArm(
+        pattern: patId,
+        guard: guard,
+        isBlock: isBlock,
+        bodyExpr: bodyExpr,
+        bodyBlock: bodyBlock,
+        span: span
+    )))
+}
+
+fn parseMatchExpr(p: Parser) -> Result<int, ParseError> {
+    let startTok = p.expect(TokenKind.Match)?
+    let subject = parseExpr(p)?
+    p.expect(TokenKind.LBrace)?
+    var arms: List<int> = []
+    while !p.check(TokenKind.RBrace) && p.hasCurrent {
+        let armRes = parseMatchArm(p)
+        match armRes {
+            ok(armId) => {
+                arms.push(armId)
+            }
+            error(diag) => {
+                p.addError(diag.message, diag.span)
+                p.synchronizeInBlock()
+                if p.check(TokenKind.Comma) {
+                    p.advance()
+                }
+            }
+        }
+    }
+    let endTok = p.expect(TokenKind.RBrace)?
+    let span = startTok.merge(endTok)
+    return ok(addExprNode(
+        p, ExprKind.Match, "", dummyIdent(span), BinaryOp.Add, UnaryOp.Neg, false,
+        subject, -1, -1, -1, -1, [], [], [], [], [], arms, [], span
+    ))
+}
+
+fn parseStringOrInterpolated(p: Parser, val: string, span: AstSpan) -> Result<int, ParseError> {
+    if val.byteLen < 2 {
+        return ok(addExprNode(
+            p, ExprKind.StringLiteral, val, dummyIdent(span), BinaryOp.Add, UnaryOp.Neg, false,
+            -1, -1, -1, -1, -1, [], [], [], [], [], [], [], span
+        ))
+    }
+    let inner = val.sliceBytes(1, val.byteLen - 1)
+    if !inner.contains("$") {
+        return ok(addExprNode(
+            p, ExprKind.StringLiteral, val, dummyIdent(span), BinaryOp.Add, UnaryOp.Neg, false,
+            -1, -1, -1, -1, -1, [], [], [], [], [], [], [], span
+        ))
+    }
+
+    var parts: List<int> = []
+    let n = inner.byteLen
+    var i = 0
+    var cur = ""
+    var segStart = -1
+
+    while i < n {
+        let b = inner.byteAt(i)
+        if b == 92 {
+            // '\\'
+            if segStart < 0 {
+                segStart = span.start + 1 + i
+            }
+            if i + 1 < n && inner.byteAt(i + 1) == 36 {
+                cur = "${cur}$"
+                i = i + 2
+            } else if i + 1 < n {
+                cur = "${cur}${inner.sliceBytes(i, i + 2)}"
+                i = i + 2
+            } else {
+                cur = "${cur}\\"
+                i = i + 1
+            }
+            continue
+        }
+        if b == 36 {
+            // '$'
+            if cur.byteLen > 0 {
+                let eIdx = span.start + 1 + i
+                let sIdx = if segStart >= 0 { segStart } else { eIdx }
+                let segSpan = AstSpan(fileId: span.fileId, start: sIdx, end: eIdx)
+                parts.push(addExprNode(
+                    p, ExprKind.StringLiteral, "\"${cur}\"", dummyIdent(segSpan), BinaryOp.Add, UnaryOp.Neg, false,
+                    -1, -1, -1, -1, -1, [], [], [], [], [], [], [], segSpan
+                ))
+                cur = ""
+                segStart = -1
+            }
+
+            if i + 1 < n && inner.byteAt(i + 1) == 123 {
+                // '${...}'
+                let exprStart = i + 2
+                var j = exprStart
+                var braceDepth = 1
+                var inStr = false
+                var escaped = false
+                while j < n && braceDepth > 0 {
+                    let cb = inner.byteAt(j)
+                    if inStr {
+                        if escaped {
+                            escaped = false
+                        } else if cb == 92 {
+                            escaped = true
+                        } else if cb == 34 {
+                            inStr = false
+                        }
+                    } else if cb == 34 {
+                        inStr = true
+                    } else if cb == 123 {
+                        braceDepth = braceDepth + 1
+                    } else if cb == 125 {
+                        braceDepth = braceDepth - 1
+                        if braceDepth == 0 {
+                            break
+                        }
+                    }
+                    j = j + 1
+                }
+
+                let exprText = inner.sliceBytes(exprStart, j)
+                let absStart = span.start + 1 + exprStart
+                let interpSpan = AstSpan(fileId: span.fileId, start: span.start + 1 + i, end: span.start + 1 + j)
+                if braceDepth != 0 {
+                    p.addError("Unterminated string interpolation", interpSpan)
+                    i = j
+                    continue
+                }
+                let sub = Parser(exprText, p.fileId, absStart)
+                let subRes = parseExpr(sub)
+                match subRes {
+                    ok(subExprId) => {
+                        parts.push(subExprId)
+                    }
+                    error(err) => {
+                        p.addError(err.message, err.span)
+                    }
+                }
+                for d in sub.diagnostics {
+                    p.addError(d.message, d.span)
+                }
+                i = j + 1
+                continue
+            }
+
+            // '$var'
+            var j = i + 1
+            while j < n {
+                let vb = inner.byteAt(j)
+                let isIdent = (vb >= 65 && vb <= 90) || (vb >= 97 && vb <= 122) || (vb >= 48 && vb <= 57) || vb == 95
+                if isIdent {
+                    j = j + 1
+                } else {
+                    break
+                }
+            }
+            if j > i + 1 {
+                let varName = inner.sliceBytes(i + 1, j)
+                let vs = span.start + 1 + i + 1
+                let ve = span.start + 1 + j
+                let vSpan = AstSpan(fileId: span.fileId, start: vs, end: ve)
+                let vIdent = Ident(sym: p.store.interner.intern(varName), span: vSpan)
+                parts.push(addExprNode(
+                    p, ExprKind.Ident, "", vIdent, BinaryOp.Add, UnaryOp.Neg, false,
+                    -1, -1, -1, -1, -1, [], [], [], [], [], [], [], vSpan
+                ))
+                i = j
+                continue
+            }
+
+            if segStart < 0 {
+                segStart = span.start + 1 + i
+            }
+            cur = "${cur}$"
+            i = i + 1
+            continue
+        }
+
+        if segStart < 0 {
+            segStart = span.start + 1 + i
+        }
+        cur = "${cur}${inner.sliceBytes(i, i + 1)}"
+        i = i + 1
+    }
+
+    if cur.byteLen > 0 {
+        let eIdx = span.end - 1
+        let sIdx = if segStart >= 0 { segStart } else { eIdx }
+        let segSpan = AstSpan(fileId: span.fileId, start: sIdx, end: eIdx)
+        parts.push(addExprNode(
+            p, ExprKind.StringLiteral, "\"${cur}\"", dummyIdent(segSpan), BinaryOp.Add, UnaryOp.Neg, false,
+            -1, -1, -1, -1, -1, [], [], [], [], [], [], [], segSpan
+        ))
+    }
+
+    return ok(addExprNode(
+        p, ExprKind.InterpolatedString, "", dummyIdent(span), BinaryOp.Add, UnaryOp.Neg, false,
+        -1, -1, -1, -1, -1, [], parts, [], [], [], [], [], span
+    ))
+}
+
+fn parsePrimary(p: Parser) -> Result<int, ParseError> {
+    let closureId = tryParseClosureExpr(p)?
+    if closureId >= 0 {
+        return ok(closureId)
+    }
+
+    if p.check(TokenKind.If) {
+        return parseIfExpr(p)
+    }
+
+    if p.check(TokenKind.While) {
+        let startTok = p.expect(TokenKind.While)?
+        let cond = parseExpr(p)?
+        let body = parseBlock(p)?
+        let span = startTok.merge(p.store.blocks[body].span)
+        return ok(addExprNode(
+            p, ExprKind.While, "", dummyIdent(span), BinaryOp.Add, UnaryOp.Neg, false,
+            cond, -1, body, -1, -1, [], [], [], [], [], [], [], span
+        ))
+    }
+
+    if p.check(TokenKind.Match) {
+        return parseMatchExpr(p)
+    }
+
+    if p.check(TokenKind.Unsafe) {
+        let startTok = p.expect(TokenKind.Unsafe)?
+        let blk = parseBlock(p)?
+        let span = startTok.merge(p.store.blocks[blk].span)
+        return ok(addExprNode(
+            p, ExprKind.Unsafe, "", dummyIdent(span), BinaryOp.Add, UnaryOp.Neg, false,
+            -1, -1, blk, -1, -1, [], [], [], [], [], [], [], span
+        ))
+    }
+
+    if p.check(TokenKind.LBracket) {
+        let startTok = p.expect(TokenKind.LBracket)?
+        var elems: List<int> = []
+        if !p.check(TokenKind.RBracket) {
+            while true {
+                elems.push(parseExpr(p)?)
+                if p.check(TokenKind.Comma) {
+                    p.advance()
+                    if p.check(TokenKind.RBracket) {
+                        break
+                    }
+                } else {
+                    break
+                }
+            }
+        }
+        let rb = p.expect(TokenKind.RBracket)?
+        let span = startTok.merge(rb)
+        return ok(addExprNode(
+            p, ExprKind.ListLiteral, "", dummyIdent(span), BinaryOp.Add, UnaryOp.Neg, false,
+            -1, -1, -1, -1, -1, [], elems, [], [], [], [], [], span
+        ))
+    }
+
+    if p.check(TokenKind.LBrace) {
+        let startTok = p.expect(TokenKind.LBrace)?
+        if p.check(TokenKind.RBrace) {
+            let rb = p.expect(TokenKind.RBrace)?
+            let span = startTok.merge(rb)
+            return ok(addExprNode(
+                p, ExprKind.MapLiteral, "", dummyIdent(span), BinaryOp.Add, UnaryOp.Neg, false,
+                -1, -1, -1, -1, -1, [], [], [], [], [], [], [], span
+            ))
+        }
+        let first = parseExpr(p)?
+        if p.check(TokenKind.Colon) {
+            p.advance()
+            let firstVal = parseExpr(p)?
+            var keys: List<int> = [first]
+            var vals: List<int> = [firstVal]
+            while p.check(TokenKind.Comma) {
+                p.advance()
+                if p.check(TokenKind.RBrace) {
+                    break
+                }
+                let k = parseExpr(p)?
+                p.expect(TokenKind.Colon)?
+                let v = parseExpr(p)?
+                keys.push(k)
+                vals.push(v)
+            }
+            let rb = p.expect(TokenKind.RBrace)?
+            let span = startTok.merge(rb)
+            return ok(addExprNode(
+                p, ExprKind.MapLiteral, "", dummyIdent(span), BinaryOp.Add, UnaryOp.Neg, false,
+                -1, -1, -1, -1, -1, [], [], [], keys, vals, [], [], span
+            ))
+        }
+        var setElems: List<int> = [first]
+        while p.check(TokenKind.Comma) {
+            p.advance()
+            if p.check(TokenKind.RBrace) {
+                break
+            }
+            setElems.push(parseExpr(p)?)
+        }
+        let rb = p.expect(TokenKind.RBrace)?
+        let span = startTok.merge(rb)
+        return ok(addExprNode(
+            p, ExprKind.SetLiteral, "", dummyIdent(span), BinaryOp.Add, UnaryOp.Neg, false,
+            -1, -1, -1, -1, -1, [], setElems, [], [], [], [], [], span
+        ))
+    }
+
+    if !p.hasCurrent {
+        return error(parseError("Expected expression, found EOF", p.currentSpan()))
+    }
+
+    let tag = p.curTag
+    let sp = p.currentSpan()
+    let txt = p.currentText()
+    p.advance()
+
+    if tag == 37 {
+        // Int
+        return ok(addExprNode(
+            p, ExprKind.IntLiteral, txt, dummyIdent(sp), BinaryOp.Add, UnaryOp.Neg, false,
+            -1, -1, -1, -1, -1, [], [], [], [], [], [], [], sp
+        ))
+    }
+    if tag == 36 {
+        // Float
+        return ok(addExprNode(
+            p, ExprKind.FloatLiteral, txt, dummyIdent(sp), BinaryOp.Add, UnaryOp.Neg, false,
+            -1, -1, -1, -1, -1, [], [], [], [], [], [], [], sp
+        ))
+    }
+    if tag == 38 {
+        // RawString
+        let escaped = rawStringToEscapedLiteral(txt)
+        if escaped.contains("$") {
+            let innerId = addExprNode(
+                p, ExprKind.StringLiteral, escaped, dummyIdent(sp), BinaryOp.Add, UnaryOp.Neg, false,
+                -1, -1, -1, -1, -1, [], [], [], [], [], [], [], sp
+            )
+            return ok(addExprNode(
+                p, ExprKind.InterpolatedString, "", dummyIdent(sp), BinaryOp.Add, UnaryOp.Neg, false,
+                -1, -1, -1, -1, -1, [], [innerId], [], [], [], [], [], sp
+            ))
+        }
+        return ok(addExprNode(
+            p, ExprKind.StringLiteral, escaped, dummyIdent(sp), BinaryOp.Add, UnaryOp.Neg, false,
+            -1, -1, -1, -1, -1, [], [], [], [], [], [], [], sp
+        ))
+    }
+    if tag == 39 {
+        // MultiLineString
+        let inner = multilineStringToEscapedInner(txt)
+        return parseStringOrInterpolated(p, "\"${inner}\"", sp)
+    }
+    if tag == 40 {
+        // String
+        return parseStringOrInterpolated(p, txt, sp)
+    }
+    if tag == 35 {
+        // Ident
+        let ident = Ident(sym: p.store.interner.intern(txt), span: sp)
+        let (_hasArgs, typeArgs) = tryParseGenericArgsExpr(p)
+        return ok(addExprNode(
+            p, ExprKind.Ident, "", ident, BinaryOp.Add, UnaryOp.Neg, false,
+            -1, -1, -1, -1, -1, typeArgs, [], [], [], [], [], [], sp
+        ))
+    }
+    if tag == 33 {
+        // Null
+        return ok(addExprNode(
+            p, ExprKind.Null, "", dummyIdent(sp), BinaryOp.Add, UnaryOp.Neg, false,
+            -1, -1, -1, -1, -1, [], [], [], [], [], [], [], sp
+        ))
+    }
+    if tag == 41 {
+        // LParen
+        let first = parseExpr(p)?
+        if p.check(TokenKind.Comma) {
+            var elems: List<int> = [first]
+            while p.check(TokenKind.Comma) {
+                p.advance()
+                if p.check(TokenKind.RParen) {
+                    break
+                }
+                elems.push(parseExpr(p)?)
+            }
+            let rp = p.expect(TokenKind.RParen)?
+            let span = sp.merge(rp)
+            return ok(addExprNode(
+                p, ExprKind.Tuple, "", dummyIdent(span), BinaryOp.Add, UnaryOp.Neg, false,
+                -1, -1, -1, -1, -1, [], elems, [], [], [], [], [], span
+            ))
+        }
+        p.expect(TokenKind.RParen)?
+        return ok(first)
+    }
+
+    return error(parseError("Unexpected token in expression", sp))
+}

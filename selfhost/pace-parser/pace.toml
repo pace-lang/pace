@@ -1,0 +1,18 @@
+[package]
+name = "pace_parser"
+version = "0.4.0-dev"
+description = "Self-hosted Pace parser built on pace-lexer and pace-ast"
+license = "MIT"
+authors = ["Pace Contributors"]
+repository = "https://github.com/Pace-Lang/pace"
+
+[dependencies]
+pace_lexer = { path = "../pace-lexer" }
+pace_ast = { path = "../pace-ast" }
+
+[[bin]]
+name = "pace-parser"
+path = "src/main.pace"
+
+[environment]
+sdk = ">=0.3.0"

@@ -1,0 +1,69 @@
+import module { AstStore }
+import ast_span { Ident, AstSpan }
+import types { TypeKind, TypeNode, typeKindName }
+import expr { BinaryOp, ExprKind, ExprNode, UnaryOp, exprKindName }
+import stmt { Block, StmtKind, StmtNode }
+
+fn main() {
+    test("AstStore interns symbols and allocates nodes", () => {
+        let store = AstStore()
+        let s1 = store.interner.intern("foo")
+        let s2 = store.interner.intern("bar")
+        let s3 = store.interner.intern("foo")
+        assertEq(s1, s3)
+        assertTrue(s1 != s2)
+        assertEq(store.interner.get(s1), "foo")
+        assertEq(store.interner.get(s2), "bar")
+
+        let span = AstSpan(fileId: 0, start: 0, end: 3)
+        let id = Ident(sym: s1, span: span)
+        let tyId = store.addType(TypeNode(
+            kind: TypeKind.Named,
+            name: id,
+            base: -1,
+            args: [],
+            arrayLen: 0,
+            span: span
+        ))
+        assertEq(tyId, 0)
+        assertEq(typeKindName(store.types[tyId].kind), "Named")
+
+        let exprId = store.addExpr(ExprNode(
+            kind: ExprKind.IntLiteral,
+            text: "42",
+            ident: id,
+            op: BinaryOp.Add,
+            unaryOp: UnaryOp.Neg,
+            flag: false,
+            lhs: -1,
+            rhs: -1,
+            blockA: -1,
+            blockB: -1,
+            ty: tyId,
+            typeArgs: [],
+            items: [],
+            callArgs: [],
+            mapKeys: [],
+            mapVals: [],
+            matchArms: [],
+            closureParams: [],
+            span: span
+        ))
+        assertEq(exprId, 0)
+        assertEq(exprKindName(store.exprs[exprId].kind), "IntLiteral")
+
+        let stmtId = store.addStmt(StmtNode(
+            kind: StmtKind.ExprStmt,
+            name: id,
+            ty: -1,
+            expr: exprId,
+            iterExpr: -1,
+            block: -1,
+            targets: [],
+            isMut: false,
+            span: span
+        ))
+        let blockId = store.addBlock(Block(statements: [stmtId], span: span))
+        assertEq(store.blocks[blockId].statements.len, 1)
+    })
+}
