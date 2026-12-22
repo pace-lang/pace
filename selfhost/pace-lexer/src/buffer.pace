@@ -1,5 +1,5 @@
-import std.mem { Arena }
 import span { Span, Token }
+import std.mem { Arena }
 import token { TokenKind, tokenKindFromTag, tokenKindTag }
 
 /// Compact `Arena`-backed buffer storing lexed tokens as packed `(tag, start, end)` records.
@@ -15,11 +15,18 @@ export class TokenBuffer {
 
     fn init(fileId: int = 0, initialCapacity: int = 256) {
         self.fileId = fileId
-        let cap = if initialCapacity < 16 { 16 } else { initialCapacity }
+
+        let cap = if initialCapacity < 16 {
+            16
+        } else {
+            initialCapacity
+        }
+
         self._arena = Arena(cap * 3 * sizeOf<int>())
         self._len = 0
         self._cap = cap
         self._data = Ptr<int>.zero()
+
         unsafe {
             self._data = Ptr<int>.cast(self._arena.alloc(cap * 3 * sizeOf<int>(), alignOf<int>()))
         }
@@ -27,14 +34,20 @@ export class TokenBuffer {
 
     fn _grow() {
         let newCap = self._cap * 2
+
         unsafe {
-            let newData = Ptr<int>.cast(self._arena.alloc(newCap * 3 * sizeOf<int>(), alignOf<int>()))
+            let newData = Ptr<int>.cast(
+                self._arena.alloc(newCap * 3 * sizeOf<int>(), alignOf<int>())
+            )
+
             let words = self._len * 3
             var i = 0
+
             while i < words {
                 newData.offset(i).write(self._data.offset(i).read())
                 i = i + 1
             }
+
             self._data = newData
             self._cap = newCap
         }
@@ -46,11 +59,13 @@ export class TokenBuffer {
         }
 
         let base = self._len * 3
+
         unsafe {
             self._data.offset(base).write(tokenKindTag(kind))
             self._data.offset(base + 1).write(start)
             self._data.offset(base + 2).write(end)
         }
+
         self._len = self._len + 1
     }
 
@@ -60,11 +75,13 @@ export class TokenBuffer {
         }
 
         let base = self._len * 3
+
         unsafe {
             self._data.offset(base).write(-1)
             self._data.offset(base + 1).write(start)
             self._data.offset(base + 2).write(end)
         }
+
         self._len = self._len + 1
     }
 
@@ -75,36 +92,44 @@ export class TokenBuffer {
     fn isError(index: int) -> bool {
         let base = index * 3
         var tag = 0
+
         unsafe {
             tag = self._data.offset(base).read()
         }
+
         return tag < 0
     }
 
     fn kindAt(index: int) -> TokenKind {
         let base = index * 3
         var tag = 0
+
         unsafe {
             tag = self._data.offset(base).read()
         }
+
         return tokenKindFromTag(tag)
     }
 
     fn startAt(index: int) -> int {
         let base = index * 3
         var val = 0
+
         unsafe {
             val = self._data.offset(base + 1).read()
         }
+
         return val
     }
 
     fn endAt(index: int) -> int {
         let base = index * 3
         var val = 0
+
         unsafe {
             val = self._data.offset(base + 2).read()
         }
+
         return val
     }
 
@@ -113,11 +138,13 @@ export class TokenBuffer {
         var tag = 0
         var s = 0
         var e = 0
+
         unsafe {
             tag = self._data.offset(base).read()
             s = self._data.offset(base + 1).read()
             e = self._data.offset(base + 2).read()
         }
+
         return Token(kind: tokenKindFromTag(tag), span: Span(fileId: self.fileId, start: s, end: e))
     }
 
@@ -125,8 +152,11 @@ export class TokenBuffer {
     fn reset() {
         self._arena.reset()
         self._len = 0
+
         unsafe {
-            self._data = Ptr<int>.cast(self._arena.alloc(self._cap * 3 * sizeOf<int>(), alignOf<int>()))
+            self._data = Ptr<int>.cast(
+                self._arena.alloc(self._cap * 3 * sizeOf<int>(), alignOf<int>())
+            )
         }
     }
 

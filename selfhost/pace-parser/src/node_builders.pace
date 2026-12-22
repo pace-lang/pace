@@ -40,28 +40,11 @@ export fn makeType(
     arrayLen: int,
     span: Span
 ) -> TypeNode {
-    return TypeNode(
-        kind: kind,
-        name: name,
-        base: base,
-        args: args,
-        arrayLen: arrayLen,
-        span: span
-    )
+    return TypeNode(kind: kind, name: name, base: base, args: args, arrayLen: arrayLen, span: span)
 }
 
-export fn makeTarget(
-    kind: DestructureKind,
-    name: Ident,
-    children: List<int>,
-    span: Span
-) -> DestructureTarget {
-    return DestructureTarget(
-        kind: kind,
-        name: name,
-        children: children,
-        span: span
-    )
+export fn makeTarget(kind: DestructureKind, name: Ident, children: List<int>, span: Span) -> DestructureTarget {
+    return DestructureTarget(kind: kind, name: name, children: children, span: span)
 }
 
 export fn makePattern(kind: PatternKind, span: Span) -> PatternNode {
@@ -185,12 +168,15 @@ export fn withDeclAnnotations(decl: DeclNode, annots: List<Annotation>) -> DeclN
 
 export fn withDeclStatic(decl: DeclNode, isStatic: bool, extraAnnots: List<Annotation>) -> DeclNode {
     var annots: List<Annotation> = []
+
     for a in decl.annotations {
         annots.push(a)
     }
+
     for a in extraAnnots {
         annots.push(a)
     }
+
     return DeclNode(
         kind: decl.kind,
         name: decl.name,
@@ -227,17 +213,22 @@ export fn parseUintNoUnderscore(text: string) -> int {
     var val = 0
     let n = text.byteLen
     var i = 0
+
     while i < n {
         let b = text.byteAt(i)
+
         if b == 95 {
             i = i + 1
             continue
         }
+
         if b < 48 || b > 57 {
             return -1
         }
-        val = val * 10 + (b - 48)
+
+        val = val * 10 + b - 48
         i = i + 1
     }
+
     return val
 }

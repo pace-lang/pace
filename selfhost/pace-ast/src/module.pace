@@ -1,8 +1,8 @@
+import ast_span { Comment }
 import decl { DeclNode }
 import expr { ExprNode }
 import intern { StringInterner }
 import pattern { DestructureTarget, MatchArm, PatternNode }
-import ast_span { Comment }
 import stmt { Block, StmtNode }
 import types { TypeNode }
 

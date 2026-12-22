@@ -10,12 +10,13 @@
 /// - `expr`          — `parseExpr`, `parsePostfixExpr`, `parseBlock`, `parseStmt`
 /// - `decl_types`    — `parseAnnotations`, `parseTypeDecl`, `parseTraitDecl`, `parseExtensionDecl`, `parseEnumDecl`, `parseTypeAliasDecl`
 /// - `decl`          — `parseDecl`, `parseFnDeclInner`, `parseProgram`
-export import error
-export import strings
-export import node_builders
+
 export import cursor
-export import types
-export import pattern
-export import expr
-export import decl_types
 export import decl
+export import decl_types
+export import error
+export import expr
+export import node_builders
+export import pattern
+export import strings
+export import types

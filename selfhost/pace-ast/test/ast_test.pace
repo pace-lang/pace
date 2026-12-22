@@ -1,8 +1,14 @@
-import module { AstStore }
 import ast_span { Ident, Span }
-import types { TypeKind, TypeNode, typeKindName }
-import expr { BinaryOp, ExprKind, ExprNode, UnaryOp, exprKindName }
+import expr {
+    BinaryOp,
+    ExprKind,
+    ExprNode,
+    UnaryOp,
+    exprKindName,
+}
+import module { AstStore }
 import stmt { Block, StmtKind, StmtNode }
+import types { TypeKind, TypeNode, typeKindName }
 
 fn main() {
     test("AstStore interns symbols and allocates nodes", () => {
@@ -17,14 +23,11 @@ fn main() {
 
         let span = Span(fileId: 0, start: 0, end: 3)
         let id = Ident(sym: s1, span: span)
-        let tyId = store.addType(TypeNode(
-            kind: TypeKind.Named,
-            name: id,
-            base: -1,
-            args: [],
-            arrayLen: 0,
-            span: span
-        ))
+
+        let tyId = store.addType(
+            TypeNode(kind: TypeKind.Named, name: id, base: -1, args: [], arrayLen: 0, span: span)
+        )
+
         assertEq(tyId, 0)
         assertEq(typeKindName(store.types[tyId].kind), "Named")
 
@@ -49,6 +52,7 @@ fn main() {
             closureParams: [],
             span: span
         ))
+
         assertEq(exprId, 0)
         assertEq(exprKindName(store.exprs[exprId].kind), "IntLiteral")
 
@@ -63,6 +67,7 @@ fn main() {
             isMut: false,
             span: span
         ))
+
         let blockId = store.addBlock(Block(statements: [stmtId], span: span))
         assertEq(store.blocks[blockId].statements.len, 1)
     })

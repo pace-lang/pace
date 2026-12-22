@@ -20,68 +20,102 @@ export struct ExecStats {
 export fn formatFixed(val: float, decimals: int) -> string {
     var scale = 1.0
     var i = 0
+
     while i < decimals {
         scale = scale * 10.0
         i = i + 1
     }
+
     let neg = val < 0.0
-    let absVal = if neg { -val } else { val }
+
+    let absVal = if neg {
+        -val
+    } else {
+        val
+    }
+
     let rounded = (absVal * scale + 0.5).toInt()
     let scaleInt = scale.toInt()
     let whole = rounded / scaleInt
     let frac = rounded % scaleInt
-    let sign = if neg && rounded != 0 { "-" } else { "" }
+
+    let sign = if neg && rounded != 0 {
+        "-"
+    } else {
+        ""
+    }
+
     if decimals <= 0 {
         return "${sign}${whole}"
     }
+
     var fracStr = "${frac}"
+
     while fracStr.byteLen < decimals {
         fracStr = "0${fracStr}"
     }
+
     return "${sign}${whole}.${fracStr}"
 }
 
 /// Formats a signed floating-point value with explicit `+` / `-` sign.
 export fn formatSignedFixed(val: float, decimals: int) -> string {
     let s = formatFixed(val, decimals)
+
     if s.startsWith("-") {
         return s
     }
+
     return "+${s}"
 }
 
 /// Returns a sorted copy of `vals` using insertion sort (ideal for small sample sizes).
 export fn sortFloats(vals: List<float>) -> List<float> {
     var out: List<float> = []
+
     for v in vals {
         out.push(v)
     }
+
     var i = 1
+
     while i < out.len {
         let key = out[i]
         var j = i - 1
+
         while j >= 0 && out[j] > key {
             out[j + 1] = out[j]
             j = j - 1
         }
+
         out[j + 1] = key
         i = i + 1
     }
+
     return out
 }
 
 /// Linear-interpolated quantile on a pre-sorted slice.
 export fn percentile(sortedVals: List<float>, q: float) -> float {
     let n = sortedVals.len
+
     if n == 0 {
         return 0.0
     }
+
     if n == 1 {
         return sortedVals[0]
     }
+
     let pos = q * (n - 1).toFloat()
     let lo = pos.toInt()
-    let hi = if lo + 1 < n { lo + 1 } else { n - 1 }
+
+    let hi = if lo + 1 < n {
+        lo + 1
+    } else {
+        n - 1
+    }
+
     let frac = pos - lo.toFloat()
     return sortedVals[lo] + (sortedVals[hi] - sortedVals[lo]) * frac
 }
@@ -96,10 +130,13 @@ export fn meanOf(vals: List<float>) -> float {
     if vals.len == 0 {
         return 0.0
     }
+
     var sum = 0.0
+
     for v in vals {
         sum = sum + v
     }
+
     return sum / vals.len.toFloat()
 }
 
@@ -108,11 +145,14 @@ export fn stddevOf(vals: List<float>, meanVal: float) -> float {
     if vals.len < 2 {
         return 0.0
     }
+
     var sumSq = 0.0
+
     for v in vals {
         let d = v - meanVal
         sumSq = sumSq + d * d
     }
+
     let variance = sumSq / (vals.len - 1).toFloat()
     return math.sqrt(variance)
 }
@@ -123,16 +163,34 @@ export fn computeExecStats(execTimes: List<float>, noiseCvThreshold: float = 10.
     let med = medianSorted(sorted)
     let mn = meanOf(sorted)
     let sd = stddevOf(sorted, mn)
-    let minVal = if sorted.len > 0 { sorted[0] } else { 0.0 }
-    let maxVal = if sorted.len > 0 { sorted[sorted.len - 1] } else { 0.0 }
+
+    let minVal = if sorted.len > 0 {
+        sorted[0]
+    } else {
+        0.0
+    }
+
+    let maxVal = if sorted.len > 0 {
+        sorted[sorted.len - 1]
+    } else {
+        0.0
+    }
+
     let q1 = percentile(sorted, 0.25)
     let q3 = percentile(sorted, 0.75)
     let iqr = q3 - q1
     let p99 = percentile(sorted, 0.99)
-    let cvPct = if mn > 0.0 { sd / mn * 100.0 } else { 0.0 }
+
+    let cvPct = if mn > 0.0 {
+        sd / mn * 100.0
+    } else {
+        0.0
+    }
+
     let noisy = sorted.len >= 3 && cvPct > noiseCvThreshold
 
     var roundedSamples: List<float> = []
+
     for t in execTimes {
         let r = (t * 10000.0 + 0.5).toInt().toFloat() / 10000.0
         roundedSamples.push(r)
@@ -165,20 +223,40 @@ export fn formatComparisonNote(
     if baseMedian <= 0.0 {
         return "N/A"
     }
+
     let deltaPct = (curMedian - baseMedian) / baseMedian * 100.0
-    let absDelta = if deltaPct < 0.0 { -deltaPct } else { deltaPct }
-    let diff = if curMedian - baseMedian < 0.0 { -(curMedian - baseMedian) } else { curMedian - baseMedian }
-    let combinedIqr = if curIqr > baseIqr { curIqr } else { baseIqr }
+
+    let absDelta = if deltaPct < 0.0 {
+        -deltaPct
+    } else {
+        deltaPct
+    }
+
+    let diff = if curMedian - baseMedian < 0.0 {
+        -(curMedian - baseMedian)
+    } else {
+        curMedian - baseMedian
+    }
+
+    let combinedIqr = if curIqr > baseIqr {
+        curIqr
+    } else {
+        baseIqr
+    }
+
     let signed = formatSignedFixed(deltaPct, 1)
 
     if diff <= combinedIqr && absDelta < thresholdPct * 2.0 {
         return "~0 (${signed}%, within IQR)"
     }
+
     if deltaPct > thresholdPct {
         return "REGRESSION ${signed}%"
     }
+
     if deltaPct < -thresholdPct {
         return "FASTER ${signed}%"
     }
+
     return "${signed}%"
 }

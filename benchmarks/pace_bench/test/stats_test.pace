@@ -1,4 +1,10 @@
-import stats { computeExecStats, formatComparisonNote, formatFixed, percentile, sortFloats }
+import stats {
+    computeExecStats,
+    formatComparisonNote,
+    formatFixed,
+    percentile,
+    sortFloats,
+}
 
 fn main() {
     test("sortFloats and percentile", () => {

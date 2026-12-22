@@ -5,11 +5,13 @@ import std.process as process
 export fn getSystemInfo() -> string {
     var cpu = "Unknown CPU"
     let cpuRes = File.readText("/proc/cpuinfo")
+
     match cpuRes {
         ok(txt) => {
             for line in txt.lines() {
                 if line.contains("model name") {
                     let colon = line.indexOf(":")
+
                     if colon >= 0 {
                         cpu = line.sliceBytes(colon + 1, line.byteLen).trim()
                         break
@@ -17,46 +19,61 @@ export fn getSystemInfo() -> string {
                 }
             }
         }
-        error(_e) => {}
+        error(_e) => {
+        }
     }
 
     var ramStr = "Unknown"
     let memRes = File.readText("/proc/meminfo")
+
     match memRes {
         ok(txt) => {
             for line in txt.lines() {
                 if line.startsWith("MemTotal:") {
                     let rest = line.sliceBytes(9, line.byteLen).trim()
                     let sp = rest.indexOf(" ")
-                    let numStr = if sp >= 0 { rest.sliceBytes(0, sp) } else { rest }
+
+                    let numStr = if sp >= 0 {
+                        rest.sliceBytes(0, sp)
+                    } else {
+                        rest
+                    }
+
                     let kbRes = numStr.toInt()
+
                     let kb = match kbRes {
                         ok(v) => v
                         error(_e) => -1
                     }
+
                     if kb >= 0 {
                         let gb = (kb + 524288) / 1048576
                         ramStr = "${gb}"
                     }
+
                     break
                 }
             }
         }
-        error(_e) => {}
+        error(_e) => {
+        }
     }
 
     var osName = "Unknown OS"
     let unameRes = process.run("uname -sm")
+
     match unameRes {
         ok(out) => {
             if out.isSuccess() {
                 let t = out.stdout.trim()
+
                 if t.byteLen > 0 {
                     osName = t
                 }
             }
         }
-        error(_e) => {}
+        error(_e) => {
+        }
     }
 
     return "${cpu}, ${ramStr}GiB RAM, ${osName}"
@@ -64,9 +81,14 @@ export fn getSystemInfo() -> string {
 
 fn _firstLine(cmd: string) -> string {
     let res = process.run(cmd)
+
     match res {
         ok(out) => {
-            let raw = if out.stdout.trim().byteLen > 0 { out.stdout.trim() } else { out.stderr.trim() }
+            let raw = if out.stdout.trim().byteLen > 0 {
+                out.stdout.trim()
+            } else {
+                out.stderr.trim()
+            }
             if raw.byteLen == 0 {
                 return "Unknown"
             }

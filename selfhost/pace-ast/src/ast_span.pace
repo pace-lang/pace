@@ -9,8 +9,18 @@ export struct Span {
     }
 
     fn merge(other: Span) -> Span {
-        let s = if self.start < other.start { self.start } else { other.start }
-        let e = if self.end > other.end { self.end } else { other.end }
+        let s = if self.start < other.start {
+            self.start
+        } else {
+            other.start
+        }
+
+        let e = if self.end > other.end {
+            self.end
+        } else {
+            other.end
+        }
+
         return Span(fileId: self.fileId, start: s, end: e)
     }
 }

@@ -1,10 +1,10 @@
+import stats { ExecStats, computeExecStats, formatFixed }
 import std.io { Directory, File }
 import std.json as json
 import std.json { JsonValue }
 import std.path as path
 import std.process as process
 import std.time as time
-import stats { ExecStats, computeExecStats, formatFixed }
 
 /// Benchmark execution result for a single `(benchmark, language)` target.
 export struct BenchEntry {
@@ -24,6 +24,7 @@ export fn runInDir(cwd: string, cmd: string) -> (float, int, string, string) {
     let res = process.run(wrapped)
     let t1 = time.monotonicNs()
     let ms = (t1 - t0).toFloat() / 1000000.0
+
     match res {
         ok(out) => {
             return (ms, out.code, out.stdout, out.stderr)
@@ -37,30 +38,41 @@ export fn runInDir(cwd: string, cmd: string) -> (float, int, string, string) {
 fn _verifyOutput(actualRaw: string, manifest: JsonValue, lang: string) -> bool {
     let actual = actualRaw.trim()
     let exactOpt = manifest.getString("expected_output")
+
     if exactOpt != null {
         let exp = exactOpt!.trim()
+
         if actual != exp {
             print("  FAILED output check for ${lang}: expected '${exp}', got '${actual}'\n")
             return false
         }
     }
+
     let containsOpt = manifest.getString("expected_contains")
+
     if containsOpt != null {
         let sub = containsOpt!
+
         if !actual.contains(sub) {
-            print("  FAILED output check for ${lang}: expected substring '${sub}', got '${actual}'\n")
+            print(
+                "  FAILED output check for ${lang}: expected substring '${sub}', got '${actual}'\n"
+            )
+
             return false
         }
     }
+
     return true
 }
 
 fn _firstToken(cmd: string) -> string {
     let trimmed = cmd.trim()
     let sp = trimmed.indexOf(" ")
+
     if sp >= 0 {
         return trimmed.sliceBytes(0, sp)
     }
+
     return trimmed
 }
 
@@ -76,11 +88,13 @@ export fn runBenchmarkDir(
 ) -> (string, List<BenchEntry>) {
     var entries: List<BenchEntry> = []
     let manifestPath = path.join([dirPath, "manifest.json"])
+
     if !File.exists(manifestPath) {
         return ("", entries)
     }
 
     let rawRes = File.readText(manifestPath)
+
     let raw = match rawRes {
         ok(s) => s
         error(_e) => {
@@ -89,6 +103,7 @@ export fn runBenchmarkDir(
     }
 
     let parseRes = json.parse(raw)
+
     let manifest = match parseRes {
         ok(v) => v
         error(_e) => {
@@ -98,57 +113,70 @@ export fn runBenchmarkDir(
     }
 
     let name = manifest.getStringOr("name", dirName)
+
     if filters.len > 0 {
         let dirLower = dirName.toLower()
         let nameLower = name.toLower()
         var matched = false
+
         for flt in filters {
             if flt == dirLower || flt == nameLower {
                 matched = true
                 break
             }
         }
+
         if !matched {
             return ("", entries)
         }
     }
 
     let targetsOpt = manifest.getObject("targets")
+
     if targetsOpt == null {
         return (name, entries)
     }
+
     let targets = targetsOpt!
     let buildDir = path.join([dirPath, "build"])
     let _ = process.run("mkdir -p ${process.shellEscape(buildDir)}")
 
     for lang in targets.keys() {
         let targetValOpt = targets.get(lang)
+
         if targetValOpt == null {
             continue
         }
+
         let targetVal = targetValOpt!
         let runOpt = targetVal.getString("run")
+
         if runOpt == null {
             continue
         }
+
         let runCmd = runOpt!
         let buildOpt = targetVal.getString("build")
 
         var hasCompileMs = false
         var compileMs = 0.0
+
         if buildOpt != null {
             let buildCmd = buildOpt!
             print("Building ${name} for ${lang}\n")
             let (bMs, bCode, _bOut, bErr) = runInDir(dirPath, buildCmd)
+
             if bCode != 0 {
                 print("  Build failed for ${lang}: ${bErr.trim()}\n")
                 continue
             }
+
             hasCompileMs = true
             compileMs = bMs
         }
 
         let benchFile = path.join([dirPath, "bench"])
+
         if File.exists(benchFile) {
             let _ = File.copy(benchFile, path.join([buildDir, "bench"]))
         }
@@ -156,53 +184,71 @@ export fn runBenchmarkDir(
         let firstTok = _firstToken(runCmd)
         var hasBinKb = false
         var binKb = 0.0
+
         if firstTok.startsWith("./") {
             let binPath = path.join([dirPath, firstTok.sliceBytes(2, firstTok.byteLen)])
+
             if !File.exists(binPath) {
                 print("  Skipping ${lang}: ${firstTok} not found\n")
                 continue
             }
+
             let szRes = File.size(binPath)
+
             let sz = match szRes {
                 ok(v) => v
                 error(_e) => -1
             }
+
             if sz >= 0 {
                 hasBinKb = true
                 binKb = sz.toFloat() / 1024.0
             }
         }
 
-        let wCount = if warmups < 1 { 1 } else { warmups }
+        let wCount = if warmups < 1 {
+            1
+        } else {
+            warmups
+        }
+
         var verified = true
         var w = 0
+
         while w < wCount {
             let (_ms, code, out, err) = runInDir(dirPath, runCmd)
+
             if code != 0 {
                 print("  Warmup failed for ${lang} (exit ${code}): ${err.trim()}\n")
                 verified = false
                 break
             }
+
             if w == 0 && !_verifyOutput(out, manifest, lang) {
                 verified = false
                 break
             }
+
             w = w + 1
         }
+
         if !verified {
             continue
         }
 
         var execTimes: List<float> = []
         var it = 0
+
         while it < iterations {
             let (ms, code, _out, err) = runInDir(dirPath, runCmd)
+
             if code == 0 {
                 execTimes.push(ms)
             } else {
                 print("  Run failed for ${lang} (exit ${code}): ${err.trim()}\n")
                 break
             }
+
             it = it + 1
         }
 
@@ -211,12 +257,16 @@ export fn runBenchmarkDir(
         }
 
         let st = computeExecStats(execTimes, noiseCv)
+
         if st.noisy {
             let cvS = formatFixed(st.cvPct, 1)
             let iqrS = formatFixed(st.iqr, 3)
             let minS = formatFixed(st.min, 3)
             let maxS = formatFixed(st.max, 3)
-            print("  WARN noisy benchmark ${name}/${lang}: CV=${cvS}% (IQR=${iqrS} ms, min=${minS} ms, max=${maxS} ms)\n")
+
+            print(
+                "  WARN noisy benchmark ${name}/${lang}: CV=${cvS}% (IQR=${iqrS} ms, min=${minS} ms, max=${maxS} ms)\n"
+            )
         }
 
         entries.push(BenchEntry(

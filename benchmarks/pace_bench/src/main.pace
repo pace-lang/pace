@@ -1,48 +1,64 @@
+import report { encodeResultsJson, printMarkdownReport }
+import runner { BenchEntry, runBenchmarkDir }
 import std.cli as cli
 import std.io { Directory, File }
 import std.json as json
 import std.json { JsonValue }
 import std.path as path
 import std.process as process
-import report { encodeResultsJson, printMarkdownReport }
-import runner { BenchEntry, runBenchmarkDir }
 import system { getSystemInfo, getToolVersions }
 
 fn _sortStrings(items: List<string>) -> List<string> {
     var out: List<string> = []
+
     for s in items {
         out.push(s)
     }
+
     var i = 1
+
     while i < out.len {
         let key = out[i]
         var j = i - 1
+
         while j >= 0 && _strLess(key, out[j]) {
             out[j + 1] = out[j]
             j = j - 1
         }
+
         out[j + 1] = key
         i = i + 1
     }
+
     return out
 }
 
 fn _strLess(a: string, b: string) -> bool {
-    let minLen = if a.byteLen < b.byteLen { a.byteLen } else { b.byteLen }
+    let minLen = if a.byteLen < b.byteLen {
+        a.byteLen
+    } else {
+        b.byteLen
+    }
+
     var i = 0
+
     while i < minLen {
         let ba = a.byteAt(i)
         let bb = b.byteAt(i)
+
         if ba != bb {
             return ba < bb
         }
+
         i = i + 1
     }
+
     return a.byteLen < b.byteLen
 }
 
 fn _parseFloatOpt(raw: string, fallback: float) -> float {
     let res = raw.toFloat()
+
     match res {
         ok(v) => {
             return v
@@ -55,8 +71,12 @@ fn _parseFloatOpt(raw: string, fallback: float) -> float {
 
 fn main() {
     let parsed = cli.parseArgs(process.args(), ["clean", "help"])
+
     if parsed.hasAnyFlag(["help", "h"]) {
-        print("usage: pace-bench [--filter a,b] [--warmups N] [--iterations N] [--json out.json] [--compare base.json] [--noise-cv F] [--regression-threshold F] [--clean]\n")
+        print(
+            "usage: pace-bench [--filter a,b] [--warmups N] [--iterations N] [--json out.json] [--compare base.json] [--noise-cv F] [--regression-threshold F] [--clean]\n"
+        )
+
         return
     }
 
@@ -70,9 +90,11 @@ fn main() {
 
     var filters: List<string> = []
     let fltRaw = parsed.getOption("filter")
+
     if fltRaw != null {
         for part in fltRaw!.split(",") {
             let trimmed = part.trim().toLower()
+
             if trimmed.byteLen > 0 {
                 filters.push(trimmed)
             }
@@ -81,15 +103,21 @@ fn main() {
 
     var hasBaseline = false
     var baseline = JsonValue.ofNull()
+
     if comparePath != null {
         let bRes = File.readText(comparePath!)
+
         match bRes {
             ok(txt) => {
                 let pRes = json.parse(txt)
                 match pRes {
                     ok(val) => {
                         let inner = val.get("results")
-                        baseline = if inner != null { inner! } else { val }
+                        baseline = if inner != null {
+                            inner!
+                        } else {
+                            val
+                        }
                         hasBaseline = true
                     }
                     error(err) => {
@@ -105,7 +133,12 @@ fn main() {
         }
     }
 
-    let benchDir = if Directory.exists("benchmarks") { "benchmarks" } else { "." }
+    let benchDir = if Directory.exists("benchmarks") {
+        "benchmarks"
+    } else {
+        "."
+    }
+
     print("Pace Benchmarking Suite (pure Pace)\n")
     print("Warmup runs: ${warmups} | Measurement runs: ${iterations}\n\n")
 
@@ -114,16 +147,20 @@ fn main() {
 
     let versions = getToolVersions()
     print("\nTool Versions:\n")
+
     for lang in versions.keys() {
         let verOpt = versions.get(lang)
+
         if verOpt != null {
             print("  ${lang}: ${verOpt!}\n")
         }
     }
+
     print("\n")
 
     var dirNames: List<string> = []
     let listRes = Directory.list(benchDir)
+
     match listRes {
         ok(names) => {
             dirNames = _sortStrings(names)
@@ -136,11 +173,14 @@ fn main() {
 
     var results: Map<string, List<BenchEntry>> = {}
     var order: List<string> = []
+
     for name in dirNames {
         let full = path.join([benchDir, name])
+
         if !Directory.exists(full) {
             continue
         }
+
         let (benchName, entries) = runBenchmarkDir(
             full,
             name,
@@ -150,6 +190,7 @@ fn main() {
             noiseCv,
             cleanAfter
         )
+
         if benchName.byteLen > 0 {
             results[benchName] = entries
             order.push(benchName)

@@ -3,125 +3,121 @@
 /// Payload text (for identifiers, literals, and comments) is stored
 /// zero-copy via byte span `[start, end)` on the source `string` / `StringSlice`.
 export enum TokenKind {
-    // Comments
-    Comment,
-    DocComment,
-
-    // Declarations
-    Let,
-    Const,
-    Var,
-    Fn,
-    Struct,
-    Class,
-    Actor,
-    Trait,
-    Enum,
-    Type,
-    Static,
-
-    // Control Flow
-    If,
-    Else,
-    While,
-    For,
-    In,
-    Match,
-    Break,
-    Continue,
-    Defer,
-    Return,
-
-    // Memory / Type
-    Is,
-    As,
-    With,
-    Dyn,
-
-    // Modules
-    Import,
-
-    // Errors
-    Catch,
-
-    // Concurrency
-    Async,
-    Await,
-
-    // FFI
-    Extern,
-    Unsafe,
-
-    // Null Safety
-    Null,
-
-    // Visibility
-    Private,
-
-    // Identifiers & Literals
-    Ident,
-    Float,
-    Int,
-    RawString,
-    MultiLineString,
-    String,
-
-    // Operators & Punctuation
-    LParen,
-    RParen,
-    LBrace,
-    RBrace,
-    LBracket,
-    RBracket,
-    Comma,
-    Dot,
-    DotDot,
-    DotDotEq,
-    Colon,
-    Semi,
-
-    Eq,
-    EqEq,
-    NotEq,
-    Lt,
-    LtEq,
-    Shl,
-    ShlEq,
-    Gt,
-    GtEq,
-    Shr,
-    ShrEq,
-
-    Plus,
-    PlusEq,
-    Minus,
-    MinusEq,
-    Star,
-    StarEq,
-    Slash,
-    SlashEq,
-    Percent,
-    PercentEq,
-
-    AndAnd,
-    Amp,
-    AmpEq,
-    OrOr,
-    Pipe,
-    PipeEq,
-    Caret,
-    CaretEq,
-    Bang,
-
-    NullCoalesce,
-    OptChain,
-    OptIndex,
-    Question,
-
-    FatArrow,
-    Arrow,
-    At,
+    Comment
+    DocComment
+    Let
+    Const
+    Var
+    Fn
+    Struct
+    Class
+    Actor
+    Trait
+    Enum
+    Type
+    Static
+    If
+    Else
+    While
+    For
+    In
+    Match
+    Break
+    Continue
+    Defer
+    Return
+    Is
+    As
+    With
+    Dyn
+    Import
+    Catch
+    Async
+    Await
+    Extern
+    Unsafe
+    Null
+    Private
+    Ident
+    Float
+    Int
+    RawString
+    MultiLineString
+    String
+    LParen
+    RParen
+    LBrace
+    RBrace
+    LBracket
+    RBracket
+    Comma
+    Dot
+    DotDot
+    DotDotEq
+    Colon
+    Semi
+    Eq
+    EqEq
+    NotEq
+    Lt
+    LtEq
+    Shl
+    ShlEq
+    Gt
+    GtEq
+    Shr
+    ShrEq
+    Plus
+    PlusEq
+    Minus
+    MinusEq
+    Star
+    StarEq
+    Slash
+    SlashEq
+    Percent
+    PercentEq
+    AndAnd
+    Amp
+    AmpEq
+    OrOr
+    Pipe
+    PipeEq
+    Caret
+    CaretEq
+    Bang
+    NullCoalesce
+    OptChain
+    OptIndex
+    Question
+    FatArrow
+    Arrow
+    At
 }
+
+// Comments
+
+// Declarations
+
+// Control Flow
+
+// Memory / Type
+
+// Modules
+
+// Errors
+
+// Concurrency
+
+// FFI
+
+// Null Safety
+
+// Visibility
+
+// Identifiers & Literals
+
+// Operators & Punctuation
 
 /// Maps a `TokenKind` to a stable integer tag for compact `Arena` storage.
 export fn tokenKindTag(kind: TokenKind) -> int {
@@ -222,97 +218,97 @@ export fn tokenKindTag(kind: TokenKind) -> int {
 /// Converts an integer tag from `Arena` storage back to a `TokenKind`.
 export fn tokenKindFromTag(tag: int) -> TokenKind {
     return match tag {
-        0 => TokenKind.Comment,
-        1 => TokenKind.DocComment,
-        2 => TokenKind.Let,
-        3 => TokenKind.Const,
-        4 => TokenKind.Var,
-        5 => TokenKind.Fn,
-        6 => TokenKind.Struct,
-        7 => TokenKind.Class,
-        8 => TokenKind.Actor,
-        9 => TokenKind.Trait,
-        10 => TokenKind.Enum,
-        11 => TokenKind.Type,
-        12 => TokenKind.Static,
-        13 => TokenKind.If,
-        14 => TokenKind.Else,
-        15 => TokenKind.While,
-        16 => TokenKind.For,
-        17 => TokenKind.In,
-        18 => TokenKind.Match,
-        19 => TokenKind.Break,
-        20 => TokenKind.Continue,
-        21 => TokenKind.Defer,
-        22 => TokenKind.Return,
-        23 => TokenKind.Is,
-        24 => TokenKind.As,
-        25 => TokenKind.With,
-        26 => TokenKind.Dyn,
-        27 => TokenKind.Import,
-        28 => TokenKind.Catch,
-        29 => TokenKind.Async,
-        30 => TokenKind.Await,
-        31 => TokenKind.Extern,
-        32 => TokenKind.Unsafe,
-        33 => TokenKind.Null,
-        34 => TokenKind.Private,
-        35 => TokenKind.Ident,
-        36 => TokenKind.Float,
-        37 => TokenKind.Int,
-        38 => TokenKind.RawString,
-        39 => TokenKind.MultiLineString,
-        40 => TokenKind.String,
-        41 => TokenKind.LParen,
-        42 => TokenKind.RParen,
-        43 => TokenKind.LBrace,
-        44 => TokenKind.RBrace,
-        45 => TokenKind.LBracket,
-        46 => TokenKind.RBracket,
-        47 => TokenKind.Comma,
-        48 => TokenKind.Dot,
-        49 => TokenKind.DotDot,
-        50 => TokenKind.DotDotEq,
-        51 => TokenKind.Colon,
-        52 => TokenKind.Semi,
-        53 => TokenKind.Eq,
-        54 => TokenKind.EqEq,
-        55 => TokenKind.NotEq,
-        56 => TokenKind.Lt,
-        57 => TokenKind.LtEq,
-        58 => TokenKind.Shl,
-        59 => TokenKind.ShlEq,
-        60 => TokenKind.Gt,
-        61 => TokenKind.GtEq,
-        62 => TokenKind.Shr,
-        63 => TokenKind.ShrEq,
-        64 => TokenKind.Plus,
-        65 => TokenKind.PlusEq,
-        66 => TokenKind.Minus,
-        67 => TokenKind.MinusEq,
-        68 => TokenKind.Star,
-        69 => TokenKind.StarEq,
-        70 => TokenKind.Slash,
-        71 => TokenKind.SlashEq,
-        72 => TokenKind.Percent,
-        73 => TokenKind.PercentEq,
-        74 => TokenKind.AndAnd,
-        75 => TokenKind.Amp,
-        76 => TokenKind.AmpEq,
-        77 => TokenKind.OrOr,
-        78 => TokenKind.Pipe,
-        79 => TokenKind.PipeEq,
-        80 => TokenKind.Caret,
-        81 => TokenKind.CaretEq,
-        82 => TokenKind.Bang,
-        83 => TokenKind.NullCoalesce,
-        84 => TokenKind.OptChain,
-        85 => TokenKind.OptIndex,
-        86 => TokenKind.Question,
-        87 => TokenKind.FatArrow,
-        88 => TokenKind.Arrow,
-        89 => TokenKind.At,
-        _ => TokenKind.Ident,
+        0 => TokenKind.Comment
+        1 => TokenKind.DocComment
+        2 => TokenKind.Let
+        3 => TokenKind.Const
+        4 => TokenKind.Var
+        5 => TokenKind.Fn
+        6 => TokenKind.Struct
+        7 => TokenKind.Class
+        8 => TokenKind.Actor
+        9 => TokenKind.Trait
+        10 => TokenKind.Enum
+        11 => TokenKind.Type
+        12 => TokenKind.Static
+        13 => TokenKind.If
+        14 => TokenKind.Else
+        15 => TokenKind.While
+        16 => TokenKind.For
+        17 => TokenKind.In
+        18 => TokenKind.Match
+        19 => TokenKind.Break
+        20 => TokenKind.Continue
+        21 => TokenKind.Defer
+        22 => TokenKind.Return
+        23 => TokenKind.Is
+        24 => TokenKind.As
+        25 => TokenKind.With
+        26 => TokenKind.Dyn
+        27 => TokenKind.Import
+        28 => TokenKind.Catch
+        29 => TokenKind.Async
+        30 => TokenKind.Await
+        31 => TokenKind.Extern
+        32 => TokenKind.Unsafe
+        33 => TokenKind.Null
+        34 => TokenKind.Private
+        35 => TokenKind.Ident
+        36 => TokenKind.Float
+        37 => TokenKind.Int
+        38 => TokenKind.RawString
+        39 => TokenKind.MultiLineString
+        40 => TokenKind.String
+        41 => TokenKind.LParen
+        42 => TokenKind.RParen
+        43 => TokenKind.LBrace
+        44 => TokenKind.RBrace
+        45 => TokenKind.LBracket
+        46 => TokenKind.RBracket
+        47 => TokenKind.Comma
+        48 => TokenKind.Dot
+        49 => TokenKind.DotDot
+        50 => TokenKind.DotDotEq
+        51 => TokenKind.Colon
+        52 => TokenKind.Semi
+        53 => TokenKind.Eq
+        54 => TokenKind.EqEq
+        55 => TokenKind.NotEq
+        56 => TokenKind.Lt
+        57 => TokenKind.LtEq
+        58 => TokenKind.Shl
+        59 => TokenKind.ShlEq
+        60 => TokenKind.Gt
+        61 => TokenKind.GtEq
+        62 => TokenKind.Shr
+        63 => TokenKind.ShrEq
+        64 => TokenKind.Plus
+        65 => TokenKind.PlusEq
+        66 => TokenKind.Minus
+        67 => TokenKind.MinusEq
+        68 => TokenKind.Star
+        69 => TokenKind.StarEq
+        70 => TokenKind.Slash
+        71 => TokenKind.SlashEq
+        72 => TokenKind.Percent
+        73 => TokenKind.PercentEq
+        74 => TokenKind.AndAnd
+        75 => TokenKind.Amp
+        76 => TokenKind.AmpEq
+        77 => TokenKind.OrOr
+        78 => TokenKind.Pipe
+        79 => TokenKind.PipeEq
+        80 => TokenKind.Caret
+        81 => TokenKind.CaretEq
+        82 => TokenKind.Bang
+        83 => TokenKind.NullCoalesce
+        84 => TokenKind.OptChain
+        85 => TokenKind.OptIndex
+        86 => TokenKind.Question
+        87 => TokenKind.FatArrow
+        88 => TokenKind.Arrow
+        89 => TokenKind.At
+        _ => TokenKind.Ident
     }
 }
 

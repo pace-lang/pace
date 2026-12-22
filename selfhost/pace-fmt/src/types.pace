@@ -1,12 +1,14 @@
-import pace_ast { GenericParam, Ident, TypeKind }
 import formatter { Formatter }
+import pace_ast { GenericParam, Ident, TypeKind }
 
 /// Formats a `TypeNode` by ID from `f.store.types`.
 export fn formatType(f: Formatter, tyId: int) {
     if tyId < 0 {
         return
     }
+
     let node = f.store.types[tyId]
+
     match node.kind {
         Named => {
             f.write(f.identText(node.name.sym))
@@ -19,6 +21,7 @@ export fn formatType(f: Formatter, tyId: int) {
                 if i > 0 {
                     f.write(", ")
                 }
+
                 formatType(f, node.args[i])
                 i = i + 1
             }
@@ -35,6 +38,7 @@ export fn formatType(f: Formatter, tyId: int) {
                 if i > 0 {
                     f.write(", ")
                 }
+
                 formatType(f, node.args[i])
                 i = i + 1
             }
@@ -48,6 +52,7 @@ export fn formatType(f: Formatter, tyId: int) {
                 if i > 0 {
                     f.write(", ")
                 }
+
                 formatType(f, node.args[i])
                 i = i + 1
             }
@@ -70,31 +75,40 @@ export fn formatGenericParams(f: Formatter, params: List<GenericParam>) {
     if params.len == 0 {
         return
     }
+
     f.write("<")
     var i = 0
+
     while i < params.len {
         if i > 0 {
             f.write(", ")
         }
+
         let gp = params[i]
         f.write(f.identText(gp.name.sym))
+
         if gp.traitBounds.len > 0 {
             f.write(": ")
             var j = 0
+
             while j < gp.traitBounds.len {
                 if j > 0 {
                     f.write(" + ")
                 }
+
                 formatType(f, gp.traitBounds[j])
                 j = j + 1
             }
         }
+
         if gp.defaultType >= 0 {
             f.write(" = ")
             formatType(f, gp.defaultType)
         }
+
         i = i + 1
     }
+
     f.write(">")
 }
 
@@ -103,12 +117,15 @@ export fn formatWithClause(f: Formatter, traits: List<Ident>) {
     if traits.len == 0 {
         return
     }
+
     f.write(" with ")
     var i = 0
+
     while i < traits.len {
         if i > 0 {
             f.write(", ")
         }
+
         f.write(f.identText(traits[i].sym))
         i = i + 1
     }

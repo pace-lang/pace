@@ -1,3 +1,16 @@
+import cursor { Parser }
+import decl_types {
+    isExtensionDeclStart,
+    parseAnnotations,
+    parseEnumDecl,
+    parseExtensionDecl,
+    parseTraitDecl,
+    parseTypeAliasDecl,
+    parseTypeDecl,
+}
+import error { ParseError, parseError }
+import expr { parseBlock, parseExpr }
+import node_builders { dummyIdent, makeDecl, withDeclAnnotations }
 import pace_ast {
     Annotation,
     BinaryOp,
@@ -17,43 +30,38 @@ import pace_ast {
     UnaryOp,
 }
 import pace_lexer { TokenKind }
-import cursor { Parser }
-import decl_types {
-    isExtensionDeclStart,
-    parseAnnotations,
-    parseEnumDecl,
-    parseExtensionDecl,
-    parseTraitDecl,
-    parseTypeAliasDecl,
-    parseTypeDecl,
-}
-import error { ParseError, parseError }
-import expr { parseBlock, parseExpr }
-import node_builders { dummyIdent, makeDecl, withDeclAnnotations }
 import types { parseGenericParams, parseType }
 
 fn parseParamList(p: Parser, allowDefaults: bool) -> Result<(List<Param>, Span), ParseError> {
     p.expect(TokenKind.LParen)?
     var params: List<Param> = []
+
     while !p.check(TokenKind.RParen) && p.hasCurrent {
         let pname = p.expectIdent("Expected parameter name")?
         p.expect(TokenKind.Colon)?
         let pty = parseType(p)?
         var defExpr = -1
+
         if p.check(TokenKind.Eq) {
             if !allowDefaults {
-                return error(parseError("extern fn parameters cannot have default values", p.currentSpan()))
+                return error(
+                    parseError("extern fn parameters cannot have default values", p.currentSpan())
+                )
             }
+
             p.advance()
             defExpr = parseExpr(p)?
         }
+
         params.push(Param(name: pname, ty: pty, defaultValue: defExpr))
+
         if p.check(TokenKind.Comma) {
             p.advance()
         } else {
             break
         }
     }
+
     let rpSpan = p.expect(TokenKind.RParen)?
     return ok((params, rpSpan))
 }
@@ -72,49 +80,81 @@ export fn parseFnDeclInner(
     let gparams = parseGenericParams(p)?
     let (params, rpSpan) = parseParamList(p, !isExtern)?
     var retTy = -1
+
     if p.check(TokenKind.Arrow) {
         p.advance()
         retTy = parseType(p)?
     }
 
     var bodyId = -1
+
     if isExtern {
         if p.check(TokenKind.LBrace) {
             return error(parseError("extern fn declarations cannot have a body", p.currentSpan()))
         }
-        let sigEnd = if retTy >= 0 { p.store.types[retTy].span } else { rpSpan }
-        let emptySpan = Span(fileId: sigEnd.fileId, start: sigEnd.end, end: sigEnd.end)
-        bodyId = p.store.addBlock(Block(statements: [], span: emptySpan))
-    } else if p.check(TokenKind.LBrace) {
-        bodyId = parseBlock(p)?
-    } else if p.check(TokenKind.FatArrow) {
-        let arrowSpan = p.expect(TokenKind.FatArrow)?
-        let eId = parseExpr(p)?
-        let bodySpan = arrowSpan.merge(p.store.exprs[eId].span)
-        let stKind = if retTy >= 0 { StmtKind.Return } else { StmtKind.ExprStmt }
-        let stId = p.store.addStmt(StmtNode(
-            kind: stKind,
-            name: dummyIdent(bodySpan),
-            ty: -1,
-            expr: eId,
-            iterExpr: -1,
-            block: -1,
-            targets: [],
-            isMut: false,
-            span: bodySpan
-        ))
-        bodyId = p.store.addBlock(Block(statements: [stId], span: bodySpan))
-    } else if allowBodiless {
-        let sigEnd = if retTy >= 0 { p.store.types[retTy].span } else { rpSpan }
+
+        let sigEnd = if retTy >= 0 {
+            p.store.types[retTy].span
+        } else {
+            rpSpan
+        }
+
         let emptySpan = Span(fileId: sigEnd.fileId, start: sigEnd.end, end: sigEnd.end)
         bodyId = p.store.addBlock(Block(statements: [], span: emptySpan))
     } else {
-        return error(parseError("Expected '{' for function body", p.currentSpan()))
+        if p.check(TokenKind.LBrace) {
+            bodyId = parseBlock(p)?
+        } else {
+            if p.check(TokenKind.FatArrow) {
+                let arrowSpan = p.expect(TokenKind.FatArrow)?
+                let eId = parseExpr(p)?
+                let bodySpan = arrowSpan.merge(p.store.exprs[eId].span)
+
+                let stKind = if retTy >= 0 {
+                    StmtKind.Return
+                } else {
+                    StmtKind.ExprStmt
+                }
+
+                let stId = p.store.addStmt(StmtNode(
+                    kind: stKind,
+                    name: dummyIdent(bodySpan),
+                    ty: -1,
+                    expr: eId,
+                    iterExpr: -1,
+                    block: -1,
+                    targets: [],
+                    isMut: false,
+                    span: bodySpan
+                ))
+
+                bodyId = p.store.addBlock(Block(statements: [stId], span: bodySpan))
+            } else {
+                if allowBodiless {
+                    let sigEnd = if retTy >= 0 {
+                        p.store.types[retTy].span
+                    } else {
+                        rpSpan
+                    }
+
+                    let emptySpan = Span(fileId: sigEnd.fileId, start: sigEnd.end, end: sigEnd.end)
+                    bodyId = p.store.addBlock(Block(statements: [], span: emptySpan))
+                } else {
+                    return error(parseError("Expected '{' for function body", p.currentSpan()))
+                }
+            }
+        }
     }
 
     let endSpan = p.store.blocks[bodyId].span
     let useStart = isPrivate || isAsync || isExtern || isUnsafe
-    let span = (if useStart { startSpan } else { fnSpan }).merge(endSpan)
+
+    let span = if useStart {
+        startSpan
+    } else {
+        fnSpan
+    }.merge(endSpan)
+
     return ok(p.store.addDecl(DeclNode(
         kind: DeclKind.Function,
         name: name,
@@ -149,10 +189,18 @@ export fn parseFnDeclInner(
 
 fn parseImportDecl(p: Parser, isExport: bool, startSpan: Span) -> Result<int, ParseError> {
     let impSpan = p.expect(TokenKind.Import)?
-    let effStart = if isExport { startSpan } else { impSpan }
+
+    let effStart = if isExport {
+        startSpan
+    } else {
+        impSpan
+    }
+
     var path: List<Ident> = []
+
     while true {
         path.push(p.expectIdent("Expected identifier in import path")?)
+
         if p.check(TokenKind.Dot) {
             p.advance()
         } else {
@@ -162,6 +210,7 @@ fn parseImportDecl(p: Parser, isExport: bool, startSpan: Span) -> Result<int, Pa
 
     var hasAlias = false
     var alias = dummyIdent(effStart)
+
     if p.check(TokenKind.As) {
         p.advance()
         hasAlias = true
@@ -170,10 +219,16 @@ fn parseImportDecl(p: Parser, isExport: bool, startSpan: Span) -> Result<int, Pa
 
     var filterKind = ImportFilterKind.None
     var importItems: List<ImportItem> = []
-    var endSpan = if hasAlias { alias.span } else { path[path.len - 1].span }
+
+    var endSpan = if hasAlias {
+        alias.span
+    } else {
+        path[path.len - 1].span
+    }
 
     if p.check(TokenKind.LBrace) {
         let lb = p.expect(TokenKind.LBrace)?
+
         if p.check(TokenKind.Star) {
             p.advance()
             let rb = p.expect(TokenKind.RBrace)?
@@ -184,34 +239,54 @@ fn parseImportDecl(p: Parser, isExport: bool, startSpan: Span) -> Result<int, Pa
                 let iname = p.expectIdent("Expected symbol name or '*' inside import '{ ... }'")?
                 var itemHasAlias = false
                 var itemAlias = dummyIdent(iname.span)
+
                 if p.check(TokenKind.As) {
                     p.advance()
                     itemHasAlias = true
                     itemAlias = p.expectIdent("Expected alias identifier after 'as'")?
                 }
-                let itemSpan = if itemHasAlias { iname.span.merge(itemAlias.span) } else { iname.span }
-                importItems.push(ImportItem(
-                    name: iname,
-                    hasAlias: itemHasAlias,
-                    alias: itemAlias,
-                    span: itemSpan
-                ))
+
+                let itemSpan = if itemHasAlias {
+                    iname.span.merge(itemAlias.span)
+                } else {
+                    iname.span
+                }
+
+                importItems.push(
+                    ImportItem(
+                        name: iname,
+                        hasAlias: itemHasAlias,
+                        alias: itemAlias,
+                        span: itemSpan
+                    )
+                )
+
                 endSpan = itemSpan
+
                 if p.check(TokenKind.Comma) {
                     p.advance()
                 } else {
                     break
                 }
             }
+
             let rb = p.expect(TokenKind.RBrace)?
+
             if importItems.len == 0 {
-                return error(parseError("Expected at least one symbol or '*' inside import '{ ... }'", lb.merge(rb)))
+                return error(
+                    parseError(
+                        "Expected at least one symbol or '*' inside import '{ ... }'",
+                        lb.merge(rb)
+                    )
+                )
             }
+
             filterKind = ImportFilterKind.Named
         }
     }
 
     let span = effStart.merge(endSpan)
+
     return ok(p.store.addDecl(DeclNode(
         kind: DeclKind.Import,
         name: dummyIdent(span),
@@ -244,28 +319,59 @@ fn parseImportDecl(p: Parser, isExport: bool, startSpan: Span) -> Result<int, Pa
     )))
 }
 
-fn parseGlobalBinding(p: Parser, kind: DeclKind, kw: TokenKind, label: string, isExport: bool, isPrivate: bool, startSpan: Span) -> Result<int, ParseError> {
+fn parseGlobalBinding(
+    p: Parser,
+    kind: DeclKind,
+    kw: TokenKind,
+    label: string,
+    isExport: bool,
+    isPrivate: bool,
+    startSpan: Span
+) -> Result<int, ParseError> {
     let kwSpan = p.expect(kw)?
     let name = p.expectIdent("Expected identifier after '${label}'")?
     var ty = -1
+
     if p.check(TokenKind.Colon) {
         p.advance()
         ty = parseType(p)?
     }
+
     var val = -1
-    var endSpan = if ty >= 0 { p.store.types[ty].span } else { name.span }
+
+    var endSpan = if ty >= 0 {
+        p.store.types[ty].span
+    } else {
+        name.span
+    }
+
     if kind == DeclKind.Const {
         p.expect(TokenKind.Eq)?
         val = parseExpr(p)?
         endSpan = p.store.exprs[val].span
-    } else if p.check(TokenKind.Eq) {
-        p.advance()
-        val = parseExpr(p)?
-        endSpan = p.store.exprs[val].span
-    } else if ty < 0 {
-        return error(parseError("Type annotation is required when an initializer is omitted", p.currentSpan()))
+    } else {
+        if p.check(TokenKind.Eq) {
+            p.advance()
+            val = parseExpr(p)?
+            endSpan = p.store.exprs[val].span
+        } else {
+            if ty < 0 {
+                return error(
+                    parseError(
+                        "Type annotation is required when an initializer is omitted",
+                        p.currentSpan()
+                    )
+                )
+            }
+        }
     }
-    let span = (if isExport { startSpan } else { kwSpan }).merge(endSpan)
+
+    let span = if isExport {
+        startSpan
+    } else {
+        kwSpan
+    }.merge(endSpan)
+
     return ok(p.store.addDecl(DeclNode(
         kind: kind,
         name: name,
@@ -304,35 +410,75 @@ export fn parseDecl(p: Parser) -> Result<int, ParseError> {
 
     if p.check(TokenKind.Private) {
         let sp = p.expect(TokenKind.Private)?
-        return error(parseError("'private' is not used on top-level declarations; use 'export'", sp))
+
+        return error(
+            parseError("'private' is not used on top-level declarations; use 'export'", sp)
+        )
     }
 
     var isExport = false
+
     if p.checkIdent("export") {
         startSpan = p.currentSpan()
         isExport = true
         p.advance()
     }
+
     let isPrivate = !isExport
 
     if p.check(TokenKind.Import) {
         return parseImportDecl(p, isExport, startSpan)
     }
+
     if p.check(TokenKind.Let) {
-        return parseGlobalBinding(p, DeclKind.Let, TokenKind.Let, "let", isExport, isPrivate, startSpan)
+        return parseGlobalBinding(
+            p,
+            DeclKind.Let,
+            TokenKind.Let,
+            "let",
+            isExport,
+            isPrivate,
+            startSpan
+        )
     }
+
     if p.check(TokenKind.Var) {
-        return parseGlobalBinding(p, DeclKind.Var, TokenKind.Var, "var", isExport, isPrivate, startSpan)
+        return parseGlobalBinding(
+            p,
+            DeclKind.Var,
+            TokenKind.Var,
+            "var",
+            isExport,
+            isPrivate,
+            startSpan
+        )
     }
+
     if p.check(TokenKind.Const) {
-        return parseGlobalBinding(p, DeclKind.Const, TokenKind.Const, "const", isExport, isPrivate, startSpan)
+        return parseGlobalBinding(
+            p,
+            DeclKind.Const,
+            TokenKind.Const,
+            "const",
+            isExport,
+            isPrivate,
+            startSpan
+        )
     }
+
     if p.check(TokenKind.Unsafe) {
         let uSpan = p.expect(TokenKind.Unsafe)?
-        let effStart = if isExport { startSpan } else { uSpan }
+
+        let effStart = if isExport {
+            startSpan
+        } else {
+            uSpan
+        }
+
         if p.check(TokenKind.LBrace) {
             let blk = parseBlock(p)?
             let span = effStart.merge(p.store.blocks[blk].span)
+
             let eId = p.store.addExpr(ExprNode(
                 kind: ExprKind.Unsafe,
                 text: "",
@@ -354,7 +500,9 @@ export fn parseDecl(p: Parser) -> Result<int, ParseError> {
                 closureParams: [],
                 span: span
             ))
+
             var d = makeDecl(DeclKind.Expr, span)
+
             return ok(p.store.addDecl(DeclNode(
                 kind: d.kind,
                 name: d.name,
@@ -386,51 +534,85 @@ export fn parseDecl(p: Parser) -> Result<int, ParseError> {
                 span: span
             )))
         }
+
         var isAsync = false
+
         if p.check(TokenKind.Async) {
             p.advance()
             isAsync = true
         }
+
         let fnId = parseFnDeclInner(p, isPrivate, isAsync, false, true, false, effStart)?
         p.store.decls[fnId] = withDeclAnnotations(p.store.decls[fnId], annots)
         return ok(fnId)
     }
+
     if p.check(TokenKind.Async) {
         p.advance()
         let fnId = parseFnDeclInner(p, isPrivate, true, false, false, false, startSpan)?
         p.store.decls[fnId] = withDeclAnnotations(p.store.decls[fnId], annots)
         return ok(fnId)
     }
+
     if p.check(TokenKind.Extern) {
         let exSpan = p.expect(TokenKind.Extern)?
-        let effStart = if isExport { startSpan } else { exSpan }
+
+        let effStart = if isExport {
+            startSpan
+        } else {
+            exSpan
+        }
+
         var abi = ""
+
         if p.checkTag(40) {
             let raw = p.currentText()
             let abiSpan = p.currentSpan()
-            abi = if raw.byteLen >= 2 { raw.sliceBytes(1, raw.byteLen - 1) } else { "" }
-            if abi != "C" {
-                return error(parseError("Unsupported extern ABI \"${abi}\"; only \"C\" is supported", abiSpan))
+
+            abi = if raw.byteLen >= 2 {
+                raw.sliceBytes(1, raw.byteLen - 1)
+            } else {
+                ""
             }
+
+            if abi != "C" {
+                return error(
+                    parseError(
+                        "Unsupported extern ABI \"${abi}\"; only \"C\" is supported",
+                        abiSpan
+                    )
+                )
+            }
+
             p.advance()
         }
+
         if p.check(TokenKind.LBrace) {
             p.advance()
             var items: List<int> = []
+
             while !p.check(TokenKind.RBrace) && p.hasCurrent {
                 let itemAnnots = parseAnnotations(p)?
                 var itemPriv = true
+
                 if p.checkIdent("export") {
                     p.advance()
                     itemPriv = false
                 }
+
                 let itemStart = p.currentSpan()
+
                 if p.check(TokenKind.Const) {
                     p.advance()
-                    let cname = p.expectIdent("Expected constant name after 'const' in extern block")?
+
+                    let cname = p.expectIdent(
+                        "Expected constant name after 'const' in extern block"
+                    )?
+
                     p.expect(TokenKind.Colon)?
                     let cty = parseType(p)?
                     let cspan = itemStart.merge(p.store.types[cty].span)
+
                     items.push(p.store.addDecl(DeclNode(
                         kind: DeclKind.ExternConst,
                         name: cname,
@@ -461,16 +643,34 @@ export fn parseDecl(p: Parser) -> Result<int, ParseError> {
                         annotations: itemAnnots,
                         span: cspan
                     )))
-                } else if p.check(TokenKind.Fn) {
-                    let fnId = parseFnDeclInner(p, itemPriv, false, true, false, false, itemStart)?
-                    p.store.decls[fnId] = withDeclAnnotations(p.store.decls[fnId], itemAnnots)
-                    items.push(fnId)
                 } else {
-                    return error(parseError("Expected 'fn' or 'const' inside 'extern' block", p.currentSpan()))
+                    if p.check(TokenKind.Fn) {
+                        let fnId = parseFnDeclInner(
+                            p,
+                            itemPriv,
+                            false,
+                            true,
+                            false,
+                            false,
+                            itemStart
+                        )?
+
+                        p.store.decls[fnId] = withDeclAnnotations(p.store.decls[fnId], itemAnnots)
+                        items.push(fnId)
+                    } else {
+                        return error(
+                            parseError(
+                                "Expected 'fn' or 'const' inside 'extern' block",
+                                p.currentSpan()
+                            )
+                        )
+                    }
                 }
             }
+
             let rb = p.expect(TokenKind.RBrace)?
             let span = effStart.merge(rb)
+
             return ok(p.store.addDecl(DeclNode(
                 kind: DeclKind.ExternBlock,
                 name: dummyIdent(span),
@@ -502,15 +702,18 @@ export fn parseDecl(p: Parser) -> Result<int, ParseError> {
                 span: span
             )))
         }
+
         if abi.byteLen > 0 {
             return error(parseError("Expected '{' after extern ABI string", p.currentSpan()))
         }
+
         if p.check(TokenKind.Const) {
             p.advance()
             let cname = p.expectIdent("Expected constant name after 'extern const'")?
             p.expect(TokenKind.Colon)?
             let cty = parseType(p)?
             let cspan = effStart.merge(p.store.types[cty].span)
+
             return ok(p.store.addDecl(DeclNode(
                 kind: DeclKind.ExternConst,
                 name: cname,
@@ -542,51 +745,97 @@ export fn parseDecl(p: Parser) -> Result<int, ParseError> {
                 span: cspan
             )))
         }
+
         let fnId = parseFnDeclInner(p, isPrivate, false, true, false, false, effStart)?
         p.store.decls[fnId] = withDeclAnnotations(p.store.decls[fnId], annots)
         return ok(fnId)
     }
+
     if p.check(TokenKind.Fn) {
         let fnId = parseFnDeclInner(p, isPrivate, false, false, false, false, startSpan)?
         p.store.decls[fnId] = withDeclAnnotations(p.store.decls[fnId], annots)
         return ok(fnId)
     }
-    let parseFnCb = (pp: Parser, priv: bool, isA: bool, isE: bool, isU: bool, bod: bool, sp: Span) => parseFnDeclInner(pp, priv, isA, isE, isU, bod, sp)
+
+    let parseFnCb = (pp: Parser, priv: bool, isA: bool, isE: bool, isU: bool, bod: bool, sp: Span) => parseFnDeclInner(
+        pp,
+        priv,
+        isA,
+        isE,
+        isU,
+        bod,
+        sp
+    )
+
     if p.check(TokenKind.Struct) {
-        let id = parseTypeDecl(p, DeclKind.Struct, TokenKind.Struct, "struct", isPrivate, startSpan, parseFnCb)?
+        let id = parseTypeDecl(
+            p,
+            DeclKind.Struct,
+            TokenKind.Struct,
+            "struct",
+            isPrivate,
+            startSpan,
+            parseFnCb
+        )?
+
         p.store.decls[id] = withDeclAnnotations(p.store.decls[id], annots)
         return ok(id)
     }
+
     if p.check(TokenKind.Class) {
-        let id = parseTypeDecl(p, DeclKind.Class, TokenKind.Class, "class", isPrivate, startSpan, parseFnCb)?
+        let id = parseTypeDecl(
+            p,
+            DeclKind.Class,
+            TokenKind.Class,
+            "class",
+            isPrivate,
+            startSpan,
+            parseFnCb
+        )?
+
         p.store.decls[id] = withDeclAnnotations(p.store.decls[id], annots)
         return ok(id)
     }
+
     if p.check(TokenKind.Actor) {
-        let id = parseTypeDecl(p, DeclKind.Actor, TokenKind.Actor, "actor", isPrivate, startSpan, parseFnCb)?
+        let id = parseTypeDecl(
+            p,
+            DeclKind.Actor,
+            TokenKind.Actor,
+            "actor",
+            isPrivate,
+            startSpan,
+            parseFnCb
+        )?
+
         p.store.decls[id] = withDeclAnnotations(p.store.decls[id], annots)
         return ok(id)
     }
+
     if p.check(TokenKind.Trait) {
         let id = parseTraitDecl(p, isPrivate, startSpan, parseFnCb)?
         p.store.decls[id] = withDeclAnnotations(p.store.decls[id], annots)
         return ok(id)
     }
+
     if isExtensionDeclStart(p) {
         let id = parseExtensionDecl(p, isPrivate, startSpan, parseFnCb)?
         p.store.decls[id] = withDeclAnnotations(p.store.decls[id], annots)
         return ok(id)
     }
+
     if p.check(TokenKind.Enum) {
         let id = parseEnumDecl(p, isPrivate, startSpan)?
         p.store.decls[id] = withDeclAnnotations(p.store.decls[id], annots)
         return ok(id)
     }
+
     if p.check(TokenKind.Type) {
         let id = parseTypeAliasDecl(p, isPrivate, startSpan)?
         p.store.decls[id] = withDeclAnnotations(p.store.decls[id], annots)
         return ok(id)
     }
+
     if p.check(TokenKind.Catch) {
         let sp = p.currentSpan()
         p.advance()
@@ -595,6 +844,7 @@ export fn parseDecl(p: Parser) -> Result<int, ParseError> {
 
     let eId = parseExpr(p)?
     let sp = p.store.exprs[eId].span
+
     return ok(p.store.addDecl(DeclNode(
         kind: DeclKind.Expr,
         name: dummyIdent(sp),
@@ -630,8 +880,10 @@ export fn parseDecl(p: Parser) -> Result<int, ParseError> {
 export fn parseProgram(p: Parser, moduleName: string = "") -> Module {
     let nameSym = p.store.interner.intern(moduleName)
     var decls: List<int> = []
+
     while p.hasCurrent {
         let res = parseDecl(p)
+
         match res {
             ok(dId) => {
                 decls.push(dId)
@@ -642,10 +894,6 @@ export fn parseProgram(p: Parser, moduleName: string = "") -> Module {
             }
         }
     }
-    return Module(
-        name: nameSym,
-        fileId: p.fileId,
-        declarations: decls,
-        comments: p.comments
-    )
+
+    return Module(name: nameSym, fileId: p.fileId, declarations: decls, comments: p.comments)
 }

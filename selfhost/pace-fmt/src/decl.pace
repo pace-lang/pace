@@ -1,18 +1,28 @@
-import pace_ast { Annotation, DeclKind, DeclNode, ImportFilterKind, Module, Param }
 import expr { formatBlock, formatCallArgs, formatExpr }
 import formatter { Formatter }
+import pace_ast {
+    Annotation,
+    DeclKind,
+    DeclNode,
+    ImportFilterKind,
+    Module,
+    Param,
+}
 import types { formatGenericParams, formatType, formatWithClause }
 
 export fn formatAnnotations(f: Formatter, annots: List<Annotation>) {
     var i = 0
+
     while i < annots.len {
         let a = annots[i]
         f.writeIndent()
         f.write("@")
         f.write(f.identText(a.name.sym))
+
         if a.hasArgs {
             formatCallArgs(f, a.args)
         }
+
         f.newline()
         i = i + 1
     }
@@ -21,46 +31,57 @@ export fn formatAnnotations(f: Formatter, annots: List<Annotation>) {
 fn formatParams(f: Formatter, params: List<Param>) {
     var rendered: List<string> = []
     var i = 0
+
     while i < params.len {
         let p = params[i]
         let sub = f.subFormatter()
         sub.write(f.identText(p.name.sym))
         sub.write(": ")
         formatType(sub, p.ty)
+
         if p.defaultValue >= 0 {
             sub.write(" = ")
             formatExpr(sub, p.defaultValue)
         }
+
         rendered.push(sub.output)
         i = i + 1
     }
+
     f.formatDelimitedStrings("(", ")", rendered, false)
 }
 
 fn formatImportPath(f: Formatter, d: DeclNode) -> string {
     var out = ""
     var i = 0
+
     while i < d.path.len {
         if i > 0 {
             out = "${out}."
         }
+
         out = "${out}${f.identText(d.path[i].sym)}"
         i = i + 1
     }
+
     return out
 }
 
 fn formatImport(f: Formatter, d: DeclNode) {
     f.writeIndent()
+
     if d.isExport {
         f.write("export ")
     }
+
     f.write("import ")
     f.write(formatImportPath(f, d))
+
     if d.hasAlias {
         f.write(" as ")
         f.write(f.identText(d.alias.sym))
     }
+
     match d.filterKind {
         Wildcard => f.write(" { * }")
         Named => {
@@ -70,28 +91,38 @@ fn formatImport(f: Formatter, d: DeclNode) {
                 if i > 0 {
                     f.write(", ")
                 }
+
                 let item = d.importItems[i]
                 f.write(f.identText(item.name.sym))
+
                 if item.hasAlias {
                     f.write(" as ")
                     f.write(f.identText(item.alias.sym))
                 }
+
                 i = i + 1
             }
             f.write(" }")
         }
-        None => {}
+        None => {
+        }
     }
+
     f.newline()
 }
 
 fn formatTypeBodyMembers(f: Formatter, d: DeclNode) {
     var hasPrev = false
     var i = 0
+
     while i < d.constFields.len {
         let cf = d.constFields[i]
         f.writeIndent()
-        if cf.isPrivate { f.write("private ") }
+
+        if cf.isPrivate {
+            f.write("private ")
+        }
+
         f.write("const ${f.identText(cf.name.sym)}: ")
         formatType(f, cf.ty)
         f.write(" = ")
@@ -102,10 +133,15 @@ fn formatTypeBodyMembers(f: Formatter, d: DeclNode) {
     }
 
     i = 0
+
     while i < d.staticFields.len {
         let sf = d.staticFields[i]
         f.writeIndent()
-        if sf.isPrivate { f.write("private ") }
+
+        if sf.isPrivate {
+            f.write("private ")
+        }
+
         f.write("static ${f.identText(sf.name.sym)}: ")
         formatType(f, sf.ty)
         f.write(" = ")
@@ -116,28 +152,42 @@ fn formatTypeBodyMembers(f: Formatter, d: DeclNode) {
     }
 
     i = 0
+
     while i < d.fields.len {
         let fd = d.fields[i]
         formatAnnotations(f, fd.annotations)
         f.writeIndent()
-        if fd.isPrivate { f.write("private ") }
-        f.write(if fd.isMut { "var " } else { "let " })
+
+        if fd.isPrivate {
+            f.write("private ")
+        }
+
+        f.write(if fd.isMut {
+            "var "
+        } else {
+            "let "
+        })
+
         f.write("${f.identText(fd.name.sym)}: ")
         formatType(f, fd.ty)
+
         if fd.defaultValue >= 0 {
             f.write(" = ")
             formatExpr(f, fd.defaultValue)
         }
+
         f.newline()
         hasPrev = true
         i = i + 1
     }
 
     i = 0
+
     while i < d.methods.len {
         if hasPrev {
             f.emitBlankLine()
         }
+
         formatDecl(f, d.methods[i])
         hasPrev = true
         i = i + 1
@@ -153,7 +203,9 @@ export fn formatDecl(f: Formatter, declId: int) {
         Import => formatImport(f, d)
         Let => {
             f.writeIndent()
-            if d.isExport { f.write("export ") }
+            if d.isExport {
+                f.write("export ")
+            }
             f.write("let ${f.identText(d.name.sym)}")
             if d.ty >= 0 {
                 f.write(": ")
@@ -167,7 +219,9 @@ export fn formatDecl(f: Formatter, declId: int) {
         }
         Var => {
             f.writeIndent()
-            if d.isExport { f.write("export ") }
+            if d.isExport {
+                f.write("export ")
+            }
             f.write("var ${f.identText(d.name.sym)}")
             if d.ty >= 0 {
                 f.write(": ")
@@ -181,7 +235,9 @@ export fn formatDecl(f: Formatter, declId: int) {
         }
         Const => {
             f.writeIndent()
-            if d.isExport { f.write("export ") }
+            if d.isExport {
+                f.write("export ")
+            }
             f.write("const ${f.identText(d.name.sym)}")
             if d.ty >= 0 {
                 f.write(": ")
@@ -193,15 +249,21 @@ export fn formatDecl(f: Formatter, declId: int) {
         }
         ExternConst => {
             f.writeIndent()
-            if d.isExport && !f.inTypeBody { f.write("export ") }
-            if !f.inTypeBody { f.write("extern ") }
+            if d.isExport && !f.inTypeBody {
+                f.write("export ")
+            }
+            if !f.inTypeBody {
+                f.write("extern ")
+            }
             f.write("const ${f.identText(d.name.sym)}: ")
             formatType(f, d.ty)
             f.newline()
         }
         ExternBlock => {
             f.writeIndent()
-            if d.isExport { f.write("export ") }
+            if d.isExport {
+                f.write("export ")
+            }
             f.write("extern")
             if d.abi.byteLen > 0 {
                 f.write(" \"${d.abi}\"")
@@ -223,14 +285,27 @@ export fn formatDecl(f: Formatter, declId: int) {
         Function => {
             f.writeIndent()
             if f.inTypeBody {
-                if d.isPrivate { f.write("private ") }
-                if d.isStatic { f.write("static ") }
+                if d.isPrivate {
+                    f.write("private ")
+                }
+
+                if d.isStatic {
+                    f.write("static ")
+                }
             } else {
-                if d.isExport { f.write("export ") }
+                if d.isExport {
+                    f.write("export ")
+                }
             }
-            if d.isExtern { f.write("extern ") }
-            if d.isUnsafe { f.write("unsafe ") }
-            if d.isAsync { f.write("async ") }
+            if d.isExtern {
+                f.write("extern ")
+            }
+            if d.isUnsafe {
+                f.write("unsafe ")
+            }
+            if d.isAsync {
+                f.write("async ")
+            }
             f.write("fn ${f.identText(d.name.sym)}")
             formatGenericParams(f, d.genericParams)
             formatParams(f, d.params)
@@ -240,14 +315,17 @@ export fn formatDecl(f: Formatter, declId: int) {
             }
             if d.body >= 0 {
                 let blk = f.store.blocks[d.body]
+
                 if d.isExtern {
                     f.newline()
-                } else if f.inTypeBody && blk.statements.len == 0 && blk.span.start == blk.span.end {
-                    f.newline()
                 } else {
-                    f.write(" ")
-                    formatBlock(f, d.body)
-                    f.newline()
+                    if f.inTypeBody && blk.statements.len == 0 && blk.span.start == blk.span.end {
+                        f.newline()
+                    } else {
+                        f.write(" ")
+                        formatBlock(f, d.body)
+                        f.newline()
+                    }
                 }
             } else {
                 f.newline()
@@ -255,7 +333,9 @@ export fn formatDecl(f: Formatter, declId: int) {
         }
         Struct => {
             f.writeIndent()
-            if d.isExport { f.write("export ") }
+            if d.isExport {
+                f.write("export ")
+            }
             f.write("struct ${f.identText(d.name.sym)}")
             formatGenericParams(f, d.genericParams)
             formatWithClause(f, d.withTraits)
@@ -271,7 +351,9 @@ export fn formatDecl(f: Formatter, declId: int) {
         }
         Class => {
             f.writeIndent()
-            if d.isExport { f.write("export ") }
+            if d.isExport {
+                f.write("export ")
+            }
             f.write("class ${f.identText(d.name.sym)}")
             formatGenericParams(f, d.genericParams)
             formatWithClause(f, d.withTraits)
@@ -287,7 +369,9 @@ export fn formatDecl(f: Formatter, declId: int) {
         }
         Actor => {
             f.writeIndent()
-            if d.isExport { f.write("export ") }
+            if d.isExport {
+                f.write("export ")
+            }
             f.write("actor ${f.identText(d.name.sym)}")
             formatGenericParams(f, d.genericParams)
             formatWithClause(f, d.withTraits)
@@ -303,7 +387,9 @@ export fn formatDecl(f: Formatter, declId: int) {
         }
         Trait => {
             f.writeIndent()
-            if d.isExport { f.write("export ") }
+            if d.isExport {
+                f.write("export ")
+            }
             f.write("trait ${f.identText(d.name.sym)}")
             formatGenericParams(f, d.genericParams)
             f.write(" {\n")
@@ -312,7 +398,10 @@ export fn formatDecl(f: Formatter, declId: int) {
             f.inTypeBody = true
             var i = 0
             while i < d.methods.len {
-                if i > 0 { f.emitBlankLine() }
+                if i > 0 {
+                    f.emitBlankLine()
+                }
+
                 formatDecl(f, d.methods[i])
                 i = i + 1
             }
@@ -323,7 +412,9 @@ export fn formatDecl(f: Formatter, declId: int) {
         }
         Extension => {
             f.writeIndent()
-            if d.isExport { f.write("export ") }
+            if d.isExport {
+                f.write("export ")
+            }
             f.write("extension")
             if d.hasName {
                 f.write(" ${f.identText(d.name.sym)}")
@@ -338,7 +429,10 @@ export fn formatDecl(f: Formatter, declId: int) {
             f.inTypeBody = true
             var i = 0
             while i < d.methods.len {
-                if i > 0 { f.emitBlankLine() }
+                if i > 0 {
+                    f.emitBlankLine()
+                }
+
                 formatDecl(f, d.methods[i])
                 i = i + 1
             }
@@ -349,7 +443,9 @@ export fn formatDecl(f: Formatter, declId: int) {
         }
         Enum => {
             f.writeIndent()
-            if d.isExport { f.write("export ") }
+            if d.isExport {
+                f.write("export ")
+            }
             f.write("enum ${f.identText(d.name.sym)}")
             formatGenericParams(f, d.genericParams)
             f.write(" {\n")
@@ -360,17 +456,24 @@ export fn formatDecl(f: Formatter, declId: int) {
                 formatAnnotations(f, v.annotations)
                 f.writeIndent()
                 f.write(f.identText(v.name.sym))
+
                 if v.hasFields {
                     f.write("(")
                     var j = 0
+
                     while j < v.fieldNames.len {
-                        if j > 0 { f.write(", ") }
+                        if j > 0 {
+                            f.write(", ")
+                        }
+
                         f.write("${f.identText(v.fieldNames[j].sym)}: ")
                         formatType(f, v.fieldTypes[j])
                         j = j + 1
                     }
+
                     f.write(")")
                 }
+
                 f.newline()
                 i = i + 1
             }
@@ -380,7 +483,9 @@ export fn formatDecl(f: Formatter, declId: int) {
         }
         TypeAlias => {
             f.writeIndent()
-            if d.isExport { f.write("export ") }
+            if d.isExport {
+                f.write("export ")
+            }
             f.write("type ${f.identText(d.name.sym)}")
             formatGenericParams(f, d.genericParams)
             f.write(" = ")
@@ -396,16 +501,25 @@ export fn formatDecl(f: Formatter, declId: int) {
 }
 
 fn _strCmp(a: string, b: string) -> int {
-    let minLen = if a.byteLen < b.byteLen { a.byteLen } else { b.byteLen }
+    let minLen = if a.byteLen < b.byteLen {
+        a.byteLen
+    } else {
+        b.byteLen
+    }
+
     var i = 0
+
     while i < minLen {
         let ba = a.byteAt(i)
         let bb = b.byteAt(i)
+
         if ba != bb {
             return ba - bb
         }
+
         i = i + 1
     }
+
     return a.byteLen - b.byteLen
 }
 
@@ -421,38 +535,47 @@ export fn formatModule(f: Formatter, mod: Module) -> string {
     var imports: List<int> = []
     var others: List<int> = []
     var i = 0
+
     while i < mod.declarations.len {
         let dId = mod.declarations[i]
+
         if f.store.decls[dId].kind == DeclKind.Import {
             imports.push(dId)
         } else {
             others.push(dId)
         }
+
         i = i + 1
     }
 
     // Insertion sort imports lexicographically by dotted path.
     i = 1
+
     while i < imports.len {
         let key = imports[i]
         let keyPath = formatImportPath(f, f.store.decls[key])
         var j = i - 1
+
         while j >= 0 && _strCmp(formatImportPath(f, f.store.decls[imports[j]]), keyPath) > 0 {
             imports[j + 1] = imports[j]
             j = j - 1
         }
+
         imports[j + 1] = key
         i = i + 1
     }
 
     i = 0
+
     while i < imports.len {
         let dId = imports[i]
         let d = f.store.decls[dId]
+
         if i == 0 {
             f.printPendingCommentsBefore(d.span, false)
             f.maybePreserveBlankLine(d.span.start)
         }
+
         formatDecl(f, dId)
         f.setLastEmittedEnd(d.span.end)
         i = i + 1
@@ -463,17 +586,21 @@ export fn formatModule(f: Formatter, mod: Module) -> string {
     }
 
     i = 0
+
     while i < others.len {
         let dId = others[i]
         let d = f.store.decls[dId]
+
         if i > 0 {
             let prev = f.store.decls[others[i - 1]]
+
             if isBindingDecl(prev.kind) && isBindingDecl(d.kind) {
                 f.maybePreserveBlankLine(d.span.start)
             } else {
                 f.emitBlankLine()
             }
         }
+
         formatDecl(f, dId)
         f.setLastEmittedEnd(d.span.end)
         i = i + 1

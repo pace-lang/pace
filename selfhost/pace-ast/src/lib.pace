@@ -10,10 +10,10 @@
 /// - `decl`    — `DeclKind`, `DeclNode`, `Annotation`, `FieldDef`, `EnumVariant`, `ImportItem`
 /// - `module`  — `AstStore`, `Module`
 export import ast_span
-export import intern
-export import types
-export import pattern
-export import expr
-export import stmt
 export import decl
+export import expr
+export import intern
 export import module
+export import pattern
+export import stmt
+export import types

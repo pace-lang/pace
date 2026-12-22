@@ -7,9 +7,10 @@
 /// - `buffer`  — `Arena`-backed `TokenBuffer`
 /// - `scanner` — byte classification and literal/comment scanners
 /// - `lexer`   — `Lexer`
+
+export import buffer
+export import keyword
+export import lexer
+export import scanner
 export import span
 export import token
-export import keyword
-export import buffer
-export import scanner
-export import lexer

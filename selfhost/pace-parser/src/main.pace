@@ -1,8 +1,8 @@
-import std.io
-import std.process as process
-import pace_ast { declKindName }
 import cursor { Parser }
 import decl { parseProgram }
+import pace_ast { declKindName }
+import std.io
+import std.process as process
 
 /// CLI AST dumper for differential verification against Rust `pace-parser`.
 ///
@@ -10,15 +10,18 @@ import decl { parseProgram }
 /// Output: `FILE\t<path>\t<declCount>\t<diagCount>` followed by `<DeclKind>\t<name>\t<start>\t<end>` lines.
 fn main() {
     let args = process.args()
+
     if args.len < 2 {
         print("usage: pace-parser <file1> [file2 ...]\n")
         return
     }
 
     var i = 1
+
     while i < args.len {
         let path = args[i]
         let res = File.readText(path)
+
         match res {
             ok(source) => {
                 let p = Parser(source, i - 1, 0)
@@ -29,7 +32,13 @@ fn main() {
                 while j < count {
                     let d = p.store.decls[mod.declarations[j]]
                     let kind = declKindName(d.kind)
-                    let name = if d.hasName { p.store.interner.get(d.name.sym) } else { "" }
+
+                    let name = if d.hasName {
+                        p.store.interner.get(d.name.sym)
+                    } else {
+                        ""
+                    }
+
                     print("${kind}\t${name}\t${d.span.start}\t${d.span.end}\n")
                     j = j + 1
                 }
@@ -38,6 +47,7 @@ fn main() {
                 print("ERROR\t${path}\t${err}\n")
             }
         }
+
         i = i + 1
     }
 }

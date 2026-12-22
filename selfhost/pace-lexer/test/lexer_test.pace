@@ -59,7 +59,7 @@ fn main() {
     })
 
     test("nested string in interpolation", () => {
-        let d = "$"
+        let d = "\$"
         let o = "{"
         let t1 = "\"${d}${o}b ?? \"none\"}\""
         let t2 = "\"${d}${o}a ?? \"x}y\"}\""

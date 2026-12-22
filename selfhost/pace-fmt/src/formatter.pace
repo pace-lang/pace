@@ -32,10 +32,12 @@ export class Formatter {
             self.lineStarts.push(0)
             let n = source.byteLen
             var i = 0
+
             while i < n {
                 if source.byteAt(i) == 10 {
                     self.lineStarts.push(i + 1)
                 }
+
                 i = i + 1
             }
         }
@@ -65,6 +67,7 @@ export class Formatter {
 
     fn writeIndent() {
         var i = 0
+
         while i < self.indentLevel {
             self.output = "${self.output}    "
             i = i + 1
@@ -73,9 +76,11 @@ export class Formatter {
 
     fn currentLineLen() -> int {
         let idx = self.output.lastIndexOf("\n")
+
         if idx < 0 {
             return self.output.byteLen
         }
+
         return self.output.byteLen - (idx + 1)
     }
 
@@ -88,22 +93,28 @@ export class Formatter {
 
     fn lineOf(bytePos: int) -> int {
         let n = self.lineStarts.len
+
         if n == 0 {
             return -1
         }
+
         var lo = 0
         var hi = n
+
         while lo < hi {
             let mid = (lo + hi) / 2
+
             if self.lineStarts[mid] <= bytePos {
                 lo = mid + 1
             } else {
                 hi = mid
             }
         }
+
         if lo == 0 {
             return 0
         }
+
         return lo - 1
     }
 
@@ -117,8 +128,10 @@ export class Formatter {
         if !self.hasLastEmittedEnd {
             return
         }
+
         let prevLine = self.lineOf(self.lastEmittedEnd)
         let nextLine = self.lineOf(nextStart)
+
         if prevLine >= 0 && nextLine >= 0 && nextLine >= prevLine + 2 {
             self.emitBlankLine()
         }
@@ -131,14 +144,17 @@ export class Formatter {
 
     fn printPendingCommentsBefore(span: Span, blankBeforeFirst: bool = false) -> bool {
         var printedAny = false
+
         while self.commentIdx < self.comments.len {
             let c = self.comments[self.commentIdx]
+
             if c.span.start < span.start {
                 if !printedAny && blankBeforeFirst {
                     self.emitBlankLine()
                 } else {
                     self.maybePreserveBlankLine(c.span.start)
                 }
+
                 self.writeIndent()
                 self.write(c.text)
                 self.newline()
@@ -149,6 +165,7 @@ export class Formatter {
                 break
             }
         }
+
         return printedAny
     }
 
@@ -162,7 +179,12 @@ export class Formatter {
         }
     }
 
-    fn formatDelimitedStrings(open: string, close: string, items: List<string>, hugLastMultiline: bool = false) {
+    fn formatDelimitedStrings(
+        open: string,
+        close: string,
+        items: List<string>,
+        hugLastMultiline: bool = false
+    ) {
         if items.len == 0 {
             self.write(open)
             self.write(close)
@@ -172,12 +194,15 @@ export class Formatter {
         var inlineLen = open.byteLen + close.byteLen
         var mustWrap = false
         var i = 0
+
         while i < items.len {
             if i > 0 {
                 inlineLen = inlineLen + 2
             }
+
             let item = items[i]
             let nlIdx = item.indexOf("\n")
+
             if nlIdx >= 0 {
                 if hugLastMultiline && i + 1 == items.len {
                     inlineLen = inlineLen + nlIdx
@@ -187,35 +212,44 @@ export class Formatter {
             } else {
                 inlineLen = inlineLen + item.byteLen
             }
+
             i = i + 1
         }
 
-        let fits = !mustWrap && (self.currentLineLen() + inlineLen <= self.maxLineWidth)
+        let fits = !mustWrap && self.currentLineLen() + inlineLen <= self.maxLineWidth
+
         if fits {
             self.write(open)
             i = 0
+
             while i < items.len {
                 if i > 0 {
                     self.write(", ")
                 }
+
                 self.write(items[i])
                 i = i + 1
             }
+
             self.write(close)
         } else {
             self.write(open)
             self.newline()
             self.indent()
             i = 0
+
             while i < items.len {
                 self.writeIndent()
                 self.write(items[i])
+
                 if i + 1 < items.len {
                     self.write(",")
                 }
+
                 self.newline()
                 i = i + 1
             }
+
             self.dedent()
             self.writeIndent()
             self.write(close)

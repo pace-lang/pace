@@ -1,26 +1,10 @@
-import pace_ast { DeclKind, declKindName }
 import cursor { Parser }
 import decl { parseProgram }
+import pace_ast { DeclKind, declKindName }
 
 fn main() {
     test("parses imports, functions, structs, enums, and traits", () => {
-        let src = """
-import std.io { File }
-export fn add(a: int, b: int = 1) -> int {
-    return a + b
-}
-struct Point {
-    var x: float
-    var y: float
-}
-enum Status {
-    Ok
-    Err(code: int, msg: string)
-}
-trait Show {
-    fn show() -> string
-}
-"""
+        let src = "import std.io { File }\nexport fn add(a: int, b: int = 1) -> int {\n    return a + b\n}\nstruct Point {\n    var x: float\n    var y: float\n}\nenum Status {\n    Ok\n    Err(code: int, msg: string)\n}\ntrait Show {\n    fn show() -> string\n}\n"
         let p = Parser(src, 0, 0)
         let mod = parseProgram(p, "sample")
         assertEq(p.diagnostics.len, 0)
@@ -33,17 +17,7 @@ trait Show {
     })
 
     test("parses match, ranges, tuples, closures, and inline arrays", () => {
-        let src = """
-fn demo(arr: [int; 3], m: Map<string, List<int>>) -> int {
-    let (a, b) = (1, 2)
-    let f = (x: int) => x * 2
-    let r = match a {
-        0..=9 => f(b)
-        _ => arr[0]
-    }
-    return r
-}
-"""
+        let src = "fn demo(arr: [int; 3], m: Map<string, List<int>>) -> int {\n    let (a, b) = (1, 2)\n    let f = (x: int) => x * 2\n    let r = match a {\n        0..=9 => f(b)\n        _ => arr[0]\n    }\n    return r\n}\n"
         let p = Parser(src, 0, 0)
         let mod = parseProgram(p, "demo")
         assertEq(p.diagnostics.len, 0)
@@ -51,18 +25,7 @@ fn demo(arr: [int; 3], m: Map<string, List<int>>) -> int {
     })
 
     test("parses extensions, extern blocks, and annotations", () => {
-        let src = """
-@repr(C)
-struct Raw {
-    var v: int
-}
-extern "C" {
-    fn foo(x: int) -> int
-}
-extension on Raw {
-    fn get() -> int => self.v
-}
-"""
+        let src = "@repr(C)\nstruct Raw {\n    var v: int\n}\nextern \"C\" {\n    fn foo(x: int) -> int\n}\nextension on Raw {\n    fn get() -> int => self.v\n}\n"
         let p = Parser(src, 0, 0)
         let mod = parseProgram(p, "ext")
         assertEq(p.diagnostics.len, 0)

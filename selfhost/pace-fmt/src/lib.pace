@@ -6,23 +6,25 @@
 /// - `pattern`   — `formatDestructureTuple`, `formatPattern`
 /// - `expr`      — `formatExpr`, `formatBlock`, `formatCallArgs`
 /// - `decl`      — `formatDecl`, `formatAnnotations`, `formatModule`
-export import formatter
-export import types
-export import pattern
-export import expr
-export import decl
 
-import pace_parser { Parser, parseProgram }
-import formatter { DEFAULT_MAX_LINE_WIDTH, Formatter }
+export import decl
 import decl { formatModule }
+export import expr
+export import formatter
+import formatter { DEFAULT_MAX_LINE_WIDTH, Formatter }
+import pace_parser { Parser, parseProgram }
+export import pattern
+export import types
 
 /// Parses and formats Pace source text, returning formatted output or a parse error message.
 export fn formatSource(source: string, maxLineWidth: int = DEFAULT_MAX_LINE_WIDTH) -> Result<string, string> {
     let p = Parser(source, 0, 0)
     let mod = parseProgram(p, "<fmt>")
+
     if p.diagnostics.len > 0 {
         return error(p.diagnostics[0].message)
     }
+
     let f = Formatter(p.store, source, maxLineWidth)
     return ok(formatModule(f, mod))
 }

@@ -10,9 +10,11 @@ export class StringInterner {
 
     fn intern(text: string) -> int {
         let existing = self._lookup.get(text)
+
         if existing != null {
             return existing!
         }
+
         let id = self._strings.len
         self._strings.push(text)
         self._lookup[text] = id
@@ -23,6 +25,7 @@ export class StringInterner {
         if id < 0 || id >= self._strings.len {
             return ""
         }
+
         return self._strings[id]
     }
 

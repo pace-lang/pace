@@ -1,80 +1,123 @@
-import pace_ast { GenericParam, Ident, Span, TypeKind, TypeNode }
-import pace_lexer { TokenKind }
 import cursor { Parser }
 import error { ParseError, parseError }
 import node_builders { dummyIdent, makeType, parseUintNoUnderscore }
+import pace_ast {
+    GenericParam,
+    Ident,
+    Span,
+    TypeKind,
+    TypeNode,
+}
+import pace_lexer { TokenKind }
 
 export fn parseType(p: Parser) -> Result<int, ParseError> {
     if p.check(TokenKind.LBracket) {
         let lbracket = p.expect(TokenKind.LBracket)?
         let elemTy = parseType(p)?
         p.expect(TokenKind.Semi)?
+
         if !p.checkTag(37) {
-            return error(parseError("Expected constant integer literal for array length", p.currentSpan()))
+            return error(
+                parseError("Expected constant integer literal for array length", p.currentSpan())
+            )
         }
+
         let rawLen = p.currentText()
         let lenSpan = p.currentSpan()
         let parsedLen = parseUintNoUnderscore(rawLen)
+
         if parsedLen < 0 {
             return error(parseError("Array length must be a valid non-negative integer", lenSpan))
         }
+
         if parsedLen == 0 {
             return error(parseError("Array length must be greater than 0", lenSpan))
         }
+
         p.advance()
         let rbracket = p.expect(TokenKind.RBracket)?
-        var tyId = p.store.addType(makeType(
-            TypeKind.Array,
-            dummyIdent(lbracket),
-            elemTy,
-            [],
-            parsedLen,
-            lbracket.merge(rbracket)
-        ))
+
+        var tyId = p
+            .store
+            .addType(
+                makeType(
+                    TypeKind.Array,
+                    dummyIdent(lbracket),
+                    elemTy,
+                    [],
+                    parsedLen,
+                    lbracket.merge(rbracket)
+                )
+            )
+
         if p.check(TokenKind.Question) {
             let qSpan = p.store.types[tyId].span.merge(p.currentSpan())
             p.advance()
-            tyId = p.store.addType(makeType(TypeKind.Optional, dummyIdent(qSpan), tyId, [], 0, qSpan))
+
+            tyId = p
+                .store
+                .addType(makeType(TypeKind.Optional, dummyIdent(qSpan), tyId, [], 0, qSpan))
         }
+
         return ok(tyId)
     }
 
     if p.check(TokenKind.LParen) {
         let lparen = p.expect(TokenKind.LParen)?
         var params: List<int> = []
+
         while !p.check(TokenKind.RParen) && p.hasCurrent {
             params.push(parseType(p)?)
+
             if p.check(TokenKind.Comma) {
                 p.advance()
             } else {
                 break
             }
         }
+
         let rparen = p.expect(TokenKind.RParen)?
         var tyId = -1
+
         if p.check(TokenKind.Arrow) {
             p.advance()
             let ret = parseType(p)?
             let span = lparen.merge(p.store.types[ret].span)
-            tyId = p.store.addType(makeType(TypeKind.Closure, dummyIdent(span), ret, params, 0, span))
-        } else if params.len == 1 {
-            tyId = params[0]
-        } else if params.len >= 2 {
-            let span = lparen.merge(rparen)
-            tyId = p.store.addType(makeType(TypeKind.Tuple, dummyIdent(span), -1, params, 0, span))
+
+            tyId = p
+                .store
+                .addType(makeType(TypeKind.Closure, dummyIdent(span), ret, params, 0, span))
         } else {
-            return error(parseError("Expected '->' after closure parameter types", rparen))
+            if params.len == 1 {
+                tyId = params[0]
+            } else {
+                if params.len >= 2 {
+                    let span = lparen.merge(rparen)
+
+                    tyId = p
+                        .store
+                        .addType(makeType(TypeKind.Tuple, dummyIdent(span), -1, params, 0, span))
+                } else {
+                    return error(parseError("Expected '->' after closure parameter types", rparen))
+                }
+            }
         }
+
         if p.check(TokenKind.Question) {
             let qSpan = p.store.types[tyId].span.merge(p.currentSpan())
             p.advance()
-            tyId = p.store.addType(makeType(TypeKind.Optional, dummyIdent(qSpan), tyId, [], 0, qSpan))
+
+            tyId = p
+                .store
+                .addType(makeType(TypeKind.Optional, dummyIdent(qSpan), tyId, [], 0, qSpan))
         }
+
         return ok(tyId)
     }
 
     var hasDyn = false
     var dynSpan = Span.dummy()
+
     if p.check(TokenKind.Dyn) {
         dynSpan = p.expect(TokenKind.Dyn)?
         hasDyn = true
@@ -83,15 +126,18 @@ export fn parseType(p: Parser) -> Result<int, ParseError> {
     if !p.checkTag(35) {
         return error(parseError("Expected type name", p.currentSpan()))
     }
+
     var nameStr = p.currentText()
     var nameSpan = p.currentSpan()
     p.advance()
 
     if p.check(TokenKind.Dot) {
         p.advance()
+
         if !p.checkTag(35) {
             return error(parseError("Expected type name after '.'", p.currentSpan()))
         }
+
         let memberStr = p.currentText()
         let memberSpan = p.currentSpan()
         p.advance()
@@ -106,21 +152,28 @@ export fn parseType(p: Parser) -> Result<int, ParseError> {
         p.advance()
         var args: List<int> = []
         var endSpan = nameSpan
+
         while !p.check(TokenKind.Gt) && !p.check(TokenKind.Shr) && p.hasCurrent {
             args.push(parseType(p)?)
+
             if p.check(TokenKind.Comma) {
                 p.advance()
             }
         }
+
         if p.check(TokenKind.Shr) {
             endSpan = p.splitShrToGt()
         } else {
             if p.hasCurrent {
                 endSpan = p.currentSpan()
             }
+
             p.expect(TokenKind.Gt)?
         }
-        tyId = p.store.addType(makeType(TypeKind.Generic, ident, tyId, args, 0, nameSpan.merge(endSpan)))
+
+        tyId = p
+            .store
+            .addType(makeType(TypeKind.Generic, ident, tyId, args, 0, nameSpan.merge(endSpan)))
     }
 
     if hasDyn {
@@ -139,20 +192,26 @@ export fn parseType(p: Parser) -> Result<int, ParseError> {
 
 export fn parseGenericParams(p: Parser) -> Result<List<GenericParam>, ParseError> {
     var params: List<GenericParam> = []
+
     if !p.check(TokenKind.Lt) {
         return ok(params)
     }
+
     p.advance()
+
     while !p.check(TokenKind.Gt) && p.hasCurrent {
         let paramName = p.expectIdent("Expected type parameter identifier")?
         var span = paramName.span
         var bounds: List<int> = []
+
         if p.check(TokenKind.Colon) {
             p.advance()
+
             while true {
                 let bTy = parseType(p)?
                 bounds.push(bTy)
                 span = span.merge(p.store.types[bTy].span)
+
                 if p.check(TokenKind.Plus) {
                     p.advance()
                 } else {
@@ -160,52 +219,64 @@ export fn parseGenericParams(p: Parser) -> Result<List<GenericParam>, ParseError
                 }
             }
         }
+
         var defTy = -1
+
         if p.check(TokenKind.Eq) {
             p.advance()
             defTy = parseType(p)?
             span = span.merge(p.store.types[defTy].span)
         }
-        params.push(GenericParam(
-            name: paramName,
-            traitBounds: bounds,
-            defaultType: defTy,
-            span: span
-        ))
+
+        params.push(
+            GenericParam(name: paramName, traitBounds: bounds, defaultType: defTy, span: span)
+        )
+
         if p.check(TokenKind.Comma) {
             p.advance()
         }
     }
+
     p.expect(TokenKind.Gt)?
     return ok(params)
 }
 
 export fn parseGenericArgs(p: Parser) -> Result<List<int>, ParseError> {
     var args: List<int> = []
+
     if !p.check(TokenKind.Lt) {
         return ok(args)
     }
+
     p.advance()
+
     while !p.check(TokenKind.Gt) && p.hasCurrent {
         args.push(parseType(p)?)
+
         if p.check(TokenKind.Comma) {
             p.advance()
         }
     }
+
     p.expect(TokenKind.Gt)?
     return ok(args)
 }
 
 export fn parseWithClause(p: Parser) -> Result<List<Ident>, ParseError> {
     var traits: List<Ident> = []
+
     if !p.check(TokenKind.With) {
         return ok(traits)
     }
+
     p.advance()
+
     while true {
         traits.push(p.expectIdent("Expected trait name after 'with'")?)
+
         if p.check(TokenKind.Comma) {
             p.advance()
+
             if p.check(TokenKind.LBrace) {
                 break
             }
@@ -213,5 +284,6 @@ export fn parseWithClause(p: Parser) -> Result<List<Ident>, ParseError> {
             break
         }
     }
+
     return ok(traits)
 }

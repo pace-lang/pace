@@ -1,6 +1,6 @@
-import pace_parser { Parser, parseProgram }
-import formatter { DEFAULT_MAX_LINE_WIDTH, Formatter }
 import decl { formatModule }
+import formatter { DEFAULT_MAX_LINE_WIDTH, Formatter }
+import pace_parser { Parser, parseProgram }
 
 fn _fmt(source: string) -> string {
     let p = Parser(source, 0, 0)
@@ -16,7 +16,11 @@ fn main() {
         let once = _fmt(src)
         let twice = _fmt(once)
         assertEq(once, twice)
-        assertEq(once, "import std.io { File }\nimport std.process\n\nfn add(a: int, b: int) -> int {\n    return a + b\n}\n")
+
+        assertEq(
+            once,
+            "import std.io { File }\nimport std.process\n\nfn add(a: int, b: int) -> int {\n    return a + b\n}\n"
+        )
     })
 
     test("formats struct, enum, trait, and inline array idempotently", () => {
