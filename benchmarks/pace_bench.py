@@ -114,14 +114,78 @@ def verify_output(out, manifest, lang):
         return False
     return True
 
+def percentile(sorted_vals, q):
+    if not sorted_vals:
+        return 0.0
+    if len(sorted_vals) == 1:
+        return sorted_vals[0]
+    pos = q * (len(sorted_vals) - 1)
+    lo = int(pos)
+    hi = min(lo + 1, len(sorted_vals) - 1)
+    frac = pos - lo
+    return sorted_vals[lo] + (sorted_vals[hi] - sorted_vals[lo]) * frac
+
+def compute_exec_stats(exec_times, noise_cv_threshold=10.0):
+    sorted_times = sorted(exec_times)
+    median_ms = statistics.median(sorted_times)
+    mean_ms = statistics.mean(sorted_times)
+    stddev_ms = statistics.stdev(sorted_times) if len(sorted_times) >= 2 else 0.0
+    min_ms = sorted_times[0]
+    max_ms = sorted_times[-1]
+    q1_ms = percentile(sorted_times, 0.25)
+    q3_ms = percentile(sorted_times, 0.75)
+    iqr_ms = q3_ms - q1_ms
+    p99_ms = percentile(sorted_times, 0.99)
+    cv_pct = (stddev_ms / mean_ms * 100.0) if mean_ms > 0 else 0.0
+    noisy = len(sorted_times) >= 3 and cv_pct > noise_cv_threshold
+    return {
+        "exec_median": median_ms,
+        "exec_mean": mean_ms,
+        "exec_stddev": stddev_ms,
+        "exec_min": min_ms,
+        "exec_max": max_ms,
+        "exec_q1": q1_ms,
+        "exec_q3": q3_ms,
+        "exec_iqr": iqr_ms,
+        "exec_p99": p99_ms,
+        "exec_cv_pct": cv_pct,
+        "noisy": noisy,
+        "exec_samples": [round(t, 4) for t in exec_times],
+    }
+
+def format_comparison_note(current, baseline, threshold_pct=5.0):
+    base_med = baseline.get("exec_median")
+    if not base_med or base_med <= 0:
+        return None
+    cur_med = current["exec_median"]
+    delta_pct = (cur_med - base_med) / base_med * 100.0
+    combined_iqr = max(current.get("exec_iqr", 0.0), baseline.get("exec_iqr", 0.0))
+    within_noise = abs(cur_med - base_med) <= combined_iqr and abs(delta_pct) < threshold_pct * 2
+    if within_noise:
+        return f"~0 ({delta_pct:+.1f}%, within IQR)"
+    if delta_pct > threshold_pct:
+        return f"REGRESSION {delta_pct:+.1f}%"
+    if delta_pct < -threshold_pct:
+        return f"FASTER {delta_pct:+.1f}%"
+    return f"{delta_pct:+.1f}%"
+
 def main():
     parser = argparse.ArgumentParser(description="Pace Benchmarking Suite")
     parser.add_argument("--filter", help="Comma-separated benchmark directory or manifest names to run")
     parser.add_argument("--warmups", type=int, default=DEFAULT_WARMUPS, help="Number of warmup runs")
     parser.add_argument("--iterations", type=int, default=DEFAULT_ITERATIONS, help="Number of timed runs")
     parser.add_argument("--json", dest="json_out", help="Write structured results to JSON file")
+    parser.add_argument("--compare", dest="compare_path", help="Compare results against a previous --json baseline")
+    parser.add_argument("--noise-cv", type=float, default=10.0, help="Warn when CV%% exceeds this threshold (default: 10.0)")
+    parser.add_argument("--regression-threshold", type=float, default=5.0, help="Flag regressions exceeding this %% delta (default: 5.0)")
     parser.add_argument("--clean", action="store_true", help="Remove build directories after running")
     args = parser.parse_args()
+
+    baseline_results = None
+    if args.compare_path:
+        with open(args.compare_path, "r") as bf:
+            baseline_data = json.load(bf)
+            baseline_results = baseline_data.get("results", baseline_data)
 
     filters = [f.strip().lower() for f in args.filter.split(",") if f.strip()] if args.filter else None
 
@@ -221,18 +285,21 @@ def main():
             if not exec_times:
                 continue
 
-            median_ms = statistics.median(exec_times)
-            sorted_times = sorted(exec_times)
-            p99_idx = min(len(sorted_times) - 1, max(0, int(0.99 * (len(sorted_times) - 1) + 0.5)))
-            p99_ms = sorted_times[p99_idx]
+            stats = compute_exec_stats(exec_times, noise_cv_threshold=args.noise_cv)
             median_rss = statistics.median(rss_mems)
             median_cpu = statistics.median(cpu_percents)
+
+            if stats["noisy"]:
+                print(
+                    f"  WARN noisy benchmark {name}/{lang}: CV={stats['exec_cv_pct']:.1f}% "
+                    f"(IQR={stats['exec_iqr']:.3f} ms, min={stats['exec_min']:.3f} ms, max={stats['exec_max']:.3f} ms)",
+                    flush=True,
+                )
 
             results[name][lang] = {
                 "compile_ms": compile_ms,
                 "bin_kb": bin_kb,
-                "exec_median": median_ms,
-                "exec_p99": p99_ms,
+                **stats,
                 "mem_kb": median_rss,
                 "cpu_percent": median_cpu
             }
@@ -256,8 +323,12 @@ def main():
         if not langs:
             continue
         print(f"### {name.upper()}\n")
-        print("| Language | Execution Time (Median) | p99 Time | Peak Memory | CPU Usage | Binary Size | Compile Time |")
-        print("| :--- | :--- | :--- | :--- | :--- | :--- | :--- |")
+        if baseline_results is not None:
+            print("| Language | Execution Time (Median) | Spread (IQR / σ / CV) | Range (min–max) | p99 Time | Peak Memory | CPU Usage | Binary Size | Compile Time | vs Baseline |")
+            print("| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |")
+        else:
+            print("| Language | Execution Time (Median) | Spread (IQR / σ / CV) | Range (min–max) | p99 Time | Peak Memory | CPU Usage | Binary Size | Compile Time |")
+            print("| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |")
 
         sorted_langs = sorted(langs.items(), key=lambda x: x[1]['exec_median'])
         all_ms = [x[1]['exec_median'] for x in sorted_langs]
@@ -266,13 +337,21 @@ def main():
             lang_name = "**Pace**" if lang == "pace" else lang.capitalize()
 
             exec_str = get_color_code(data['exec_median'], all_ms, lang == "pace")
+            noise_tag = " ⚠" if data.get("noisy") else ""
+            spread_str = f"{data['exec_iqr']:.3f} / {data['exec_stddev']:.3f} ms ({data['exec_cv_pct']:.1f}%){noise_tag}"
+            range_str = f"{data['exec_min']:.3f}–{data['exec_max']:.3f} ms"
             p99_str = f"{data['exec_p99']:.3f} ms"
             mem_str = f"{data['mem_kb'] / 1024:.2f} MB"
             cpu_str = f"{data['cpu_percent']:.0f}%"
             bin_str = f"{data['bin_kb']:.1f} KB" if data.get('bin_kb') is not None else "N/A"
             comp_str = f"{data['compile_ms']:.3f} ms" if data['compile_ms'] is not None else "N/A"
 
-            print(f"| {lang_name} | {exec_str} | {p99_str} | {mem_str} | {cpu_str} | {bin_str} | {comp_str} |")
+            if baseline_results is not None:
+                base_entry = baseline_results.get(name, {}).get(lang)
+                cmp_str = format_comparison_note(data, base_entry, args.regression_threshold) if base_entry else "N/A"
+                print(f"| {lang_name} | {exec_str} | {spread_str} | {range_str} | {p99_str} | {mem_str} | {cpu_str} | {bin_str} | {comp_str} | {cmp_str} |")
+            else:
+                print(f"| {lang_name} | {exec_str} | {spread_str} | {range_str} | {p99_str} | {mem_str} | {cpu_str} | {bin_str} | {comp_str} |")
         print("\n")
 
 if __name__ == "__main__":
