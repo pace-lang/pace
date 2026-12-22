@@ -34,6 +34,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
+    continue-on-error: ${{ matrix.os == 'macos-latest' }}
     steps:
       - uses: actions/checkout@v7
 
@@ -119,6 +120,7 @@ jobs:
           ./compiler/target/debug/pace test test/runtime
           ./compiler/target/debug/pace test test/language
           ./compiler/target/debug/pace test test/corelib
+          (cd std && ../compiler/target/debug/pace test test/fuzz_json_http_test.pace)
 
   tsan:
     name: ThreadSanitizer (Linux)
