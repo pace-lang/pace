@@ -417,7 +417,9 @@ pub fn compile_and_capture(opts: CompileOptions) -> Result<String, String> {
         h.update(unit.c_source.as_bytes());
         let tu_hash = hex_digest(h);
         let obj_path = obj_cache_dir.join(format!("{}-{}.{}", unit.name, &tu_hash[..16], obj_ext));
-        if !obj_path.is_file() {
+        if obj_path.is_file() {
+            touch_mtime(&obj_path);
+        } else {
             let c_path = build_tmp_dir.join(format!("{}_{}.c", idx, unit.name));
             fs::write(&c_path, &unit.c_source)
                 .map_err(|e| format!("Failed to write {}: {}", c_path.display(), e))?;
@@ -553,9 +555,7 @@ pub fn compile_and_capture(opts: CompileOptions) -> Result<String, String> {
         if let Some(err) = first_err.into_inner().unwrap_or_else(|e| e.into_inner()) {
             return Err(err);
         }
-        if opts.cache_dir.is_some() {
-            prune_dir_lru(&obj_cache_dir, 512, 256 * 1024 * 1024, false, None);
-        }
+        prune_dir_lru(&obj_cache_dir, 512, 256 * 1024 * 1024, false, None);
     }
 
     let mut link_cmd = build_c_link_command(&CLinkSpec {
