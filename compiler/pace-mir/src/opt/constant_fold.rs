@@ -636,6 +636,7 @@ mod tests {
             trait_vtables: HashMap::new(),
             trait_impls: Vec::new(),
             enum_defs: HashMap::new(),
+            type_layouts: Default::default(),
             global_vars: vec![],
             function_modules: std::collections::HashMap::new(),
             function_spans: std::collections::HashMap::new(),

@@ -22,6 +22,13 @@ pub struct VTableEntry {
     pub mangled_name: String,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct TypeLayout {
+    pub repr_c: bool,
+    pub packed: bool,
+    pub align: Option<u32>,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct ResolvedMethod {
     pub name: String,
@@ -161,6 +168,7 @@ pub struct TypeChecker {
     pub unsafe_fn_ids: HashSet<HirId>,
     pub unsafe_fn_names: HashSet<String>,
     pub repr_c_structs: HashSet<HirId>,
+    pub type_layouts: HashMap<HirId, TypeLayout>,
     pub is_lib: bool,
     pub allow_missing_main: bool,
     pub in_async_context: bool,
@@ -247,6 +255,7 @@ impl TypeChecker {
             unsafe_fn_ids: HashSet::new(),
             unsafe_fn_names: HashSet::new(),
             repr_c_structs: HashSet::new(),
+            type_layouts: HashMap::new(),
             global_spans: HashMap::new(),
             name_spans: HashMap::new(),
             loop_depth: 0,

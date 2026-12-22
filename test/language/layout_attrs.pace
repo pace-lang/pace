@@ -1,0 +1,45 @@
+@packed
+struct PackedPair {
+    let a: u8
+    let b: u64
+}
+
+@align(16)
+struct AlignedVec {
+    let x: f32
+    let y: f32
+}
+
+@repr(C)
+enum CStatus {
+    Ok
+    Err
+}
+
+@repr(C)
+enum CPacket {
+    Empty
+    Byte(val: u8)
+}
+
+fn main() {
+    assert(sizeOf<PackedPair>() == 9, "packed u8+u64 should be 9 bytes")
+    assert(alignOf<PackedPair>() == 1, "packed struct should have alignment 1")
+    assert(alignOf<AlignedVec>() == 16, "@align(16) struct should have alignment 16")
+    assert(sizeOf<AlignedVec>() == 16, "@align(16) struct should round size to 16")
+    assert(sizeOf<CStatus>() == 4, "@repr(C) fieldless enum should be 4 bytes")
+
+    let p = PackedPair(a: 7, b: 123456789)
+    assert(p.a == 7, "packed field a")
+    assert(p.b == 123456789, "packed field b")
+
+    let v = AlignedVec(x: 1.5, y: 2.5)
+    assert(v.x == 1.5, "aligned field x")
+
+    let pkt = CPacket.Byte(val: 42)
+
+    match pkt {
+        Empty => assert(false, "expected Byte")
+        Byte(val) => assert(val == 42, "expected 42")
+    }
+}

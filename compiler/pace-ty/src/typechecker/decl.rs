@@ -179,49 +179,177 @@ impl TypeChecker {
 
     fn validate_repr_annotations(&mut self, decl: &Decl) -> Result<(), String> {
         for annot in decl.annotations() {
-            if annot.name.as_str() != "repr" {
-                continue;
-            }
-            let Decl::Struct { id, name, span, .. } = decl else {
-                let msg = "@repr(...) is only supported on struct declarations".to_string();
-                self.reporter
-                    .report(Diagnostic::error(msg.clone()).with_span(annot.span));
-                return Err(msg);
-            };
-            let Some(args) = &annot.args else {
-                let msg = "@repr requires an argument (e.g., @repr(C))".to_string();
-                self.reporter
-                    .report(Diagnostic::error(msg.clone()).with_span(annot.span));
-                return Err(msg);
-            };
-            if args.len() != 1 || args[0].label.is_some() {
-                let msg = "@repr expects a single unlabeled argument (e.g., @repr(C))".to_string();
-                self.reporter
-                    .report(Diagnostic::error(msg.clone()).with_span(annot.span));
-                return Err(msg);
-            }
-            let is_c = match &args[0].expr {
-                Expr::Ident(_, sym, None, _) => sym.as_str() == "C",
-                Expr::StringLiteral(s, _) => s.trim_matches('"') == "C",
-                _ => false,
-            };
-            if !is_c {
-                let msg = "Unsupported @repr layout (only @repr(C) is supported)".to_string();
-                self.reporter
-                    .report(Diagnostic::error(msg.clone()).with_span(args[0].expr.span()));
-                return Err(msg);
-            }
-            let fields = self.struct_defs.get(id).cloned().unwrap_or_default();
-            if fields.is_empty() {
-                let msg = format!("@repr(C) struct '{}' must have at least one field", name);
-                self.reporter
-                    .report(Diagnostic::error(msg.clone()).with_span(*span));
-                return Err(msg);
-            }
-            let mut visiting = std::collections::HashSet::new();
-            visiting.insert(*id);
-            for f in fields {
-                self.validate_ffi_type(&f.ty, false, true, *span, &mut visiting)?;
+            match annot.name.as_str() {
+                "repr" => match decl {
+                    Decl::Struct { id, name, span, .. } => {
+                        let Some(args) = &annot.args else {
+                            let msg = "@repr requires an argument (e.g., @repr(C))".to_string();
+                            self.reporter
+                                .report(Diagnostic::error(msg.clone()).with_span(annot.span));
+                            return Err(msg);
+                        };
+                        if args.len() != 1 || args[0].label.is_some() {
+                            let msg = "@repr expects a single unlabeled argument (e.g., @repr(C))"
+                                .to_string();
+                            self.reporter
+                                .report(Diagnostic::error(msg.clone()).with_span(annot.span));
+                            return Err(msg);
+                        }
+                        let is_c = match &args[0].expr {
+                            Expr::Ident(_, sym, None, _) => sym.as_str() == "C",
+                            Expr::StringLiteral(s, _) => s.trim_matches('"') == "C",
+                            _ => false,
+                        };
+                        if !is_c {
+                            let msg =
+                                "Unsupported @repr layout (only @repr(C) is supported)".to_string();
+                            self.reporter.report(
+                                Diagnostic::error(msg.clone()).with_span(args[0].expr.span()),
+                            );
+                            return Err(msg);
+                        }
+                        let fields = self.struct_defs.get(id).cloned().unwrap_or_default();
+                        if fields.is_empty() {
+                            let msg =
+                                format!("@repr(C) struct '{}' must have at least one field", name);
+                            self.reporter
+                                .report(Diagnostic::error(msg.clone()).with_span(*span));
+                            return Err(msg);
+                        }
+                        let mut visiting = std::collections::HashSet::new();
+                        visiting.insert(*id);
+                        for f in fields {
+                            self.validate_ffi_type(&f.ty, false, true, *span, &mut visiting)?;
+                        }
+                    }
+                    Decl::Enum {
+                        name,
+                        variants,
+                        span,
+                        ..
+                    } => {
+                        let Some(args) = &annot.args else {
+                            let msg = "@repr requires an argument (e.g., @repr(C))".to_string();
+                            self.reporter
+                                .report(Diagnostic::error(msg.clone()).with_span(annot.span));
+                            return Err(msg);
+                        };
+                        if args.len() != 1 || args[0].label.is_some() {
+                            let msg = "@repr expects a single unlabeled argument (e.g., @repr(C))"
+                                .to_string();
+                            self.reporter
+                                .report(Diagnostic::error(msg.clone()).with_span(annot.span));
+                            return Err(msg);
+                        }
+                        let is_c = match &args[0].expr {
+                            Expr::Ident(_, sym, None, _) => sym.as_str() == "C",
+                            Expr::StringLiteral(s, _) => s.trim_matches('"') == "C",
+                            _ => false,
+                        };
+                        if !is_c {
+                            let msg =
+                                "Unsupported @repr layout (only @repr(C) is supported)".to_string();
+                            self.reporter.report(
+                                Diagnostic::error(msg.clone()).with_span(args[0].expr.span()),
+                            );
+                            return Err(msg);
+                        }
+                        if variants.is_empty() {
+                            let msg =
+                                format!("@repr(C) enum '{}' must have at least one variant", name);
+                            self.reporter
+                                .report(Diagnostic::error(msg.clone()).with_span(*span));
+                            return Err(msg);
+                        }
+                        let mut visiting = std::collections::HashSet::new();
+                        for v in variants {
+                            if let Some(fields) = &v.fields {
+                                for (_, fty) in fields {
+                                    let resolved = self.resolve_type(fty)?;
+                                    self.validate_ffi_type(
+                                        &resolved,
+                                        false,
+                                        true,
+                                        *span,
+                                        &mut visiting,
+                                    )?;
+                                }
+                            }
+                        }
+                    }
+                    _ => {
+                        let msg = "@repr(...) is only supported on struct and enum declarations"
+                            .to_string();
+                        self.reporter
+                            .report(Diagnostic::error(msg.clone()).with_span(annot.span));
+                        return Err(msg);
+                    }
+                },
+                "packed" => {
+                    let Decl::Struct { id, name, span, .. } = decl else {
+                        let msg = "@packed is only supported on struct declarations".to_string();
+                        self.reporter
+                            .report(Diagnostic::error(msg.clone()).with_span(annot.span));
+                        return Err(msg);
+                    };
+                    if annot.args.as_ref().is_some_and(|a| !a.is_empty()) {
+                        let msg = "@packed does not take arguments".to_string();
+                        self.reporter
+                            .report(Diagnostic::error(msg.clone()).with_span(annot.span));
+                        return Err(msg);
+                    }
+                    let fields = self.struct_defs.get(id).cloned().unwrap_or_default();
+                    if fields.is_empty() {
+                        let msg = format!("@packed struct '{}' must have at least one field", name);
+                        self.reporter
+                            .report(Diagnostic::error(msg.clone()).with_span(*span));
+                        return Err(msg);
+                    }
+                    let mut visiting = std::collections::HashSet::new();
+                    visiting.insert(*id);
+                    for f in fields {
+                        self.validate_ffi_type(&f.ty, false, true, *span, &mut visiting)?;
+                    }
+                }
+                "align" => {
+                    if !matches!(decl, Decl::Struct { .. }) {
+                        let msg = "@align(N) is only supported on struct declarations".to_string();
+                        self.reporter
+                            .report(Diagnostic::error(msg.clone()).with_span(annot.span));
+                        return Err(msg);
+                    }
+                    let Some(args) = &annot.args else {
+                        let msg =
+                            "@align requires a power-of-two integer argument (e.g., @align(16))"
+                                .to_string();
+                        self.reporter
+                            .report(Diagnostic::error(msg.clone()).with_span(annot.span));
+                        return Err(msg);
+                    };
+                    if args.len() != 1 || args[0].label.is_some() {
+                        let msg =
+                            "@align expects a single unlabeled integer argument (e.g., @align(16))"
+                                .to_string();
+                        self.reporter
+                            .report(Diagnostic::error(msg.clone()).with_span(annot.span));
+                        return Err(msg);
+                    }
+                    let valid = match &args[0].expr {
+                        Expr::IntLiteral(s, _) => s
+                            .parse::<u32>()
+                            .ok()
+                            .is_some_and(|n| n > 0 && n.is_power_of_two()),
+                        _ => false,
+                    };
+                    if !valid {
+                        let msg = "@align argument must be a positive power-of-two integer (e.g., 1, 2, 4, 8, 16, 32, 64)"
+                            .to_string();
+                        self.reporter
+                            .report(Diagnostic::error(msg.clone()).with_span(args[0].expr.span()));
+                        return Err(msg);
+                    }
+                }
+                _ => {}
             }
         }
         Ok(())

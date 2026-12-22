@@ -851,8 +851,20 @@ impl CGenerator {
         self.struct_defs = program.struct_defs.clone();
 
         for id in Self::toposort_value_types(program) {
+            let layout = program.type_layouts.get(&id).copied().unwrap_or_default();
             if let Some(fields) = program.struct_defs.get(&id) {
-                self.output.push_str(&format!("struct pace_{} {{\n", id.0));
+                if layout.packed {
+                    self.output
+                        .push_str("#ifdef _MSC_VER\n#pragma pack(push, 1)\n#endif\n");
+                }
+                if let Some(align) = layout.align {
+                    self.output.push_str(&format!(
+                        "struct\n#ifdef _MSC_VER\n__declspec(align({}))\n#else\n__attribute__((aligned({})))\n#endif\npace_{} {{\n",
+                        align, align, id.0
+                    ));
+                } else {
+                    self.output.push_str(&format!("struct pace_{} {{\n", id.0));
+                }
                 for pace_ty::ResolvedField {
                     name: fname,
                     ty: fty,
@@ -862,7 +874,12 @@ impl CGenerator {
                     self.output
                         .push_str(&format!("    {} {};\n", self.emit_c_type(fty), fname));
                 }
-                self.output.push_str("};\n");
+                if layout.packed {
+                    self.output
+                        .push_str("}\n#ifndef _MSC_VER\n__attribute__((packed))\n#endif\n;\n#ifdef _MSC_VER\n#pragma pack(pop)\n#endif\n");
+                } else {
+                    self.output.push_str("};\n");
+                }
                 self.output.push_str(&format!(
                     "typedef struct PaceOpt_struct_{} {{ int has_value; struct pace_{} value; }} PaceOpt_struct_{};\n\n",
                     id.0, id.0, id.0
@@ -908,7 +925,11 @@ impl CGenerator {
                 }
             } else if let Some(variants) = program.enum_defs.get(&id) {
                 self.output.push_str(&format!("struct pace_{} {{\n", id.0));
-                self.output.push_str("    long long tag;\n");
+                if layout.repr_c {
+                    self.output.push_str("    int32_t tag;\n");
+                } else {
+                    self.output.push_str("    long long tag;\n");
+                }
                 self.output.push_str("    union {\n");
                 for (v_name, v_fields) in variants {
                     if let Some(fields) = v_fields {

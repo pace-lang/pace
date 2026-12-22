@@ -158,6 +158,7 @@ pub struct MirProgram {
         pace_hir::HirId,
         Vec<(String, Option<Vec<(String, pace_ty::Ty)>>)>,
     >,
+    pub type_layouts: std::collections::HashMap<pace_hir::HirId, pace_ty::TypeLayout>,
     pub global_vars: Vec<(String, pace_ty::Ty)>,
     pub function_modules: std::collections::HashMap<String, String>,
     pub function_spans: std::collections::HashMap<String, pace_span::Span>,

@@ -1,4 +1,4 @@
-use super::{ImportSpec, ModuleScope, ResolvedField, ResolvedMethod, VTableEntry};
+use super::{ImportSpec, ModuleScope, ResolvedField, ResolvedMethod, TypeLayout, VTableEntry};
 use pace_hir::{Decl, HirId, Program};
 use std::collections::HashMap;
 
@@ -130,21 +130,45 @@ impl TypeChecker {
                     span,
                     ..
                 } => {
-                    if annotations.iter().any(|a| {
-                        a.name.as_str() == "repr"
-                            && a.args.as_ref().is_some_and(|args| {
-                                args.len() == 1
+                    let mut layout = TypeLayout::default();
+                    for a in annotations {
+                        match a.name.as_str() {
+                            "repr" => {
+                                if a.args.as_ref().is_some_and(|args| {
+                                    args.len() == 1
+                                        && args[0].label.is_none()
+                                        && (matches!(
+                                            &args[0].expr,
+                                            pace_hir::Expr::Ident(_, sym, None, _) if sym.as_str() == "C"
+                                        ) || matches!(
+                                            &args[0].expr,
+                                            pace_hir::Expr::StringLiteral(s, _) if s.trim_matches('"') == "C"
+                                        ))
+                                }) {
+                                    layout.repr_c = true;
+                                    self.repr_c_structs.insert(*id);
+                                }
+                            }
+                            "packed" => {
+                                layout.packed = true;
+                            }
+                            "align" => {
+                                if let Some(args) = &a.args
+                                    && args.len() == 1
                                     && args[0].label.is_none()
-                                    && (matches!(
-                                        &args[0].expr,
-                                        pace_hir::Expr::Ident(_, sym, None, _) if sym.as_str() == "C"
-                                    ) || matches!(
-                                        &args[0].expr,
-                                        pace_hir::Expr::StringLiteral(s, _) if s.trim_matches('"') == "C"
-                                    ))
-                            })
-                    }) {
-                        self.repr_c_structs.insert(*id);
+                                    && let pace_hir::Expr::IntLiteral(s, _) = &args[0].expr
+                                    && let Ok(n) = s.parse::<u32>()
+                                    && n > 0
+                                    && n.is_power_of_two()
+                                {
+                                    layout.align = Some(n);
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                    if layout.repr_c || layout.packed || layout.align.is_some() {
+                        self.type_layouts.insert(*id, layout);
                     }
                     let mangled_name = format!("{}_{}", module_name, name);
                     self.display_names
@@ -279,9 +303,33 @@ impl TypeChecker {
                     name,
                     is_private,
                     generic_params,
+                    annotations,
                     span,
                     ..
                 } => {
+                    if annotations.iter().any(|a| {
+                        a.name.as_str() == "repr"
+                            && a.args.as_ref().is_some_and(|args| {
+                                args.len() == 1
+                                    && args[0].label.is_none()
+                                    && (matches!(
+                                        &args[0].expr,
+                                        pace_hir::Expr::Ident(_, sym, None, _) if sym.as_str() == "C"
+                                    ) || matches!(
+                                        &args[0].expr,
+                                        pace_hir::Expr::StringLiteral(s, _) if s.trim_matches('"') == "C"
+                                    ))
+                            })
+                    }) {
+                        self.type_layouts.insert(
+                            *id,
+                            TypeLayout {
+                                repr_c: true,
+                                packed: false,
+                                align: None,
+                            },
+                        );
+                    }
                     let mangled_name = format!("{}_{}", module_name, name);
                     self.display_names
                         .insert(mangled_name.clone(), name.to_string());

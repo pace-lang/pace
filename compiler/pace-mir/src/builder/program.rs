@@ -596,6 +596,7 @@ impl<'a> MirBuilder<'a> {
             trait_vtables,
             trait_impls,
             enum_defs: resolved_enum_defs,
+            type_layouts: tc.type_layouts.clone(),
             global_vars,
             function_modules,
             function_spans,
