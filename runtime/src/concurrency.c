@@ -1484,7 +1484,7 @@ static int fiber_wait_still_blocked(PaceFiber* f, long long* wait_ms_io) {
 void* pace_await_fiber(void* fiber_ptr) {
     if (!fiber_ptr) return NULL;
     PaceReactorState* r = get_reactor();
-#ifdef _WIN32
+#ifdef PACE_USE_WIN_FIBERS
     ensure_main_fiber(r);
 #endif
     PaceFiber* target = (PaceFiber*)fiber_ptr;
@@ -1598,7 +1598,7 @@ void* pace_await_fiber(void* fiber_ptr) {
 
 void pace_event_loop_run(void) {
     PaceReactorState* r = get_reactor();
-#ifdef _WIN32
+#ifdef PACE_USE_WIN_FIBERS
     ensure_main_fiber(r);
 #endif
     PaceFiber* first_blocked = NULL;
@@ -2111,7 +2111,7 @@ void pace_thread_pool_shutdown(void) {
 void pace_fiber_yield_ms(int64_t ms) {
     if (ms < 0) ms = 0;
     PaceReactorState* r = get_reactor();
-#ifdef _WIN32
+#ifdef PACE_USE_WIN_FIBERS
     ensure_main_fiber(r);
 #endif
     if (current_fiber && platform_can_yield_current()) {
@@ -2140,7 +2140,7 @@ void pace_reactor_forget_fd(intptr_t fd) {
 
 int pace_fiber_wait_io(intptr_t fd, int for_write, int64_t timeout_ms) {
     PaceReactorState* r = get_reactor();
-#ifdef _WIN32
+#ifdef PACE_USE_WIN_FIBERS
     ensure_main_fiber(r);
 #endif
     if (current_fiber && platform_can_yield_current()) {
@@ -2735,7 +2735,7 @@ static int pace_notify_wait_impl(
 
     int is_fiber = (!in_actor_worker && platform_can_yield_current()) ? 1 : 0;
     PaceReactorState* r = get_reactor();
-#ifdef _WIN32
+#ifdef PACE_USE_WIN_FIBERS
     if (is_fiber) ensure_main_fiber(r);
 #endif
 
