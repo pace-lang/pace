@@ -19,7 +19,7 @@ import pace_ast {
     Param,
     PatternKind,
     PatternNode,
-    AstSpan,
+    Span,
     StaticFieldDef,
     StmtKind,
     StmtNode,
@@ -28,7 +28,7 @@ import pace_ast {
     UnaryOp,
 }
 
-export fn dummyIdent(span: AstSpan) -> Ident {
+export fn dummyIdent(span: Span) -> Ident {
     return Ident(sym: -1, span: span)
 }
 
@@ -38,7 +38,7 @@ export fn makeType(
     base: int,
     args: List<int>,
     arrayLen: int,
-    span: AstSpan
+    span: Span
 ) -> TypeNode {
     return TypeNode(
         kind: kind,
@@ -54,7 +54,7 @@ export fn makeTarget(
     kind: DestructureKind,
     name: Ident,
     children: List<int>,
-    span: AstSpan
+    span: Span
 ) -> DestructureTarget {
     return DestructureTarget(
         kind: kind,
@@ -64,7 +64,7 @@ export fn makeTarget(
     )
 }
 
-export fn makePattern(kind: PatternKind, span: AstSpan) -> PatternNode {
+export fn makePattern(kind: PatternKind, span: Span) -> PatternNode {
     return PatternNode(
         kind: kind,
         name: dummyIdent(span),
@@ -79,7 +79,7 @@ export fn makePattern(kind: PatternKind, span: AstSpan) -> PatternNode {
     )
 }
 
-export fn makeExpr(kind: ExprKind, span: AstSpan) -> ExprNode {
+export fn makeExpr(kind: ExprKind, span: Span) -> ExprNode {
     return ExprNode(
         kind: kind,
         text: "",
@@ -103,7 +103,7 @@ export fn makeExpr(kind: ExprKind, span: AstSpan) -> ExprNode {
     )
 }
 
-export fn makeStmt(kind: StmtKind, span: AstSpan) -> StmtNode {
+export fn makeStmt(kind: StmtKind, span: Span) -> StmtNode {
     return StmtNode(
         kind: kind,
         name: dummyIdent(span),
@@ -117,7 +117,7 @@ export fn makeStmt(kind: StmtKind, span: AstSpan) -> StmtNode {
     )
 }
 
-export fn makeDecl(kind: DeclKind, span: AstSpan) -> DeclNode {
+export fn makeDecl(kind: DeclKind, span: Span) -> DeclNode {
     return DeclNode(
         kind: kind,
         name: dummyIdent(span),

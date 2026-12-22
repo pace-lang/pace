@@ -1,7 +1,7 @@
 /// Self-hosted Pace AST using index-based node pools.
 ///
 /// Module layout:
-/// - `span`    — `AstSpan`, `Ident`, `Comment`
+/// - `span`    — `Span`, `Ident`, `Comment`
 /// - `intern`  — `StringInterner`
 /// - `types`   — `TypeKind`, `TypeNode`, `GenericParam`
 /// - `pattern` — `DestructureTarget`, `PatternKind`, `PatternNode`, `MatchArm`

@@ -1,4 +1,4 @@
-import pace_ast { AstStore, Comment, Ident, AstSpan }
+import pace_ast { AstStore, Comment, Ident, Span }
 import pace_lexer { Lexer, TokenBuffer, TokenKind, tokenKindDisplayName, tokenKindTag }
 import error { ParseError, parseError }
 
@@ -68,11 +68,11 @@ export class Parser {
         }
     }
 
-    fn currentSpan() -> AstSpan {
+    fn currentSpan() -> Span {
         if self.hasCurrent {
-            return AstSpan(fileId: self.fileId, start: self.curStart, end: self.curEnd)
+            return Span(fileId: self.fileId, start: self.curStart, end: self.curEnd)
         }
-        return AstSpan.dummy()
+        return Span.dummy()
     }
 
     fn currentText() -> string {
@@ -88,7 +88,7 @@ export class Parser {
         return self.source.sliceBytes(start - self.baseOffset, end - self.baseOffset)
     }
 
-    fn addError(msg: string, span: AstSpan) {
+    fn addError(msg: string, span: Span) {
         self.diagnostics.push(parseError(msg, span))
     }
 
@@ -100,7 +100,7 @@ export class Parser {
             let s = self.tokens.startAt(i)
             let e = self.tokens.endAt(i)
             if self.tokens.isError(i) {
-                self.addError("Unrecognized token", AstSpan(fileId: self.fileId, start: s, end: e))
+                self.addError("Unrecognized token", Span(fileId: self.fileId, start: s, end: e))
                 continue
             }
             let kind = self.tokens.kindAt(i)
@@ -108,7 +108,7 @@ export class Parser {
             if tag == 0 || tag == 1 {
                 // Comment / DocComment
                 self.comments.push(Comment(
-                    span: AstSpan(fileId: self.fileId, start: s, end: e),
+                    span: Span(fileId: self.fileId, start: s, end: e),
                     text: self.textFor(s, e)
                 ))
                 continue
@@ -137,7 +137,7 @@ export class Parser {
         return self.hasCurrent && self.curTag == 35 && self.currentText() == text
     }
 
-    fn expect(kind: TokenKind) -> Result<AstSpan, ParseError> {
+    fn expect(kind: TokenKind) -> Result<Span, ParseError> {
         let want = tokenKindTag(kind)
         if self.hasCurrent && self.curTag == want {
             let sp = self.currentSpan()
@@ -157,8 +157,8 @@ export class Parser {
         return error(parseError(msg, self.currentSpan()))
     }
 
-    fn splitShrToGt() -> AstSpan {
-        let first = AstSpan(fileId: self.fileId, start: self.curStart, end: self.curStart + 1)
+    fn splitShrToGt() -> Span {
+        let first = Span(fileId: self.fileId, start: self.curStart, end: self.curStart + 1)
         self.curTag = 60
         // TokenKind.Gt
         self.curStart = self.curStart + 1

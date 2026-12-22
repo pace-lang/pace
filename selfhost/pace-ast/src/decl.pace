@@ -1,4 +1,4 @@
-import ast_span { Ident, AstSpan }
+import ast_span { Ident, Span }
 import expr { CallArg }
 import types { GenericParam }
 
@@ -6,7 +6,7 @@ export struct Annotation {
     let name: Ident
     let hasArgs: bool
     let args: List<CallArg>
-    let span: AstSpan
+    let span: Span
 }
 
 export struct FieldDef {
@@ -44,14 +44,14 @@ export struct EnumVariant {
     let fieldNames: List<Ident>
     let fieldTypes: List<int>
     let annotations: List<Annotation>
-    let span: AstSpan
+    let span: Span
 }
 
 export struct ImportItem {
     let name: Ident
     let hasAlias: bool
     let alias: Ident
-    let span: AstSpan
+    let span: Span
 }
 
 export enum ImportFilterKind {
@@ -107,7 +107,7 @@ export struct DeclNode {
     let isExtern: bool
     let isUnsafe: bool
     let annotations: List<Annotation>
-    let span: AstSpan
+    let span: Span
 }
 
 export fn declKindName(kind: DeclKind) -> string {

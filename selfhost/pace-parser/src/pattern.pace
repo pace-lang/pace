@@ -1,11 +1,11 @@
-import pace_ast { DestructureKind, Ident, PatternKind, PatternNode, AstSpan }
+import pace_ast { DestructureKind, Ident, PatternKind, PatternNode, Span }
 import pace_lexer { TokenKind }
 import cursor { Parser }
 import error { ParseError, parseError }
 import node_builders { dummyIdent, makePattern, makeTarget }
 import strings { rawStringToEscapedLiteral }
 
-export fn parseDestructureTuple(p: Parser) -> Result<(List<int>, AstSpan), ParseError> {
+export fn parseDestructureTuple(p: Parser) -> Result<(List<int>, Span), ParseError> {
     let lparen = p.expect(TokenKind.LParen)?
     var targets: List<int> = []
     while !p.check(TokenKind.RParen) && p.hasCurrent {
@@ -32,9 +32,9 @@ export fn parseDestructureTuple(p: Parser) -> Result<(List<int>, AstSpan), Parse
     return ok((targets, span))
 }
 
-fn parsePatternIntLiteral(p: Parser) -> Result<(string, AstSpan), ParseError> {
+fn parsePatternIntLiteral(p: Parser) -> Result<(string, Span), ParseError> {
     var hasNeg = false
-    var negSpan = AstSpan.dummy()
+    var negSpan = Span.dummy()
     if p.check(TokenKind.Minus) {
         negSpan = p.currentSpan()
         hasNeg = true

@@ -1,28 +1,28 @@
 /// Byte span `[start, end)` within a source file.
-export struct AstSpan {
+export struct Span {
     let fileId: int
     let start: int
     let end: int
 
-    static fn dummy() -> AstSpan {
-        return AstSpan(fileId: 0, start: 0, end: 0)
+    static fn dummy() -> Span {
+        return Span(fileId: 0, start: 0, end: 0)
     }
 
-    fn merge(other: AstSpan) -> AstSpan {
+    fn merge(other: Span) -> Span {
         let s = if self.start < other.start { self.start } else { other.start }
         let e = if self.end > other.end { self.end } else { other.end }
-        return AstSpan(fileId: self.fileId, start: s, end: e)
+        return Span(fileId: self.fileId, start: s, end: e)
     }
 }
 
 /// Interned identifier with its source byte span.
 export struct Ident {
     let sym: int
-    let span: AstSpan
+    let span: Span
 }
 
 /// Preserved comment entry (regular or doc comment).
 export struct Comment {
-    let span: AstSpan
+    let span: Span
     let text: string
 }

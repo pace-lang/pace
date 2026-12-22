@@ -1867,3 +1867,42 @@ fn test_stack_closure_stack_box_and_mi_async_env() {
     assert!(!code.contains(")malloc(sizeof(struct __AsyncEnv_async_worker))"));
     assert!(!code.contains("    free(__async_env);"));
 }
+
+#[test]
+fn test_string_literal_escapes_c_trigraphs() {
+    let body = MirBody {
+        locals: vec![Ty::String],
+        blocks: vec![BasicBlock {
+            statements: vec![Statement::Assign(
+                Lvalue::Local(Local(0)),
+                Rvalue::Constant(Constant::String("\"'??' ??= ??/\"".to_string())),
+            )],
+            terminator: Some(Terminator::Return(Local(0))),
+        }],
+    };
+    let program = MirProgram {
+        extern_functions: vec![],
+        link_libs: vec![],
+        extern_consts: vec![],
+        functions: vec![],
+        main_body: body,
+        struct_defs: Default::default(),
+        class_defs: Default::default(),
+        class_vtables: Default::default(),
+        trait_vtables: Default::default(),
+        trait_impls: Default::default(),
+        enum_defs: Default::default(),
+        type_layouts: Default::default(),
+        actor_defs: Default::default(),
+        class_parents: Default::default(),
+        global_vars: vec![],
+        function_modules: std::collections::HashMap::new(),
+        function_spans: std::collections::HashMap::new(),
+        thread_local_locals: std::collections::HashMap::new(),
+    };
+    let code = CGenerator::new().generate(&program);
+    assert!(code.contains("'?\\?' ?\\?= ?\\?/"));
+    assert!(!code.contains("??'"));
+    assert!(!code.contains("??="));
+    assert!(!code.contains("??/"));
+}

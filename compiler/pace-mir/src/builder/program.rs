@@ -3,7 +3,7 @@ use pace_hir::HirId;
 use pace_ty::Ty;
 use std::collections::HashMap;
 
-use super::{MirBuilder, MirTypeEnv, tc_get_type};
+use super::{MirBuilder, MirTypeEnv, tc_get_type, tc_get_type_in};
 
 impl<'a> MirBuilder<'a> {
     pub fn build_program(program: &pace_hir::Program, tc: &mut pace_ty::TypeChecker) -> MirProgram {
@@ -85,7 +85,7 @@ impl<'a> MirBuilder<'a> {
         let mut extern_consts = Vec::new();
         let mut link_libs = Vec::new();
         let mut seen_links = std::collections::HashSet::new();
-        for (_mod_name, decl) in &decl_with_modules {
+        for (mod_name, decl) in &decl_with_modules {
             for annot in decl.annotations() {
                 if annot.name.as_str() == "link"
                     && let Some(args) = &annot.args
@@ -154,11 +154,11 @@ impl<'a> MirBuilder<'a> {
                     .unwrap_or_else(|| name.to_string());
                 let param_tys: Vec<Ty> = params
                     .iter()
-                    .map(|(_, _, pty)| tc_get_type(tc, pty).unwrap_or(Ty::Int))
+                    .map(|(_, _, pty)| tc_get_type_in(tc, mod_name, pty).unwrap_or(Ty::Int))
                     .collect();
                 let ret_ty = return_type
                     .as_ref()
-                    .and_then(|rty| tc_get_type(tc, rty))
+                    .and_then(|rty| tc_get_type_in(tc, mod_name, rty))
                     .unwrap_or(Ty::Void);
                 extern_functions.push(MirExternFunction {
                     c_name: decl_cname.clone().unwrap_or_else(|| name.to_string()),
@@ -291,7 +291,7 @@ impl<'a> MirBuilder<'a> {
                     } in static_fields
                     {
                         let global_name = format!("{}_{}", mangled_name, sf_name);
-                        let ty = tc_get_type(tc, sf_ty).unwrap_or(Ty::Int);
+                        let ty = tc_get_type_in(tc, mod_name, sf_ty).unwrap_or(Ty::Int);
                         global_vars.push((global_name.clone(), ty.clone()));
 
                         let prev = main_builder.current_expected_ty.take();
@@ -308,7 +308,7 @@ impl<'a> MirBuilder<'a> {
                     } in const_fields
                     {
                         let global_name = format!("{}_{}", mangled_name, cf_name);
-                        let ty = tc_get_type(tc, cf_ty).unwrap_or(Ty::Int);
+                        let ty = tc_get_type_in(tc, mod_name, cf_ty).unwrap_or(Ty::Int);
                         global_vars.push((global_name.clone(), ty.clone()));
 
                         let prev = main_builder.current_expected_ty.take();
@@ -358,7 +358,7 @@ impl<'a> MirBuilder<'a> {
                             }
 
                             let ret_ty = if let Some(rty) = return_type {
-                                tc_get_type(tc, rty).unwrap_or(Ty::Void)
+                                tc_get_type_in(tc, mod_name, rty).unwrap_or(Ty::Void)
                             } else {
                                 Ty::Void
                             };
@@ -665,7 +665,7 @@ fn lower_hir_function(
     {
         *ret.clone()
     } else if let Some(rty) = return_type {
-        tc_get_type(tc, rty).unwrap_or(Ty::Void)
+        tc_get_type_in(tc, mod_name, rty).unwrap_or(Ty::Void)
     } else {
         Ty::Void
     };

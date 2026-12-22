@@ -142,6 +142,13 @@ pub(super) fn tc_get_type(tc: &TypeChecker, ty: &pace_ast::Type) -> Option<Ty> {
     resolve_ast_type(&tc.named_types, ty)
 }
 
+pub(super) fn tc_get_type_in(tc: &TypeChecker, module: &str, ty: &pace_ast::Type) -> Option<Ty> {
+    if let Ok(t) = tc.get_type_in_module(module, ty) {
+        return Some(t);
+    }
+    tc_get_type(tc, ty)
+}
+
 pub struct MirBuilder<'a> {
     pub blocks: Vec<BasicBlock>,
     pub current_block: BasicBlockId,

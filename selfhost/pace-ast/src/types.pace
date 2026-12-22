@@ -1,4 +1,4 @@
-import ast_span { Ident, AstSpan }
+import ast_span { Ident, Span }
 
 /// Kind tag for `TypeNode` entries in `AstStore.types`.
 export enum TypeKind {
@@ -18,7 +18,7 @@ export struct TypeNode {
     let base: int
     let args: List<int>
     let arrayLen: int
-    let span: AstSpan
+    let span: Span
 }
 
 /// Generic type parameter `T: Bound1 + Bound2 = Default`.
@@ -26,7 +26,7 @@ export struct GenericParam {
     let name: Ident
     let traitBounds: List<int>
     let defaultType: int
-    let span: AstSpan
+    let span: Span
 }
 
 export fn typeKindName(kind: TypeKind) -> string {

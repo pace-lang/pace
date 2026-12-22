@@ -11,7 +11,7 @@ import pace_ast {
     ImportItem,
     Module,
     Param,
-    AstSpan,
+    Span,
     StmtKind,
     StmtNode,
     UnaryOp,
@@ -32,7 +32,7 @@ import expr { parseBlock, parseExpr }
 import node_builders { dummyIdent, makeDecl, withDeclAnnotations }
 import types { parseGenericParams, parseType }
 
-fn parseParamList(p: Parser, allowDefaults: bool) -> Result<(List<Param>, AstSpan), ParseError> {
+fn parseParamList(p: Parser, allowDefaults: bool) -> Result<(List<Param>, Span), ParseError> {
     p.expect(TokenKind.LParen)?
     var params: List<Param> = []
     while !p.check(TokenKind.RParen) && p.hasCurrent {
@@ -65,7 +65,7 @@ export fn parseFnDeclInner(
     isExtern: bool,
     isUnsafe: bool,
     allowBodiless: bool,
-    startSpan: AstSpan
+    startSpan: Span
 ) -> Result<int, ParseError> {
     let fnSpan = p.expect(TokenKind.Fn)?
     let name = p.expectIdent("Expected identifier after 'fn'")?
@@ -83,7 +83,7 @@ export fn parseFnDeclInner(
             return error(parseError("extern fn declarations cannot have a body", p.currentSpan()))
         }
         let sigEnd = if retTy >= 0 { p.store.types[retTy].span } else { rpSpan }
-        let emptySpan = AstSpan(fileId: sigEnd.fileId, start: sigEnd.end, end: sigEnd.end)
+        let emptySpan = Span(fileId: sigEnd.fileId, start: sigEnd.end, end: sigEnd.end)
         bodyId = p.store.addBlock(Block(statements: [], span: emptySpan))
     } else if p.check(TokenKind.LBrace) {
         bodyId = parseBlock(p)?
@@ -106,7 +106,7 @@ export fn parseFnDeclInner(
         bodyId = p.store.addBlock(Block(statements: [stId], span: bodySpan))
     } else if allowBodiless {
         let sigEnd = if retTy >= 0 { p.store.types[retTy].span } else { rpSpan }
-        let emptySpan = AstSpan(fileId: sigEnd.fileId, start: sigEnd.end, end: sigEnd.end)
+        let emptySpan = Span(fileId: sigEnd.fileId, start: sigEnd.end, end: sigEnd.end)
         bodyId = p.store.addBlock(Block(statements: [], span: emptySpan))
     } else {
         return error(parseError("Expected '{' for function body", p.currentSpan()))
@@ -147,7 +147,7 @@ export fn parseFnDeclInner(
     )))
 }
 
-fn parseImportDecl(p: Parser, isExport: bool, startSpan: AstSpan) -> Result<int, ParseError> {
+fn parseImportDecl(p: Parser, isExport: bool, startSpan: Span) -> Result<int, ParseError> {
     let impSpan = p.expect(TokenKind.Import)?
     let effStart = if isExport { startSpan } else { impSpan }
     var path: List<Ident> = []
@@ -244,7 +244,7 @@ fn parseImportDecl(p: Parser, isExport: bool, startSpan: AstSpan) -> Result<int,
     )))
 }
 
-fn parseGlobalBinding(p: Parser, kind: DeclKind, kw: TokenKind, label: string, isExport: bool, isPrivate: bool, startSpan: AstSpan) -> Result<int, ParseError> {
+fn parseGlobalBinding(p: Parser, kind: DeclKind, kw: TokenKind, label: string, isExport: bool, isPrivate: bool, startSpan: Span) -> Result<int, ParseError> {
     let kwSpan = p.expect(kw)?
     let name = p.expectIdent("Expected identifier after '${label}'")?
     var ty = -1
@@ -551,7 +551,7 @@ export fn parseDecl(p: Parser) -> Result<int, ParseError> {
         p.store.decls[fnId] = withDeclAnnotations(p.store.decls[fnId], annots)
         return ok(fnId)
     }
-    let parseFnCb = (pp: Parser, priv: bool, isA: bool, isE: bool, isU: bool, bod: bool, sp: AstSpan) => parseFnDeclInner(pp, priv, isA, isE, isU, bod, sp)
+    let parseFnCb = (pp: Parser, priv: bool, isA: bool, isE: bool, isU: bool, bod: bool, sp: Span) => parseFnDeclInner(pp, priv, isA, isE, isU, bod, sp)
     if p.check(TokenKind.Struct) {
         let id = parseTypeDecl(p, DeclKind.Struct, TokenKind.Struct, "struct", isPrivate, startSpan, parseFnCb)?
         p.store.decls[id] = withDeclAnnotations(p.store.decls[id], annots)

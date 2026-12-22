@@ -11,7 +11,7 @@ import pace_ast {
     ImportFilterKind,
     ImportItem,
     Param,
-    AstSpan,
+    Span,
     StaticFieldDef,
 }
 import pace_lexer { TokenKind }
@@ -87,7 +87,7 @@ export fn isExtensionDeclStart(p: Parser) -> bool {
 
 fn parseStructLikeMembers(
     p: Parser,
-    parseFn: (Parser, bool, bool, bool, bool, bool, AstSpan) -> Result<int, ParseError>,
+    parseFn: (Parser, bool, bool, bool, bool, bool, Span) -> Result<int, ParseError>,
     allowStatic: bool,
     allowConst: bool,
     kindLabel: string
@@ -113,7 +113,7 @@ fn parseStructLikeMembers(
 
 fn parseOneMember(
     p: Parser,
-    parseFn: (Parser, bool, bool, bool, bool, bool, AstSpan) -> Result<int, ParseError>,
+    parseFn: (Parser, bool, bool, bool, bool, bool, Span) -> Result<int, ParseError>,
     allowStatic: bool,
     allowConst: bool,
     kindLabel: string,
@@ -225,8 +225,8 @@ export fn parseTypeDecl(
     kw: TokenKind,
     label: string,
     isPrivate: bool,
-    startSpan: AstSpan,
-    parseFn: (Parser, bool, bool, bool, bool, bool, AstSpan) -> Result<int, ParseError>
+    startSpan: Span,
+    parseFn: (Parser, bool, bool, bool, bool, bool, Span) -> Result<int, ParseError>
 ) -> Result<int, ParseError> {
     let kwSpan = p.expect(kw)?
     let name = p.expectIdent("Expected identifier after '${label}'")?
@@ -272,8 +272,8 @@ export fn parseTypeDecl(
 export fn parseTraitDecl(
     p: Parser,
     isPrivate: bool,
-    startSpan: AstSpan,
-    parseFn: (Parser, bool, bool, bool, bool, bool, AstSpan) -> Result<int, ParseError>
+    startSpan: Span,
+    parseFn: (Parser, bool, bool, bool, bool, bool, Span) -> Result<int, ParseError>
 ) -> Result<int, ParseError> {
     let kwSpan = p.expect(TokenKind.Trait)?
     let name = p.expectIdent("Expected identifier after 'trait'")?
@@ -327,7 +327,7 @@ export fn parseTraitDecl(
 
 fn parseTraitMember(
     p: Parser,
-    parseFn: (Parser, bool, bool, bool, bool, bool, AstSpan) -> Result<int, ParseError>,
+    parseFn: (Parser, bool, bool, bool, bool, bool, Span) -> Result<int, ParseError>,
     methods: List<int>
 ) -> Result<Unit, ParseError> {
     let annots = parseAnnotations(p)?
@@ -355,8 +355,8 @@ fn parseTraitMember(
 export fn parseExtensionDecl(
     p: Parser,
     isPrivate: bool,
-    startSpan: AstSpan,
-    parseFn: (Parser, bool, bool, bool, bool, bool, AstSpan) -> Result<int, ParseError>
+    startSpan: Span,
+    parseFn: (Parser, bool, bool, bool, bool, bool, Span) -> Result<int, ParseError>
 ) -> Result<int, ParseError> {
     let extSpan = p.currentSpan()
     p.advance()
@@ -422,7 +422,7 @@ export fn parseExtensionDecl(
 
 fn parseExtMember(
     p: Parser,
-    parseFn: (Parser, bool, bool, bool, bool, bool, AstSpan) -> Result<int, ParseError>,
+    parseFn: (Parser, bool, bool, bool, bool, bool, Span) -> Result<int, ParseError>,
     methods: List<int>
 ) -> Result<Unit, ParseError> {
     let annots = parseAnnotations(p)?
@@ -459,7 +459,7 @@ fn parseExtMember(
     return error(parseError("Expected method in extension block", p.currentSpan()))
 }
 
-export fn parseEnumDecl(p: Parser, isPrivate: bool, startSpan: AstSpan) -> Result<int, ParseError> {
+export fn parseEnumDecl(p: Parser, isPrivate: bool, startSpan: Span) -> Result<int, ParseError> {
     let kwSpan = p.expect(TokenKind.Enum)?
     let name = p.expectIdent("Expected identifier after 'enum'")?
     let gparams = parseGenericParams(p)?
@@ -545,7 +545,7 @@ fn parseOneVariant(p: Parser, variants: List<EnumVariant>) -> Result<Unit, Parse
     return ok()
 }
 
-export fn parseTypeAliasDecl(p: Parser, isPrivate: bool, startSpan: AstSpan) -> Result<int, ParseError> {
+export fn parseTypeAliasDecl(p: Parser, isPrivate: bool, startSpan: Span) -> Result<int, ParseError> {
     let kwSpan = p.expect(TokenKind.Type)?
     let name = p.expectIdent("Expected identifier after 'type'")?
     let gparams = parseGenericParams(p)?

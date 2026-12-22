@@ -1,4 +1,4 @@
-import ast_span { Ident, AstSpan }
+import ast_span { Ident, Span }
 
 export enum StmtKind {
     Let
@@ -23,13 +23,13 @@ export struct StmtNode {
     let block: int
     let targets: List<int>
     let isMut: bool
-    let span: AstSpan
+    let span: Span
 }
 
 /// Block of statement indices stored in `AstStore.blocks`.
 export struct Block {
     let statements: List<int>
-    let span: AstSpan
+    let span: Span
 }
 
 export fn stmtKindName(kind: StmtKind) -> string {

@@ -7,7 +7,7 @@ import pace_ast {
     ExprNode,
     Ident,
     MatchArm,
-    AstSpan,
+    Span,
     StmtKind,
     StmtNode,
     UnaryOp,
@@ -120,7 +120,7 @@ fn addExprNode(
     mapVals: List<int>,
     matchArms: List<int>,
     closureParams: List<ClosureParam>,
-    span: AstSpan
+    span: Span
 ) -> int {
     return p.store.addExpr(ExprNode(
         kind: kind,
@@ -736,7 +736,7 @@ fn parseMatchExpr(p: Parser) -> Result<int, ParseError> {
     ))
 }
 
-fn parseStringOrInterpolated(p: Parser, val: string, span: AstSpan) -> Result<int, ParseError> {
+fn parseStringOrInterpolated(p: Parser, val: string, span: Span) -> Result<int, ParseError> {
     if val.byteLen < 2 {
         return ok(addExprNode(
             p, ExprKind.StringLiteral, val, dummyIdent(span), BinaryOp.Add, UnaryOp.Neg, false,
@@ -781,7 +781,7 @@ fn parseStringOrInterpolated(p: Parser, val: string, span: AstSpan) -> Result<in
             if cur.byteLen > 0 {
                 let eIdx = span.start + 1 + i
                 let sIdx = if segStart >= 0 { segStart } else { eIdx }
-                let segSpan = AstSpan(fileId: span.fileId, start: sIdx, end: eIdx)
+                let segSpan = Span(fileId: span.fileId, start: sIdx, end: eIdx)
                 parts.push(addExprNode(
                     p, ExprKind.StringLiteral, "\"${cur}\"", dummyIdent(segSpan), BinaryOp.Add, UnaryOp.Neg, false,
                     -1, -1, -1, -1, -1, [], [], [], [], [], [], [], segSpan
@@ -822,7 +822,7 @@ fn parseStringOrInterpolated(p: Parser, val: string, span: AstSpan) -> Result<in
 
                 let exprText = inner.sliceBytes(exprStart, j)
                 let absStart = span.start + 1 + exprStart
-                let interpSpan = AstSpan(fileId: span.fileId, start: span.start + 1 + i, end: span.start + 1 + j)
+                let interpSpan = Span(fileId: span.fileId, start: span.start + 1 + i, end: span.start + 1 + j)
                 if braceDepth != 0 {
                     p.addError("Unterminated string interpolation", interpSpan)
                     i = j
@@ -860,7 +860,7 @@ fn parseStringOrInterpolated(p: Parser, val: string, span: AstSpan) -> Result<in
                 let varName = inner.sliceBytes(i + 1, j)
                 let vs = span.start + 1 + i + 1
                 let ve = span.start + 1 + j
-                let vSpan = AstSpan(fileId: span.fileId, start: vs, end: ve)
+                let vSpan = Span(fileId: span.fileId, start: vs, end: ve)
                 let vIdent = Ident(sym: p.store.interner.intern(varName), span: vSpan)
                 parts.push(addExprNode(
                     p, ExprKind.Ident, "", vIdent, BinaryOp.Add, UnaryOp.Neg, false,
@@ -888,7 +888,7 @@ fn parseStringOrInterpolated(p: Parser, val: string, span: AstSpan) -> Result<in
     if cur.byteLen > 0 {
         let eIdx = span.end - 1
         let sIdx = if segStart >= 0 { segStart } else { eIdx }
-        let segSpan = AstSpan(fileId: span.fileId, start: sIdx, end: eIdx)
+        let segSpan = Span(fileId: span.fileId, start: sIdx, end: eIdx)
         parts.push(addExprNode(
             p, ExprKind.StringLiteral, "\"${cur}\"", dummyIdent(segSpan), BinaryOp.Add, UnaryOp.Neg, false,
             -1, -1, -1, -1, -1, [], [], [], [], [], [], [], segSpan

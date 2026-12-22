@@ -1,4 +1,4 @@
-import ast_span { Ident, AstSpan }
+import ast_span { Ident, Span }
 
 export enum BinaryOp {
     Add
@@ -94,7 +94,7 @@ export struct ExprNode {
     let mapVals: List<int>
     let matchArms: List<int>
     let closureParams: List<ClosureParam>
-    let span: AstSpan
+    let span: Span
 }
 
 export fn exprKindName(kind: ExprKind) -> string {

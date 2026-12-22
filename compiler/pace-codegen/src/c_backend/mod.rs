@@ -6,6 +6,35 @@ use pace_ty::Ty;
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
+/// Escapes C trigraph prefixes (`??=`, `??/`, `??'`, `??(`, `??)`, `??!`, `??<`, `??>`, `??-`)
+/// inside generated C string literals to avoid `-Wtrigraphs` warnings while preserving exact byte length.
+fn escape_c_trigraphs(s: &str) -> String {
+    if !s.contains("??") {
+        return s.to_string();
+    }
+    let bytes = s.as_bytes();
+    let mut out = String::with_capacity(s.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'?'
+            && i + 2 < bytes.len()
+            && bytes[i + 1] == b'?'
+            && matches!(
+                bytes[i + 2],
+                b'=' | b'/' | b'\'' | b'(' | b')' | b'!' | b'<' | b'>' | b'-'
+            )
+        {
+            out.push_str("?\\?");
+            i += 2;
+        } else {
+            let ch = s[i..].chars().next().unwrap();
+            out.push(ch);
+            i += ch.len_utf8();
+        }
+    }
+    out
+}
+
 #[derive(Debug, Clone)]
 pub struct GeneratedUnit {
     pub name: String,
@@ -510,9 +539,10 @@ impl CGenerator {
                 );
             }
             for (idx, lit) in ordered.iter().enumerate() {
+                let escaped = escape_c_trigraphs(lit);
                 self.output.push_str(&format!(
                     "static PaceStaticString __pace_str_lit_{} = {{ {{ SIZE_MAX, 1, sizeof(struct PaceString), NULL }}, {{ (char*)\"{}\", sizeof(\"{}\") - 1 }} }};\n",
-                    idx, lit, lit
+                    idx, escaped, escaped
                 ));
             }
             self.output.push('\n');

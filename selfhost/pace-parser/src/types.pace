@@ -1,4 +1,4 @@
-import pace_ast { GenericParam, Ident, AstSpan, TypeKind, TypeNode }
+import pace_ast { GenericParam, Ident, Span, TypeKind, TypeNode }
 import pace_lexer { TokenKind }
 import cursor { Parser }
 import error { ParseError, parseError }
@@ -74,7 +74,7 @@ export fn parseType(p: Parser) -> Result<int, ParseError> {
     }
 
     var hasDyn = false
-    var dynSpan = AstSpan.dummy()
+    var dynSpan = Span.dummy()
     if p.check(TokenKind.Dyn) {
         dynSpan = p.expect(TokenKind.Dyn)?
         hasDyn = true

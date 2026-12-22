@@ -1,5 +1,5 @@
 import module { AstStore }
-import ast_span { Ident, AstSpan }
+import ast_span { Ident, Span }
 import types { TypeKind, TypeNode, typeKindName }
 import expr { BinaryOp, ExprKind, ExprNode, UnaryOp, exprKindName }
 import stmt { Block, StmtKind, StmtNode }
@@ -15,7 +15,7 @@ fn main() {
         assertEq(store.interner.get(s1), "foo")
         assertEq(store.interner.get(s2), "bar")
 
-        let span = AstSpan(fileId: 0, start: 0, end: 3)
+        let span = Span(fileId: 0, start: 0, end: 3)
         let id = Ident(sym: s1, span: span)
         let tyId = store.addType(TypeNode(
             kind: TypeKind.Named,

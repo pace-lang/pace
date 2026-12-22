@@ -1,4 +1,4 @@
-import ast_span { Ident, AstSpan }
+import ast_span { Ident, Span }
 
 /// Kind tag for `DestructureTarget` entries in `AstStore.targets`.
 export enum DestructureKind {
@@ -11,7 +11,7 @@ export struct DestructureTarget {
     let kind: DestructureKind
     let name: Ident
     let children: List<int>
-    let span: AstSpan
+    let span: Span
 }
 
 /// Kind tag for `PatternNode` entries in `AstStore.patterns`.
@@ -39,7 +39,7 @@ export struct PatternNode {
     let textB: string
     let boolVal: bool
     let inclusive: bool
-    let span: AstSpan
+    let span: Span
 }
 
 /// Single arm of a `match` expression.
@@ -49,7 +49,7 @@ export struct MatchArm {
     let isBlock: bool
     let bodyExpr: int
     let bodyBlock: int
-    let span: AstSpan
+    let span: Span
 }
 
 export fn patternKindName(kind: PatternKind) -> string {
