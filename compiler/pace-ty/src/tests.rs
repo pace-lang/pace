@@ -3010,3 +3010,84 @@ fn main() {
     // Passing args to packageVersion() must fail
     assert!(check_src("fn main() { let _ = packageVersion(1) }", &mut sm).is_err());
 }
+
+#[test]
+fn test_cross_module_generic_field_calls_private_helper() {
+    let mut sm = pace_span::SourceMap::new();
+    let parse_mod = |name: &str, src: &str, sm: &mut pace_span::SourceMap| {
+        let fid = sm.add_file(format!("{name}.pace"), src.to_string());
+        let (decls, pdiags, _) = Parser::new(Lexer::new(src, fid)).parse_program();
+        assert!(pdiags.is_empty(), "parse error in {name}: {:?}", pdiags);
+        pace_ast::Module {
+            name: pace_span::intern(name),
+            file_id: fid,
+            declarations: decls,
+            comments: vec![],
+        }
+    };
+
+    // Module `anim` is ordered BEFORE `signal`, mirroring Pixen's bug where Pass 2
+    // monomorphized Signal<float> for Tween's field before signal's helpers were registered.
+    let anim_mod = parse_mod(
+        "anim",
+        r#"
+import signal { Cell }
+export class Tween {
+    var value: Cell<float>
+    fn init(initial: float) {
+        self.value = Cell<float>(initial)
+    }
+}
+"#,
+        &mut sm,
+    );
+    let signal_mod = parse_mod(
+        "signal",
+        r#"
+fn _helper() -> int {
+    return 1
+}
+export class Cell<T> {
+    var inner: T
+    fn init(v: T) {
+        self.inner = v
+    }
+    fn get() -> T {
+        let _ = _helper()
+        return self.inner
+    }
+}
+"#,
+        &mut sm,
+    );
+    let main_mod = parse_mod(
+        "main",
+        r#"
+import anim { Tween }
+fn main() {
+    let tw = Tween(1.0)
+    let _ = tw.value.get()
+}
+"#,
+        &mut sm,
+    );
+
+    let mut modules = std::collections::BTreeMap::new();
+    modules.insert(pace_span::intern("anim"), anim_mod);
+    modules.insert(pace_span::intern("signal"), signal_mod);
+    modules.insert(pace_span::intern("main"), main_mod);
+
+    let prog = pace_ast::Program {
+        modules,
+        module_order: vec![
+            pace_span::intern("anim"),
+            pace_span::intern("signal"),
+            pace_span::intern("main"),
+        ],
+        span: pace_span::Span::DUMMY,
+    };
+    let hir = LoweringContext::new().lower_program(prog).unwrap();
+    let mut tc = TypeChecker::new();
+    tc.check_program(&hir)
+        .expect("cross-module generic field referencing defining module's private helper should succeed");
+}

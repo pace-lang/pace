@@ -611,7 +611,12 @@ impl TypeChecker {
                 _ => {}
             }
             self.instantiated_generics.push(new_decl.clone());
-            self.check_decl(&new_decl)?;
+            if self.defer_generic_body_checks {
+                self.pending_generic_checks
+                    .push((new_decl.clone(), self.current_module.clone()));
+            } else {
+                self.check_decl(&new_decl)?;
+            }
 
             match new_decl {
                 pace_hir::Decl::Struct { id, .. } => Ok((Ty::Struct(id), mono_name)),

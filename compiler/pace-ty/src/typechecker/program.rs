@@ -874,6 +874,9 @@ impl TypeChecker {
         }
 
         // Pass 2: Register struct/class fields
+        // Defer body checking of any generics instantiated during signature/field passes
+        // until all module functions, vtables, and trait impls are registered.
+        self.defer_generic_body_checks = true;
         for (module_name, decl) in &declarations {
             self.current_module = Some(module_name.to_string());
             match decl {
@@ -1407,7 +1410,19 @@ impl TypeChecker {
             }
         }
 
+        self.defer_generic_body_checks = false;
         let mut first_decl_err: Option<String> = None;
+        while !self.pending_generic_checks.is_empty() {
+            let batch = std::mem::take(&mut self.pending_generic_checks);
+            for (decl, def_mod) in batch {
+                self.current_module = def_mod;
+                if let Err(e) = self.check_decl(&decl)
+                    && first_decl_err.is_none()
+                {
+                    first_decl_err = Some(e);
+                }
+            }
+        }
         for (module_name, decl) in &declarations {
             self.current_module = Some(module_name.to_string());
             if let Err(e) = self.check_decl(decl)

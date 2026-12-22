@@ -152,6 +152,8 @@ pub struct TypeChecker {
     pub captured_vars: std::collections::HashSet<HirId>,
     pub local_types: HashMap<HirId, Ty>, // Persisted types of all variables
     pub instantiated_generics: Vec<Decl>,
+    pub defer_generic_body_checks: bool,
+    pub pending_generic_checks: Vec<(Decl, Option<String>)>,
     pub symbol_references: HashMap<HirId, Vec<pace_span::Span>>,
     pub inlay_hints: Vec<(pace_span::Span, String)>,
     pub function_calls: Vec<(pace_span::Span, Ty)>,
@@ -242,6 +244,8 @@ impl TypeChecker {
             captured_vars: std::collections::HashSet::new(),
             local_types: HashMap::new(),
             instantiated_generics: Vec::new(),
+            defer_generic_body_checks: false,
+            pending_generic_checks: Vec::new(),
             symbol_references: HashMap::new(),
             inlay_hints: Vec::new(),
             function_calls: Vec::new(),
