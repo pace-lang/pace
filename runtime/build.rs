@@ -2,6 +2,8 @@ fn main() {
     println!("cargo:rerun-if-changed=src/c_utils.c");
     println!("cargo:rerun-if-changed=src/concurrency.c");
     println!("cargo:rerun-if-changed=src/fiber_ctx.S");
+    println!("cargo:rerun-if-changed=src/fiber_ctx_win64.asm");
+    println!("cargo:rerun-if-changed=src/fiber_ctx_win_arm64.asm");
     println!("cargo:rerun-if-changed=src/collections_common.h");
     println!("cargo:rerun-if-changed=src/list.c");
     println!("cargo:rerun-if-changed=src/map.c");
@@ -35,7 +37,19 @@ fn main() {
         .file("src/http.c")
         .file("src/any.c");
 
-    if std::env::var_os("CARGO_CFG_TARGET_OS").as_deref() != Some(std::ffi::OsStr::new("windows")) {
+    let target_os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
+    let target_env = std::env::var("CARGO_CFG_TARGET_ENV").unwrap_or_default();
+    let target_arch = std::env::var("CARGO_CFG_TARGET_ARCH").unwrap_or_default();
+
+    if target_os != "windows" {
+        build.file("src/fiber_ctx.S");
+    } else if target_env == "msvc" {
+        if target_arch == "x86_64" {
+            build.file("src/fiber_ctx_win64.asm");
+        } else if target_arch == "aarch64" {
+            build.file("src/fiber_ctx_win_arm64.asm");
+        }
+    } else if target_arch == "x86_64" || target_arch == "aarch64" {
         build.file("src/fiber_ctx.S");
     }
 

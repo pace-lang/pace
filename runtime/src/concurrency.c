@@ -40,11 +40,46 @@ static inline void fiber_set_awaited(volatile int* flag) {
 #endif
 }
 
-#ifndef _WIN32
+#if !defined(_WIN32)
 #include <pthread.h>
-#if defined(__x86_64__) || defined(_M_X64) || defined(__aarch64__)
+#endif
+
+#if defined(_WIN32)
+#if defined(_M_X64) || defined(__x86_64__) || defined(_M_ARM64) || defined(__aarch64__)
 #define PACE_USE_ASM_CTX 1
-#if defined(__x86_64__) || defined(_M_X64)
+#else
+#define PACE_USE_WIN_FIBERS 1
+#endif
+#elif defined(__x86_64__) || defined(_M_X64) || defined(__aarch64__)
+#define PACE_USE_ASM_CTX 1
+#endif
+
+#ifdef PACE_USE_ASM_CTX
+#ifdef _MSC_VER
+#define PACE_ALIGN16 __declspec(align(16))
+#else
+#define PACE_ALIGN16 __attribute__((aligned(16)))
+#endif
+
+#if defined(_WIN32) && (defined(__x86_64__) || defined(_M_X64))
+typedef struct PACE_ALIGN16 PaceContext {
+    uint64_t rbx;
+    uint64_t rbp;
+    uint64_t rdi;
+    uint64_t rsi;
+    uint64_t r12;
+    uint64_t r13;
+    uint64_t r14;
+    uint64_t r15;
+    uint64_t rsp;
+    uint64_t rip;
+    uint64_t nt_tib_stack_base;
+    uint64_t nt_tib_stack_limit;
+    uint64_t nt_tib_dealloc_stack;
+    uint64_t _pad;
+    uint64_t xmm6_15[20];
+} PaceContext;
+#elif defined(__x86_64__) || defined(_M_X64)
 typedef struct PaceContext {
     uint64_t rbx;
     uint64_t rbp;
@@ -54,6 +89,23 @@ typedef struct PaceContext {
     uint64_t r15;
     uint64_t rsp;
     uint64_t rip;
+} PaceContext;
+#elif defined(_WIN32) && (defined(__aarch64__) || defined(_M_ARM64))
+typedef struct PACE_ALIGN16 PaceContext {
+    uint64_t x19, x20;
+    uint64_t x21, x22;
+    uint64_t x23, x24;
+    uint64_t x25, x26;
+    uint64_t x27, x28;
+    uint64_t x29, x30;
+    uint64_t sp;
+    uint64_t nt_tib_stack_base;
+    uint64_t nt_tib_stack_limit;
+    uint64_t nt_tib_dealloc_stack;
+    uint64_t d8, d9;
+    uint64_t d10, d11;
+    uint64_t d12, d13;
+    uint64_t d14, d15;
 } PaceContext;
 #elif defined(__aarch64__)
 typedef struct PaceContext {
@@ -72,20 +124,44 @@ typedef struct PaceContext {
 } PaceContext;
 #endif
 extern void pace_ctx_swap(PaceContext* from, PaceContext* to);
-static inline void pace_ctx_make(PaceContext* ctx, void* stack_top, void (*entry)(void)) {
+static inline void pace_ctx_make(
+    PaceContext* ctx,
+    void* stack_bottom,
+    void* stack_top,
+    void* stack_base,
+    void (*entry)(void)
+) {
     memset(ctx, 0, sizeof(*ctx));
     uintptr_t sp = (uintptr_t)stack_top & ~(uintptr_t)15;
-#if defined(__x86_64__) || defined(_M_X64)
+#if defined(_WIN32) && (defined(__x86_64__) || defined(_M_X64))
+    sp -= 40;
+    *(uintptr_t*)sp = 0;
+    ctx->rsp = (uint64_t)sp;
+    ctx->rip = (uint64_t)(uintptr_t)entry;
+    ctx->nt_tib_stack_base = (uint64_t)(uintptr_t)stack_top;
+    ctx->nt_tib_stack_limit = (uint64_t)(uintptr_t)stack_bottom;
+    ctx->nt_tib_dealloc_stack = (uint64_t)(uintptr_t)stack_base;
+#elif defined(__x86_64__) || defined(_M_X64)
+    (void)stack_bottom;
+    (void)stack_base;
     sp -= sizeof(uintptr_t);
     *(uintptr_t*)sp = 0;
     ctx->rsp = (uint64_t)sp;
     ctx->rip = (uint64_t)(uintptr_t)entry;
+#elif defined(_WIN32) && (defined(__aarch64__) || defined(_M_ARM64))
+    ctx->sp = (uint64_t)sp;
+    ctx->x30 = (uint64_t)(uintptr_t)entry;
+    ctx->nt_tib_stack_base = (uint64_t)(uintptr_t)stack_top;
+    ctx->nt_tib_stack_limit = (uint64_t)(uintptr_t)stack_bottom;
+    ctx->nt_tib_dealloc_stack = (uint64_t)(uintptr_t)stack_base;
 #elif defined(__aarch64__)
+    (void)stack_bottom;
+    (void)stack_base;
     ctx->sp = (uint64_t)sp;
     ctx->x30 = (uint64_t)(uintptr_t)entry;
 #endif
 }
-#else
+#elif !defined(_WIN32)
 #ifdef __APPLE__
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wdeprecated-declarations"
@@ -93,6 +169,8 @@ static inline void pace_ctx_make(PaceContext* ctx, void* stack_top, void (*entry
 #include <ucontext.h>
 typedef ucontext_t PaceContext;
 #endif
+
+#ifndef _WIN32
 
 #if defined(__SANITIZE_ADDRESS__)
 #include <sanitizer/common_interface_defs.h>
@@ -237,7 +315,7 @@ static inline void platform_notify_done(volatile int* done_flag) {
 #endif // _WIN32
 
 typedef struct PaceFiber {
-#ifndef _WIN32
+#ifndef PACE_USE_WIN_FIBERS
     PaceContext* ctx;
     void* stack;
     void* stack_base;
@@ -290,7 +368,7 @@ typedef struct FdWaitSlot {
     struct FdWaitSlot* hash_next;
 } FdWaitSlot;
 
-#ifndef _WIN32
+#ifndef PACE_USE_WIN_FIBERS
 #define FIBER_POOL_MAX 64
 typedef struct PooledFiberCtx {
     PaceContext* ctx;
@@ -318,15 +396,19 @@ struct PaceReactorState {
     uint64_t notify_epoch;
     volatile int refcount;
     int is_main;
-#ifndef _WIN32
-    pthread_mutex_t wake_mutex;
-    pthread_cond_t wake_cond;
+#ifndef PACE_USE_WIN_FIBERS
     PaceContext main_loop_ctx;
 #ifdef PACE_ASAN_FIBER
     void* main_asan_fake_stack;
 #endif
     PooledFiberCtx fiber_ctx_pool[FIBER_POOL_MAX];
     size_t fiber_ctx_pool_len;
+#else
+    LPVOID main_loop_fiber;
+#endif
+#ifndef _WIN32
+    pthread_mutex_t wake_mutex;
+    pthread_cond_t wake_cond;
 #ifdef __linux__
     int epoll_fd;
     int wake_fd;
@@ -338,7 +420,6 @@ struct PaceReactorState {
 #else
     CRITICAL_SECTION wake_cs;
     CONDITION_VARIABLE wake_cond;
-    LPVOID main_loop_fiber;
     HANDLE iocp;
     int reactor_inited;
 #endif
@@ -641,7 +722,7 @@ static void platform_wait_cond_epoch_reactor(PaceReactorState* r, uint64_t expec
     platform_sched_unlock_reactor(r);
 }
 
-#ifdef _WIN32
+#ifdef PACE_USE_WIN_FIBERS
 static void ensure_main_fiber(PaceReactorState* r) {
     if (!r->main_loop_fiber) {
         r->main_loop_fiber = ConvertThreadToFiber(NULL);
@@ -673,8 +754,28 @@ static void register_fiber(PaceFiber* fiber) {
     fiber->awaited = 0;
 }
 
-#ifndef _WIN32
+#ifndef PACE_USE_WIN_FIBERS
 static void alloc_guarded_fiber_stack(void** out_stack, void** out_base, size_t* out_alloc_size) {
+#ifdef _WIN32
+    SYSTEM_INFO si;
+    GetSystemInfo(&si);
+    size_t page_size = (si.dwPageSize > 0) ? (size_t)si.dwPageSize : 4096;
+    size_t total_size = page_size + FIBER_STACK_SIZE;
+    void* base = VirtualAlloc(NULL, total_size, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+    if (!base) {
+        fprintf(stderr, "Fatal error: VirtualAlloc failed for fiber stack\n");
+        abort();
+    }
+    DWORD old_prot = 0;
+    if (!VirtualProtect(base, page_size, PAGE_NOACCESS, &old_prot)) {
+        VirtualFree(base, 0, MEM_RELEASE);
+        fprintf(stderr, "Fatal error: VirtualProtect guard page failed\n");
+        abort();
+    }
+    *out_base = base;
+    *out_alloc_size = total_size;
+    *out_stack = (char*)base + page_size;
+#else
     long pg = sysconf(_SC_PAGESIZE);
     size_t page_size = (pg > 0) ? (size_t)pg : 4096;
     size_t total_size = page_size + FIBER_STACK_SIZE;
@@ -691,12 +792,20 @@ static void alloc_guarded_fiber_stack(void** out_stack, void** out_base, size_t*
     *out_base = base;
     *out_alloc_size = total_size;
     *out_stack = (char*)base + page_size;
+#endif
 }
 
 static void free_guarded_fiber_stack(void* base, size_t alloc_size) {
+#ifdef _WIN32
+    (void)alloc_size;
+    if (base) {
+        VirtualFree(base, 0, MEM_RELEASE);
+    }
+#else
     if (base && alloc_size > 0) {
         munmap(base, alloc_size);
     }
+#endif
 }
 
 static void acquire_fiber_ctx(PaceReactorState* r, PaceFiber* fiber) {
@@ -757,7 +866,7 @@ static void drain_fiber_ctx_pool(PaceReactorState* r) { (void)r; }
 #endif
 
 static void platform_free_fiber_ctx(PaceFiber* fiber) {
-#ifndef _WIN32
+#ifndef PACE_USE_WIN_FIBERS
     if (fiber->stack_base) {
         free_guarded_fiber_stack(fiber->stack_base, fiber->stack_alloc_size);
         fiber->stack_base = NULL;
@@ -1282,7 +1391,7 @@ static void poll_io_reactor(PaceReactorState* r, long long max_wait_ms) {
 }
 
 static inline int platform_can_run_fiber(PaceFiber* f) {
-#ifndef _WIN32
+#ifndef PACE_USE_WIN_FIBERS
     return f && f->ctx;
 #else
     return f && f->win_fiber;
@@ -1290,7 +1399,7 @@ static inline int platform_can_run_fiber(PaceFiber* f) {
 }
 
 static inline void platform_switch_to_fiber(PaceReactorState* r, PaceFiber* f) {
-#ifndef _WIN32
+#ifndef PACE_USE_WIN_FIBERS
 #ifdef PACE_ASAN_FIBER
     __sanitizer_start_switch_fiber(&r->main_asan_fake_stack, f->stack, FIBER_STACK_SIZE);
 #endif
@@ -1309,7 +1418,7 @@ static inline void platform_switch_to_fiber(PaceReactorState* r, PaceFiber* f) {
 }
 
 static inline int platform_can_yield_current(void) {
-#ifndef _WIN32
+#ifndef PACE_USE_WIN_FIBERS
     return current_fiber && current_fiber->ctx;
 #else
     return current_fiber != NULL;
@@ -1317,7 +1426,7 @@ static inline int platform_can_yield_current(void) {
 }
 
 static inline void platform_yield_to_main(PaceReactorState* r) {
-#ifndef _WIN32
+#ifndef PACE_USE_WIN_FIBERS
 #ifdef PACE_ASAN_FIBER
     __sanitizer_start_switch_fiber(&current_fiber->asan_fake_stack, NULL, 0);
 #endif
@@ -1340,7 +1449,7 @@ void pace_event_loop_init(void) {
     r->ready_queue_tail = NULL;
     r->sleep_queue = NULL;
     current_fiber = NULL;
-#ifdef _WIN32
+#ifdef PACE_USE_WIN_FIBERS
     ensure_main_fiber(r);
 #endif
 }
@@ -1589,7 +1698,7 @@ void pace_fiber_set_current_result(void* result) {
     pace_fiber_set_current_result_arc(result, 0);
 }
 
-#ifndef _WIN32
+#ifndef PACE_USE_WIN_FIBERS
 
 // Trampoline to run fiber func
 static void fiber_trampoline(void) {
@@ -1640,7 +1749,9 @@ static void init_fiber_platform_ctx(PaceReactorState* r, PaceFiber* fiber) {
 #ifdef PACE_USE_ASM_CTX
     pace_ctx_make(
         fiber->ctx,
+        fiber->stack,
         (char*)fiber->stack + FIBER_STACK_SIZE,
+        fiber->stack_base,
         fiber->is_sleep ? fiber_sleep_trampoline : fiber_trampoline
     );
 #else
@@ -1656,7 +1767,7 @@ static void init_fiber_platform_ctx(PaceReactorState* r, PaceFiber* fiber) {
 #endif
 }
 
-#else // _WIN32
+#else // PACE_USE_WIN_FIBERS
 
 static VOID CALLBACK win_fiber_trampoline(PVOID lpParameter) {
     PaceFiber* fiber = (PaceFiber*)lpParameter;
@@ -1682,7 +1793,7 @@ static void init_fiber_platform_ctx(PaceReactorState* r, PaceFiber* fiber) {
     }
 }
 
-#endif // _WIN32
+#endif // PACE_USE_WIN_FIBERS
 
 static void drain_pending_fibers(PaceReactorState* r) {
     if (!has_pending_fibers(r)) return;
@@ -1729,7 +1840,7 @@ static void* spawn_fiber_common(void (*func)(void*), void* arg, long long sleep_
     if (in_actor_worker) {
         PaceReactorState* target = get_main_reactor();
         fiber->owner = target;
-#ifndef _WIN32
+#ifndef PACE_USE_WIN_FIBERS
         fiber->ctx = NULL;
         fiber->stack = NULL;
         fiber->stack_base = NULL;
@@ -1933,7 +2044,7 @@ void* pace_send_actor_message(void* actor_ptr, void (*func)(void*), void* arg) {
 
     PaceFiber* future = alloc_fiber_base();
     future->owner = get_reactor();
-#ifndef _WIN32
+#ifndef PACE_USE_WIN_FIBERS
     future->ctx = NULL;
     future->stack = NULL;
     future->stack_base = NULL;
