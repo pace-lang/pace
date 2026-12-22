@@ -1,0 +1,163 @@
+import std.json as json
+import std.json { JsonValue }
+import runner { BenchEntry }
+import stats { formatComparisonNote, formatFixed }
+
+fn _sortEntriesByMedian(entries: List<BenchEntry>) -> List<BenchEntry> {
+    var out: List<BenchEntry> = []
+    for e in entries {
+        out.push(e)
+    }
+    var i = 1
+    while i < out.len {
+        let key = out[i]
+        var j = i - 1
+        while j >= 0 && out[j].stats.median > key.stats.median {
+            out[j + 1] = out[j]
+            j = j - 1
+        }
+        out[j + 1] = key
+        i = i + 1
+    }
+    return out
+}
+
+fn _capitalize(s: string) -> string {
+    if s == "pace" {
+        return "**Pace**"
+    }
+    if s.byteLen == 0 {
+        return s
+    }
+    let first = s.sliceBytes(0, 1).toUpper()
+    let rest = if s.byteLen > 1 { s.sliceBytes(1, s.byteLen) } else { "" }
+    return "${first}${rest}"
+}
+
+fn _buildEntryJson(e: BenchEntry) -> JsonValue {
+    var m: Map<string, JsonValue> = {}
+    m["compile_ms"] = if e.hasCompileMs { JsonValue.ofFloat(e.compileMs) } else { JsonValue.ofNull() }
+    m["bin_kb"] = if e.hasBinKb { JsonValue.ofFloat(e.binKb) } else { JsonValue.ofNull() }
+    m["exec_median"] = JsonValue.ofFloat(e.stats.median)
+    m["exec_mean"] = JsonValue.ofFloat(e.stats.mean)
+    m["exec_stddev"] = JsonValue.ofFloat(e.stats.stddev)
+    m["exec_min"] = JsonValue.ofFloat(e.stats.min)
+    m["exec_max"] = JsonValue.ofFloat(e.stats.max)
+    m["exec_q1"] = JsonValue.ofFloat(e.stats.q1)
+    m["exec_q3"] = JsonValue.ofFloat(e.stats.q3)
+    m["exec_iqr"] = JsonValue.ofFloat(e.stats.iqr)
+    m["exec_p99"] = JsonValue.ofFloat(e.stats.p99)
+    m["exec_cv_pct"] = JsonValue.ofFloat(e.stats.cvPct)
+    m["noisy"] = JsonValue.ofBool(e.stats.noisy)
+    var sampleVals: List<JsonValue> = []
+    for s in e.stats.samples {
+        sampleVals.push(JsonValue.ofFloat(s))
+    }
+    m["exec_samples"] = JsonValue.ofArray(sampleVals)
+    return JsonValue.ofObject(m)
+}
+
+/// Encodes the full benchmark run as formatted JSON matching `pace_bench.py --json`.
+export fn encodeResultsJson(
+    sysInfo: string,
+    versions: Map<string, string>,
+    results: Map<string, List<BenchEntry>>
+) -> string {
+    var verObj: Map<string, JsonValue> = {}
+    for k in versions.keys() {
+        let vOpt = versions.get(k)
+        if vOpt != null {
+            verObj[k] = JsonValue.ofString(vOpt!)
+        }
+    }
+
+    var resObj: Map<string, JsonValue> = {}
+    for name in results.keys() {
+        let entriesOpt = results.get(name)
+        if entriesOpt == null {
+            continue
+        }
+        var langObj: Map<string, JsonValue> = {}
+        for e in entriesOpt! {
+            langObj[e.lang] = _buildEntryJson(e)
+        }
+        resObj[name] = JsonValue.ofObject(langObj)
+    }
+
+    var root: Map<string, JsonValue> = {}
+    root["system"] = JsonValue.ofString(sysInfo)
+    root["versions"] = JsonValue.ofObject(verObj)
+    root["results"] = JsonValue.ofObject(resObj)
+    return json.stringifyPretty(JsonValue.ofObject(root), 2)
+}
+
+/// Prints Markdown comparison tables matching `pace_bench.py`.
+export fn printMarkdownReport(
+    sysInfo: string,
+    order: List<string>,
+    results: Map<string, List<BenchEntry>>,
+    hasBaseline: bool,
+    baseline: JsonValue,
+    regressionThreshold: float
+) {
+    print("\n==================================================\n")
+    print("MARKDOWN OUTPUT FOR README.md\n")
+    print("==================================================\n\n")
+    print("*Tested on **${sysInfo}**.*\n\n")
+
+    for name in order {
+        let opt = results.get(name)
+        if opt == null {
+            continue
+        }
+        let entries = _sortEntriesByMedian(opt!)
+        if entries.len == 0 {
+            continue
+        }
+
+        print("### ${name.toUpper()}\n\n")
+        if hasBaseline {
+            print("| Language | Execution Time (Median) | Spread (IQR / σ / CV) | Range (min–max) | p99 Time | Binary Size | Compile Time | vs Baseline |\n")
+            print("| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |\n")
+        } else {
+            print("| Language | Execution Time (Median) | Spread (IQR / σ / CV) | Range (min–max) | p99 Time | Binary Size | Compile Time |\n")
+            print("| :--- | :--- | :--- | :--- | :--- | :--- | :--- |\n")
+        }
+
+        for e in entries {
+            let langName = _capitalize(e.lang)
+            let medStr = "${formatFixed(e.stats.median, 3)} ms"
+            let noiseTag = if e.stats.noisy { " ⚠" } else { "" }
+            let spreadStr = "${formatFixed(e.stats.iqr, 3)} / ${formatFixed(e.stats.stddev, 3)} ms (${formatFixed(e.stats.cvPct, 1)}%)${noiseTag}"
+            let rangeStr = "${formatFixed(e.stats.min, 3)}–${formatFixed(e.stats.max, 3)} ms"
+            let p99Str = "${formatFixed(e.stats.p99, 3)} ms"
+            let binStr = if e.hasBinKb { "${formatFixed(e.binKb, 1)} KB" } else { "N/A" }
+            let compStr = if e.hasCompileMs { "${formatFixed(e.compileMs, 3)} ms" } else { "N/A" }
+
+            if hasBaseline {
+                var cmpStr = "N/A"
+                let benchObj = baseline.getObject(name)
+                if benchObj != null {
+                    let langVal = benchObj!.get(e.lang)
+                    if langVal != null {
+                        let baseMed = langVal!.getFloat("exec_median")
+                        let baseIqr = langVal!.getFloatOr("exec_iqr", 0.0)
+                        if baseMed != null {
+                            cmpStr = formatComparisonNote(
+                                e.stats.median,
+                                e.stats.iqr,
+                                baseMed!,
+                                baseIqr,
+                                regressionThreshold
+                            )
+                        }
+                    }
+                }
+                print("| ${langName} | ${medStr} | ${spreadStr} | ${rangeStr} | ${p99Str} | ${binStr} | ${compStr} | ${cmpStr} |\n")
+            } else {
+                print("| ${langName} | ${medStr} | ${spreadStr} | ${rangeStr} | ${p99Str} | ${binStr} | ${compStr} |\n")
+            }
+        }
+        print("\n\n")
+    }
+}

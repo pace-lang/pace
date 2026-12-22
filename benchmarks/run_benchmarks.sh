@@ -7,5 +7,9 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 echo "Building pace-cli (release)..."
 cargo build --manifest-path "$REPO_ROOT/compiler/Cargo.toml" --release -p pace-cli
 
+echo "Building pace-bench (pure Pace)..."
+cd "$SCRIPT_DIR/pace_bench"
+"$REPO_ROOT/compiler/target/release/pace" build src/main.pace
+
 cd "$SCRIPT_DIR"
-python3 pace_bench.py
+./pace_bench/build/main "$@"

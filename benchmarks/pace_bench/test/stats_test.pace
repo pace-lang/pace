@@ -1,0 +1,36 @@
+import stats { computeExecStats, formatComparisonNote, formatFixed, percentile, sortFloats }
+
+fn main() {
+    test("sortFloats and percentile", () => {
+        let s = sortFloats([5.0, 1.0, 4.0, 2.0, 3.0])
+        assertEq(s.len, 5)
+        assertEq(formatFixed(s[0], 1), "1.0")
+        assertEq(formatFixed(s[4], 1), "5.0")
+        assertEq(formatFixed(percentile(s, 0.5), 1), "3.0")
+        assertEq(formatFixed(percentile(s, 0.25), 1), "2.0")
+        assertEq(formatFixed(percentile(s, 0.75), 1), "4.0")
+    })
+
+    test("computeExecStats reports median, mean, stddev, IQR, CV, and noise", () => {
+        let st = computeExecStats([10.0, 10.2, 9.8, 10.1, 9.9], 10.0)
+        assertEq(formatFixed(st.median, 1), "10.0")
+        assertEq(formatFixed(st.min, 1), "9.8")
+        assertEq(formatFixed(st.max, 1), "10.2")
+        assertFalse(st.noisy)
+
+        let noisy = computeExecStats([1.0, 10.0, 20.0], 10.0)
+        assertTrue(noisy.noisy)
+    })
+
+    test("formatComparisonNote detects noise, regression, and speedup", () => {
+        assertTrue(formatComparisonNote(10.1, 0.5, 10.0, 0.5, 5.0).contains("within IQR"))
+        assertTrue(formatComparisonNote(12.0, 0.2, 10.0, 0.2, 5.0).contains("REGRESSION"))
+        assertTrue(formatComparisonNote(8.0, 0.2, 10.0, 0.2, 5.0).contains("FASTER"))
+    })
+
+    test("formatFixed handles negative, rounding, and leading zeros", () => {
+        assertEq(formatFixed(3.04, 3), "3.040")
+        assertEq(formatFixed(-1.25, 1), "-1.3")
+        assertEq(formatFixed(0.005, 2), "0.01")
+    })
+}

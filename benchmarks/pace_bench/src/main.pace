@@ -1,0 +1,165 @@
+import std.cli as cli
+import std.io { Directory, File }
+import std.json as json
+import std.json { JsonValue }
+import std.path as path
+import std.process as process
+import report { encodeResultsJson, printMarkdownReport }
+import runner { BenchEntry, runBenchmarkDir }
+import system { getSystemInfo, getToolVersions }
+
+fn _sortStrings(items: List<string>) -> List<string> {
+    var out: List<string> = []
+    for s in items {
+        out.push(s)
+    }
+    var i = 1
+    while i < out.len {
+        let key = out[i]
+        var j = i - 1
+        while j >= 0 && _strLess(key, out[j]) {
+            out[j + 1] = out[j]
+            j = j - 1
+        }
+        out[j + 1] = key
+        i = i + 1
+    }
+    return out
+}
+
+fn _strLess(a: string, b: string) -> bool {
+    let minLen = if a.byteLen < b.byteLen { a.byteLen } else { b.byteLen }
+    var i = 0
+    while i < minLen {
+        let ba = a.byteAt(i)
+        let bb = b.byteAt(i)
+        if ba != bb {
+            return ba < bb
+        }
+        i = i + 1
+    }
+    return a.byteLen < b.byteLen
+}
+
+fn _parseFloatOpt(raw: string, fallback: float) -> float {
+    let res = raw.toFloat()
+    match res {
+        ok(v) => {
+            return v
+        }
+        error(_e) => {
+            return fallback
+        }
+    }
+}
+
+fn main() {
+    let parsed = cli.parseArgs(process.args(), ["clean", "help"])
+    if parsed.hasAnyFlag(["help", "h"]) {
+        print("usage: pace-bench [--filter a,b] [--warmups N] [--iterations N] [--json out.json] [--compare base.json] [--noise-cv F] [--regression-threshold F] [--clean]\n")
+        return
+    }
+
+    let warmups = parsed.getIntOr("warmups", 3)
+    let iterations = parsed.getIntOr("iterations", 10)
+    let noiseCv = _parseFloatOpt(parsed.getOptionOr("noise-cv", "10.0"), 10.0)
+    let regThresh = _parseFloatOpt(parsed.getOptionOr("regression-threshold", "5.0"), 5.0)
+    let cleanAfter = parsed.hasFlag("clean")
+    let jsonOut = parsed.getOption("json")
+    let comparePath = parsed.getOption("compare")
+
+    var filters: List<string> = []
+    let fltRaw = parsed.getOption("filter")
+    if fltRaw != null {
+        for part in fltRaw!.split(",") {
+            let trimmed = part.trim().toLower()
+            if trimmed.byteLen > 0 {
+                filters.push(trimmed)
+            }
+        }
+    }
+
+    var hasBaseline = false
+    var baseline = JsonValue.ofNull()
+    if comparePath != null {
+        let bRes = File.readText(comparePath!)
+        match bRes {
+            ok(txt) => {
+                let pRes = json.parse(txt)
+                match pRes {
+                    ok(val) => {
+                        let inner = val.get("results")
+                        baseline = if inner != null { inner! } else { val }
+                        hasBaseline = true
+                    }
+                    error(err) => {
+                        print("Failed to parse baseline JSON '${comparePath!}': ${err}\n")
+                        process.exit(1)
+                    }
+                }
+            }
+            error(err) => {
+                print("Failed to read baseline JSON '${comparePath!}': ${err}\n")
+                process.exit(1)
+            }
+        }
+    }
+
+    let benchDir = if Directory.exists("benchmarks") { "benchmarks" } else { "." }
+    print("Pace Benchmarking Suite (pure Pace)\n")
+    print("Warmup runs: ${warmups} | Measurement runs: ${iterations}\n\n")
+
+    let sysInfo = getSystemInfo()
+    print("System: ${sysInfo}\n")
+
+    let versions = getToolVersions()
+    print("\nTool Versions:\n")
+    for lang in versions.keys() {
+        let verOpt = versions.get(lang)
+        if verOpt != null {
+            print("  ${lang}: ${verOpt!}\n")
+        }
+    }
+    print("\n")
+
+    var dirNames: List<string> = []
+    let listRes = Directory.list(benchDir)
+    match listRes {
+        ok(names) => {
+            dirNames = _sortStrings(names)
+        }
+        error(err) => {
+            print("Failed to list benchmark directory '${benchDir}': ${err}\n")
+            process.exit(1)
+        }
+    }
+
+    var results: Map<string, List<BenchEntry>> = {}
+    var order: List<string> = []
+    for name in dirNames {
+        let full = path.join([benchDir, name])
+        if !Directory.exists(full) {
+            continue
+        }
+        let (benchName, entries) = runBenchmarkDir(
+            full,
+            name,
+            filters,
+            warmups,
+            iterations,
+            noiseCv,
+            cleanAfter
+        )
+        if benchName.byteLen > 0 {
+            results[benchName] = entries
+            order.push(benchName)
+        }
+    }
+
+    if jsonOut != null {
+        let encoded = encodeResultsJson(sysInfo, versions, results)
+        let _ = File.writeText(jsonOut!, encoded)
+    }
+
+    printMarkdownReport(sysInfo, order, results, hasBaseline, baseline, regThresh)
+}
