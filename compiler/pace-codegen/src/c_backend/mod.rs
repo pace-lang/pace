@@ -1031,21 +1031,24 @@ impl CGenerator {
                 } else {
                     self.output.push_str("    long long tag;\n");
                 }
-                self.output.push_str("    union {\n");
-                for (v_name, v_fields) in variants {
-                    if let Some(fields) = v_fields {
-                        self.output.push_str("        struct {\n");
-                        for (fname, fty) in fields {
-                            self.output.push_str(&format!(
-                                "            {} {};\n",
-                                self.emit_c_type(fty),
-                                fname
-                            ));
+                let has_payload = variants.iter().any(|(_, v_fields)| v_fields.is_some());
+                if has_payload {
+                    self.output.push_str("    union {\n");
+                    for (v_name, v_fields) in variants {
+                        if let Some(fields) = v_fields {
+                            self.output.push_str("        struct {\n");
+                            for (fname, fty) in fields {
+                                self.output.push_str(&format!(
+                                    "            {} {};\n",
+                                    self.emit_c_type(fty),
+                                    fname
+                                ));
+                            }
+                            self.output.push_str(&format!("        }} {};\n", v_name));
                         }
-                        self.output.push_str(&format!("        }} {};\n", v_name));
                     }
+                    self.output.push_str("    } payload;\n");
                 }
-                self.output.push_str("    } payload;\n");
                 self.output.push_str("};\n\n");
                 let has_rc = variants.iter().any(|(_, fs)| {
                     fs.as_ref()

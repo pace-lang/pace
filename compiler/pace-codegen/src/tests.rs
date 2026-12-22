@@ -1759,6 +1759,9 @@ fn test_unboxed_result_struct_enum_and_bool_opt_in_containers() {
     assert!(code.contains("_6 = _1.has_value;"));
     assert!(!code.contains("pace_struct_10_box_alloc(_0)"));
 
+    // Fieldless enum omits empty payload union for standard C / Windows size compatibility
+    assert!(code.contains("struct pace_20 {\n    long long tag;\n};"));
+
     // Niche-optimized Enum? (tag == -1)
     assert!(code.contains("struct pace_20 _3 = {-1};"));
     assert!(code.contains("_3 = _2;"));
