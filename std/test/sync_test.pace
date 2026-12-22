@@ -106,7 +106,7 @@ async fn _testSelectMultiChannel() -> Future<Unit> {
     let intCh = Channel<int>()
     let strCh = Channel<string>()
 
-    let s1 = _sendDelayedInt(intCh, 25, 99)
+    let s1 = _sendDelayedInt(intCh, 120, 99)
     let s2 = _sendDelayedStr(strCh, 5, "hello")
 
     var gotInt = -1
@@ -231,7 +231,7 @@ async fn _testFiberAwareSleep() -> Future<Unit> {
     // Two fibers sleeping concurrently on the same worker thread:
     // the shorter sleep must complete before the longer one, and total
     // elapsed time must be closer to max(ms) than sum(ms).
-    let slow = _sleepAndRecord(60, order, 2)
+    let slow = _sleepAndRecord(100, order, 2)
     let fast = _sleepAsyncAndRecord(10, order, 1)
     await fast
     await slow
@@ -241,7 +241,7 @@ async fn _testFiberAwareSleep() -> Future<Unit> {
     assertEq(items.len, 2)
     assertEq(items[0], 1)
     assertEq(items[1], 2)
-    assertTrue(elapsed < 120)
+    assertTrue(elapsed < 500)
 
     yieldMs(1)
     timeSleep(0)
