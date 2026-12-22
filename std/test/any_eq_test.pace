@@ -1,0 +1,35 @@
+fn main() {
+    test("deep structural equality on List<Any>", () => {
+        let inner1: List<Any> = [1, "two", true]
+        let inner2: List<Any> = [1, "two", true]
+        let innerDiff: List<Any> = [1, "two", false]
+
+        let a: Any = [10, inner1, "end"]
+        let b: Any = [10, inner2, "end"]
+        let c: Any = [10, innerDiff, "end"]
+        let d: Any = [10, inner1]
+
+        assertTrue(a == b)
+        assertFalse(a != b)
+        assertFalse(a == c)
+        assertTrue(a != c)
+        assertFalse(a == d)
+    })
+
+    test("deep structural equality on Map<string, Any>", () => {
+        let m1: Map<string, Any> = {"a": 1, "b": [1, 2, 3], "c": {"nested": "ok"}}
+
+        let m2: Map<string, Any> = {"c": {"nested": "ok"}, "a": 1, "b": [1, 2, 3]}
+
+        let m3: Map<string, Any> = {"a": 1, "b": [1, 2, 4], "c": {"nested": "ok"}}
+
+        let a: Any = m1
+        let b: Any = m2
+        let c: Any = m3
+
+        assertTrue(a == b)
+        assertFalse(a != b)
+        assertFalse(a == c)
+        assertTrue(a != c)
+    })
+}

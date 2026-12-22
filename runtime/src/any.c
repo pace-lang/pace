@@ -144,10 +144,35 @@ void* pace_any_unbox_boxed_ptr(PaceAny* a, uint32_t tag, uint32_t type_id) {
     return a->data.ptr;
 }
 
-long long pace_any_eq(PaceAny* a, PaceAny* b) {
+#define PACE_ANY_EQ_MAX_DEPTH 64
+
+static uint32_t pace_any_fnv_mix(uint32_t h, uint8_t b) {
+    h ^= (uint32_t)b;
+    return h * 16777619u;
+}
+
+static uint32_t pace_any_list_type_id(uint8_t elem_tag) {
+    // Matches CGenerator::any_collection_type_id(Ty::List(elem)).
+    uint32_t h = 2166136261u;
+    h = pace_any_fnv_mix(h, 10);
+    h = pace_any_fnv_mix(h, elem_tag);
+    return h == 0 ? 1u : h;
+}
+
+static uint32_t pace_any_map_str_type_id(uint8_t val_tag) {
+    // Matches CGenerator::any_collection_type_id(Ty::Map(Ty::String, val)).
+    uint32_t h = 2166136261u;
+    h = pace_any_fnv_mix(h, 11);
+    h = pace_any_fnv_mix(h, 6);
+    h = pace_any_fnv_mix(h, val_tag);
+    return h == 0 ? 1u : h;
+}
+
+long long pace_any_eq_depth(PaceAny* a, PaceAny* b, int depth) {
     if (a == b) return 1;
     if (!a || !b) return 0;
     if (a->tag != b->tag || a->type_id != b->type_id) return 0;
+    if (depth > PACE_ANY_EQ_MAX_DEPTH) return 0;
     switch (a->tag) {
         case PACE_ANY_UNIT:
             return 1;
@@ -160,9 +185,51 @@ long long pace_any_eq(PaceAny* a, PaceAny* b) {
             return pace_string_equals((struct PaceString*)a->data.ptr, (struct PaceString*)b->data.ptr);
         case PACE_ANY_BYTES:
             return pace_bytes_eq((PaceBytes*)a->data.ptr, (PaceBytes*)b->data.ptr);
+        case PACE_ANY_LIST: {
+            uint32_t tid = a->type_id;
+            if (tid == pace_any_list_type_id(9)) {
+                return pace_list_eq_any((PaceList*)a->data.ptr, (PaceList*)b->data.ptr, depth + 1);
+            }
+            if (tid == pace_any_list_type_id(3) || tid == pace_any_list_type_id(5)) {
+                return pace_list_eq_kind((PaceList*)a->data.ptr, (PaceList*)b->data.ptr, 1);
+            }
+            if (tid == pace_any_list_type_id(4)) {
+                return pace_list_eq_kind((PaceList*)a->data.ptr, (PaceList*)b->data.ptr, 2);
+            }
+            if (tid == pace_any_list_type_id(6)) {
+                return pace_list_eq_kind((PaceList*)a->data.ptr, (PaceList*)b->data.ptr, 3);
+            }
+            if (tid == pace_any_list_type_id(16)) {
+                return pace_list_eq_kind((PaceList*)a->data.ptr, (PaceList*)b->data.ptr, 4);
+            }
+            return a->data.ptr == b->data.ptr ? 1 : 0;
+        }
+        case PACE_ANY_MAP: {
+            uint32_t tid = a->type_id;
+            if (tid == pace_any_map_str_type_id(9)) {
+                return pace_map_eq_any((PaceMap*)a->data.ptr, (PaceMap*)b->data.ptr, depth + 1);
+            }
+            if (tid == pace_any_map_str_type_id(3) || tid == pace_any_map_str_type_id(5)) {
+                return pace_map_eq_kind((PaceMap*)a->data.ptr, (PaceMap*)b->data.ptr, 1);
+            }
+            if (tid == pace_any_map_str_type_id(4)) {
+                return pace_map_eq_kind((PaceMap*)a->data.ptr, (PaceMap*)b->data.ptr, 2);
+            }
+            if (tid == pace_any_map_str_type_id(6)) {
+                return pace_map_eq_kind((PaceMap*)a->data.ptr, (PaceMap*)b->data.ptr, 3);
+            }
+            if (tid == pace_any_map_str_type_id(16)) {
+                return pace_map_eq_kind((PaceMap*)a->data.ptr, (PaceMap*)b->data.ptr, 4);
+            }
+            return a->data.ptr == b->data.ptr ? 1 : 0;
+        }
         default:
             return a->data.ptr == b->data.ptr ? 1 : 0;
     }
+}
+
+long long pace_any_eq(PaceAny* a, PaceAny* b) {
+    return pace_any_eq_depth(a, b, 0);
 }
 
 struct PaceString* pace_any_to_string(PaceAny* a) {

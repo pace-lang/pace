@@ -628,6 +628,11 @@ long long pace_any_unbox_bool(PaceAny* a);
 void* pace_any_unbox_rc(PaceAny* a, uint32_t tag, uint32_t type_id, int (*is_sub)(uint32_t, uint32_t));
 void* pace_any_unbox_boxed_ptr(PaceAny* a, uint32_t tag, uint32_t type_id);
 long long pace_any_eq(PaceAny* a, PaceAny* b);
+long long pace_any_eq_depth(PaceAny* a, PaceAny* b, int depth);
+long long pace_list_eq_any(PaceList* a, PaceList* b, int depth);
+long long pace_list_eq_kind(PaceList* a, PaceList* b, int kind);
+long long pace_map_eq_any(PaceMap* a, PaceMap* b, int depth);
+long long pace_map_eq_kind(PaceMap* a, PaceMap* b, int kind);
 struct PaceString* pace_any_to_string(PaceAny* a);
 
 // Signal handling API (async-signal-safe pending flags)

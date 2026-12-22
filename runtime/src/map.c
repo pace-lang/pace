@@ -22,6 +22,60 @@ typedef struct PaceMap {
     void (*val_deinit)(void*);
 } PaceMap;
 
+long long pace_map_eq_any(PaceMap* a, PaceMap* b, int depth) {
+    if (a == b) return 1;
+    if (!a || !b) return 0;
+    if (a->count != b->count) return 0;
+    if (a->key_is_string != 1 || b->key_is_string != 1) {
+        return a == b ? 1 : 0;
+    }
+    if (depth > 64) return 0;
+    for (size_t i = 0; i < a->capacity; i++) {
+        if (a->entries[i].state != MAP_STATE_OCCUPIED) continue;
+        struct PaceString* key = (struct PaceString*)a->entries[i].key;
+        int found = 0;
+        PaceAny* vb = (PaceAny*)pace_map_get_str(b, key, &found);
+        if (!found) return 0;
+        PaceAny* va = (PaceAny*)a->entries[i].val;
+        if (!pace_any_eq_depth(va, vb, depth + 1)) return 0;
+    }
+    return 1;
+}
+
+// kind: 1 = int/bool, 2 = float, 3 = string, 4 = bytes
+long long pace_map_eq_kind(PaceMap* a, PaceMap* b, int kind) {
+    if (a == b) return 1;
+    if (!a || !b) return 0;
+    if (a->count != b->count) return 0;
+    if (a->key_is_string != 1 || b->key_is_string != 1) {
+        return a == b ? 1 : 0;
+    }
+    for (size_t i = 0; i < a->capacity; i++) {
+        if (a->entries[i].state != MAP_STATE_OCCUPIED) continue;
+        struct PaceString* key = (struct PaceString*)a->entries[i].key;
+        int found = 0;
+        void* vb = pace_map_get_str(b, key, &found);
+        if (!found) return 0;
+        void* va = a->entries[i].val;
+        if (kind == 1) {
+            if (va != vb) return 0;
+        } else if (kind == 2) {
+            double da = 0.0, db = 0.0;
+            uintptr_t ua = (uintptr_t)va, ub = (uintptr_t)vb;
+            memcpy(&da, &ua, sizeof(double));
+            memcpy(&db, &ub, sizeof(double));
+            if (da != db) return 0;
+        } else if (kind == 3) {
+            if (!pace_string_equals((struct PaceString*)va, (struct PaceString*)vb)) return 0;
+        } else if (kind == 4) {
+            if (!pace_bytes_eq((PaceBytes*)va, (PaceBytes*)vb)) return 0;
+        } else {
+            return 0;
+        }
+    }
+    return 1;
+}
+
 uint64_t pace_hash_int_pub(int64_t x) { return hash_int(x); }
 uint64_t pace_hash_float_pub(double x) { return hash_float(x); }
 uint64_t pace_hash_str_pub(struct PaceString* s) { return hash_str(s); }

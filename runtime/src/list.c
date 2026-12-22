@@ -15,6 +15,44 @@ typedef struct PaceList {
     void (*elem_deinit)(void*);
 } PaceList;
 
+long long pace_list_eq_any(PaceList* a, PaceList* b, int depth) {
+    if (a == b) return 1;
+    if (!a || !b) return 0;
+    if (a->length != b->length) return 0;
+    if (depth > 64) return 0;
+    for (size_t i = 0; i < a->length; i++) {
+        if (!pace_any_eq_depth((PaceAny*)a->data[i], (PaceAny*)b->data[i], depth + 1)) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+// kind: 1 = int/bool, 2 = float, 3 = string, 4 = bytes
+long long pace_list_eq_kind(PaceList* a, PaceList* b, int kind) {
+    if (a == b) return 1;
+    if (!a || !b) return 0;
+    if (a->length != b->length) return 0;
+    for (size_t i = 0; i < a->length; i++) {
+        if (kind == 1) {
+            if (a->data[i] != b->data[i]) return 0;
+        } else if (kind == 2) {
+            double da = 0.0, db = 0.0;
+            uintptr_t ua = (uintptr_t)a->data[i], ub = (uintptr_t)b->data[i];
+            memcpy(&da, &ua, sizeof(double));
+            memcpy(&db, &ub, sizeof(double));
+            if (da != db) return 0;
+        } else if (kind == 3) {
+            if (!pace_string_equals((struct PaceString*)a->data[i], (struct PaceString*)b->data[i])) return 0;
+        } else if (kind == 4) {
+            if (!pace_bytes_eq((PaceBytes*)a->data[i], (PaceBytes*)b->data[i])) return 0;
+        } else {
+            return 0;
+        }
+    }
+    return 1;
+}
+
 static void pace_list_ensure_opt_present(PaceList* list) {
     if (list->opt_present) return;
     if (list->capacity == 0) return;
