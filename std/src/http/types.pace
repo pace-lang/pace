@@ -1166,6 +1166,10 @@ export fn _readHttpMessage(
         return error("Duplicate Content-Length header")
     }
 
+    if meta[1] == "1" && !meta[2].isEmpty {
+        return error("Conflicting Transfer-Encoding and Content-Length headers")
+    }
+
     if sendContinue && meta[0] == "1" {
         let _ = stream.sendAll("HTTP/1.1 100 Continue\r\n\r\n")
     }
@@ -1221,6 +1225,10 @@ export fn _readHttpMessage(
                     return error(
                         "BODY_TOO_LARGE: Chunked HTTP body exceeds maximum size (${maxBodyBytes} bytes)"
                     )
+                }
+
+                if pending.byteAt(dataEnd) != 13 || pending.byteAt(dataEnd + 1) != 10 {
+                    return error("Malformed HTTP chunked encoding: missing CRLF after chunk data")
                 }
 
                 decoded.append(pending.sliceBytes(dataStart, dataEnd))

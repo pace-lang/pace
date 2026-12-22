@@ -7,12 +7,20 @@ import std.io
 import std.json.parser
 import std.json.value
 
+/// Default maximum JSON input size in bytes (16 MiB).
+export let DEFAULT_MAX_JSON_SIZE: int = 16777216
+
 /// Parses a JSON string into a `JsonValue` AST.
 ///
-/// Rejects trailing non-whitespace content and enforces `maxDepth` nesting.
-export fn parse(raw: string, maxDepth: int = 512) -> Result<JsonValue, string> {
+/// Rejects trailing non-whitespace content, enforces `maxDepth` nesting, and
+/// rejects inputs larger than `maxSize` bytes.
+export fn parse(raw: string, maxDepth: int = 512, maxSize: int = 16777216) -> Result<JsonValue, string> {
     if maxDepth <= 0 {
         return error("Invalid maxDepth: must be > 0")
+    }
+
+    if maxSize >= 0 && raw.byteLen > maxSize {
+        return error("JSON input exceeds maximum size (${maxSize} bytes)")
     }
 
     let parser = _JsonParser(raw, maxDepth)
@@ -27,13 +35,17 @@ export fn parse(raw: string, maxDepth: int = 512) -> Result<JsonValue, string> {
 }
 
 /// Parses raw UTF-8 `Bytes` into a `JsonValue`.
-export fn parseBytes(data: Bytes, maxDepth: int = 512) -> Result<JsonValue, string> {
-    return parse(data.toString(), maxDepth)
+export fn parseBytes(data: Bytes, maxDepth: int = 512, maxSize: int = 16777216) -> Result<JsonValue, string> {
+    if maxSize >= 0 && data.len > maxSize {
+        return error("JSON input exceeds maximum size (${maxSize} bytes)")
+    }
+
+    return parse(data.toString(), maxDepth, maxSize)
 }
 
 /// Parses a JSON string and requires the root value to be a JSON object.
-export fn parseObject(raw: string, maxDepth: int = 512) -> Result<JsonValue, string> {
-    let val = parse(raw, maxDepth)?
+export fn parseObject(raw: string, maxDepth: int = 512, maxSize: int = 16777216) -> Result<JsonValue, string> {
+    let val = parse(raw, maxDepth, maxSize)?
 
     if !val.isObject() {
         return error("Expected JSON object")
@@ -43,8 +55,8 @@ export fn parseObject(raw: string, maxDepth: int = 512) -> Result<JsonValue, str
 }
 
 /// Parses a JSON string and requires the root value to be a JSON array.
-export fn parseArray(raw: string, maxDepth: int = 512) -> Result<JsonValue, string> {
-    let val = parse(raw, maxDepth)?
+export fn parseArray(raw: string, maxDepth: int = 512, maxSize: int = 16777216) -> Result<JsonValue, string> {
+    let val = parse(raw, maxDepth, maxSize)?
 
     if !val.isArray() {
         return error("Expected JSON array")
@@ -53,9 +65,13 @@ export fn parseArray(raw: string, maxDepth: int = 512) -> Result<JsonValue, stri
     return ok(val)
 }
 
-/// Returns `true` if `raw` is syntactically valid JSON within `maxDepth`, without allocating an AST.
-export fn isValid(raw: string, maxDepth: int = 512) -> bool {
+/// Returns `true` if `raw` is syntactically valid JSON within `maxDepth` and `maxSize`, without allocating an AST.
+export fn isValid(raw: string, maxDepth: int = 512, maxSize: int = 16777216) -> bool {
     if maxDepth <= 0 {
+        return false
+    }
+
+    if maxSize >= 0 && raw.byteLen > maxSize {
         return false
     }
 
@@ -70,9 +86,13 @@ export fn isValid(raw: string, maxDepth: int = 512) -> bool {
 }
 
 /// Decodes a JSON string into a dynamic Pace value (`Map<string, Any>`, `List<Any>`, or primitive).
-export fn decode(raw: string, maxDepth: int = 512) -> Result<Any, string> {
+export fn decode(raw: string, maxDepth: int = 512, maxSize: int = 16777216) -> Result<Any, string> {
     if maxDepth <= 0 {
         return error("Invalid maxDepth: must be > 0")
+    }
+
+    if maxSize >= 0 && raw.byteLen > maxSize {
+        return error("JSON input exceeds maximum size (${maxSize} bytes)")
     }
 
     let parser = _JsonParser(raw, maxDepth)
@@ -87,9 +107,13 @@ export fn decode(raw: string, maxDepth: int = 512) -> Result<Any, string> {
 }
 
 /// Decodes a JSON string whose root must be an object into a `Map<string, Any>`.
-export fn decodeObject(raw: string, maxDepth: int = 512) -> Result<Map<string, Any>, string> {
+export fn decodeObject(raw: string, maxDepth: int = 512, maxSize: int = 16777216) -> Result<Map<string, Any>, string> {
     if maxDepth <= 0 {
         return error("Invalid maxDepth: must be > 0")
+    }
+
+    if maxSize >= 0 && raw.byteLen > maxSize {
+        return error("JSON input exceeds maximum size (${maxSize} bytes)")
     }
 
     let parser = _JsonParser(raw, maxDepth)
@@ -110,9 +134,13 @@ export fn decodeObject(raw: string, maxDepth: int = 512) -> Result<Map<string, A
 }
 
 /// Decodes a JSON string whose root must be an array into a `List<Any>`.
-export fn decodeArray(raw: string, maxDepth: int = 512) -> Result<List<Any>, string> {
+export fn decodeArray(raw: string, maxDepth: int = 512, maxSize: int = 16777216) -> Result<List<Any>, string> {
     if maxDepth <= 0 {
         return error("Invalid maxDepth: must be > 0")
+    }
+
+    if maxSize >= 0 && raw.byteLen > maxSize {
+        return error("JSON input exceeds maximum size (${maxSize} bytes)")
     }
 
     let parser = _JsonParser(raw, maxDepth)
@@ -133,8 +161,12 @@ export fn decodeArray(raw: string, maxDepth: int = 512) -> Result<List<Any>, str
 }
 
 /// Decodes raw UTF-8 `Bytes` into a dynamic Pace value (`Map`, `List`, or primitive).
-export fn decodeBytes(data: Bytes, maxDepth: int = 512) -> Result<Any, string> {
-    return decode(data.toString(), maxDepth)
+export fn decodeBytes(data: Bytes, maxDepth: int = 512, maxSize: int = 16777216) -> Result<Any, string> {
+    if maxSize >= 0 && data.len > maxSize {
+        return error("JSON input exceeds maximum size (${maxSize} bytes)")
+    }
+
+    return decode(data.toString(), maxDepth, maxSize)
 }
 
 /// Reads a JSON file from `path` and parses it into a `JsonValue`.

@@ -287,4 +287,17 @@ fn main() {
         assert(encoded.contains("\"name\":\"Ada\""), "round-trip name")
         assert(encoded.contains("\"email\":\"ada@pace.dev\""), "round-trip email")
     })
+
+    test("std.json enforces maxSize limit", () => {
+        let payload = "{\"key\":\"value\"}"
+        assertOk(json.parse(payload, maxSize: payload.byteLen))
+        assertErr(json.parse(payload, maxSize: payload.byteLen - 1))
+        assertTrue(json.isValid(payload, maxSize: payload.byteLen))
+        assertFalse(json.isValid(payload, maxSize: payload.byteLen - 1))
+        assertErr(json.decode(payload, maxSize: 4))
+        assertErr(json.decodeObject(payload, maxSize: 4))
+        assertErr(json.decodeArray("[1,2,3]", maxSize: 4))
+        assertErr(json.parseBytes(Bytes.fromString(payload), maxSize: 4))
+        assertErr(json.decodeBytes(Bytes.fromString(payload), maxSize: 4))
+    })
 }

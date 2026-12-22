@@ -1,0 +1,38 @@
+import std.http.types { _HttpClientConn, _readHttpMessage }
+import std.net { TcpListener, TcpStream }
+
+fn _readRawOverLoopback(raw: string) -> Result<List<string>, string> {
+    let listener = TcpListener.bind("127.0.0.1", 0)!
+    let port = listener.localPort()!
+    let client = TcpStream.connect("127.0.0.1", port, 2000)!
+    let server = listener.accept(2000)!
+    client.sendAll(raw)!
+    let conn = _HttpClientConn(server, null)
+    let res = _readHttpMessage(conn, 2000)
+    conn.close()
+    client.close()
+    listener.close()
+    return res
+}
+
+fn main() {
+    test("std.http rejects conflicting Transfer-Encoding and Content-Length", () => {
+        let raw = "POST / HTTP/1.1\r\nHost: localhost\r\nTransfer-Encoding: chunked\r\nContent-Length: 5\r\n\r\n5\r\nhello\r\n0\r\n\r\n"
+        let res = _readRawOverLoopback(raw)
+        assertErr(res)
+    })
+
+    test("std.http rejects chunked frame missing trailing CRLF", () => {
+        let raw = "POST / HTTP/1.1\r\nHost: localhost\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhelloXX0\r\n\r\n"
+        let res = _readRawOverLoopback(raw)
+        assertErr(res)
+    })
+
+    test("std.http accepts valid chunked frame", () => {
+        let raw = "POST / HTTP/1.1\r\nHost: localhost\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n6\r\n world\r\n0\r\n\r\n"
+        let res = _readRawOverLoopback(raw)
+        assertOk(res)
+        let parts = res!
+        assertEq(parts[1], "hello world")
+    })
+}
