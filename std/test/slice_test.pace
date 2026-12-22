@@ -1,0 +1,90 @@
+import std.slice { ByteSlice, StringSlice }
+
+fn main() {
+    test("StringSlice slicing, bounds, and byteAt", () => {
+        let full = StringSlice.from("  hello, world!  ")
+        assertEq(full.len(), 17)
+        assertFalse(full.isEmpty())
+        assertTrue(full.isNotEmpty())
+
+        let trimmed = full.trim()
+        assertEq(trimmed.toString(), "hello, world!")
+        assertEq(trimmed.len(), 13)
+        assertEq(trimmed.byteAt(0), 104)
+
+        // 'h'
+        assertEq(trimmed.byteAt(-1), -1)
+        assertEq(trimmed.byteAt(13), -1)
+
+        let sub = trimmed.slice(7, 12)
+        assertEq(sub.toString(), "world")
+        assertEq(trimmed.sliceFrom(7).toString(), "world!")
+        assertEq(trimmed.sliceTo(5).toString(), "hello")
+        assertEq(StringSlice.range("abc", -5, 99).toString(), "abc")
+        assertEq(StringSlice.range("abc", 2, 1).toString(), "")
+    })
+
+    test("StringSlice checks, scanning, and splitOnce", () => {
+        let s = StringSlice.from("key=value=extra").sliceFrom(0)
+        assertTrue(s.startsWith("key="))
+        assertFalse(s.startsWith("val"))
+        assertTrue(s.endsWith("extra"))
+        assertFalse(s.endsWith("value"))
+        assertTrue(s.equalsString("key=value=extra"))
+        assertTrue(s.slice(4, 9).equals(StringSlice.from("value")))
+        assertEq(s.indexOfByte(61), 3)
+
+        // '='
+        assertEq(s.indexOfByte(61, 4), 9)
+        assertEq(s.indexOf("value"), 4)
+        assertEq(s.indexOf("value", 5), -1)
+        assertTrue(s.contains("=value="))
+
+        let stripped = s.stripPrefix("key=")
+        assertNotNull(stripped)
+        assertEq(stripped!.toString(), "value=extra")
+        assertNull(s.stripPrefix("nope"))
+
+        let strippedEnd = s.stripSuffix("=extra")
+        assertNotNull(strippedEnd)
+        assertEq(strippedEnd!.toString(), "key=value")
+
+        let pair = s.splitOnceByte(61)
+        assertNotNull(pair)
+        let (k, v) = pair!
+        assertEq(k.toString(), "key")
+        assertEq(v.toString(), "value=extra")
+
+        let pair2 = s.splitOnce("=value=")
+        assertNotNull(pair2)
+        let (a, b) = pair2!
+        assertEq(a.toString(), "key")
+        assertEq(b.toString(), "extra")
+    })
+
+    test("ByteSlice slicing, comparisons, and splitOnceByte", () => {
+        let buf = Bytes.fromString("GET /index HTTP/1.1")
+        let view = ByteSlice.from(buf)
+        assertEq(view.len(), 19)
+        assertEq(view.get(0), 71)
+
+        // 'G'
+        assertEq(view.get(-1), -1)
+        assertEq(view.get(19), -1)
+
+        let prefix = ByteSlice.from(Bytes.fromString("GET "))
+        let suffix = ByteSlice.from(Bytes.fromString("HTTP/1.1"))
+        assertTrue(view.startsWith(prefix))
+        assertTrue(view.endsWith(suffix))
+        assertTrue(view.slice(4, 10).equals(ByteSlice.from(Bytes.fromString("/index"))))
+
+        let pair = view.splitOnceByte(32)
+
+        // ' '
+        assertNotNull(pair)
+        let (method, rest) = pair!
+        assertEq(method.toString(), "GET")
+        assertEq(rest.sliceTo(6).toString(), "/index")
+        assertEq(method.toBytes().len, 3)
+    })
+}

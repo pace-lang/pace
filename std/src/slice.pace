@@ -1,0 +1,456 @@
+fn _clamp(v: int, lo: int, hi: int) -> int {
+    if v < lo {
+        return lo
+    }
+
+    if v > hi {
+        return hi
+    }
+
+    return v
+}
+
+fn _isAsciiWhitespace(b: int) -> bool {
+    return b == 32 || b == 9 || b == 10 || b == 13
+}
+
+/// Zero-copy byte-range view over an immutable `string`.
+///
+/// Slicing, trimming, and scanning return new `StringSlice` views without
+/// allocating substrings. Call `toString()` only when you need to materialize
+/// the slice as an owned `string`.
+export struct StringSlice {
+    let source: string
+    let start: int
+    let end: int
+
+    /// Creates a slice covering the entire `source` string.
+    static fn from(source: string) -> StringSlice {
+        return StringSlice(source: source, start: 0, end: source.byteLen)
+    }
+
+    /// Creates a slice covering `[start, end)` clamped to `source.byteLen`.
+    static fn range(source: string, start: int, end: int) -> StringSlice {
+        let total = source.byteLen
+        let s = _clamp(start, 0, total)
+        let e = _clamp(end, s, total)
+        return StringSlice(source: source, start: s, end: e)
+    }
+
+    /// Length of this view in bytes.
+    fn len() -> int {
+        return self.end - self.start
+    }
+
+    /// Returns `true` if this view contains zero bytes.
+    fn isEmpty() -> bool {
+        return self.end <= self.start
+    }
+
+    /// Returns `true` if this view contains at least one byte.
+    fn isNotEmpty() -> bool {
+        return self.end > self.start
+    }
+
+    /// Returns the byte at `index` relative to `start`, or `-1` if out of bounds.
+    fn byteAt(index: int) -> int {
+        if index < 0 || index >= self.end - self.start {
+            return -1
+        }
+
+        return self.source.byteAt(self.start + index)
+    }
+
+    /// Returns a zero-copy sub-slice covering relative range `[from, to)`.
+    fn slice(from: int, to: int) -> StringSlice {
+        let length = self.end - self.start
+        let s = _clamp(from, 0, length)
+        let e = _clamp(to, s, length)
+        return StringSlice(source: self.source, start: self.start + s, end: self.start + e)
+    }
+
+    /// Returns a zero-copy sub-slice starting at relative byte offset `from`.
+    fn sliceFrom(from: int) -> StringSlice {
+        let length = self.end - self.start
+        let s = _clamp(from, 0, length)
+        return StringSlice(source: self.source, start: self.start + s, end: self.end)
+    }
+
+    /// Returns a zero-copy sub-slice ending at relative byte offset `to`.
+    fn sliceTo(to: int) -> StringSlice {
+        let length = self.end - self.start
+        let e = _clamp(to, 0, length)
+        return StringSlice(source: self.source, start: self.start, end: self.start + e)
+    }
+
+    /// Returns `true` if this view starts with `prefix` (zero-copy).
+    fn startsWith(prefix: string) -> bool {
+        let pLen = prefix.byteLen
+
+        if pLen > self.end - self.start {
+            return false
+        }
+
+        return self.source.startsWithAt(prefix, self.start)
+    }
+
+    /// Returns `true` if this view ends with `suffix` (zero-copy).
+    fn endsWith(suffix: string) -> bool {
+        let sLen = suffix.byteLen
+        let length = self.end - self.start
+
+        if sLen > length {
+            return false
+        }
+
+        let offset = self.end - sLen
+        var i = 0
+
+        while i < sLen {
+            if self.source.byteAt(offset + i) != suffix.byteAt(i) {
+                return false
+            }
+
+            i = i + 1
+        }
+
+        return true
+    }
+
+    /// Returns `true` if this view has the exact same bytes as `other`.
+    fn equalsString(other: string) -> bool {
+        let oLen = other.byteLen
+
+        if oLen != self.end - self.start {
+            return false
+        }
+
+        return self.source.startsWithAt(other, self.start)
+    }
+
+    /// Returns `true` if both views contain the exact same byte sequence.
+    fn equals(other: StringSlice) -> bool {
+        let length = self.end - self.start
+
+        if length != other.end - other.start {
+            return false
+        }
+
+        var i = 0
+
+        while i < length {
+            if self.source.byteAt(self.start + i) != other.source.byteAt(other.start + i) {
+                return false
+            }
+
+            i = i + 1
+        }
+
+        return true
+    }
+
+    /// Returns the relative byte offset of `byte` starting at `from`, or `-1`.
+    fn indexOfByte(byte: int, from: int = 0) -> int {
+        let length = self.end - self.start
+        var i = _clamp(from, 0, length)
+
+        while i < length {
+            if self.source.byteAt(self.start + i) == byte {
+                return i
+            }
+
+            i = i + 1
+        }
+
+        return -1
+    }
+
+    /// Returns the relative byte offset of `sub` starting at `from`, or `-1`.
+    fn indexOf(sub: string, from: int = 0) -> int {
+        let subLen = sub.byteLen
+        let length = self.end - self.start
+        let relFrom = _clamp(from, 0, length)
+
+        if subLen == 0 {
+            return relFrom
+        }
+
+        if subLen > length - relFrom {
+            return -1
+        }
+
+        let found = self.source.indexOfFrom(sub, self.start + relFrom)
+
+        if found < 0 || found + subLen > self.end {
+            return -1
+        }
+
+        return found - self.start
+    }
+
+    /// Returns `true` if `sub` appears inside this view (zero-copy).
+    fn contains(sub: string) -> bool {
+        return self.indexOf(sub) >= 0
+    }
+
+    /// Trims leading ASCII whitespace (` `, `\t`, `\n`, `\r`) without allocating.
+    fn trimStart() -> StringSlice {
+        var s = self.start
+
+        while s < self.end && _isAsciiWhitespace(self.source.byteAt(s)) {
+            s = s + 1
+        }
+
+        return StringSlice(source: self.source, start: s, end: self.end)
+    }
+
+    /// Trims trailing ASCII whitespace (` `, `\t`, `\n`, `\r`) without allocating.
+    fn trimEnd() -> StringSlice {
+        var e = self.end
+
+        while e > self.start && _isAsciiWhitespace(self.source.byteAt(e - 1)) {
+            e = e - 1
+        }
+
+        return StringSlice(source: self.source, start: self.start, end: e)
+    }
+
+    /// Trims leading and trailing ASCII whitespace without allocating.
+    fn trim() -> StringSlice {
+        return self.trimStart().trimEnd()
+    }
+
+    /// Removes `prefix` if present, returning the remaining slice or `null`.
+    fn stripPrefix(prefix: string) -> StringSlice? {
+        if !self.startsWith(prefix) {
+            return null
+        }
+
+        return StringSlice(source: self.source, start: self.start + prefix.byteLen, end: self.end)
+    }
+
+    /// Removes `suffix` if present, returning the remaining slice or `null`.
+    fn stripSuffix(suffix: string) -> StringSlice? {
+        if !self.endsWith(suffix) {
+            return null
+        }
+
+        return StringSlice(source: self.source, start: self.start, end: self.end - suffix.byteLen)
+    }
+
+    /// Splits at the first occurrence of `sep` byte without allocating.
+    fn splitOnceByte(sep: int) -> (StringSlice, StringSlice)? {
+        let idx = self.indexOfByte(sep)
+
+        if idx < 0 {
+            return null
+        }
+
+        let left = StringSlice(source: self.source, start: self.start, end: self.start + idx)
+        let right = StringSlice(source: self.source, start: self.start + idx + 1, end: self.end)
+
+        return (left, right)
+    }
+
+    /// Splits at the first occurrence of `sep` substring without allocating.
+    fn splitOnce(sep: string) -> (StringSlice, StringSlice)? {
+        let idx = self.indexOf(sep)
+
+        if idx < 0 {
+            return null
+        }
+
+        let left = StringSlice(source: self.source, start: self.start, end: self.start + idx)
+
+        let right = StringSlice(
+            source: self.source,
+            start: self.start + idx + sep.byteLen,
+            end: self.end
+        )
+
+        return (left, right)
+    }
+
+    /// Materializes this view as an owned `string`.
+    fn toString() -> string {
+        if self.end <= self.start {
+            return ""
+        }
+
+        return self.source.sliceBytes(self.start, self.end)
+    }
+}
+
+/// Zero-copy byte-range view over a `Bytes` buffer.
+///
+/// Slicing and scanning return lightweight `ByteSlice` views without copying
+/// the backing buffer. Call `toBytes()` or `toString()` only when needed.
+export struct ByteSlice {
+    let source: Bytes
+    let start: int
+    let end: int
+
+    /// Creates a slice covering the entire `source` buffer.
+    static fn from(source: Bytes) -> ByteSlice {
+        return ByteSlice(source: source, start: 0, end: source.len)
+    }
+
+    /// Creates a slice covering `[start, end)` clamped to `source.len`.
+    static fn range(source: Bytes, start: int, end: int) -> ByteSlice {
+        let total = source.len
+        let s = _clamp(start, 0, total)
+        let e = _clamp(end, s, total)
+        return ByteSlice(source: source, start: s, end: e)
+    }
+
+    /// Length of this view in bytes.
+    fn len() -> int {
+        return self.end - self.start
+    }
+
+    /// Returns `true` if this view contains zero bytes.
+    fn isEmpty() -> bool {
+        return self.end <= self.start
+    }
+
+    /// Returns `true` if this view contains at least one byte.
+    fn isNotEmpty() -> bool {
+        return self.end > self.start
+    }
+
+    /// Returns the byte at `index` relative to `start`, or `-1` if out of bounds.
+    fn get(index: int) -> int {
+        if index < 0 || index >= self.end - self.start {
+            return -1
+        }
+
+        return self.source.get(self.start + index)
+    }
+
+    /// Returns a zero-copy sub-slice covering relative range `[from, to)`.
+    fn slice(from: int, to: int) -> ByteSlice {
+        let length = self.end - self.start
+        let s = _clamp(from, 0, length)
+        let e = _clamp(to, s, length)
+        return ByteSlice(source: self.source, start: self.start + s, end: self.start + e)
+    }
+
+    /// Returns a zero-copy sub-slice starting at relative byte offset `from`.
+    fn sliceFrom(from: int) -> ByteSlice {
+        let length = self.end - self.start
+        let s = _clamp(from, 0, length)
+        return ByteSlice(source: self.source, start: self.start + s, end: self.end)
+    }
+
+    /// Returns a zero-copy sub-slice ending at relative byte offset `to`.
+    fn sliceTo(to: int) -> ByteSlice {
+        let length = self.end - self.start
+        let e = _clamp(to, 0, length)
+        return ByteSlice(source: self.source, start: self.start, end: self.start + e)
+    }
+
+    /// Returns `true` if both views contain the exact same bytes.
+    fn equals(other: ByteSlice) -> bool {
+        let length = self.end - self.start
+
+        if length != other.end - other.start {
+            return false
+        }
+
+        var i = 0
+
+        while i < length {
+            if self.source.get(self.start + i) != other.source.get(other.start + i) {
+                return false
+            }
+
+            i = i + 1
+        }
+
+        return true
+    }
+
+    /// Returns `true` if this view starts with `prefix`.
+    fn startsWith(prefix: ByteSlice) -> bool {
+        let pLen = prefix.end - prefix.start
+
+        if pLen > self.end - self.start {
+            return false
+        }
+
+        var i = 0
+
+        while i < pLen {
+            if self.source.get(self.start + i) != prefix.source.get(prefix.start + i) {
+                return false
+            }
+
+            i = i + 1
+        }
+
+        return true
+    }
+
+    /// Returns `true` if this view ends with `suffix`.
+    fn endsWith(suffix: ByteSlice) -> bool {
+        let sLen = suffix.end - suffix.start
+        let length = self.end - self.start
+
+        if sLen > length {
+            return false
+        }
+
+        let offset = self.end - sLen
+        var i = 0
+
+        while i < sLen {
+            if self.source.get(offset + i) != suffix.source.get(suffix.start + i) {
+                return false
+            }
+
+            i = i + 1
+        }
+
+        return true
+    }
+
+    /// Returns the relative byte offset of `byte` starting at `from`, or `-1`.
+    fn indexOfByte(byte: int, from: int = 0) -> int {
+        let length = self.end - self.start
+        var i = _clamp(from, 0, length)
+
+        while i < length {
+            if self.source.get(self.start + i) == byte {
+                return i
+            }
+
+            i = i + 1
+        }
+
+        return -1
+    }
+
+    /// Splits at the first occurrence of `sep` byte without copying.
+    fn splitOnceByte(sep: int) -> (ByteSlice, ByteSlice)? {
+        let idx = self.indexOfByte(sep)
+
+        if idx < 0 {
+            return null
+        }
+
+        let left = ByteSlice(source: self.source, start: self.start, end: self.start + idx)
+        let right = ByteSlice(source: self.source, start: self.start + idx + 1, end: self.end)
+
+        return (left, right)
+    }
+
+    /// Materializes this view as a newly allocated `Bytes` copy.
+    fn toBytes() -> Bytes {
+        return self.source.slice(self.start, self.end)
+    }
+
+    /// Materializes this view as a `string`.
+    fn toString() -> string {
+        return self.source.slice(self.start, self.end).toString()
+    }
+}

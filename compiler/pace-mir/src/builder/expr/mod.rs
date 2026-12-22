@@ -1779,6 +1779,11 @@ impl<'a> MirBuilder<'a> {
                 };
                 let ty = Ty::Struct(tuple_id);
                 let temp = self.new_local(ty.clone());
+                for (elem_local, elem_ty) in elem_locals.iter().zip(elem_tys.iter()) {
+                    if self.is_owned_field_rc_ty(elem_ty) {
+                        self.push_stmt(Statement::Retain(Lvalue::Local(*elem_local)));
+                    }
+                }
                 self.push_stmt(Statement::Assign(
                     Lvalue::Local(temp),
                     Rvalue::Instantiate(ty, elem_locals),
