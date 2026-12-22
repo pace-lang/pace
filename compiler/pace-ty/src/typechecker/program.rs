@@ -387,6 +387,10 @@ impl TypeChecker {
         // Resolve wildcard-imported types before Passes 1.5-3
         self.populate_wildcard_imports(program, false)?;
 
+        // Defer body checking of any generics instantiated during signature/field passes (1.5-3.6)
+        // until all module functions, vtables, and trait impls are registered.
+        self.defer_generic_body_checks = true;
+
         // 1.5. Register static fields, const fields, methods, and enum variants
         for (module_name, decl) in &declarations {
             self.current_module = Some(module_name.to_string());
@@ -874,9 +878,6 @@ impl TypeChecker {
         }
 
         // Pass 2: Register struct/class fields
-        // Defer body checking of any generics instantiated during signature/field passes
-        // until all module functions, vtables, and trait impls are registered.
-        self.defer_generic_body_checks = true;
         for (module_name, decl) in &declarations {
             self.current_module = Some(module_name.to_string());
             match decl {

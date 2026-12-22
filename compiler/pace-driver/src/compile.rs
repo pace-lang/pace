@@ -42,6 +42,101 @@ pub fn parse_child_exit_code(err: &str) -> Option<i32> {
         .and_then(|s| s.trim().parse::<i32>().ok())
 }
 
+fn is_relative_link_path(entry: &str) -> bool {
+    if entry.is_empty()
+        || entry.starts_with('-')
+        || entry.starts_with("pkg-config:")
+        || entry.starts_with("framework:")
+    {
+        return false;
+    }
+    if Path::new(entry).is_absolute() {
+        return false;
+    }
+    entry.contains('/')
+        || entry.contains('\\')
+        || [
+            ".a", ".so", ".dylib", ".lib", ".dll", ".o", ".obj",
+        ]
+        .iter()
+        .any(|ext| entry.ends_with(ext))
+}
+
+fn resolve_relative_link_libs(
+    hir: &pace_hir::Program,
+    source_map: &pace_span::SourceMap,
+    link_libs: &[String],
+) -> Vec<String> {
+    let mut origin_by_lib: std::collections::HashMap<String, Vec<PathBuf>> =
+        std::collections::HashMap::new();
+
+    for module in hir.modules.values() {
+        for decl in &module.declarations {
+            for annot in decl.annotations() {
+                if annot.name.as_str() != "link" {
+                    continue;
+                }
+                let Some(args) = &annot.args else {
+                    continue;
+                };
+                let Some((file_path_str, _)) = source_map.get_file(annot.span.file_id) else {
+                    continue;
+                };
+                let file_path = Path::new(file_path_str);
+                for arg in args {
+                    if arg
+                        .label
+                        .as_ref()
+                        .is_some_and(|l| l.as_str() == "framework")
+                    {
+                        continue;
+                    }
+                    if let pace_hir::Expr::StringLiteral(s, _) = &arg.expr {
+                        let val = s.trim_matches('"').trim();
+                        if !is_relative_link_path(val) {
+                            continue;
+                        }
+                        let roots = origin_by_lib.entry(val.to_string()).or_default();
+                        if let Some(dir) = file_path.parent() {
+                            let p = dir.to_path_buf();
+                            if !roots.contains(&p) {
+                                roots.push(p);
+                            }
+                        }
+                        if let Some((_, pkg_root)) = find_enclosing_package(file_path)
+                            && !roots.contains(&pkg_root)
+                        {
+                            roots.push(pkg_root);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    link_libs
+        .iter()
+        .map(|entry| {
+            if !is_relative_link_path(entry) {
+                return entry.clone();
+            }
+            if let Some(roots) = origin_by_lib.get(entry.as_str()) {
+                for root in roots {
+                    let candidate = root.join(entry);
+                    if candidate.exists() {
+                        return candidate
+                            .canonicalize()
+                            .unwrap_or(candidate)
+                            .to_string_lossy()
+                            .to_string();
+                    }
+                }
+            }
+            entry.clone()
+        })
+        .collect()
+}
+
 fn run_compiled_binary(
     bin_file: &Path,
     args: &[String],
@@ -363,7 +458,7 @@ pub fn compile_and_capture(opts: CompileOptions) -> Result<String, String> {
 
     let runtime_dir = shared_runtime_dir()?;
     let (compiler, compiler_kind) = resolve_c_compiler_for(opts.release)?;
-    let link_libs = mir.link_libs.clone();
+    let link_libs = resolve_relative_link_libs(&hir, &source_map, &mir.link_libs);
 
     let link_items = resolve_link_items(&link_libs)?;
     let pch_artifact = ensure_runtime_pch(&compiler, compiler_kind, runtime_dir, opts.release);
