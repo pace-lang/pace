@@ -113,6 +113,8 @@ pub struct VersionInfo {
     pub sdk: Option<String>,
     #[serde(default)]
     pub yanked: bool,
+    #[serde(default)]
+    pub provenance: Option<serde_json::Value>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -258,6 +260,7 @@ fn read_cached_version_from_dir(
         tarball_sha256: hint_checksum,
         sdk: Some(manifest.environment.sdk),
         yanked: false,
+        provenance: None,
     })
 }
 
@@ -1259,7 +1262,10 @@ pub fn try_fast_path_lock(
                 }
             }
         } else {
-            let checksum = locked.checksum.as_deref().unwrap_or("");
+            let Some(checksum) = locked.checksum.as_deref().filter(|c| !c.is_empty()) else {
+                // Force re-resolution when a locked registry entry is missing a checksum
+                return None;
+            };
             if !cache.is_package_cached(name, &locked.version, checksum) {
                 return None;
             }
@@ -1419,6 +1425,7 @@ mod tests {
                         tarball_sha256: Some("breaking".to_string()),
                         sdk: Some(">=0.1.0".to_string()),
                         yanked: false,
+                    provenance: None,
                     },
                     VersionInfo {
                         version: "0.1.5".to_string(),
@@ -1426,6 +1433,7 @@ mod tests {
                         tarball_sha256: Some("newsum".to_string()),
                         sdk: Some(">=0.1.0".to_string()),
                         yanked: false,
+                    provenance: None,
                     },
                     VersionInfo {
                         version: "0.1.0".to_string(),
@@ -1433,6 +1441,7 @@ mod tests {
                         tarball_sha256: Some("oldsum".to_string()),
                         sdk: Some(">=0.1.0".to_string()),
                         yanked: false,
+                    provenance: None,
                     },
                 ],
             },
@@ -1476,6 +1485,7 @@ mod tests {
                     tarball_sha256: None,
                     sdk: None,
                     yanked: false,
+                    provenance: None,
                 }],
             },
         );
@@ -1492,6 +1502,7 @@ mod tests {
                     tarball_sha256: None,
                     sdk: None,
                     yanked: false,
+                    provenance: None,
                 }],
             },
         );
@@ -1509,6 +1520,7 @@ mod tests {
                         tarball_sha256: None,
                         sdk: None,
                         yanked: false,
+                    provenance: None,
                     },
                     VersionInfo {
                         version: "1.3.0".to_string(),
@@ -1516,6 +1528,7 @@ mod tests {
                         tarball_sha256: None,
                         sdk: None,
                         yanked: false,
+                    provenance: None,
                     },
                 ],
             },
@@ -1530,6 +1543,7 @@ mod tests {
                     tarball_sha256: None,
                     sdk: None,
                     yanked: false,
+                    provenance: None,
                 }],
             },
         );
@@ -1563,6 +1577,7 @@ mod tests {
                     tarball_sha256: None,
                     sdk: None,
                     yanked: false,
+                    provenance: None,
                 }],
             },
         );
@@ -1576,6 +1591,7 @@ mod tests {
                     tarball_sha256: None,
                     sdk: None,
                     yanked: false,
+                    provenance: None,
                 }],
             },
         );
@@ -1590,6 +1606,7 @@ mod tests {
                         tarball_sha256: None,
                         sdk: None,
                         yanked: false,
+                    provenance: None,
                     },
                     VersionInfo {
                         version: "1.0.0".to_string(),
@@ -1597,6 +1614,7 @@ mod tests {
                         tarball_sha256: None,
                         sdk: None,
                         yanked: false,
+                    provenance: None,
                     },
                 ],
             },
@@ -1625,6 +1643,7 @@ mod tests {
                     tarball_sha256: None,
                     sdk: None,
                     yanked: false,
+                    provenance: None,
                 }],
             },
         );
@@ -1641,6 +1660,7 @@ mod tests {
                     tarball_sha256: None,
                     sdk: None,
                     yanked: false,
+                    provenance: None,
                 }],
             },
         );
@@ -1655,6 +1675,7 @@ mod tests {
                         tarball_sha256: None,
                         sdk: None,
                         yanked: false,
+                    provenance: None,
                     }],
                 },
             );
@@ -1716,6 +1737,7 @@ mod tests {
                             tarball_sha256: None,
                             sdk: None,
                             yanked: false,
+                    provenance: None,
                         },
                         VersionInfo {
                             version: "1.0.0".to_string(),
@@ -1723,6 +1745,7 @@ mod tests {
                             tarball_sha256: None,
                             sdk: None,
                             yanked: false,
+                    provenance: None,
                         },
                     ],
                 },

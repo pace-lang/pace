@@ -53,6 +53,10 @@ fn validate_tar_rel_path(raw: &Path) -> Result<PathBuf, String> {
     Ok(clean)
 }
 
+fn is_valid_sha256_hex(s: &str) -> bool {
+    s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
 fn safe_extract_tar_gz(bytes: &[u8], dest: &Path) -> Result<(), String> {
     fs::create_dir_all(dest)
         .map_err(|e| format!("Failed to create extraction directory: {}", e))?;
@@ -166,6 +170,12 @@ impl CacheManager {
         tarball_sha256: &str,
     ) -> Result<PathBuf, String> {
         let pkg_dir = self.try_get_package_path(name, version)?;
+        if !tarball_sha256.is_empty() && !is_valid_sha256_hex(tarball_sha256) {
+            return Err(format!(
+                "Invalid lockfile checksum for package {}@{}: expected 64 hex chars, got '{}'",
+                name, version, tarball_sha256
+            ));
+        }
         if self.is_cached_valid(&pkg_dir, tarball_sha256) {
             return Ok(pkg_dir);
         }
@@ -186,6 +196,22 @@ impl CacheManager {
                 "Failed to download {}: HTTP {}",
                 name,
                 resp.status()
+            ));
+        }
+
+        if let Some(header_sha) = resp
+            .headers()
+            .get("x-pace-sha256")
+            .and_then(|v| v.to_str().ok())
+            && !tarball_sha256.is_empty()
+            && !header_sha.trim().eq_ignore_ascii_case(tarball_sha256)
+        {
+            return Err(format!(
+                "Registry checksum header mismatch for package {}@{}: expected {}, got {}",
+                name,
+                version,
+                tarball_sha256,
+                header_sha.trim()
             ));
         }
 
@@ -320,5 +346,20 @@ mod tests {
         let res = safe_extract_tar_gz(&buf, &tmp);
         let _ = fs::remove_dir_all(&tmp);
         assert!(res.is_err());
+    }
+}
+
+#[cfg(test)]
+mod sha256_tests {
+    use super::*;
+
+    #[test]
+    fn test_is_valid_sha256_hex() {
+        let good = "a".repeat(64);
+        assert!(is_valid_sha256_hex(&good));
+        assert!(is_valid_sha256_hex(&"0123456789abcdef".repeat(4)));
+        assert!(!is_valid_sha256_hex(""));
+        assert!(!is_valid_sha256_hex("short"));
+        assert!(!is_valid_sha256_hex(&"g".repeat(64)));
     }
 }
