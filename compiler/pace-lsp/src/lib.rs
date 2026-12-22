@@ -1122,7 +1122,10 @@ fn main() {
             .iter()
             .filter(|h| h.kind == Some(InlayHintKind::TYPE))
             .count();
-        assert!(type_hints_count >= 1, "expected at least one TYPE inlay hint");
+        assert!(
+            type_hints_count >= 1,
+            "expected at least one TYPE inlay hint"
+        );
 
         // Requesting only line 0..2 should filter out hints on lines 5..8.
         let top_hints = backend
@@ -1134,7 +1137,11 @@ fn main() {
             .await
             .unwrap()
             .expect("expected empty or filtered inlay hints");
-        assert!(top_hints.is_empty(), "expected no hints in lines 0..2, got {:?}", top_hints);
+        assert!(
+            top_hints.is_empty(),
+            "expected no hints in lines 0..2, got {:?}",
+            top_hints
+        );
 
         let _ = std::fs::remove_dir_all(&dir);
     }

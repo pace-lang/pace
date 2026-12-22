@@ -321,8 +321,7 @@ impl TypeChecker {
         match matches.len() {
             0 => Ok(None),
             1 => {
-                let Some((mangled_fn_name, fn_ty, def_span, ext_name)) =
-                    matches.into_iter().next()
+                let Some((mangled_fn_name, fn_ty, def_span, ext_name)) = matches.into_iter().next()
                 else {
                     return Err("ICE: expected single matched extension method".to_string());
                 };

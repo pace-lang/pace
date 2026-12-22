@@ -733,7 +733,8 @@ impl CGenerator {
                             if let Rvalue::MapGet(map_local, key_local) = rval {
                                 let is_opt_if_elem = !is_niche_bool
                                     && matches!(&locals[map_local.0 as usize], Ty::Map(_, e) if Self::is_opt_int_or_float(e));
-                                let is_custom = matches!(&locals[key_local.0 as usize], Ty::Struct(_));
+                                let is_custom =
+                                    matches!(&locals[key_local.0 as usize], Ty::Struct(_));
                                 let key_suffix = match &locals[key_local.0 as usize] {
                                     Ty::String => "str",
                                     Ty::Float => "float",

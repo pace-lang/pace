@@ -270,11 +270,7 @@ impl Formatter {
                     .iter()
                     .enumerate()
                     .map(|(i, (p_name, p_ty))| {
-                        (
-                            p_name,
-                            p_ty,
-                            param_defaults.get(i).and_then(|d| d.as_ref()),
-                        )
+                        (p_name, p_ty, param_defaults.get(i).and_then(|d| d.as_ref()))
                     })
                     .collect();
                 self.format_delimited_items(

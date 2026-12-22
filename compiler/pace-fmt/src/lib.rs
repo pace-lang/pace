@@ -226,7 +226,8 @@ return x
         let short_src = "let xs = [1, 2, 3, 4]\n";
         let mut sm = SourceMap::new();
         let file_id = sm.add_file("w.pace".to_string(), short_src.to_string());
-        let (declarations, diags, comments) = Parser::new(Lexer::new(short_src, file_id)).parse_program();
+        let (declarations, diags, comments) =
+            Parser::new(Lexer::new(short_src, file_id)).parse_program();
         assert!(diags.is_empty());
         let module = pace_ast::Module {
             name: pace_span::intern("w"),

@@ -116,7 +116,13 @@ impl LoweringContext {
                     span,
                 } => {
                     let lowered_val = self.lower_expr(value)?;
-                    self.lower_destructure_tuple(targets, is_mut, lowered_val, span, &mut statements);
+                    self.lower_destructure_tuple(
+                        targets,
+                        is_mut,
+                        lowered_val,
+                        span,
+                        &mut statements,
+                    );
                 }
                 ast::Stmt::ExprStmt(expr, span) => {
                     statements.push(Stmt::ExprStmt(self.lower_expr(expr)?, span));

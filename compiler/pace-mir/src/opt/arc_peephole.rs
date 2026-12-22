@@ -350,8 +350,7 @@ impl ArcPeephole {
         for block in &body.blocks {
             for stmt in &block.statements {
                 match stmt {
-                    Statement::Retain(Lvalue::Local(l))
-                    | Statement::Release(Lvalue::Local(l))
+                    Statement::Retain(Lvalue::Local(l)) | Statement::Release(Lvalue::Local(l))
                         if *l == p =>
                     {
                         saw_any = true;
@@ -742,10 +741,7 @@ mod tests {
                         statements: vec![
                             Statement::Assign(
                                 Lvalue::Local(Local(3)),
-                                Rvalue::BuiltinCall(
-                                    "pace_string_len".to_string(),
-                                    vec![Local(0)],
-                                ),
+                                Rvalue::BuiltinCall("pace_string_len".to_string(), vec![Local(0)]),
                             ),
                             Statement::Release(Lvalue::Local(Local(0))),
                         ],

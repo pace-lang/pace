@@ -404,8 +404,10 @@ fn collect_param_hints_in_expr(
                 collect_param_hints_in_expr(&arg.expr, tc, file_id, text, in_range, hints);
             }
         }
-        Expr::InterpolatedString(parts, _) | Expr::ListLiteral(parts, _)
-        | Expr::SetLiteral(parts, _) | Expr::Tuple(parts, _) => {
+        Expr::InterpolatedString(parts, _)
+        | Expr::ListLiteral(parts, _)
+        | Expr::SetLiteral(parts, _)
+        | Expr::Tuple(parts, _) => {
             for p in parts {
                 collect_param_hints_in_expr(p, tc, file_id, text, in_range, hints);
             }
@@ -430,8 +432,17 @@ fn collect_param_hints_in_expr(
         | Expr::OptionalMemberAccess { object: inner, .. } => {
             collect_param_hints_in_expr(inner, tc, file_id, text, in_range, hints);
         }
-        Expr::Assign { target, value, .. } | Expr::Index { target, index: value, .. }
-        | Expr::OptionalIndex { target, index: value, .. } => {
+        Expr::Assign { target, value, .. }
+        | Expr::Index {
+            target,
+            index: value,
+            ..
+        }
+        | Expr::OptionalIndex {
+            target,
+            index: value,
+            ..
+        } => {
             collect_param_hints_in_expr(target, tc, file_id, text, in_range, hints);
             collect_param_hints_in_expr(value, tc, file_id, text, in_range, hints);
         }
@@ -478,7 +489,9 @@ fn collect_param_hints_in_expr(
                 collect_param_hints_in_block(b, tc, file_id, text, in_range, hints);
             }
         },
-        Expr::Catch { expr: inner, body, .. } => {
+        Expr::Catch {
+            expr: inner, body, ..
+        } => {
             collect_param_hints_in_expr(inner, tc, file_id, text, in_range, hints);
             match body {
                 pace_hir::CatchBody::Expr(e) => {

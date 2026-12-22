@@ -1044,16 +1044,24 @@ impl CGenerator {
             self.output.push_str("    return 1;\n}\n\n");
         }
         // Hashable key ops for tuple structs used as Map/Set keys
-        let is_hashable_struct = |sid: pace_hir::HirId, defs: &std::collections::HashMap<pace_hir::HirId, Vec<pace_ty::ResolvedField>>| -> bool {
-            fn check(ty: &Ty, defs: &std::collections::HashMap<pace_hir::HirId, Vec<pace_ty::ResolvedField>>) -> bool {
-                match ty {
-                    Ty::Int | Ty::Float | Ty::String | Ty::Bool => true,
-                    Ty::Struct(id) => defs.get(id).is_some_and(|fs| fs.iter().all(|f| check(&f.ty, defs))),
-                    _ => false,
+        let is_hashable_struct =
+            |sid: pace_hir::HirId,
+             defs: &std::collections::HashMap<pace_hir::HirId, Vec<pace_ty::ResolvedField>>|
+             -> bool {
+                fn check(
+                    ty: &Ty,
+                    defs: &std::collections::HashMap<pace_hir::HirId, Vec<pace_ty::ResolvedField>>,
+                ) -> bool {
+                    match ty {
+                        Ty::Int | Ty::Float | Ty::String | Ty::Bool => true,
+                        Ty::Struct(id) => defs
+                            .get(id)
+                            .is_some_and(|fs| fs.iter().all(|f| check(&f.ty, defs))),
+                        _ => false,
+                    }
                 }
-            }
-            check(&Ty::Struct(sid), defs)
-        };
+                check(&Ty::Struct(sid), defs)
+            };
         let mut key_struct_ids: Vec<_> = struct_ids
             .iter()
             .copied()

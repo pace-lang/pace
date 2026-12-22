@@ -122,50 +122,47 @@ impl TypeChecker {
                 }
             } else if let Some(gname) = gname
                 && let Some(template) = self.generic_templates.get(gname).cloned()
-            {
-                if let pace_hir::Decl::Function {
+                && let pace_hir::Decl::Function {
                     generic_params,
                     params,
                     ..
                 } = template
+            {
+                let generic_params = generic_params.unwrap_or_default();
+                let mut inferred_args = std::collections::HashMap::new();
+                for (i, pace_hir::HirCallArg { expr: arg_expr, .. }) in args.iter().enumerate() {
+                    if i < params.len() {
+                        let arg_ty = self.check_expr(arg_expr)?;
+                        let (_, _, param_ty) = &params[i];
+                        infer_generic_args_from_param(
+                            param_ty,
+                            &arg_ty,
+                            &generic_params,
+                            &self.named_types,
+                            &mut inferred_args,
+                        );
+                    }
+                }
+
+                let mut ast_args = Vec::new();
+                for (param_name, _, _) in &generic_params {
+                    if let Some(ty) = inferred_args.get(&param_name.to_string())
+                        && let Some(ast_ty) = ty_to_ast_type(ty, &self.named_types, span)
+                    {
+                        ast_args.push(ast_ty);
+                    }
+                }
+
+                if ast_args.len() == generic_params.len()
+                    && let Ok((func_ty, mono_name)) =
+                        self.instantiate_generic_named(gname, &ast_args)
                 {
-                    let generic_params = generic_params.unwrap_or_default();
-                    let mut inferred_args = std::collections::HashMap::new();
-                    for (i, pace_hir::HirCallArg { expr: arg_expr, .. }) in args.iter().enumerate()
-                    {
-                        if i < params.len() {
-                            let arg_ty = self.check_expr(arg_expr)?;
-                            let (_, _, param_ty) = &params[i];
-                            infer_generic_args_from_param(
-                                param_ty,
-                                &arg_ty,
-                                &generic_params,
-                                &self.named_types,
-                                &mut inferred_args,
-                            );
-                        }
-                    }
-
-                    let mut ast_args = Vec::new();
-                    for (param_name, _, _) in &generic_params {
-                        if let Some(ty) = inferred_args.get(&param_name.to_string())
-                            && let Some(ast_ty) = ty_to_ast_type(ty, &self.named_types, span)
-                        {
-                            ast_args.push(ast_ty);
-                        }
-                    }
-
-                    if ast_args.len() == generic_params.len()
-                        && let Ok((func_ty, mono_name)) =
-                            self.instantiate_generic_named(gname, &ast_args)
-                    {
-                        self.used_bindings.insert(*callee_id);
-                        self.used_bindings_by_name.insert(name.to_string());
-                        self.resolved_member_methods
-                            .insert(*callee_span, mono_name.clone());
-                        self.resolved_global_names.insert(*callee_id, mono_name);
-                        generic_instantiation = Some(func_ty);
-                    }
+                    self.used_bindings.insert(*callee_id);
+                    self.used_bindings_by_name.insert(name.to_string());
+                    self.resolved_member_methods
+                        .insert(*callee_span, mono_name.clone());
+                    self.resolved_global_names.insert(*callee_id, mono_name);
+                    generic_instantiation = Some(func_ty);
                 }
             }
         } else if let Expr::MemberAccess {

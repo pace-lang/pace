@@ -685,10 +685,7 @@ impl<'a> Parser<'a> {
             self.advance();
             return Ok((v, sp));
         }
-        Err(
-            Diagnostic::error("Expected integer literal in pattern")
-                .with_span(self.current_span()),
-        )
+        Err(Diagnostic::error("Expected integer literal in pattern").with_span(self.current_span()))
     }
 
     pub(crate) fn parse_destructure_tuple(
@@ -729,10 +726,10 @@ impl<'a> Parser<'a> {
         }
         let rparen = self.expect(TokenKind::RParen)?;
         if targets.len() < 2 {
-            return Err(Diagnostic::error(
-                "Tuple destructuring requires at least two bindings",
-            )
-            .with_span(lparen.span.merge(rparen.span)));
+            return Err(
+                Diagnostic::error("Tuple destructuring requires at least two bindings")
+                    .with_span(lparen.span.merge(rparen.span)),
+            );
         }
         Ok((targets, lparen.span.merge(rparen.span)))
     }

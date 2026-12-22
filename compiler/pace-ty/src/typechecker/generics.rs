@@ -401,139 +401,60 @@ impl TypeChecker {
         }
         let res = (|| -> Result<(Ty, String), String> {
             if let pace_hir::Decl::Function {
-            id,
-            name,
-            params,
-            param_defaults,
-            return_type,
-            ..
-        } = &new_decl
-        {
-            self.used_bindings.insert(*id);
-            self.used_bindings_by_name.insert(name.to_string());
-            let mut param_tys = Vec::new();
-            let mut param_names = Vec::new();
-            for (p_id, p_name, ty) in params {
-                let p_ty = self.resolve_type(ty)?;
-                self.local_types.insert(*p_id, p_ty.clone());
-                param_tys.push(p_ty);
-                param_names.push(p_name.to_string());
-            }
-            self.fn_param_names.insert(name.to_string(), param_names);
-            self.fn_param_defaults
-                .insert(name.to_string(), param_defaults.clone());
-            let ret_ty = if let Some(rty) = return_type {
-                self.resolve_type(rty)?
-            } else {
-                Ty::Void
-            };
-            let func_ty = Ty::Function(param_tys, Box::new(ret_ty));
-            self.env.insert(*id, func_ty.clone());
-            self.methods_env.insert(mono_name.clone(), func_ty);
-        }
-
-        match &new_decl {
-            pace_hir::Decl::Struct {
                 id,
                 name,
-                with,
-                fields,
-                methods,
+                params,
+                param_defaults,
+                return_type,
                 ..
-            } => {
-                self.named_types.insert(name.to_string(), (*id, 0));
-                self.resolved_global_names.insert(*id, name.to_string());
-                self.implemented_traits
-                    .insert(*id, with.iter().map(|w| w.to_string()).collect());
-                let mut resolved_fields: Vec<ResolvedField> = Vec::new();
-                for pace_hir::HirFieldDef {
-                    name: f_name,
-                    ty: f_ty,
-                    is_mut: is_pub,
-                    is_private,
-                    ..
-                } in fields
-                {
-                    let ty = self.resolve_type(f_ty)?;
-                    resolved_fields.push(ResolvedField {
-                        name: f_name.to_string(),
-                        ty: ty.clone(),
-                        is_mut: *is_pub,
-                        is_private: *is_private,
-                    });
+            } = &new_decl
+            {
+                self.used_bindings.insert(*id);
+                self.used_bindings_by_name.insert(name.to_string());
+                let mut param_tys = Vec::new();
+                let mut param_names = Vec::new();
+                for (p_id, p_name, ty) in params {
+                    let p_ty = self.resolve_type(ty)?;
+                    self.local_types.insert(*p_id, p_ty.clone());
+                    param_tys.push(p_ty);
+                    param_names.push(p_name.to_string());
                 }
-                self.struct_defs.insert(*id, resolved_fields);
-
-                for method in methods {
-                    if let pace_hir::Decl::Function {
-                        id: m_id,
-                        name: m_name,
-                        params,
-                        param_defaults,
-                        return_type,
-                        ..
-                    } = method
-                    {
-                        let mut param_tys = Vec::new();
-                        let mut param_names = Vec::new();
-                        for (_, p_name, pty) in params {
-                            param_tys.push(self.resolve_type(pty)?);
-                            param_names.push(p_name.to_string());
-                        }
-                        let ret_ty = if let Some(rty) = return_type {
-                            self.resolve_type(rty)?
-                        } else {
-                            Ty::Void
-                        };
-                        let func_ty = Ty::Function(param_tys, Box::new(ret_ty));
-                        self.resolved_global_names.insert(*m_id, m_name.to_string());
-                        self.fn_param_names.insert(m_name.to_string(), param_names);
-                        self.fn_param_defaults
-                            .insert(m_name.to_string(), param_defaults.clone());
-                        self.env.insert(*m_id, func_ty.clone());
-                        self.methods_env.insert(m_name.to_string(), func_ty);
-                    }
-                }
-            }
-            pace_hir::Decl::Class {
-                id,
-                name,
-                with,
-                fields,
-                methods,
-                ..
-            }
-            | pace_hir::Decl::Actor {
-                id,
-                name,
-                with,
-                fields,
-                methods,
-                ..
-            } => {
-                let kind = if matches!(new_decl, pace_hir::Decl::Actor { .. }) {
-                    3
+                self.fn_param_names.insert(name.to_string(), param_names);
+                self.fn_param_defaults
+                    .insert(name.to_string(), param_defaults.clone());
+                let ret_ty = if let Some(rty) = return_type {
+                    self.resolve_type(rty)?
                 } else {
-                    1
+                    Ty::Void
                 };
-                self.named_types.insert(name.to_string(), (*id, kind));
-                self.resolved_global_names.insert(*id, name.to_string());
-                self.implemented_traits
-                    .insert(*id, with.iter().map(|w| w.to_string()).collect());
+                let func_ty = Ty::Function(param_tys, Box::new(ret_ty));
+                self.env.insert(*id, func_ty.clone());
+                self.methods_env.insert(mono_name.clone(), func_ty);
+            }
 
-                let mut resolved_fields: Vec<ResolvedField> = Vec::new();
-                let parent_id_opt: Option<pace_hir::HirId> = None;
-
-                for pace_hir::HirFieldDef {
-                    name: f_name,
-                    ty: f_ty,
-                    is_mut: is_pub,
-                    is_private,
+            match &new_decl {
+                pace_hir::Decl::Struct {
+                    id,
+                    name,
+                    with,
+                    fields,
+                    methods,
                     ..
-                } in fields
-                {
-                    let ty = self.resolve_type(f_ty)?;
-                    if !resolved_fields.iter().any(|rf| rf.name == f_name.as_str()) {
+                } => {
+                    self.named_types.insert(name.to_string(), (*id, 0));
+                    self.resolved_global_names.insert(*id, name.to_string());
+                    self.implemented_traits
+                        .insert(*id, with.iter().map(|w| w.to_string()).collect());
+                    let mut resolved_fields: Vec<ResolvedField> = Vec::new();
+                    for pace_hir::HirFieldDef {
+                        name: f_name,
+                        ty: f_ty,
+                        is_mut: is_pub,
+                        is_private,
+                        ..
+                    } in fields
+                    {
+                        let ty = self.resolve_type(f_ty)?;
                         resolved_fields.push(ResolvedField {
                             name: f_name.to_string(),
                             ty: ty.clone(),
@@ -541,107 +462,186 @@ impl TypeChecker {
                             is_private: *is_private,
                         });
                     }
-                }
-                self.class_defs.insert(*id, resolved_fields);
+                    self.struct_defs.insert(*id, resolved_fields);
 
-                for method in methods {
-                    if let pace_hir::Decl::Function {
-                        id: m_id,
-                        name: m_name,
-                        params,
-                        param_defaults,
-                        return_type,
-                        ..
-                    } = method
-                    {
-                        let mut param_tys = Vec::new();
-                        let mut param_names = Vec::new();
-                        for (_, p_name, pty) in params {
-                            param_tys.push(self.resolve_type(pty)?);
-                            param_names.push(p_name.to_string());
-                        }
-                        let ret_ty = if let Some(rty) = return_type {
-                            self.resolve_type(rty)?
-                        } else {
-                            Ty::Void
-                        };
-                        let func_ty = Ty::Function(param_tys, Box::new(ret_ty));
-                        self.resolved_global_names.insert(*m_id, m_name.to_string());
-                        self.fn_param_names.insert(m_name.to_string(), param_names);
-                        self.fn_param_defaults
-                            .insert(m_name.to_string(), param_defaults.clone());
-                        self.env.insert(*m_id, func_ty.clone());
-                        self.methods_env.insert(m_name.to_string(), func_ty);
-                    }
-                }
-
-                let mut vtable = parent_id_opt
-                    .and_then(|pid| self.class_vtables.get(&pid).cloned())
-                    .unwrap_or_default();
-                for method in methods {
-                    if let pace_hir::Decl::Function {
-                        name: m_name,
-                        is_static,
-                        ..
-                    } = method
-                        && !*is_static
-                        && let Some(ty) = self.methods_env.get(&m_name.to_string())
-                    {
-                        let base_name = m_name.trim_prefix(&format!("{}_", name)).to_string();
-                        let entry = VTableEntry {
-                            name: base_name.clone(),
-                            ty: ty.clone(),
-                            mangled_name: m_name.to_string(),
-                        };
-                        if let Some(pos) = vtable.iter().position(|v| v.name == base_name) {
-                            vtable[pos] = entry;
-                        } else {
-                            vtable.push(entry);
+                    for method in methods {
+                        if let pace_hir::Decl::Function {
+                            id: m_id,
+                            name: m_name,
+                            params,
+                            param_defaults,
+                            return_type,
+                            ..
+                        } = method
+                        {
+                            let mut param_tys = Vec::new();
+                            let mut param_names = Vec::new();
+                            for (_, p_name, pty) in params {
+                                param_tys.push(self.resolve_type(pty)?);
+                                param_names.push(p_name.to_string());
+                            }
+                            let ret_ty = if let Some(rty) = return_type {
+                                self.resolve_type(rty)?
+                            } else {
+                                Ty::Void
+                            };
+                            let func_ty = Ty::Function(param_tys, Box::new(ret_ty));
+                            self.resolved_global_names.insert(*m_id, m_name.to_string());
+                            self.fn_param_names.insert(m_name.to_string(), param_names);
+                            self.fn_param_defaults
+                                .insert(m_name.to_string(), param_defaults.clone());
+                            self.env.insert(*m_id, func_ty.clone());
+                            self.methods_env.insert(m_name.to_string(), func_ty);
                         }
                     }
                 }
-                self.class_vtables.insert(*id, vtable);
-            }
-            pace_hir::Decl::Enum {
-                id, name, variants, ..
-            } => {
-                self.named_types.insert(name.to_string(), (*id, 2));
-                self.enum_defs.insert(*id, variants.clone());
-            }
-            _ => {}
-        }
-        self.instantiated_generics.push(new_decl.clone());
-        self.check_decl(&new_decl)?;
-
-        match new_decl {
-            pace_hir::Decl::Struct { id, .. } => Ok((Ty::Struct(id), mono_name)),
-            pace_hir::Decl::Class { id, .. } => Ok((Ty::Class(id), mono_name)),
-            pace_hir::Decl::Actor { id, .. } => Ok((Ty::Actor(id), mono_name)),
-            pace_hir::Decl::Enum { id, variants, .. } => {
-                for v in variants {
-                    if let Some(f) = &v.fields {
-                        let mut param_tys = Vec::new();
-                        for (_, fty) in f {
-                            param_tys.push(self.resolve_type(fty)?);
-                        }
-                        self.env
-                            .insert(v.id, Ty::Function(param_tys, Box::new(Ty::Enum(id))));
+                pace_hir::Decl::Class {
+                    id,
+                    name,
+                    with,
+                    fields,
+                    methods,
+                    ..
+                }
+                | pace_hir::Decl::Actor {
+                    id,
+                    name,
+                    with,
+                    fields,
+                    methods,
+                    ..
+                } => {
+                    let kind = if matches!(new_decl, pace_hir::Decl::Actor { .. }) {
+                        3
                     } else {
-                        self.env.insert(v.id, Ty::Enum(id));
+                        1
+                    };
+                    self.named_types.insert(name.to_string(), (*id, kind));
+                    self.resolved_global_names.insert(*id, name.to_string());
+                    self.implemented_traits
+                        .insert(*id, with.iter().map(|w| w.to_string()).collect());
+
+                    let mut resolved_fields: Vec<ResolvedField> = Vec::new();
+                    let parent_id_opt: Option<pace_hir::HirId> = None;
+
+                    for pace_hir::HirFieldDef {
+                        name: f_name,
+                        ty: f_ty,
+                        is_mut: is_pub,
+                        is_private,
+                        ..
+                    } in fields
+                    {
+                        let ty = self.resolve_type(f_ty)?;
+                        if !resolved_fields.iter().any(|rf| rf.name == f_name.as_str()) {
+                            resolved_fields.push(ResolvedField {
+                                name: f_name.to_string(),
+                                ty: ty.clone(),
+                                is_mut: *is_pub,
+                                is_private: *is_private,
+                            });
+                        }
                     }
+                    self.class_defs.insert(*id, resolved_fields);
+
+                    for method in methods {
+                        if let pace_hir::Decl::Function {
+                            id: m_id,
+                            name: m_name,
+                            params,
+                            param_defaults,
+                            return_type,
+                            ..
+                        } = method
+                        {
+                            let mut param_tys = Vec::new();
+                            let mut param_names = Vec::new();
+                            for (_, p_name, pty) in params {
+                                param_tys.push(self.resolve_type(pty)?);
+                                param_names.push(p_name.to_string());
+                            }
+                            let ret_ty = if let Some(rty) = return_type {
+                                self.resolve_type(rty)?
+                            } else {
+                                Ty::Void
+                            };
+                            let func_ty = Ty::Function(param_tys, Box::new(ret_ty));
+                            self.resolved_global_names.insert(*m_id, m_name.to_string());
+                            self.fn_param_names.insert(m_name.to_string(), param_names);
+                            self.fn_param_defaults
+                                .insert(m_name.to_string(), param_defaults.clone());
+                            self.env.insert(*m_id, func_ty.clone());
+                            self.methods_env.insert(m_name.to_string(), func_ty);
+                        }
+                    }
+
+                    let mut vtable = parent_id_opt
+                        .and_then(|pid| self.class_vtables.get(&pid).cloned())
+                        .unwrap_or_default();
+                    for method in methods {
+                        if let pace_hir::Decl::Function {
+                            name: m_name,
+                            is_static,
+                            ..
+                        } = method
+                            && !*is_static
+                            && let Some(ty) = self.methods_env.get(&m_name.to_string())
+                        {
+                            let base_name = m_name.trim_prefix(&format!("{}_", name)).to_string();
+                            let entry = VTableEntry {
+                                name: base_name.clone(),
+                                ty: ty.clone(),
+                                mangled_name: m_name.to_string(),
+                            };
+                            if let Some(pos) = vtable.iter().position(|v| v.name == base_name) {
+                                vtable[pos] = entry;
+                            } else {
+                                vtable.push(entry);
+                            }
+                        }
+                    }
+                    self.class_vtables.insert(*id, vtable);
                 }
-                Ok((Ty::Enum(id), mono_name))
+                pace_hir::Decl::Enum {
+                    id, name, variants, ..
+                } => {
+                    self.named_types.insert(name.to_string(), (*id, 2));
+                    self.enum_defs.insert(*id, variants.clone());
+                }
+                _ => {}
             }
-            pace_hir::Decl::Function { name, .. } => {
-                let fn_ty = self
-                    .methods_env
-                    .get(&name.to_string())
-                    .cloned()
-                    .unwrap_or_else(|| Ty::Function(vec![], Box::new(Ty::Void)));
-                Ok((fn_ty, mono_name))
+            self.instantiated_generics.push(new_decl.clone());
+            self.check_decl(&new_decl)?;
+
+            match new_decl {
+                pace_hir::Decl::Struct { id, .. } => Ok((Ty::Struct(id), mono_name)),
+                pace_hir::Decl::Class { id, .. } => Ok((Ty::Class(id), mono_name)),
+                pace_hir::Decl::Actor { id, .. } => Ok((Ty::Actor(id), mono_name)),
+                pace_hir::Decl::Enum { id, variants, .. } => {
+                    for v in variants {
+                        if let Some(f) = &v.fields {
+                            let mut param_tys = Vec::new();
+                            for (_, fty) in f {
+                                param_tys.push(self.resolve_type(fty)?);
+                            }
+                            self.env
+                                .insert(v.id, Ty::Function(param_tys, Box::new(Ty::Enum(id))));
+                        } else {
+                            self.env.insert(v.id, Ty::Enum(id));
+                        }
+                    }
+                    Ok((Ty::Enum(id), mono_name))
+                }
+                pace_hir::Decl::Function { name, .. } => {
+                    let fn_ty = self
+                        .methods_env
+                        .get(&name.to_string())
+                        .cloned()
+                        .unwrap_or_else(|| Ty::Function(vec![], Box::new(Ty::Void)));
+                    Ok((fn_ty, mono_name))
+                }
+                _ => Err("Unsupported declaration".to_string()),
             }
-            _ => Err("Unsupported declaration".to_string()),
-        }
         })();
         self.current_module = prev_module;
         if res.is_err() {

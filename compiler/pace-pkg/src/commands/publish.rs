@@ -337,9 +337,8 @@ fn confirm_publish(pkg_name: &str, version: &str, base_url: &str) -> Result<bool
 }
 
 fn validate_publish_sdk(sdk_req: &str, compiler_version: &semver::Version) -> Result<(), String> {
-    VersionConstraint::parse(sdk_req).map_err(|e| {
-        format!("Invalid SDK requirement '{}' in pace.toml: {}", sdk_req, e)
-    })?;
+    VersionConstraint::parse(sdk_req)
+        .map_err(|e| format!("Invalid SDK requirement '{}' in pace.toml: {}", sdk_req, e))?;
     if !crate::resolve::is_sdk_compatible(Some(sdk_req), compiler_version) {
         return Err(format!(
             "Cannot publish package: SDK requirement '{}' is not compatible with installed Pace version v{}. Update [environment].sdk or upgrade Pace before publishing.",

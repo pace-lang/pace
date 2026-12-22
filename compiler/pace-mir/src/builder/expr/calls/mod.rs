@@ -383,8 +383,7 @@ impl<'a> MirBuilder<'a> {
                     && let (Some(k), Some(v)) = (
                         super::super::resolve_ast_type(self.named_types, &gargs[0]),
                         super::super::resolve_ast_type(self.named_types, &gargs[1]),
-                    )
-                {
+                    ) {
                     (k, v)
                 } else {
                     match &self.current_expected_ty {
