@@ -1,0 +1,140 @@
+import std.mem { Arena }
+import span { Span, Token }
+import token { TokenKind, tokenKindFromTag, tokenKindTag }
+
+/// Compact `Arena`-backed buffer storing lexed tokens as packed `(tag, start, end)` records.
+///
+/// Each record uses 3 `int`s (24 bytes) with zero per-token heap allocation and O(1) reset.
+/// Negative `tag` (`-1`) represents a `LexError` entry at `[start, end)`.
+export class TokenBuffer {
+    private var _arena: Arena
+    private var _data: Ptr<int>
+    private var _len: int
+    private var _cap: int
+    let fileId: int
+
+    fn init(fileId: int = 0, initialCapacity: int = 256) {
+        self.fileId = fileId
+        let cap = if initialCapacity < 16 { 16 } else { initialCapacity }
+        self._arena = Arena(cap * 3 * sizeOf<int>())
+        self._len = 0
+        self._cap = cap
+        self._data = Ptr<int>.zero()
+        unsafe {
+            self._data = Ptr<int>.cast(self._arena.alloc(cap * 3 * sizeOf<int>(), alignOf<int>()))
+        }
+    }
+
+    fn _grow() {
+        let newCap = self._cap * 2
+        unsafe {
+            let newData = Ptr<int>.cast(self._arena.alloc(newCap * 3 * sizeOf<int>(), alignOf<int>()))
+            let words = self._len * 3
+            var i = 0
+            while i < words {
+                newData.offset(i).write(self._data.offset(i).read())
+                i = i + 1
+            }
+            self._data = newData
+            self._cap = newCap
+        }
+    }
+
+    fn pushToken(kind: TokenKind, start: int, end: int) {
+        if self._len >= self._cap {
+            self._grow()
+        }
+
+        let base = self._len * 3
+        unsafe {
+            self._data.offset(base).write(tokenKindTag(kind))
+            self._data.offset(base + 1).write(start)
+            self._data.offset(base + 2).write(end)
+        }
+        self._len = self._len + 1
+    }
+
+    fn pushError(start: int, end: int) {
+        if self._len >= self._cap {
+            self._grow()
+        }
+
+        let base = self._len * 3
+        unsafe {
+            self._data.offset(base).write(-1)
+            self._data.offset(base + 1).write(start)
+            self._data.offset(base + 2).write(end)
+        }
+        self._len = self._len + 1
+    }
+
+    fn len() -> int {
+        return self._len
+    }
+
+    fn isError(index: int) -> bool {
+        let base = index * 3
+        var tag = 0
+        unsafe {
+            tag = self._data.offset(base).read()
+        }
+        return tag < 0
+    }
+
+    fn kindAt(index: int) -> TokenKind {
+        let base = index * 3
+        var tag = 0
+        unsafe {
+            tag = self._data.offset(base).read()
+        }
+        return tokenKindFromTag(tag)
+    }
+
+    fn startAt(index: int) -> int {
+        let base = index * 3
+        var val = 0
+        unsafe {
+            val = self._data.offset(base + 1).read()
+        }
+        return val
+    }
+
+    fn endAt(index: int) -> int {
+        let base = index * 3
+        var val = 0
+        unsafe {
+            val = self._data.offset(base + 2).read()
+        }
+        return val
+    }
+
+    fn tokenAt(index: int) -> Token {
+        let base = index * 3
+        var tag = 0
+        var s = 0
+        var e = 0
+        unsafe {
+            tag = self._data.offset(base).read()
+            s = self._data.offset(base + 1).read()
+            e = self._data.offset(base + 2).read()
+        }
+        return Token(kind: tokenKindFromTag(tag), span: Span(fileId: self.fileId, start: s, end: e))
+    }
+
+    /// Resets the buffer and its backing `Arena` in O(1) for reuse across files.
+    fn reset() {
+        self._arena.reset()
+        self._len = 0
+        unsafe {
+            self._data = Ptr<int>.cast(self._arena.alloc(self._cap * 3 * sizeOf<int>(), alignOf<int>()))
+        }
+    }
+
+    fn arenaUsed() -> int {
+        return self._arena.used()
+    }
+
+    fn arenaCapacity() -> int {
+        return self._arena.capacity()
+    }
+}

@@ -1,0 +1,15 @@
+/// Self-hosted Pace lexer using `std.mem.Arena` and `std.slice.StringSlice`.
+///
+/// Module layout:
+/// - `span`    — `Span`, `Token`, `LexError`, `LexStep`
+/// - `token`   — `TokenKind`, tag conversion, variant/display names
+/// - `keyword` — `lookupKeyword`
+/// - `buffer`  — `Arena`-backed `TokenBuffer`
+/// - `scanner` — byte classification and literal/comment scanners
+/// - `lexer`   — `Lexer`
+export import span
+export import token
+export import keyword
+export import buffer
+export import scanner
+export import lexer

@@ -1,0 +1,509 @@
+/// Token kind matching Rust `pace_lexer::TokenKind`.
+///
+/// Payload text (for identifiers, literals, and comments) is stored
+/// zero-copy via byte span `[start, end)` on the source `string` / `StringSlice`.
+export enum TokenKind {
+    // Comments
+    Comment,
+    DocComment,
+
+    // Declarations
+    Let,
+    Const,
+    Var,
+    Fn,
+    Struct,
+    Class,
+    Actor,
+    Trait,
+    Enum,
+    Type,
+    Static,
+
+    // Control Flow
+    If,
+    Else,
+    While,
+    For,
+    In,
+    Match,
+    Break,
+    Continue,
+    Defer,
+    Return,
+
+    // Memory / Type
+    Is,
+    As,
+    With,
+    Dyn,
+
+    // Modules
+    Import,
+
+    // Errors
+    Catch,
+
+    // Concurrency
+    Async,
+    Await,
+
+    // FFI
+    Extern,
+    Unsafe,
+
+    // Null Safety
+    Null,
+
+    // Visibility
+    Private,
+
+    // Identifiers & Literals
+    Ident,
+    Float,
+    Int,
+    RawString,
+    MultiLineString,
+    String,
+
+    // Operators & Punctuation
+    LParen,
+    RParen,
+    LBrace,
+    RBrace,
+    LBracket,
+    RBracket,
+    Comma,
+    Dot,
+    DotDot,
+    DotDotEq,
+    Colon,
+    Semi,
+
+    Eq,
+    EqEq,
+    NotEq,
+    Lt,
+    LtEq,
+    Shl,
+    ShlEq,
+    Gt,
+    GtEq,
+    Shr,
+    ShrEq,
+
+    Plus,
+    PlusEq,
+    Minus,
+    MinusEq,
+    Star,
+    StarEq,
+    Slash,
+    SlashEq,
+    Percent,
+    PercentEq,
+
+    AndAnd,
+    Amp,
+    AmpEq,
+    OrOr,
+    Pipe,
+    PipeEq,
+    Caret,
+    CaretEq,
+    Bang,
+
+    NullCoalesce,
+    OptChain,
+    OptIndex,
+    Question,
+
+    FatArrow,
+    Arrow,
+    At,
+}
+
+/// Maps a `TokenKind` to a stable integer tag for compact `Arena` storage.
+export fn tokenKindTag(kind: TokenKind) -> int {
+    return match kind {
+        Comment => 0
+        DocComment => 1
+        Let => 2
+        Const => 3
+        Var => 4
+        Fn => 5
+        Struct => 6
+        Class => 7
+        Actor => 8
+        Trait => 9
+        Enum => 10
+        Type => 11
+        Static => 12
+        If => 13
+        Else => 14
+        While => 15
+        For => 16
+        In => 17
+        Match => 18
+        Break => 19
+        Continue => 20
+        Defer => 21
+        Return => 22
+        Is => 23
+        As => 24
+        With => 25
+        Dyn => 26
+        Import => 27
+        Catch => 28
+        Async => 29
+        Await => 30
+        Extern => 31
+        Unsafe => 32
+        Null => 33
+        Private => 34
+        Ident => 35
+        Float => 36
+        Int => 37
+        RawString => 38
+        MultiLineString => 39
+        String => 40
+        LParen => 41
+        RParen => 42
+        LBrace => 43
+        RBrace => 44
+        LBracket => 45
+        RBracket => 46
+        Comma => 47
+        Dot => 48
+        DotDot => 49
+        DotDotEq => 50
+        Colon => 51
+        Semi => 52
+        Eq => 53
+        EqEq => 54
+        NotEq => 55
+        Lt => 56
+        LtEq => 57
+        Shl => 58
+        ShlEq => 59
+        Gt => 60
+        GtEq => 61
+        Shr => 62
+        ShrEq => 63
+        Plus => 64
+        PlusEq => 65
+        Minus => 66
+        MinusEq => 67
+        Star => 68
+        StarEq => 69
+        Slash => 70
+        SlashEq => 71
+        Percent => 72
+        PercentEq => 73
+        AndAnd => 74
+        Amp => 75
+        AmpEq => 76
+        OrOr => 77
+        Pipe => 78
+        PipeEq => 79
+        Caret => 80
+        CaretEq => 81
+        Bang => 82
+        NullCoalesce => 83
+        OptChain => 84
+        OptIndex => 85
+        Question => 86
+        FatArrow => 87
+        Arrow => 88
+        At => 89
+    }
+}
+
+/// Converts an integer tag from `Arena` storage back to a `TokenKind`.
+export fn tokenKindFromTag(tag: int) -> TokenKind {
+    return match tag {
+        0 => TokenKind.Comment,
+        1 => TokenKind.DocComment,
+        2 => TokenKind.Let,
+        3 => TokenKind.Const,
+        4 => TokenKind.Var,
+        5 => TokenKind.Fn,
+        6 => TokenKind.Struct,
+        7 => TokenKind.Class,
+        8 => TokenKind.Actor,
+        9 => TokenKind.Trait,
+        10 => TokenKind.Enum,
+        11 => TokenKind.Type,
+        12 => TokenKind.Static,
+        13 => TokenKind.If,
+        14 => TokenKind.Else,
+        15 => TokenKind.While,
+        16 => TokenKind.For,
+        17 => TokenKind.In,
+        18 => TokenKind.Match,
+        19 => TokenKind.Break,
+        20 => TokenKind.Continue,
+        21 => TokenKind.Defer,
+        22 => TokenKind.Return,
+        23 => TokenKind.Is,
+        24 => TokenKind.As,
+        25 => TokenKind.With,
+        26 => TokenKind.Dyn,
+        27 => TokenKind.Import,
+        28 => TokenKind.Catch,
+        29 => TokenKind.Async,
+        30 => TokenKind.Await,
+        31 => TokenKind.Extern,
+        32 => TokenKind.Unsafe,
+        33 => TokenKind.Null,
+        34 => TokenKind.Private,
+        35 => TokenKind.Ident,
+        36 => TokenKind.Float,
+        37 => TokenKind.Int,
+        38 => TokenKind.RawString,
+        39 => TokenKind.MultiLineString,
+        40 => TokenKind.String,
+        41 => TokenKind.LParen,
+        42 => TokenKind.RParen,
+        43 => TokenKind.LBrace,
+        44 => TokenKind.RBrace,
+        45 => TokenKind.LBracket,
+        46 => TokenKind.RBracket,
+        47 => TokenKind.Comma,
+        48 => TokenKind.Dot,
+        49 => TokenKind.DotDot,
+        50 => TokenKind.DotDotEq,
+        51 => TokenKind.Colon,
+        52 => TokenKind.Semi,
+        53 => TokenKind.Eq,
+        54 => TokenKind.EqEq,
+        55 => TokenKind.NotEq,
+        56 => TokenKind.Lt,
+        57 => TokenKind.LtEq,
+        58 => TokenKind.Shl,
+        59 => TokenKind.ShlEq,
+        60 => TokenKind.Gt,
+        61 => TokenKind.GtEq,
+        62 => TokenKind.Shr,
+        63 => TokenKind.ShrEq,
+        64 => TokenKind.Plus,
+        65 => TokenKind.PlusEq,
+        66 => TokenKind.Minus,
+        67 => TokenKind.MinusEq,
+        68 => TokenKind.Star,
+        69 => TokenKind.StarEq,
+        70 => TokenKind.Slash,
+        71 => TokenKind.SlashEq,
+        72 => TokenKind.Percent,
+        73 => TokenKind.PercentEq,
+        74 => TokenKind.AndAnd,
+        75 => TokenKind.Amp,
+        76 => TokenKind.AmpEq,
+        77 => TokenKind.OrOr,
+        78 => TokenKind.Pipe,
+        79 => TokenKind.PipeEq,
+        80 => TokenKind.Caret,
+        81 => TokenKind.CaretEq,
+        82 => TokenKind.Bang,
+        83 => TokenKind.NullCoalesce,
+        84 => TokenKind.OptChain,
+        85 => TokenKind.OptIndex,
+        86 => TokenKind.Question,
+        87 => TokenKind.FatArrow,
+        88 => TokenKind.Arrow,
+        89 => TokenKind.At,
+        _ => TokenKind.Ident,
+    }
+}
+
+/// Returns the canonical variant name matching Rust `pace_lexer::TokenKind`.
+export fn tokenKindName(kind: TokenKind) -> string {
+    return match kind {
+        Comment => "Comment"
+        DocComment => "DocComment"
+        Let => "Let"
+        Const => "Const"
+        Var => "Var"
+        Fn => "Fn"
+        Struct => "Struct"
+        Class => "Class"
+        Actor => "Actor"
+        Trait => "Trait"
+        Enum => "Enum"
+        Type => "Type"
+        Static => "Static"
+        If => "If"
+        Else => "Else"
+        While => "While"
+        For => "For"
+        In => "In"
+        Match => "Match"
+        Break => "Break"
+        Continue => "Continue"
+        Defer => "Defer"
+        Return => "Return"
+        Is => "Is"
+        As => "As"
+        With => "With"
+        Dyn => "Dyn"
+        Import => "Import"
+        Catch => "Catch"
+        Async => "Async"
+        Await => "Await"
+        Extern => "Extern"
+        Unsafe => "Unsafe"
+        Null => "Null"
+        Private => "Private"
+        Ident => "Ident"
+        Float => "Float"
+        Int => "Int"
+        RawString => "RawString"
+        MultiLineString => "MultiLineString"
+        String => "String"
+        LParen => "LParen"
+        RParen => "RParen"
+        LBrace => "LBrace"
+        RBrace => "RBrace"
+        LBracket => "LBracket"
+        RBracket => "RBracket"
+        Comma => "Comma"
+        Dot => "Dot"
+        DotDot => "DotDot"
+        DotDotEq => "DotDotEq"
+        Colon => "Colon"
+        Semi => "Semi"
+        Eq => "Eq"
+        EqEq => "EqEq"
+        NotEq => "NotEq"
+        Lt => "Lt"
+        LtEq => "LtEq"
+        Shl => "Shl"
+        ShlEq => "ShlEq"
+        Gt => "Gt"
+        GtEq => "GtEq"
+        Shr => "Shr"
+        ShrEq => "ShrEq"
+        Plus => "Plus"
+        PlusEq => "PlusEq"
+        Minus => "Minus"
+        MinusEq => "MinusEq"
+        Star => "Star"
+        StarEq => "StarEq"
+        Slash => "Slash"
+        SlashEq => "SlashEq"
+        Percent => "Percent"
+        PercentEq => "PercentEq"
+        AndAnd => "AndAnd"
+        Amp => "Amp"
+        AmpEq => "AmpEq"
+        OrOr => "OrOr"
+        Pipe => "Pipe"
+        PipeEq => "PipeEq"
+        Caret => "Caret"
+        CaretEq => "CaretEq"
+        Bang => "Bang"
+        NullCoalesce => "NullCoalesce"
+        OptChain => "OptChain"
+        OptIndex => "OptIndex"
+        Question => "Question"
+        FatArrow => "FatArrow"
+        Arrow => "Arrow"
+        At => "At"
+    }
+}
+
+/// Returns the human-readable name matching Rust `TokenKind::display_name()`.
+export fn tokenKindDisplayName(kind: TokenKind) -> string {
+    return match kind {
+        Let => "'let'"
+        Var => "'var'"
+        Const => "'const'"
+        Fn => "'fn'"
+        Struct => "'struct'"
+        Class => "'class'"
+        Actor => "'actor'"
+        Trait => "'trait'"
+        Enum => "'enum'"
+        Type => "'type'"
+        Static => "'static'"
+        If => "'if'"
+        Else => "'else'"
+        While => "'while'"
+        For => "'for'"
+        In => "'in'"
+        Match => "'match'"
+        Break => "'break'"
+        Continue => "'continue'"
+        Defer => "'defer'"
+        Return => "'return'"
+        Is => "'is'"
+        As => "'as'"
+        With => "'with'"
+        Dyn => "'dyn'"
+        Import => "'import'"
+        Catch => "'catch'"
+        Async => "'async'"
+        Await => "'await'"
+        Extern => "'extern'"
+        Unsafe => "'unsafe'"
+        Null => "'null'"
+        Private => "'private'"
+        Ident => "identifier"
+        Float => "float literal"
+        Int => "integer literal"
+        RawString => "string literal"
+        MultiLineString => "string literal"
+        String => "string literal"
+        DocComment => "doc comment"
+        Comment => "comment"
+        LParen => "'('"
+        RParen => "')'"
+        LBrace => "'{'"
+        RBrace => "'}'"
+        LBracket => "'['"
+        RBracket => "']'"
+        Comma => "','"
+        Dot => "'.'"
+        DotDot => "'..'"
+        DotDotEq => "'..='"
+        Colon => "':'"
+        Semi => "';'"
+        Eq => "'='"
+        EqEq => "'=='"
+        NotEq => "'!='"
+        Lt => "'<'"
+        LtEq => "'<='"
+        Shl => "'<<'"
+        ShlEq => "'<<='"
+        Gt => "'>'"
+        GtEq => "'>='"
+        Shr => "'>>'"
+        ShrEq => "'>>='"
+        Plus => "'+'"
+        PlusEq => "'+='"
+        Minus => "'-'"
+        MinusEq => "'-='"
+        Star => "'*'"
+        StarEq => "'*='"
+        Slash => "'/'"
+        SlashEq => "'/='"
+        Percent => "'%'"
+        PercentEq => "'%='"
+        AndAnd => "'&&'"
+        Amp => "'&'"
+        AmpEq => "'&='"
+        OrOr => "'||'"
+        Pipe => "'|'"
+        PipeEq => "'|='"
+        Caret => "'^'"
+        CaretEq => "'^='"
+        Bang => "'!'"
+        NullCoalesce => "'??'"
+        OptChain => "'?.'"
+        OptIndex => "'?['"
+        Question => "'?'"
+        FatArrow => "'=>'"
+        Arrow => "'->'"
+        At => "'@'"
+    }
+}

@@ -1,0 +1,267 @@
+import std.slice { StringSlice }
+import buffer { TokenBuffer }
+import keyword { lookupKeyword }
+import scanner {
+    isDigit,
+    isIdentContinue,
+    isIdentStart,
+    isWhitespace,
+    scanBlockComment,
+    scanLineComment,
+    scanMultilineString,
+    scanNumber,
+    scanRawString,
+    scanStringBody,
+}
+import span { LexError, LexStep, Span, Token }
+import token { TokenKind }
+
+/// Zero-copy Pace lexer matching Rust `pace_lexer::Lexer`.
+export class Lexer {
+    let source: string
+    let fileId: int
+    let baseOffset: int
+    private let _length: int
+    private var _pos: int
+
+    fn init(source: string, fileId: int = 0, baseOffset: int = 0) {
+        self.source = source
+        self.fileId = fileId
+        self.baseOffset = baseOffset
+        self._length = source.byteLen
+        self._pos = 0
+    }
+
+    /// Returns a zero-copy `StringSlice` for a token's source text.
+    fn slice(token: Token) -> StringSlice {
+        let relStart = token.span.start - self.baseOffset
+        let relEnd = token.span.end - self.baseOffset
+        return StringSlice.range(self.source, relStart, relEnd)
+    }
+
+    private fn _tok(kind: TokenKind, start: int, end: int) -> LexStep {
+        self._pos = end
+        return LexStep.Tok(token: Token(
+            kind: kind,
+            span: Span(fileId: self.fileId, start: start + self.baseOffset, end: end + self.baseOffset)
+        ))
+    }
+
+    private fn _err(start: int, end: int) -> LexStep {
+        self._pos = end
+        return LexStep.Err(err: LexError(
+            span: Span(fileId: self.fileId, start: start + self.baseOffset, end: end + self.baseOffset)
+        ))
+    }
+
+    /// Returns the next token, lex error, or `LexStep.Eof`.
+    fn next() -> LexStep {
+        let src = self.source
+        let len = self._length
+        var pos = self._pos
+
+        while pos < len && isWhitespace(src.byteAt(pos)) {
+            pos = pos + 1
+        }
+
+        if pos >= len {
+            self._pos = pos
+            return LexStep.Eof
+        }
+
+        let start = pos
+        let b = src.byteAt(pos)
+
+        // Identifiers, keywords, and raw strings `r"..."`
+        if isIdentStart(b) {
+            if b == 114 && pos + 1 < len && src.byteAt(pos + 1) == 34 {
+                let endPos = scanRawString(src, len, pos + 2)
+                if endPos >= 0 {
+                    return self._tok(TokenKind.RawString, start, endPos)
+                }
+                return self._err(start, pos + 2)
+            }
+
+            pos = pos + 1
+            while pos < len && isIdentContinue(src.byteAt(pos)) {
+                pos = pos + 1
+            }
+            let word = StringSlice.range(src, start, pos)
+            return self._tok(lookupKeyword(word), start, pos)
+        }
+
+        // Numeric literals
+        if isDigit(b) {
+            let res = scanNumber(src, len, start)
+            if res < 0 {
+                return self._tok(TokenKind.Float, start, -res)
+            }
+            return self._tok(TokenKind.Int, start, res)
+        }
+
+        // Strings: """...""" and "..."
+        if b == 34 {
+            if pos + 2 < len && src.byteAt(pos + 1) == 34 && src.byteAt(pos + 2) == 34 {
+                let endPos = scanMultilineString(src, len, pos + 3)
+                if endPos >= 0 {
+                    return self._tok(TokenKind.MultiLineString, start, endPos)
+                }
+                return self._err(start, pos + 3)
+            }
+
+            let endPos = scanStringBody(src, len, pos + 1)
+            if endPos >= 0 {
+                return self._tok(TokenKind.String, start, endPos)
+            }
+            return self._err(start, pos + 1)
+        }
+
+        // Comments and '/'
+        if b == 47 {
+            if pos + 1 < len {
+                let n1 = src.byteAt(pos + 1)
+                if n1 == 47 {
+                    let isDoc = pos + 2 < len && src.byteAt(pos + 2) == 47
+                    let bodyStart = if isDoc { pos + 3 } else { pos + 2 }
+                    let endPos = scanLineComment(src, len, bodyStart)
+                    let kind = if isDoc { TokenKind.DocComment } else { TokenKind.Comment }
+                    return self._tok(kind, start, endPos)
+                }
+                if n1 == 42 {
+                    let endPos = scanBlockComment(src, len, pos + 2)
+                    if endPos >= 0 {
+                        return self._tok(TokenKind.Comment, start, endPos)
+                    }
+                    return self._err(start, pos + 2)
+                }
+                if n1 == 61 {
+                    return self._tok(TokenKind.SlashEq, start, pos + 2)
+                }
+            }
+            return self._tok(TokenKind.Slash, start, pos + 1)
+        }
+
+        return self._lexPunct(start, b)
+    }
+
+    private fn _lexPunct(start: int, b: int) -> LexStep {
+        let src = self.source
+        let len = self._length
+        let n1 = if start + 1 < len { src.byteAt(start + 1) } else { -1 }
+        let n2 = if start + 2 < len { src.byteAt(start + 2) } else { -1 }
+
+        if b == 40 { return self._tok(TokenKind.LParen, start, start + 1) }
+        if b == 41 { return self._tok(TokenKind.RParen, start, start + 1) }
+        if b == 123 { return self._tok(TokenKind.LBrace, start, start + 1) }
+        if b == 125 { return self._tok(TokenKind.RBrace, start, start + 1) }
+        if b == 91 { return self._tok(TokenKind.LBracket, start, start + 1) }
+        if b == 93 { return self._tok(TokenKind.RBracket, start, start + 1) }
+        if b == 44 { return self._tok(TokenKind.Comma, start, start + 1) }
+        if b == 58 { return self._tok(TokenKind.Colon, start, start + 1) }
+        if b == 59 { return self._tok(TokenKind.Semi, start, start + 1) }
+        if b == 64 { return self._tok(TokenKind.At, start, start + 1) }
+
+        if b == 46 {
+            if n1 == 46 {
+                if n2 == 61 { return self._tok(TokenKind.DotDotEq, start, start + 3) }
+                return self._tok(TokenKind.DotDot, start, start + 2)
+            }
+            return self._tok(TokenKind.Dot, start, start + 1)
+        }
+
+        if b == 61 {
+            if n1 == 61 { return self._tok(TokenKind.EqEq, start, start + 2) }
+            if n1 == 62 { return self._tok(TokenKind.FatArrow, start, start + 2) }
+            return self._tok(TokenKind.Eq, start, start + 1)
+        }
+
+        if b == 33 {
+            if n1 == 61 { return self._tok(TokenKind.NotEq, start, start + 2) }
+            return self._tok(TokenKind.Bang, start, start + 1)
+        }
+
+        if b == 60 {
+            if n1 == 61 { return self._tok(TokenKind.LtEq, start, start + 2) }
+            if n1 == 60 {
+                if n2 == 61 { return self._tok(TokenKind.ShlEq, start, start + 3) }
+                return self._tok(TokenKind.Shl, start, start + 2)
+            }
+            return self._tok(TokenKind.Lt, start, start + 1)
+        }
+
+        if b == 62 {
+            if n1 == 61 { return self._tok(TokenKind.GtEq, start, start + 2) }
+            if n1 == 62 {
+                if n2 == 61 { return self._tok(TokenKind.ShrEq, start, start + 3) }
+                return self._tok(TokenKind.Shr, start, start + 2)
+            }
+            return self._tok(TokenKind.Gt, start, start + 1)
+        }
+
+        if b == 43 {
+            if n1 == 61 { return self._tok(TokenKind.PlusEq, start, start + 2) }
+            return self._tok(TokenKind.Plus, start, start + 1)
+        }
+
+        if b == 45 {
+            if n1 == 61 { return self._tok(TokenKind.MinusEq, start, start + 2) }
+            if n1 == 62 { return self._tok(TokenKind.Arrow, start, start + 2) }
+            return self._tok(TokenKind.Minus, start, start + 1)
+        }
+
+        if b == 42 {
+            if n1 == 61 { return self._tok(TokenKind.StarEq, start, start + 2) }
+            return self._tok(TokenKind.Star, start, start + 1)
+        }
+
+        if b == 37 {
+            if n1 == 61 { return self._tok(TokenKind.PercentEq, start, start + 2) }
+            return self._tok(TokenKind.Percent, start, start + 1)
+        }
+
+        if b == 38 {
+            if n1 == 38 { return self._tok(TokenKind.AndAnd, start, start + 2) }
+            if n1 == 61 { return self._tok(TokenKind.AmpEq, start, start + 2) }
+            return self._tok(TokenKind.Amp, start, start + 1)
+        }
+
+        if b == 124 {
+            if n1 == 124 { return self._tok(TokenKind.OrOr, start, start + 2) }
+            if n1 == 61 { return self._tok(TokenKind.PipeEq, start, start + 2) }
+            return self._tok(TokenKind.Pipe, start, start + 1)
+        }
+
+        if b == 94 {
+            if n1 == 61 { return self._tok(TokenKind.CaretEq, start, start + 2) }
+            return self._tok(TokenKind.Caret, start, start + 1)
+        }
+
+        if b == 63 {
+            if n1 == 63 { return self._tok(TokenKind.NullCoalesce, start, start + 2) }
+            if n1 == 46 { return self._tok(TokenKind.OptChain, start, start + 2) }
+            if n1 == 91 { return self._tok(TokenKind.OptIndex, start, start + 2) }
+            return self._tok(TokenKind.Question, start, start + 1)
+        }
+
+        return self._err(start, start + 1)
+    }
+
+    /// Lexes all remaining tokens into the provided `Arena`-backed `TokenBuffer`.
+    fn tokenizeInto(buf: TokenBuffer) {
+        var done = false
+        while !done {
+            let step = self.next()
+            done = match step {
+                Tok(tok) => {
+                    buf.pushToken(tok.kind, tok.span.start, tok.span.end)
+                    false
+                }
+                Err(err) => {
+                    buf.pushError(err.span.start, err.span.end)
+                    false
+                }
+                Eof => true
+            }
+        }
+    }
+}

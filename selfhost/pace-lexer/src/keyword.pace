@@ -1,0 +1,176 @@
+import std.slice { StringSlice }
+import token { TokenKind }
+
+/// Resolves an identifier slice to a keyword `TokenKind`, or `TokenKind.Ident`.
+export fn lookupKeyword(slice: StringSlice) -> TokenKind {
+    let n = slice.len()
+
+    if n < 2 || n > 8 {
+        return TokenKind.Ident
+    }
+
+    let first = slice.byteAt(0)
+
+    if first == 97 {
+        // 'a'
+        if n == 2 && slice.equalsString("as") {
+            return TokenKind.As
+        }
+
+        if n == 5 {
+            if slice.equalsString("actor") {
+                return TokenKind.Actor
+            }
+
+            if slice.equalsString("async") {
+                return TokenKind.Async
+            }
+
+            if slice.equalsString("await") {
+                return TokenKind.Await
+            }
+        }
+    } else if first == 98 {
+        // 'b'
+        if n == 5 && slice.equalsString("break") {
+            return TokenKind.Break
+        }
+    } else if first == 99 {
+        // 'c'
+        if n == 5 {
+            if slice.equalsString("const") {
+                return TokenKind.Const
+            }
+
+            if slice.equalsString("class") {
+                return TokenKind.Class
+            }
+
+            if slice.equalsString("catch") {
+                return TokenKind.Catch
+            }
+        }
+
+        if n == 8 && slice.equalsString("continue") {
+            return TokenKind.Continue
+        }
+    } else if first == 100 {
+        // 'd'
+        if n == 3 && slice.equalsString("dyn") {
+            return TokenKind.Dyn
+        }
+
+        if n == 5 && slice.equalsString("defer") {
+            return TokenKind.Defer
+        }
+    } else if first == 101 {
+        // 'e'
+        if n == 4 {
+            if slice.equalsString("enum") {
+                return TokenKind.Enum
+            }
+
+            if slice.equalsString("else") {
+                return TokenKind.Else
+            }
+        }
+
+        if n == 6 && slice.equalsString("extern") {
+            return TokenKind.Extern
+        }
+    } else if first == 102 {
+        // 'f'
+        if n == 2 && slice.equalsString("fn") {
+            return TokenKind.Fn
+        }
+
+        if n == 3 && slice.equalsString("for") {
+            return TokenKind.For
+        }
+    } else if first == 105 {
+        // 'i'
+        if n == 2 {
+            if slice.equalsString("if") {
+                return TokenKind.If
+            }
+
+            if slice.equalsString("in") {
+                return TokenKind.In
+            }
+
+            if slice.equalsString("is") {
+                return TokenKind.Is
+            }
+        }
+
+        if n == 6 && slice.equalsString("import") {
+            return TokenKind.Import
+        }
+    } else if first == 108 {
+        // 'l'
+        if n == 3 && slice.equalsString("let") {
+            return TokenKind.Let
+        }
+    } else if first == 109 {
+        // 'm'
+        if n == 5 && slice.equalsString("match") {
+            return TokenKind.Match
+        }
+    } else if first == 110 {
+        // 'n'
+        if n == 4 && slice.equalsString("null") {
+            return TokenKind.Null
+        }
+    } else if first == 112 {
+        // 'p'
+        if n == 7 && slice.equalsString("private") {
+            return TokenKind.Private
+        }
+    } else if first == 114 {
+        // 'r'
+        if n == 6 && slice.equalsString("return") {
+            return TokenKind.Return
+        }
+    } else if first == 115 {
+        // 's'
+        if n == 6 {
+            if slice.equalsString("struct") {
+                return TokenKind.Struct
+            }
+
+            if slice.equalsString("static") {
+                return TokenKind.Static
+            }
+        }
+    } else if first == 116 {
+        // 't'
+        if n == 4 && slice.equalsString("type") {
+            return TokenKind.Type
+        }
+
+        if n == 5 && slice.equalsString("trait") {
+            return TokenKind.Trait
+        }
+    } else if first == 117 {
+        // 'u'
+        if n == 6 && slice.equalsString("unsafe") {
+            return TokenKind.Unsafe
+        }
+    } else if first == 118 {
+        // 'v'
+        if n == 3 && slice.equalsString("var") {
+            return TokenKind.Var
+        }
+    } else if first == 119 {
+        // 'w'
+        if n == 4 && slice.equalsString("with") {
+            return TokenKind.With
+        }
+
+        if n == 5 && slice.equalsString("while") {
+            return TokenKind.While
+        }
+    }
+
+    return TokenKind.Ident
+}

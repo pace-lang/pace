@@ -1,0 +1,127 @@
+import buffer { TokenBuffer }
+import lexer { Lexer }
+import token { tokenKindName }
+
+fn _collect(source: string) -> TokenBuffer {
+    let buf = TokenBuffer(0, 64)
+    let lex = Lexer(source, 0, 0)
+    lex.tokenizeInto(buf)
+    return buf
+}
+
+fn main() {
+    test("keywords and identifiers", () => {
+        let src = "let user_name = class"
+        let buf = _collect(src)
+        assertEq(buf.len(), 4)
+        assertEq(tokenKindName(buf.kindAt(0)), "Let")
+        assertEq(tokenKindName(buf.kindAt(1)), "Ident")
+        assertEq(src.slice(buf.startAt(1), buf.endAt(1)), "user_name")
+        assertEq(tokenKindName(buf.kindAt(2)), "Eq")
+        assertEq(tokenKindName(buf.kindAt(3)), "Class")
+    })
+
+    test("literals", () => {
+        let src = "42 3.14 \"hello pace\""
+        let buf = _collect(src)
+        assertEq(buf.len(), 3)
+        assertEq(tokenKindName(buf.kindAt(0)), "Int")
+        assertEq(src.slice(buf.startAt(0), buf.endAt(0)), "42")
+        assertEq(tokenKindName(buf.kindAt(1)), "Float")
+        assertEq(src.slice(buf.startAt(1), buf.endAt(1)), "3.14")
+        assertEq(tokenKindName(buf.kindAt(2)), "String")
+        assertEq(src.slice(buf.startAt(2), buf.endAt(2)), "\"hello pace\"")
+    })
+
+    test("operators and ranges", () => {
+        let src = "?? ?. ?[ == => -> .. ..= <<= >>="
+        let buf = _collect(src)
+        assertEq(buf.len(), 10)
+        assertEq(tokenKindName(buf.kindAt(0)), "NullCoalesce")
+        assertEq(tokenKindName(buf.kindAt(1)), "OptChain")
+        assertEq(tokenKindName(buf.kindAt(2)), "OptIndex")
+        assertEq(tokenKindName(buf.kindAt(3)), "EqEq")
+        assertEq(tokenKindName(buf.kindAt(4)), "FatArrow")
+        assertEq(tokenKindName(buf.kindAt(5)), "Arrow")
+        assertEq(tokenKindName(buf.kindAt(6)), "DotDot")
+        assertEq(tokenKindName(buf.kindAt(7)), "DotDotEq")
+        assertEq(tokenKindName(buf.kindAt(8)), "ShlEq")
+        assertEq(tokenKindName(buf.kindAt(9)), "ShrEq")
+    })
+
+    test("range literal does not lex as float", () => {
+        let src = "0..10"
+        let buf = _collect(src)
+        assertEq(buf.len(), 3)
+        assertEq(tokenKindName(buf.kindAt(0)), "Int")
+        assertEq(tokenKindName(buf.kindAt(1)), "DotDot")
+        assertEq(tokenKindName(buf.kindAt(2)), "Int")
+    })
+
+    test("nested string in interpolation", () => {
+        let d = "$"
+        let o = "{"
+        let t1 = "\"${d}${o}b ?? \"none\"}\""
+        let t2 = "\"${d}${o}a ?? \"x}y\"}\""
+        let src = "${t1} ${t2}"
+        let buf = _collect(src)
+        assertEq(buf.len(), 2)
+        assertEq(tokenKindName(buf.kindAt(0)), "String")
+        assertEq(src.slice(buf.startAt(0), buf.endAt(0)), t1)
+        assertEq(tokenKindName(buf.kindAt(1)), "String")
+        assertEq(src.slice(buf.startAt(1), buf.endAt(1)), t2)
+    })
+
+    test("CRLF lexing and doc comments", () => {
+        let src = "/// doc\r\nlet x = 1\r\n// cmt\r\nlet y = 2\r\n"
+        let buf = _collect(src)
+        assertEq(tokenKindName(buf.kindAt(0)), "DocComment")
+        assertEq(src.slice(buf.startAt(0), buf.endAt(0)), "/// doc")
+        assertEq(tokenKindName(buf.kindAt(5)), "Comment")
+        assertEq(src.slice(buf.startAt(5), buf.endAt(5)), "// cmt")
+    })
+
+    test("radix literals, digit separators, and nested block comments", () => {
+        let src = "0xFF_00 0b1010_0101 0o755 1_000_000 1_000.5_0 /* outer /* inner */ end */ 42"
+        let buf = _collect(src)
+        assertEq(buf.len(), 7)
+        assertEq(tokenKindName(buf.kindAt(0)), "Int")
+        assertEq(src.slice(buf.startAt(0), buf.endAt(0)), "0xFF_00")
+        assertEq(tokenKindName(buf.kindAt(1)), "Int")
+        assertEq(src.slice(buf.startAt(1), buf.endAt(1)), "0b1010_0101")
+        assertEq(tokenKindName(buf.kindAt(2)), "Int")
+        assertEq(src.slice(buf.startAt(2), buf.endAt(2)), "0o755")
+        assertEq(tokenKindName(buf.kindAt(3)), "Int")
+        assertEq(src.slice(buf.startAt(3), buf.endAt(3)), "1_000_000")
+        assertEq(tokenKindName(buf.kindAt(4)), "Float")
+        assertEq(src.slice(buf.startAt(4), buf.endAt(4)), "1_000.5_0")
+        assertEq(tokenKindName(buf.kindAt(5)), "Comment")
+        assertEq(src.slice(buf.startAt(5), buf.endAt(5)), "/* outer /* inner */ end */")
+        assertEq(tokenKindName(buf.kindAt(6)), "Int")
+    })
+
+    test("raw and multiline strings", () => {
+        let src = "r\"C:\\new\\path\" \"\"\"line1\nline2\"\"\""
+        let buf = _collect(src)
+        assertEq(buf.len(), 2)
+        assertEq(tokenKindName(buf.kindAt(0)), "RawString")
+        assertEq(src.slice(buf.startAt(0), buf.endAt(0)), "r\"C:\\new\\path\"")
+        assertEq(tokenKindName(buf.kindAt(1)), "MultiLineString")
+        assertEq(src.slice(buf.startAt(1), buf.endAt(1)), "\"\"\"line1\nline2\"\"\"")
+    })
+
+    test("TokenBuffer arena reset and reuse", () => {
+        let buf = TokenBuffer(0, 16)
+        let l1 = Lexer("let a = 1", 0, 0)
+        l1.tokenizeInto(buf)
+        assertEq(buf.len(), 4)
+        assertTrue(buf.arenaUsed() > 0)
+
+        buf.reset()
+        assertEq(buf.len(), 0)
+        let l2 = Lexer("fn f() -> int", 0, 0)
+        l2.tokenizeInto(buf)
+        assertEq(buf.len(), 6)
+        assertEq(tokenKindName(buf.kindAt(0)), "Fn")
+    })
+}

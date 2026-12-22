@@ -1,0 +1,29 @@
+import token { TokenKind }
+
+/// Byte span `[start, end)` within a source file.
+export struct Span {
+    let fileId: int
+    let start: int
+    let end: int
+}
+
+/// Lexed token carrying its kind and byte span.
+///
+/// Use `lexer.slice(token)` or `StringSlice.range(source, token.span.start, token.span.end)`
+/// to obtain the zero-copy source text view.
+export struct Token {
+    let kind: TokenKind
+    let span: Span
+}
+
+/// Lexer error covering the offending byte span.
+export struct LexError {
+    let span: Span
+}
+
+/// Outcome of a single `Lexer.next()` step.
+export enum LexStep {
+    Tok(token: Token)
+    Err(err: LexError)
+    Eof
+}
