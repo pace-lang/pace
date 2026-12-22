@@ -97,7 +97,14 @@ async fn main() -> Future<Unit> {
         let escaped = process.shellEscape("hello 'world'")
         let escOut = process.run("echo ${escaped}")!
         assertOk(escOut.ensureSuccess())
-        assertEq(escOut.stdout.trim(), "hello 'world'")
+
+        let expectedEsc = if os.isWindows() {
+            "\"hello 'world'\""
+        } else {
+            "hello 'world'"
+        }
+
+        assertEq(escOut.stdout.trim(), expectedEsc)
 
         assertEq(os.isUnix(), !os.isWindows())
 
