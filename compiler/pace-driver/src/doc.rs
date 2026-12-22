@@ -161,6 +161,7 @@ fn format_ast_type(ty: &Type) -> String {
             let e_strs: Vec<String> = elems.iter().map(format_ast_type).collect();
             format!("({})", e_strs.join(", "))
         }
+        Type::Array(elem, len, _) => format!("[{}; {}]", format_ast_type(elem), len),
         Type::DynTrait(inner, _) => format!("dyn {}", format_ast_type(inner)),
     }
 }

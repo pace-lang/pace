@@ -14,7 +14,7 @@ impl TypeChecker {
     ) -> Result<Ty, String> {
         let prev_exp = self.current_expected_ty.take();
         let index_ty = match &target_ty {
-            Ty::List(_) | Ty::Bytes => {
+            Ty::List(_) | Ty::Bytes | Ty::Array(_, _) => {
                 self.current_expected_ty = Some(Ty::Int);
                 let ty = self.check_expr(index)?;
                 self.current_expected_ty = prev_exp;
@@ -38,6 +38,19 @@ impl TypeChecker {
                     self.reporter.report(
                         Diagnostic::error(format!(
                             "List index must be int, got {}",
+                            self.display_ty(&index_ty)
+                        ))
+                        .with_span(index.span())
+                        .with_code(ErrorCode::TypeMismatch),
+                    );
+                }
+                Ok(*elem)
+            }
+            Ty::Array(elem, _) => {
+                if index_ty != Ty::Int {
+                    self.reporter.report(
+                        Diagnostic::error(format!(
+                            "Array index must be int, got {}",
                             self.display_ty(&index_ty)
                         ))
                         .with_span(index.span())
@@ -568,6 +581,11 @@ impl TypeChecker {
                 }
                 Err(format!("Enum has no variant '{}'", member))
             }
+            Ty::Array(_, _) => match member.as_str() {
+                "len" => Ok(Ty::Int),
+                "isEmpty" | "isNotEmpty" => Ok(Ty::Bool),
+                _ => Err(format!("Array has no member '{}'", member)),
+            },
             Ty::List(elem) => match member.as_str() {
                 "__iter" => Ok(Ty::Function(vec![], Box::new(Ty::List(elem.clone())))),
                 "len" => Ok(Ty::Int),

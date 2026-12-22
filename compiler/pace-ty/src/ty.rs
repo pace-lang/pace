@@ -16,6 +16,7 @@ pub enum Ty {
     Future(Box<Ty>),
     Result(Box<Ty>, Box<Ty>),
     List(Box<Ty>),
+    Array(Box<Ty>, usize),
     Map(Box<Ty>, Box<Ty>),
     Set(Box<Ty>),
     StringBuilder,

@@ -365,6 +365,9 @@ impl TypeChecker {
     ) -> Result<(), String> {
         match ty {
             t if t.is_numeric() || matches!(t, Ty::Bool | Ty::CStr | Ty::Ptr(_)) => Ok(()),
+            Ty::Array(elem, _) if in_struct => {
+                self.validate_ffi_type(elem, false, true, span, visiting)
+            }
             Ty::String if !in_struct => Ok(()),
             Ty::String => {
                 let msg = "Type 'string' is not FFI-safe inside a struct used by extern fn (use Ptr or pass string directly as an extern fn parameter)".to_string();

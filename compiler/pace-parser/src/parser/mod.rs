@@ -157,6 +157,53 @@ impl<'a> Parser<'a> {
     }
 
     pub(crate) fn parse_type(&mut self) -> Result<Type, Diagnostic> {
+        if self.check(&TokenKind::LBracket) {
+            let lbracket = self.expect(TokenKind::LBracket)?;
+            let elem_ty = self.parse_type()?;
+            self.expect(TokenKind::Semi)?;
+            let len = match &self.current {
+                Some(Token {
+                    kind: TokenKind::Int(s),
+                    span,
+                }) => {
+                    let parsed = s.replace('_', "").parse::<usize>().map_err(|_| {
+                        Diagnostic::error("Array length must be a valid non-negative integer")
+                            .with_span(*span)
+                    })?;
+                    if parsed == 0 {
+                        return Err(Diagnostic::error("Array length must be greater than 0")
+                            .with_span(*span));
+                    }
+                    self.advance();
+                    parsed
+                }
+                Some(tok) => {
+                    return Err(Diagnostic::error(
+                        "Expected constant integer literal for array length",
+                    )
+                    .with_span(tok.span));
+                }
+                None => {
+                    return Err(Diagnostic::error(
+                        "Expected constant integer literal for array length",
+                    )
+                    .with_span(lbracket.span));
+                }
+            };
+            let rbracket = self.expect(TokenKind::RBracket)?;
+            let mut ty = Type::Array(Box::new(elem_ty), len, lbracket.span.merge(rbracket.span));
+            if let Some(q_tok) = self
+                .current
+                .as_ref()
+                .filter(|t| t.kind == TokenKind::Question)
+            {
+                let q_span = ty.span().merge(q_tok.span);
+                self.advance();
+                ty = Type::Optional(Box::new(ty), q_span);
+            }
+            return Ok(ty);
+        }
+
         if self.check(&TokenKind::LParen) {
             let lparen = self.expect(TokenKind::LParen)?;
             let mut params = Vec::new();

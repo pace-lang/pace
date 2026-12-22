@@ -432,6 +432,7 @@ fn format_ast_type(ty: &pace_ast::Type) -> String {
             let elem_strs: Vec<String> = elems.iter().map(format_ast_type).collect();
             format!("({})", elem_strs.join(", "))
         }
+        pace_ast::Type::Array(elem, len, _) => format!("[{}; {}]", format_ast_type(elem), len),
         pace_ast::Type::DynTrait(inner, _) => format!("dyn {}", format_ast_type(inner)),
     }
 }

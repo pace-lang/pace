@@ -1186,7 +1186,40 @@ impl TypeChecker {
                     }
                 }
             }
-            Expr::ListLiteral(elements, _span) => {
+            Expr::ListLiteral(elements, span) => {
+                if let Some(Ty::Array(elem_ty, expected_len)) = self.current_expected_ty.clone() {
+                    if elements.len() != expected_len {
+                        let msg = format!(
+                            "Expected array of length {}, found {} element(s)",
+                            expected_len,
+                            elements.len()
+                        );
+                        self.reporter.report(
+                            Diagnostic::error(msg.clone())
+                                .with_span(*span)
+                                .with_code(ErrorCode::TypeMismatch),
+                        );
+                        return Err(msg);
+                    }
+                    let prev_exp = self.current_expected_ty.take();
+                    for elem in elements {
+                        self.current_expected_ty = Some((*elem_ty).clone());
+                        let actual_ty = self.check_expr(elem)?;
+                        if !self.is_assignable(&elem_ty, &actual_ty) {
+                            self.reporter.report(
+                                Diagnostic::error(format!(
+                                    "Array element type mismatch: expected {}, found {}",
+                                    self.display_ty(&elem_ty),
+                                    self.display_ty(&actual_ty)
+                                ))
+                                .with_span(elem.span())
+                                .with_code(ErrorCode::TypeMismatch),
+                            );
+                        }
+                    }
+                    self.current_expected_ty = prev_exp;
+                    return Ok(Ty::Array(elem_ty, expected_len));
+                }
                 let expected_elem = match &self.current_expected_ty {
                     Some(Ty::List(inner)) => Some((**inner).clone()),
                     _ => None,

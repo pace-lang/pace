@@ -365,7 +365,9 @@ impl TypeChecker {
                     self.mark_ast_type_imports_used(arg);
                 }
             }
-            pace_ast::Type::Optional(inner, _) | pace_ast::Type::DynTrait(inner, _) => {
+            pace_ast::Type::Optional(inner, _)
+            | pace_ast::Type::DynTrait(inner, _)
+            | pace_ast::Type::Array(inner, _, _) => {
                 self.mark_ast_type_imports_used(inner);
             }
             pace_ast::Type::Tuple(elems, _) => {

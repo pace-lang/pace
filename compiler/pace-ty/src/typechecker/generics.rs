@@ -694,6 +694,9 @@ impl TypeChecker {
                     .collect();
                 pace_ast::Type::Tuple(m_elems, *span)
             }
+            pace_ast::Type::Array(elem, len, span) => {
+                pace_ast::Type::Array(Box::new(self.pre_mangle_type_in_caller(elem)), *len, *span)
+            }
             pace_ast::Type::DynTrait(inner, span) => {
                 pace_ast::Type::DynTrait(Box::new(self.pre_mangle_type_in_caller(inner)), *span)
             }
@@ -732,6 +735,9 @@ pub fn substitute_type(
         pace_ast::Type::Tuple(elems, span) => {
             let sub_elems = elems.iter().map(|e| substitute_type(e, mapping)).collect();
             pace_ast::Type::Tuple(sub_elems, *span)
+        }
+        pace_ast::Type::Array(elem, len, span) => {
+            pace_ast::Type::Array(Box::new(substitute_type(elem, mapping)), *len, *span)
         }
         pace_ast::Type::DynTrait(inner, span) => {
             pace_ast::Type::DynTrait(Box::new(substitute_type(inner, mapping)), *span)

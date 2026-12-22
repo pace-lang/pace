@@ -977,6 +977,31 @@ impl CGenerator {
                     list_local.0, idx_local.0
                 );
             }
+            Rvalue::ArrayNew(elem_ty, arr_len, elems) => {
+                let arr_name = Self::array_c_struct_name(elem_ty, *arr_len);
+                let _ = write!(&mut self.output, "(struct {}){{ {{", arr_name);
+                for (i, e) in elems.iter().enumerate() {
+                    if i > 0 {
+                        let _ = write!(&mut self.output, ", ");
+                    }
+                    let _ = write!(&mut self.output, "_{}", e.0);
+                }
+                let _ = write!(&mut self.output, "}} }}");
+            }
+            Rvalue::ArrayGet(arr_local, idx_local, arr_len) => {
+                let _ = write!(
+                    &mut self.output,
+                    "_{}.data[(size_t)((_{} < 0 || _{} >= {}) ? (pace_panic(\"Array index out of bounds\"), 0) : _{})]",
+                    arr_local.0, idx_local.0, idx_local.0, arr_len, idx_local.0
+                );
+            }
+            Rvalue::ArraySet(arr_local, idx_local, val_local, arr_len) => {
+                let _ = write!(
+                    &mut self.output,
+                    "((void)(_{}.data[(size_t)((_{} < 0 || _{} >= {}) ? (pace_panic(\"Array index out of bounds\"), 0) : _{})] = _{}))",
+                    arr_local.0, idx_local.0, idx_local.0, arr_len, idx_local.0, val_local.0
+                );
+            }
             Rvalue::ListSet(list_local, idx_local, val_local) => {
                 let val_ty = &locals[val_local.0 as usize];
                 if Self::is_opt_int_or_float(val_ty) {
@@ -1520,6 +1545,7 @@ impl CGenerator {
             Ty::Bool => ("PACE_ANY_BOOL", 0),
             Ty::String => ("PACE_ANY_STRING", 0),
             Ty::List(_) => ("PACE_ANY_LIST", Self::any_collection_type_id(ty)),
+            Ty::Array(_, _) => ("PACE_ANY_STRUCT", Self::any_collection_type_id(ty)),
             Ty::Map(_, _) => ("PACE_ANY_MAP", Self::any_collection_type_id(ty)),
             Ty::Set(_) => ("PACE_ANY_SET", Self::any_collection_type_id(ty)),
             Ty::StringBuilder => ("PACE_ANY_STRING_BUILDER", 0),
@@ -1580,6 +1606,11 @@ impl CGenerator {
                 Ty::Any => mix(h, 9),
                 Ty::List(inner) => {
                     mix(h, 10);
+                    hash_ty(h, inner);
+                }
+                Ty::Array(inner, len) => {
+                    mix(h, 27);
+                    mix_u32(h, *len as u32);
                     hash_ty(h, inner);
                 }
                 Ty::Map(k, v) => {
@@ -1808,6 +1839,13 @@ impl CGenerator {
                     &mut self.output,
                     "        pace_sb_append_bool({}, {});",
                     sb, expr
+                );
+            }
+            Ty::Array(_, _) => {
+                let _ = writeln!(
+                    &mut self.output,
+                    "        pace_sb_append({}, pace_string_new(\"<array>\"));",
+                    sb
                 );
             }
             Ty::Void | Ty::Never => {

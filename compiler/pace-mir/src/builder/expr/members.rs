@@ -22,6 +22,15 @@ impl<'a> MirBuilder<'a> {
                 self.retain_if_rc(temp);
                 temp
             }
+            Ty::Array(elem_ty, arr_len) => {
+                let temp = self.new_local(*elem_ty);
+                self.push_stmt(Statement::Assign(
+                    Lvalue::Local(temp),
+                    Rvalue::ArrayGet(obj_local, idx_local, arr_len),
+                ));
+                self.retain_if_rc(temp);
+                temp
+            }
             Ty::Bytes => {
                 let temp = self.new_local(Ty::Int);
                 self.push_stmt(Statement::Assign(
@@ -286,11 +295,45 @@ impl<'a> MirBuilder<'a> {
         args: &[pace_hir::HirCallArg],
     ) -> Local {
         if args.is_empty() && (member == "isEmpty" || member == "isNotEmpty") {
+            if let Ty::Array(_, arr_len) = &obj_ty {
+                if member == "len" {
+                    let temp = self.new_local(Ty::Int);
+                    self.push_stmt(Statement::Assign(
+                        Lvalue::Local(temp),
+                        Rvalue::Constant(Constant::Int(arr_len.to_string())),
+                    ));
+                    return temp;
+                }
+                if member == "isEmpty" {
+                    let temp = self.new_local(Ty::Bool);
+                    self.push_stmt(Statement::Assign(
+                        Lvalue::Local(temp),
+                        Rvalue::Constant(Constant::Bool(*arr_len == 0)),
+                    ));
+                    return temp;
+                }
+                if member == "isNotEmpty" {
+                    let temp = self.new_local(Ty::Bool);
+                    self.push_stmt(Statement::Assign(
+                        Lvalue::Local(temp),
+                        Rvalue::Constant(Constant::Bool(*arr_len > 0)),
+                    ));
+                    return temp;
+                }
+            }
             if obj_ty == Ty::String && member == "byteLen" {
                 let temp = self.new_local(Ty::Int);
                 self.push_stmt(Statement::Assign(
                     Lvalue::Local(temp),
                     Rvalue::BuiltinCall("pace_string_byte_len".to_string(), vec![obj_local]),
+                ));
+                return temp;
+            }
+            if let Ty::Array(_, arr_len) = &obj_ty {
+                let temp = self.new_local(Ty::Int);
+                self.push_stmt(Statement::Assign(
+                    Lvalue::Local(temp),
+                    Rvalue::Constant(Constant::Int(arr_len.to_string())),
                 ));
                 return temp;
             }
@@ -354,6 +397,30 @@ impl<'a> MirBuilder<'a> {
                 self.push_stmt(Statement::Assign(
                     Lvalue::Local(temp),
                     Rvalue::BuiltinCall(fn_name.to_string(), call_args),
+                ));
+                temp
+            }
+            Ty::Array(_, arr_len) if member == "len" => {
+                let temp = self.new_local(Ty::Int);
+                self.push_stmt(Statement::Assign(
+                    Lvalue::Local(temp),
+                    Rvalue::Constant(Constant::Int(arr_len.to_string())),
+                ));
+                temp
+            }
+            Ty::Array(_, arr_len) if member == "isEmpty" => {
+                let temp = self.new_local(Ty::Bool);
+                self.push_stmt(Statement::Assign(
+                    Lvalue::Local(temp),
+                    Rvalue::Constant(Constant::Bool(*arr_len == 0)),
+                ));
+                temp
+            }
+            Ty::Array(_, arr_len) if member == "isNotEmpty" => {
+                let temp = self.new_local(Ty::Bool);
+                self.push_stmt(Statement::Assign(
+                    Lvalue::Local(temp),
+                    Rvalue::Constant(Constant::Bool(*arr_len > 0)),
                 ));
                 temp
             }
@@ -599,6 +666,32 @@ impl<'a> MirBuilder<'a> {
         obj_ty: Ty,
         member: &pace_span::Symbol,
     ) -> Local {
+        if let Ty::Array(_, arr_len) = &obj_ty {
+            if member == "len" {
+                let temp = self.new_local(Ty::Int);
+                self.push_stmt(Statement::Assign(
+                    Lvalue::Local(temp),
+                    Rvalue::Constant(Constant::Int(arr_len.to_string())),
+                ));
+                return temp;
+            }
+            if member == "isEmpty" {
+                let temp = self.new_local(Ty::Bool);
+                self.push_stmt(Statement::Assign(
+                    Lvalue::Local(temp),
+                    Rvalue::Constant(Constant::Bool(*arr_len == 0)),
+                ));
+                return temp;
+            }
+            if member == "isNotEmpty" {
+                let temp = self.new_local(Ty::Bool);
+                self.push_stmt(Statement::Assign(
+                    Lvalue::Local(temp),
+                    Rvalue::Constant(Constant::Bool(*arr_len > 0)),
+                ));
+                return temp;
+            }
+        }
         if obj_ty == Ty::String && member == "byteLen" {
             let temp = self.new_local(Ty::Int);
             self.push_stmt(Statement::Assign(

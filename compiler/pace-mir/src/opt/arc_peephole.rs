@@ -192,10 +192,11 @@ impl ArcPeephole {
             | Rvalue::AddrOf(l) => *l == target,
             Rvalue::BinaryOp(_, a, b)
             | Rvalue::ListGet(a, b)
+            | Rvalue::ArrayGet(a, b, _)
             | Rvalue::MapGet(a, b)
             | Rvalue::PtrWrite(a, b, _)
             | Rvalue::PtrOffset(a, b, _) => *a == target || *b == target,
-            Rvalue::ListSet(a, b, c) | Rvalue::MapSet(a, b, c) => {
+            Rvalue::ListSet(a, b, c) | Rvalue::ArraySet(a, b, c, _) | Rvalue::MapSet(a, b, c) => {
                 *a == target || *b == target || *c == target
             }
             Rvalue::Call(c, args)
@@ -205,6 +206,7 @@ impl ArcPeephole {
             | Rvalue::GlobalCall(_, args)
             | Rvalue::Instantiate(_, args)
             | Rvalue::StackInstantiate(_, args)
+            | Rvalue::ArrayNew(_, _, args)
             | Rvalue::InstantiateEnum(_, _, args)
             | Rvalue::MakeClosure(_, args)
             | Rvalue::StackMakeClosure(_, args) => args.contains(&target),

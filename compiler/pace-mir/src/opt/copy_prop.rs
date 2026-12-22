@@ -178,11 +178,14 @@ impl CopyPropagator {
             | Rvalue::AnyAsOpt(l, _)
             | Rvalue::MakeDynTrait(l, _, _)
             | Rvalue::BoxGet(l, _) => sub(l),
-            Rvalue::BinaryOp(_, a, b) | Rvalue::ListGet(a, b) | Rvalue::MapGet(a, b) => {
+            Rvalue::BinaryOp(_, a, b)
+            | Rvalue::ListGet(a, b)
+            | Rvalue::ArrayGet(a, b, _)
+            | Rvalue::MapGet(a, b) => {
                 sub(a);
                 sub(b);
             }
-            Rvalue::ListSet(a, b, c) | Rvalue::MapSet(a, b, c) => {
+            Rvalue::ListSet(a, b, c) | Rvalue::ArraySet(a, b, c, _) | Rvalue::MapSet(a, b, c) => {
                 sub(a);
                 sub(b);
                 sub(c);
@@ -199,6 +202,7 @@ impl CopyPropagator {
             | Rvalue::GlobalCall(_, args)
             | Rvalue::Instantiate(_, args)
             | Rvalue::StackInstantiate(_, args)
+            | Rvalue::ArrayNew(_, _, args)
             | Rvalue::InstantiateEnum(_, _, args)
             | Rvalue::MakeClosure(_, args)
             | Rvalue::StackMakeClosure(_, args) => {

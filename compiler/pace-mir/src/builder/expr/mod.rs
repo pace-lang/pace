@@ -1041,7 +1041,7 @@ impl<'a> MirBuilder<'a> {
                     let idx_local = self.build_expr(idx_expr);
                     let prev = self.current_expected_ty.take();
                     match &obj_ty {
-                        Ty::List(elem) => {
+                        Ty::List(elem) | Ty::Array(elem, _) => {
                             self.current_expected_ty = Some(*elem.clone());
                         }
                         Ty::Bytes => {
@@ -1062,6 +1062,14 @@ impl<'a> MirBuilder<'a> {
                             self.push_stmt(Statement::Assign(
                                 Lvalue::Local(dummy),
                                 Rvalue::ListSet(obj_local, idx_local, val_local),
+                            ));
+                        }
+                        Ty::Array(elem_ty, arr_len) => {
+                            let val_local = self.coerce_to_ty(val_local, &elem_ty);
+                            let dummy = self.new_local(Ty::Void);
+                            self.push_stmt(Statement::Assign(
+                                Lvalue::Local(dummy),
+                                Rvalue::ArraySet(obj_local, idx_local, val_local, arr_len),
                             ));
                         }
                         Ty::Bytes => {
@@ -1583,6 +1591,23 @@ impl<'a> MirBuilder<'a> {
                 res
             }
             Expr::ListLiteral(elements, _) => {
+                if let Some(Ty::Array(elem_ty, arr_len)) = self.current_expected_ty.clone() {
+                    let mut elem_locals = Vec::with_capacity(elements.len());
+                    let prev = self.current_expected_ty.take();
+                    for elem in elements {
+                        self.current_expected_ty = Some((*elem_ty).clone());
+                        let l = self.build_expr(elem);
+                        let coerced = self.coerce_to_ty(l, &elem_ty);
+                        elem_locals.push(coerced);
+                    }
+                    self.current_expected_ty = prev;
+                    let temp = self.new_local(Ty::Array(elem_ty.clone(), arr_len));
+                    self.push_stmt(Statement::Assign(
+                        Lvalue::Local(temp),
+                        Rvalue::ArrayNew(*elem_ty, arr_len, elem_locals),
+                    ));
+                    return temp;
+                }
                 let outer_is_any = matches!(&self.current_expected_ty, Some(Ty::Any));
                 let (has_expected, elem_ty) =
                     if let Some(Ty::List(inner)) = &self.current_expected_ty {

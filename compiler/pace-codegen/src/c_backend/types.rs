@@ -122,6 +122,36 @@ impl CGenerator {
         }
     }
 
+    pub(super) fn array_c_struct_name(elem: &Ty, len: usize) -> String {
+        fn elem_sig(ty: &Ty) -> String {
+            match ty {
+                Ty::Int => "i64".to_string(),
+                Ty::Float => "f64".to_string(),
+                Ty::Float32 => "f32".to_string(),
+                Ty::Bool => "bool".to_string(),
+                Ty::Int8 => "i8".to_string(),
+                Ty::Int16 => "i16".to_string(),
+                Ty::Int32 => "i32".to_string(),
+                Ty::Int64 => "i64w".to_string(),
+                Ty::UInt8 => "u8".to_string(),
+                Ty::UInt16 => "u16".to_string(),
+                Ty::UInt32 => "u32".to_string(),
+                Ty::UInt64 => "u64".to_string(),
+                Ty::String => "str".to_string(),
+                Ty::Bytes => "bytes".to_string(),
+                Ty::CStr => "cstr".to_string(),
+                Ty::Struct(id) => format!("s{}", id.0),
+                Ty::Class(id) => format!("c{}", id.0),
+                Ty::Enum(id) => format!("e{}", id.0),
+                Ty::Actor(id) => format!("a{}", id.0),
+                Ty::Ptr(_) => "ptr".to_string(),
+                Ty::Array(inner, n) => format!("arr_{}_{}", elem_sig(inner), n),
+                _ => "val".to_string(),
+            }
+        }
+        format!("PaceArr_{}_{}", elem_sig(elem), len)
+    }
+
     pub(super) fn is_primitive_opt(ty: &Ty) -> Option<&'static str> {
         if let Ty::Optional(inner) = ty {
             match inner.as_ref() {
@@ -318,6 +348,7 @@ impl CGenerator {
             }
             Ty::Result(_, _) => "PaceResult".to_string(),
             Ty::List(_) => "struct PaceList*".to_string(),
+            Ty::Array(elem, len) => format!("struct {}", Self::array_c_struct_name(elem, *len)),
             Ty::Map(_, _) => "struct PaceMap*".to_string(),
             Ty::Set(_) => "struct PaceSet*".to_string(),
             Ty::StringBuilder => "struct PaceStringBuilder*".to_string(),
@@ -376,7 +407,7 @@ impl CGenerator {
             | Ty::Bytes
             | Ty::Any
             | Ty::Weak(_) => "NULL".to_string(),
-            Ty::Struct(_) | Ty::Enum(_) => "{0}".to_string(),
+            Ty::Struct(_) | Ty::Enum(_) | Ty::Array(_, _) => "{0}".to_string(),
             Ty::Optional(inner) => {
                 let default_val = self.emit_c_default_val(inner);
                 if default_val.is_empty() {

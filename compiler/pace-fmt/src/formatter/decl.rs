@@ -859,6 +859,11 @@ impl Formatter {
                 }
                 self.write(")");
             }
+            Type::Array(elem, len, _) => {
+                self.write("[");
+                self.format_type(elem);
+                self.write(&format!("; {}]", len));
+            }
             Type::DynTrait(inner, _) => {
                 self.write("dyn ");
                 self.format_type(inner);

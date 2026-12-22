@@ -332,10 +332,11 @@ impl EscapeAnalyzer {
             | Rvalue::ListNew(_, l) => set.contains(l),
             Rvalue::BinaryOp(_, a, b)
             | Rvalue::ListGet(a, b)
+            | Rvalue::ArrayGet(a, b, _)
             | Rvalue::MapGet(a, b)
             | Rvalue::PtrWrite(a, b, _)
             | Rvalue::PtrOffset(a, b, _) => set.contains(a) || set.contains(b),
-            Rvalue::ListSet(a, b, c) | Rvalue::MapSet(a, b, c) => {
+            Rvalue::ListSet(a, b, c) | Rvalue::ArraySet(a, b, c, _) | Rvalue::MapSet(a, b, c) => {
                 set.contains(a) || set.contains(b) || set.contains(c)
             }
             Rvalue::Call(f, args)
@@ -347,6 +348,7 @@ impl EscapeAnalyzer {
             | Rvalue::GlobalCall(_, args)
             | Rvalue::Instantiate(_, args)
             | Rvalue::StackInstantiate(_, args)
+            | Rvalue::ArrayNew(_, _, args)
             | Rvalue::InstantiateEnum(_, _, args)
             | Rvalue::MakeClosure(_, args)
             | Rvalue::StackMakeClosure(_, args) => args.iter().any(|a| set.contains(a)),

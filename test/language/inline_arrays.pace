@@ -1,0 +1,39 @@
+@repr(C)
+struct Header {
+    let magic: [u8; 4]
+    let version: u16
+}
+
+fn sumFour(arr: [int; 4]) -> int {
+    var total = 0
+    var i = 0
+
+    while i < arr.len {
+        total = total + arr[i]
+        i = i + 1
+    }
+
+    return total
+}
+
+fn main() {
+    assert(sizeOf<[u8; 16]>() == 16, "[u8; 16] should be 16 bytes")
+    assert(alignOf<[u8; 16]>() == 1, "[u8; 16] alignment should be 1")
+    assert(sizeOf<[i32; 4]>() == 16, "[i32; 4] should be 16 bytes")
+    assert(sizeOf<Header>() == 6, "@repr(C) Header with [u8; 4] + u16 should be 6 bytes")
+
+    let nums: [int; 4] = [10, 20, 30, 40]
+    assert(nums.len == 4, "len should be 4")
+    assert(nums[0] == 10, "nums[0]")
+    assert(nums[3] == 40, "nums[3]")
+    assert(sumFour(nums) == 100, "pass [int; 4] by value")
+
+    var buf: [u8; 4] = [1, 2, 3, 4]
+    buf[2] = 99
+    assert(buf[2] == 99, "mutate buf[2]")
+
+    let hdr = Header(magic: [80, 65, 67, 69], version: 1)
+    assert(hdr.magic[0] == 80, "hdr.magic[0] == 'P'")
+    assert(hdr.magic[3] == 69, "hdr.magic[3] == 'E'")
+    assert(hdr.version == 1, "hdr.version == 1")
+}

@@ -850,6 +850,107 @@ impl CGenerator {
         self.class_defs = program.class_defs.clone();
         self.struct_defs = program.struct_defs.clone();
 
+        // Emit fixed-size inline array wrapper structs (PaceArr_*) before value structs that embed them.
+        {
+            fn collect_arrays(
+                ty: &Ty,
+                seen: &mut std::collections::HashSet<String>,
+                out: &mut Vec<(String, Ty, usize)>,
+            ) {
+                match ty {
+                    Ty::Array(elem, len) => {
+                        collect_arrays(elem, seen, out);
+                        let name = CGenerator::array_c_struct_name(elem, *len);
+                        if seen.insert(name.clone()) {
+                            out.push((name, (**elem).clone(), *len));
+                        }
+                    }
+                    Ty::Optional(inner)
+                    | Ty::List(inner)
+                    | Ty::Set(inner)
+                    | Ty::Future(inner)
+                    | Ty::Weak(inner)
+                    | Ty::Ptr(inner) => collect_arrays(inner, seen, out),
+                    Ty::Map(k, v) | Ty::Result(k, v) => {
+                        collect_arrays(k, seen, out);
+                        collect_arrays(v, seen, out);
+                    }
+                    _ => {}
+                }
+            }
+            let mut seen_arrs = std::collections::HashSet::new();
+            let mut arr_defs = Vec::new();
+            for fields in program.struct_defs.values() {
+                for f in fields {
+                    collect_arrays(&f.ty, &mut seen_arrs, &mut arr_defs);
+                }
+            }
+            for fields in program.class_defs.values() {
+                for f in fields {
+                    collect_arrays(&f.ty, &mut seen_arrs, &mut arr_defs);
+                }
+            }
+            for variants in program.enum_defs.values() {
+                for (_, vfields) in variants {
+                    if let Some(fs) = vfields {
+                        for (_, fty) in fs {
+                            collect_arrays(fty, &mut seen_arrs, &mut arr_defs);
+                        }
+                    }
+                }
+            }
+            for (_, gty) in &program.global_vars {
+                collect_arrays(gty, &mut seen_arrs, &mut arr_defs);
+            }
+            for f in &program.functions {
+                collect_arrays(&f.return_type, &mut seen_arrs, &mut arr_defs);
+                for l in &f.body.locals {
+                    collect_arrays(l, &mut seen_arrs, &mut arr_defs);
+                }
+            }
+            for l in &program.main_body.locals {
+                collect_arrays(l, &mut seen_arrs, &mut arr_defs);
+            }
+            let scan_body = |body: &pace_mir::MirBody,
+                             seen: &mut std::collections::HashSet<String>,
+                             out: &mut Vec<(String, Ty, usize)>| {
+                for bb in &body.blocks {
+                    for stmt in &bb.statements {
+                        if let pace_mir::Statement::Assign(_, rval) = stmt {
+                            match rval {
+                                pace_mir::Rvalue::SizeOf(ty) | pace_mir::Rvalue::AlignOf(ty) => {
+                                    collect_arrays(ty, seen, out);
+                                }
+                                pace_mir::Rvalue::ArrayNew(elem, len, _) => {
+                                    collect_arrays(
+                                        &Ty::Array(Box::new(elem.clone()), *len),
+                                        seen,
+                                        out,
+                                    );
+                                }
+                                _ => {}
+                            }
+                        }
+                    }
+                }
+            };
+            for f in &program.functions {
+                scan_body(&f.body, &mut seen_arrs, &mut arr_defs);
+            }
+            scan_body(&program.main_body, &mut seen_arrs, &mut arr_defs);
+            for (name, elem, len) in arr_defs {
+                self.output.push_str(&format!(
+                    "struct {} {{ {} data[{}]; }};\n",
+                    name,
+                    self.emit_c_type(&elem),
+                    len
+                ));
+            }
+            if !seen_arrs.is_empty() {
+                self.output.push('\n');
+            }
+        }
+
         for id in Self::toposort_value_types(program) {
             let layout = program.type_layouts.get(&id).copied().unwrap_or_default();
             if let Some(fields) = program.struct_defs.get(&id) {
@@ -1763,6 +1864,7 @@ impl CGenerator {
             Ty::Bytes => format!("pace_bytes_eq({}, {})", lhs, rhs),
             Ty::Struct(id) => format!("pace_eq_struct_{}({}, {})", id.0, lhs, rhs),
             Ty::Enum(id) => format!("pace_eq_enum_{}({}, {})", id.0, lhs, rhs),
+            Ty::Array(_, _) => format!("(memcmp(&{}, &{}, sizeof({})) == 0)", lhs, rhs, lhs),
             Ty::Optional(inner) if Self::is_primitive_opt(ty).is_some() => {
                 let _ = inner;
                 format!(

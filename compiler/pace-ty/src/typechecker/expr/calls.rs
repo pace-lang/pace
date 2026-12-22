@@ -1965,6 +1965,11 @@ pub(super) fn ty_to_ast_type(
             vec![ty_to_ast_type(elem, named_types, span)?],
             span,
         )),
+        Ty::Array(elem, len) => Some(pace_ast::Type::Array(
+            Box::new(ty_to_ast_type(elem, named_types, span)?),
+            *len,
+            span,
+        )),
         Ty::Set(elem) => Some(pace_ast::Type::Generic(
             Box::new(named("Set")),
             vec![ty_to_ast_type(elem, named_types, span)?],

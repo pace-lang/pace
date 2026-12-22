@@ -268,11 +268,14 @@ impl Devirtualizer {
                                 | Rvalue::BoxGet(l, _) => mark_bad(*l, &local_to_fn, eligible),
                                 Rvalue::BinaryOp(_, a, b)
                                 | Rvalue::ListGet(a, b)
+                                | Rvalue::ArrayGet(a, b, _)
                                 | Rvalue::MapGet(a, b) => {
                                     mark_bad(*a, &local_to_fn, eligible);
                                     mark_bad(*b, &local_to_fn, eligible);
                                 }
-                                Rvalue::ListSet(a, b, c) | Rvalue::MapSet(a, b, c) => {
+                                Rvalue::ListSet(a, b, c)
+                                | Rvalue::ArraySet(a, b, c, _)
+                                | Rvalue::MapSet(a, b, c) => {
                                     mark_bad(*a, &local_to_fn, eligible);
                                     mark_bad(*b, &local_to_fn, eligible);
                                     mark_bad(*c, &local_to_fn, eligible);
@@ -288,6 +291,7 @@ impl Devirtualizer {
                                 | Rvalue::GlobalCall(_, args)
                                 | Rvalue::Instantiate(_, args)
                                 | Rvalue::StackInstantiate(_, args)
+                                | Rvalue::ArrayNew(_, _, args)
                                 | Rvalue::InstantiateEnum(_, _, args) => {
                                     for a in args {
                                         mark_bad(*a, &local_to_fn, eligible);
@@ -542,6 +546,7 @@ impl DceOptimizer {
             }
             Rvalue::BinaryOp(_, a, b)
             | Rvalue::ListGet(a, b)
+            | Rvalue::ArrayGet(a, b, _)
             | Rvalue::MapGet(a, b)
             | Rvalue::PtrWrite(a, b, _)
             | Rvalue::PtrOffset(a, b, _) => {
@@ -555,7 +560,7 @@ impl DceOptimizer {
             | Rvalue::AddrOf(l) => {
                 used.insert(*l);
             }
-            Rvalue::ListSet(a, b, c) | Rvalue::MapSet(a, b, c) => {
+            Rvalue::ListSet(a, b, c) | Rvalue::ArraySet(a, b, c, _) | Rvalue::MapSet(a, b, c) => {
                 used.insert(*a);
                 used.insert(*b);
                 used.insert(*c);
@@ -570,6 +575,7 @@ impl DceOptimizer {
             | Rvalue::GlobalCall(_, args)
             | Rvalue::Instantiate(_, args)
             | Rvalue::StackInstantiate(_, args)
+            | Rvalue::ArrayNew(_, _, args)
             | Rvalue::InstantiateEnum(_, _, args)
             | Rvalue::MakeClosure(_, args)
             | Rvalue::StackMakeClosure(_, args) => {

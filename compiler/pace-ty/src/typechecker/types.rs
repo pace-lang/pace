@@ -445,6 +445,10 @@ impl TypeChecker {
                     Err(format!("Tuple type not yet registered: {}", sig))
                 }
             }
+            pace_ast::Type::Array(elem, len, _) => {
+                let elem_ty = self.get_type_with_context(elem, curr_mod, subst, visited)?;
+                Ok(Ty::Array(Box::new(elem_ty), *len))
+            }
             pace_ast::Type::DynTrait(inner, _) => {
                 let trait_id = self.resolve_trait_hir_id(inner, curr_mod)?;
                 Ok(Ty::DynTrait(trait_id))
@@ -848,6 +852,10 @@ impl TypeChecker {
                 let id = self.ensure_tuple_struct(&elem_tys);
                 Ok(Ty::Struct(id))
             }
+            pace_ast::Type::Array(elem, len, _) => {
+                let elem_ty = self.resolve_type(elem)?;
+                Ok(Ty::Array(Box::new(elem_ty), *len))
+            }
             pace_ast::Type::DynTrait(inner, _) => {
                 let trait_id = self.resolve_trait_hir_id(inner, self.current_module.as_deref())?;
                 Ok(Ty::DynTrait(trait_id))
@@ -942,7 +950,9 @@ impl TypeChecker {
                 | Ty::Never
                 | Ty::Actor(_)
                 | Ty::Function(_, _) => true,
-                Ty::Optional(inner) | Ty::Future(inner) => check(tc, inner, visited),
+                Ty::Optional(inner) | Ty::Future(inner) | Ty::Array(inner, _) => {
+                    check(tc, inner, visited)
+                }
                 Ty::Weak(inner) => matches!(inner.as_ref(), Ty::Actor(_)),
                 Ty::Result(ok, err) => check(tc, ok, visited) && check(tc, err, visited),
                 Ty::Struct(id) => {
@@ -1020,6 +1030,7 @@ impl TypeChecker {
                 format!("Result<{}, {}>", self.display_ty(ok), self.display_ty(err))
             }
             Ty::List(inner) => format!("List<{}>", self.display_ty(inner)),
+            Ty::Array(inner, len) => format!("[{}; {}]", self.display_ty(inner), len),
             Ty::Map(k, v) => format!("Map<{}, {}>", self.display_ty(k), self.display_ty(v)),
             Ty::Set(inner) => format!("Set<{}>", self.display_ty(inner)),
             Ty::StringBuilder => "StringBuilder".to_string(),

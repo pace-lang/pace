@@ -228,6 +228,7 @@ pub enum Type {
     Optional(Box<Type>, Span),
     Closure(Vec<Type>, Box<Type>, Span),
     Tuple(Vec<Type>, Span),
+    Array(Box<Type>, usize, Span),
     DynTrait(Box<Type>, Span),
 }
 
@@ -239,6 +240,7 @@ impl Type {
             Type::Optional(_, span) => *span,
             Type::Closure(_, _, span) => *span,
             Type::Tuple(_, span) => *span,
+            Type::Array(_, _, span) => *span,
             Type::DynTrait(_, span) => *span,
         }
     }
