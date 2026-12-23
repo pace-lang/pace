@@ -14,6 +14,7 @@ jobs:
   test-macos:
     name: Test (macos-latest)
     runs-on: macos-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
 

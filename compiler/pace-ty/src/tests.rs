@@ -3088,6 +3088,7 @@ fn main() {
     };
     let hir = LoweringContext::new().lower_program(prog).unwrap();
     let mut tc = TypeChecker::new();
-    tc.check_program(&hir)
-        .expect("cross-module generic field referencing defining module's private helper should succeed");
+    tc.check_program(&hir).expect(
+        "cross-module generic field referencing defining module's private helper should succeed",
+    );
 }

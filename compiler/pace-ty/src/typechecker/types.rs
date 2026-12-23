@@ -203,11 +203,7 @@ impl TypeChecker {
         )
     }
 
-    pub fn get_type_in_module(
-        &self,
-        module: &str,
-        ast_ty: &pace_ast::Type,
-    ) -> Result<Ty, String> {
+    pub fn get_type_in_module(&self, module: &str, ast_ty: &pace_ast::Type) -> Result<Ty, String> {
         self.get_type_with_context(
             ast_ty,
             Some(module),

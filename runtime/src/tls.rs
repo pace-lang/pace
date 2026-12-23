@@ -8,6 +8,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicPtr, Ordering};
 
+use ring::digest;
 use rustls::client::UnbufferedClientConnection;
 use rustls::time_provider::TimeProvider;
 use rustls::unbuffered::{
@@ -15,7 +16,6 @@ use rustls::unbuffered::{
 };
 use rustls::{ClientConfig, RootCertStore};
 use rustls_pki_types::{ServerName, UnixTime};
-use ring::digest;
 
 use crate::PaceString;
 

@@ -55,11 +55,9 @@ fn is_relative_link_path(entry: &str) -> bool {
     }
     entry.contains('/')
         || entry.contains('\\')
-        || [
-            ".a", ".so", ".dylib", ".lib", ".dll", ".o", ".obj",
-        ]
-        .iter()
-        .any(|ext| entry.ends_with(ext))
+        || [".a", ".so", ".dylib", ".lib", ".dll", ".o", ".obj"]
+            .iter()
+            .any(|ext| entry.ends_with(ext))
 }
 
 fn resolve_relative_link_libs(
