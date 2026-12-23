@@ -136,7 +136,7 @@ pub fn build_http_client() -> Client {
 
 /// Returns the installed Pace compiler/SDK SemVer version.
 pub fn current_sdk_version() -> Version {
-    Version::parse(env!("CARGO_PKG_VERSION")).unwrap_or_else(|_| Version::new(0, 3, 0))
+    Version::parse(env!("CARGO_PKG_VERSION")).unwrap_or_else(|_| Version::new(0, 4, 0))
 }
 
 /// Returns the default `[environment].sdk` constraint for newly created projects (`>=X.Y.Z`).

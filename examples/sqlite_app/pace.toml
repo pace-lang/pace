@@ -7,7 +7,7 @@ authors = ["Pace Contributors"]
 repository = "https://github.com/Pace-Lang/pace"
 
 [environment]
-sdk = ">=0.3.0"
+sdk = ">=0.4.0"
 
 [dependencies]
 sqlite = "^0.3.0"

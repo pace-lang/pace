@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
-## [Unreleased]
+## [0.4.0] - 2026-12-23
 
 ### Fixed
 - **Package-Relative `@link` Path Resolution (`pace-driver`):** Added `is_relative_link_path()` and `resolve_relative_link_libs()` in `pace-driver/src/compile.rs` so relative archive/library paths in `@link("...")` resolve against the declaring file's directory and then its enclosing package root (`pace.toml`) instead of the caller's working directory.
