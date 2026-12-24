@@ -697,6 +697,196 @@ pub fn analyze_workspace(
     Ok((ast, source_map, all_diags))
 }
 
+#[derive(Debug, Clone)]
+pub struct TestBatchEntry {
+    pub idx: usize,
+    pub module_name: String,
+    pub has_main: bool,
+    pub is_async: bool,
+}
+
+/// Parses multiple test entry files into a single shared AST/SourceMap so `std`
+/// and shared project dependencies are read, lexed, and parsed once.
+///
+/// Each test file's `fn main()` is renamed to `__pace_test_entry` inside its
+/// isolated module `__pace_test_file_{idx}`, and a synthetic `__pace_test_harness`
+/// module dispatches to the selected test via `--pace-test-file <idx>`.
+pub fn analyze_test_batch(
+    files: &[PathBuf],
+    dependencies: &std::collections::HashMap<String, PathBuf>,
+) -> Result<
+    (
+        pace_ast::Program,
+        pace_span::SourceMap,
+        Vec<pace_errors::Diagnostic>,
+        Vec<TestBatchEntry>,
+    ),
+    String,
+> {
+    let overrides = std::collections::HashMap::new();
+    let mut visited = std::collections::HashMap::new();
+    let mut modules = std::collections::BTreeMap::<pace_span::Symbol, pace_ast::Module>::new();
+    let mut source_map = pace_span::SourceMap::new();
+    let mut deps = DependencyGraph::default();
+    let mut all_diags = Vec::new();
+
+    let mut state = ImportParseState {
+        visited: &mut visited,
+        modules: &mut modules,
+        deps: &mut deps,
+        dependencies,
+        source_map: &mut source_map,
+        overrides: &overrides,
+        all_diags: &mut all_diags,
+    };
+
+    let mut entries = Vec::with_capacity(files.len());
+    for (idx, file_path) in files.iter().enumerate() {
+        if !file_path.exists() {
+            return Err(format!("File not found: {}", file_path.display()));
+        }
+        let mod_name = format!("__pace_test_file_{}", idx);
+        let actual_mod = parse_file_and_imports(file_path, Some(mod_name), None, &mut state)?;
+        let mod_sym = pace_span::intern(&actual_mod);
+        let mut has_main = false;
+        let mut is_async_main = false;
+        if let Some(module) = state.modules.get_mut(&mod_sym) {
+            for decl in &mut module.declarations {
+                if let pace_ast::Decl::Function {
+                    name,
+                    is_async,
+                    is_private,
+                    ..
+                } = decl
+                    && name.name == "main"
+                {
+                    name.name = pace_span::intern("__pace_test_entry");
+                    *is_private = false;
+                    has_main = true;
+                    is_async_main = *is_async;
+                    break;
+                }
+            }
+        }
+        entries.push(TestBatchEntry {
+            idx,
+            module_name: actual_mod,
+            has_main,
+            is_async: is_async_main,
+        });
+    }
+
+    let any_async = entries.iter().any(|e| e.has_main && e.is_async);
+    let mut harness_src = String::new();
+    if any_async {
+        harness_src.push_str("async fn main() -> Future<Unit> {\n");
+    } else {
+        harness_src.push_str("fn main() {\n");
+    }
+    harness_src.push_str(
+        "    let __pace_args = pace_process_args()\n\
+         \x20   var __pace_sel = \"\"\n\
+         \x20   var __pace_i = 0\n\
+         \x20   while __pace_i + 1 < __pace_args.len {\n\
+         \x20       if __pace_args[__pace_i] == \"--pace-test-file\" {\n\
+         \x20           __pace_sel = __pace_args[__pace_i + 1]\n\
+         \x20       }\n\
+         \x20       __pace_i = __pace_i + 1\n\
+         \x20   }\n",
+    );
+    let mut first = true;
+    for entry in &entries {
+        if !entry.has_main {
+            continue;
+        }
+        if first {
+            harness_src.push_str(&format!("    if __pace_sel == \"{}\" {{\n", entry.idx));
+            first = false;
+        } else {
+            harness_src.push_str(&format!(
+                "    }} else if __pace_sel == \"{}\" {{\n",
+                entry.idx
+            ));
+        }
+        if entry.is_async {
+            harness_src.push_str(&format!(
+                "        await __t{}.__pace_test_entry()\n",
+                entry.idx
+            ));
+        } else {
+            harness_src.push_str(&format!("        __t{}.__pace_test_entry()\n", entry.idx));
+        }
+    }
+    if !first {
+        harness_src.push_str("    }\n");
+    }
+    harness_src.push_str("}\n");
+
+    let harness_file_id = source_map.add_file("__pace_test_harness__.pace".to_string(), harness_src.clone());
+    let lexer = Lexer::new(&harness_src, harness_file_id);
+    let mut parser = Parser::new(lexer);
+    let (mut harness_decls, harness_diags, harness_comments) = parser.parse_program();
+    all_diags.extend(harness_diags);
+
+    let harness_mod_name = "__pace_test_harness".to_string();
+    let mut import_decls = Vec::with_capacity(entries.len());
+    for entry in &entries {
+        if !entry.has_main {
+            continue;
+        }
+        import_decls.push(pace_ast::Decl::Import {
+            path: vec![pace_ast::Ident {
+                name: pace_span::intern(&entry.module_name),
+                span: pace_span::Span::DUMMY,
+            }],
+            alias: Some(pace_ast::Ident {
+                name: pace_span::intern(&format!("__t{}", entry.idx)),
+                span: pace_span::Span::DUMMY,
+            }),
+            filter: None,
+            is_export: false,
+            span: pace_span::Span::DUMMY,
+        });
+        deps.add_edge(harness_mod_name.clone(), entry.module_name.clone());
+    }
+    import_decls.append(&mut harness_decls);
+    modules.insert(
+        pace_span::intern(&harness_mod_name),
+        pace_ast::Module {
+            name: pace_span::intern(&harness_mod_name),
+            file_id: harness_file_id,
+            declarations: import_decls,
+            comments: harness_comments,
+        },
+    );
+
+    let module_names_str: Vec<String> = modules.keys().map(|n| n.to_string()).collect();
+    let module_order_str = match deps.topological_sort(&module_names_str) {
+        Ok(order) => order,
+        Err(err) => {
+            all_diags.push(
+                pace_errors::Diagnostic::error(err)
+                    .with_code(pace_errors::ErrorCode::CircularImport),
+            );
+            let mut fallback = module_names_str;
+            fallback.sort();
+            fallback
+        }
+    };
+    let module_order: Vec<pace_span::Symbol> = module_order_str
+        .into_iter()
+        .map(|s| pace_span::intern(&s))
+        .collect();
+
+    let ast = pace_ast::Program {
+        modules,
+        module_order,
+        span: pace_span::Span::DUMMY,
+    };
+
+    Ok((ast, source_map, all_diags, entries))
+}
+
 #[derive(Debug)]
 pub struct ContextAnalysis {
     pub program: pace_ast::Program,

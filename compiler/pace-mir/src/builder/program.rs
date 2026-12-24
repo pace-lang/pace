@@ -473,13 +473,22 @@ impl<'a> MirBuilder<'a> {
 
         let mut resolved_enum_defs = std::collections::HashMap::new();
         for (id, variants) in &tc.enum_defs {
+            let enum_mod = super::module_name_for_id(&tc.resolved_global_names, *id);
+            let enum_prefix = super::module_prefix_for_id(&tc.resolved_global_names, *id);
             let mut res_variants = Vec::new();
             for v in variants {
                 let res_fields = v.fields.as_ref().map(|fields| {
                     fields
                         .iter()
                         .map(|(name, ty)| {
-                            (name.to_string(), tc_get_type(tc, ty).unwrap_or(Ty::Int))
+                            let resolved = enum_mod
+                                .and_then(|m| tc.get_type_in_module(m, ty).ok())
+                                .or_else(|| {
+                                    super::resolve_ast_type_in_prefix(&tc.named_types, enum_prefix, ty)
+                                })
+                                .or_else(|| tc_get_type(tc, ty))
+                                .unwrap_or(Ty::Int);
+                            (name.to_string(), resolved)
                         })
                         .collect()
                 });

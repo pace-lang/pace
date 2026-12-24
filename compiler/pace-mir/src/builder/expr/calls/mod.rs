@@ -1388,6 +1388,8 @@ impl<'a> MirBuilder<'a> {
 
             if is_enum_variant {
                 let eid = enum_id.unwrap();
+                let enum_prefix =
+                    super::super::module_prefix_for_id(self.resolved_global_names, eid);
                 let (v_names, v_tys): (Vec<String>, Vec<Ty>) = self
                     .enum_defs
                     .get(&eid)
@@ -1399,8 +1401,12 @@ impl<'a> MirBuilder<'a> {
                         for (fname, fty) in fs {
                             ns.push(fname.to_string());
                             ts.push(
-                                super::super::resolve_ast_type(self.named_types, fty)
-                                    .unwrap_or(Ty::Int),
+                                super::super::resolve_ast_type_in_prefix(
+                                    self.named_types,
+                                    enum_prefix,
+                                    fty,
+                                )
+                                .unwrap_or(Ty::Int),
                             );
                         }
                         (ns, ts)

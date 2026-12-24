@@ -154,6 +154,9 @@ enum Commands {
         /// Emit test results as JSON
         #[arg(long)]
         json: bool,
+        /// Compile each test file into its own separate binary instead of batching
+        #[arg(long)]
+        isolate: bool,
     },
     /// Print the toolchain version
     Version,
@@ -505,6 +508,7 @@ async fn async_main() {
             doc,
             all,
             json,
+            isolate,
         } => {
             let lock_opts = LockOptions {
                 locked,
@@ -531,11 +535,12 @@ async fn async_main() {
                         all,
                         lock_opts,
                         json,
+                        isolate,
                     )
                 })
                 .await;
             } else if let Err(e) = execute_test(
-                filter, name, fail_fast, verbose, release, all, lock_opts, json,
+                filter, name, fail_fast, verbose, release, all, lock_opts, json, isolate,
             )
             .await
             {

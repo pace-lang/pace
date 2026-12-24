@@ -222,6 +222,392 @@ fn is_external_or_stdlib_warning(
     false
 }
 
+pub struct BatchCompileOptions<'a> {
+    pub files: &'a [PathBuf],
+    pub output_dir: &'a Path,
+    pub output_name: &'a str,
+    pub release: bool,
+    pub dependencies: &'a std::collections::HashMap<String, PathBuf>,
+    pub workspace_root: Option<&'a Path>,
+    pub cache_dir: Option<&'a Path>,
+}
+
+/// Runs a compiled binary with `args` and returns captured stdout, or an error
+/// containing combined stdout/stderr on non-zero exit.
+pub fn run_binary_and_capture(bin_file: &Path, args: &[String]) -> Result<String, String> {
+    run_compiled_binary(bin_file, args, true)
+}
+
+fn compute_batch_cache_id(opts: &BatchCompileOptions<'_>, is_win32: bool) -> String {
+    use sha2::{Digest, Sha256};
+    let mut h = Sha256::new();
+    h.update(b"batch_v1\n");
+    for f in opts.files {
+        let abs = f.canonicalize().unwrap_or_else(|_| f.clone());
+        h.update(normalize_cache_path(&abs.to_string_lossy()).as_bytes());
+        h.update(b"\n");
+    }
+    h.update([if opts.release { 1 } else { 0 }, if is_win32 { 1 } else { 0 }]);
+    let mut deps: Vec<_> = opts.dependencies.iter().collect();
+    deps.sort_by(|a, b| a.0.cmp(b.0));
+    for (name, path) in deps {
+        h.update(name.as_bytes());
+        h.update(b"=");
+        h.update(normalize_cache_path(&path.to_string_lossy()).as_bytes());
+        h.update(b"\n");
+    }
+    if let Some(root) = opts.workspace_root {
+        for manifest in ["pace.toml", "pace.lock"] {
+            let p = root.join(manifest);
+            if let Ok(bytes) = fs::read(&p) {
+                h.update(manifest.as_bytes());
+                h.update(bytes.len().to_le_bytes());
+                h.update(&bytes);
+            }
+        }
+    }
+    hex_digest(h)[..24].to_string()
+}
+
+/// Compiles multiple test files into a single harness executable that dispatches
+/// by `--pace-test-file <idx>`, returning the path to the compiled binary.
+///
+/// Reuses the persistent binary cache, pre-parse `.deps` cache, and `tu_objs` cache.
+pub fn compile_test_batch(opts: BatchCompileOptions<'_>) -> Result<PathBuf, String> {
+    let exe_suffix = std::env::consts::EXE_SUFFIX;
+    let entry_cache_id = opts
+        .cache_dir
+        .map(|_| compute_batch_cache_id(&opts, cfg!(windows)));
+    if let (Some(cache_dir), Some(entry_id)) = (opts.cache_dir, entry_cache_id.as_ref())
+        && let Some(cached_bin) =
+            try_preparse_cache_hit(cache_dir, entry_id, opts.release, cfg!(windows), exe_suffix)
+    {
+        return Ok(cached_bin);
+    }
+
+    let (ast, source_map, diags, _entries) =
+        crate::analysis::analyze_test_batch(opts.files, opts.dependencies)?;
+    if !diags.is_empty() {
+        return Err("Batch compilation failed due to syntax errors".to_string());
+    }
+
+    let cache_key = opts
+        .cache_dir
+        .map(|_| compute_compile_cache_key(&source_map, opts.release, cfg!(windows)));
+    if let (Some(cache_dir), Some(key)) = (opts.cache_dir, cache_key.as_ref()) {
+        let cached_bin = cache_dir.join(format!("{}{}", key, exe_suffix));
+        let ok_marker = cache_dir.join(format!("{}.ok", key));
+        if cached_bin.is_file() && ok_marker.is_file() {
+            if let Some(entry_id) = entry_cache_id.as_ref() {
+                write_preparse_cache_deps(
+                    cache_dir,
+                    entry_id,
+                    key,
+                    &source_map,
+                    opts.release,
+                    cfg!(windows),
+                );
+            }
+            return Ok(cached_bin);
+        }
+    }
+
+    let mut lowerer = LoweringContext::new();
+    let mut hir = lowerer.lower_program(ast)?;
+
+    let mut tc = TypeChecker::new();
+    tc.is_lib = false;
+    tc.allow_missing_main = false;
+    hir.resolve_traits(&mut tc.reporter);
+    if let Err(e) = tc.check_program(&hir) {
+        return Err(format!("Batch compilation failed due to type errors: {}", e));
+    }
+    tc.reporter.diagnostics.retain(|d| {
+        !is_external_or_stdlib_warning(d, &source_map, opts.workspace_root, None)
+    });
+    if tc.reporter.has_errors() {
+        let details = tc
+            .reporter
+            .diagnostics
+            .iter()
+            .filter(|d| d.severity == pace_errors::Severity::Error)
+            .take(5)
+            .map(|d| d.message.clone())
+            .collect::<Vec<_>>()
+            .join("; ");
+        return Err(format!(
+            "Batch compilation failed due to type errors: {}",
+            details
+        ));
+    }
+
+    let pkg_version = opts
+        .files
+        .first()
+        .and_then(|f| find_enclosing_package(f))
+        .and_then(|(_, pkg_dir)| read_package_version(&pkg_dir.join("pace.toml")))
+        .or_else(|| std::env::var("PACE_PKG_VERSION").ok());
+    let mut mir = MirBuilder::build_program_with_package_version(&hir, &mut tc, pkg_version);
+    pace_mir::opt::optimize_program(&mut mir);
+
+    let mut codegen = CGenerator::new();
+    fs::create_dir_all(opts.output_dir)
+        .map_err(|e| format!("Failed to create output dir: {}", e))?;
+    let generated = codegen.generate_modules(&mir, Some(&source_map));
+
+    struct TempBuildDirGuard(std::path::PathBuf);
+    impl Drop for TempBuildDirGuard {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    static NEXT_BATCH_BUILD_ID: std::sync::atomic::AtomicU64 =
+        std::sync::atomic::AtomicU64::new(1);
+    let build_seq = NEXT_BATCH_BUILD_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let build_tmp_dir = pace_temp_dir(&format!(
+        "pace-batch-build-{}-{}-{}",
+        opts.output_name,
+        std::process::id(),
+        build_seq
+    ));
+    let _ = fs::remove_dir_all(&build_tmp_dir);
+    fs::create_dir_all(&build_tmp_dir)
+        .map_err(|e| format!("Failed to create temp build dir: {}", e))?;
+    let _build_tmp_guard = TempBuildDirGuard(build_tmp_dir.clone());
+    fs::write(build_tmp_dir.join("pace_program.h"), &generated.header)
+        .map_err(|e| format!("Failed to write pace_program.h: {}", e))?;
+
+    let cache_key_for_deps = cache_key.clone();
+    let (bin_file, cache_target) = if let (Some(cache_dir), Some(key)) = (opts.cache_dir, cache_key)
+    {
+        fs::create_dir_all(cache_dir)
+            .map_err(|e| format!("Failed to create test cache dir: {}", e))?;
+        let final_bin = cache_dir.join(format!("{}{}", key, exe_suffix));
+        let tmp_bin = cache_dir.join(format!(
+            "{}.tmp.{}.{}{}",
+            key,
+            std::process::id(),
+            build_seq,
+            exe_suffix
+        ));
+        (tmp_bin, Some((final_bin, cache_dir.join(format!("{}.ok", key)))))
+    } else {
+        (
+            opts.output_dir
+                .join(format!("{}{}", opts.output_name, exe_suffix)),
+            None,
+        )
+    };
+
+    let runtime_dir = shared_runtime_dir()?;
+    let (compiler, compiler_kind) = resolve_c_compiler_for(opts.release)?;
+    let link_libs = resolve_relative_link_libs(&hir, &source_map, &mir.link_libs);
+    let link_items = resolve_link_items(&link_libs)?;
+    let pch_artifact = ensure_runtime_pch(&compiler, compiler_kind, runtime_dir, opts.release);
+
+    let obj_cache_dir = opts
+        .cache_dir
+        .map(|d| d.join("tu_objs"))
+        .unwrap_or_else(|| pace_cache_root().join("build").join("tu_objs"));
+    fs::create_dir_all(&obj_cache_dir)
+        .map_err(|e| format!("Failed to create object cache dir: {}", e))?;
+
+    let (header_hash, std_header_hash) = {
+        use sha2::{Digest, Sha256};
+        let mut base = Sha256::new();
+        base.update(toolchain_cache_prefix().as_bytes());
+        base.update(compiler.to_string_lossy().as_bytes());
+        base.update([if opts.release { 1u8 } else { 0u8 }]);
+        if let Ok(cflags) = std::env::var("CFLAGS") {
+            base.update(cflags.as_bytes());
+        }
+        let mut full = base.clone();
+        full.update(generated.header.as_bytes());
+
+        let mut std_h = base;
+        for line in generated.header.lines() {
+            if is_std_relevant_header_line(line) {
+                std_h.update(line.as_bytes());
+                std_h.update(b"\n");
+            }
+        }
+        (hex_digest(full), hex_digest(std_h))
+    };
+
+    let obj_ext = if matches!(compiler_kind, CompilerKind::Msvc) {
+        "obj"
+    } else {
+        "o"
+    };
+
+    let mut obj_files = Vec::with_capacity(generated.units.len());
+    let mut dirty_units: Vec<(usize, PathBuf, PathBuf)> = Vec::new();
+    for (idx, unit) in generated.units.iter().enumerate() {
+        use sha2::{Digest, Sha256};
+        let mut h = Sha256::new();
+        let unit_hdr_hash = if unit.name == "std" || unit.name.starts_with("std_") {
+            &std_header_hash
+        } else {
+            &header_hash
+        };
+        h.update(unit_hdr_hash.as_bytes());
+        h.update(unit.c_source.as_bytes());
+        let tu_hash = hex_digest(h);
+        let obj_path = obj_cache_dir.join(format!("{}-{}.{}", unit.name, &tu_hash[..16], obj_ext));
+        if obj_path.is_file() {
+            touch_mtime(&obj_path);
+        } else {
+            let c_path = build_tmp_dir.join(format!("{}_{}.c", idx, unit.name));
+            fs::write(&c_path, &unit.c_source)
+                .map_err(|e| format!("Failed to write {}: {}", c_path.display(), e))?;
+            dirty_units.push((idx, c_path, obj_path.clone()));
+        }
+        obj_files.push(obj_path);
+    }
+
+    if !dirty_units.is_empty() {
+        let max_workers = std::thread::available_parallelism()
+            .map(|n| n.get())
+            .unwrap_or(4)
+            .clamp(1, 16)
+            .min(dirty_units.len());
+        let next_idx = std::sync::atomic::AtomicUsize::new(0);
+        let first_err: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+        let pid = std::process::id();
+
+        std::thread::scope(|s| {
+            for _ in 0..max_workers {
+                s.spawn(|| {
+                    loop {
+                        if first_err
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .is_some()
+                        {
+                            break;
+                        }
+                        let i = next_idx.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        if i >= dirty_units.len() {
+                            break;
+                        }
+                        let (unit_idx, ref c_path, ref obj_path) = dirty_units[i];
+                        let tmp_obj = obj_cache_dir.join(format!(
+                            ".tmp.b.{}.{}.{}.{}",
+                            pid, build_seq, unit_idx, obj_ext
+                        ));
+                        let mut cmd = build_c_object_command(&CObjectCompileSpec {
+                            compiler: &compiler,
+                            kind: compiler_kind,
+                            c_file: c_path,
+                            obj_file: &tmp_obj,
+                            include_dir: &build_tmp_dir,
+                            runtime_dir,
+                            release: opts.release,
+                        });
+                        if let Some(ref pch) = pch_artifact {
+                            match pch {
+                                PchArtifact::GccIncludeDir(dir) => {
+                                    cmd.arg("-include").arg(dir.join("pace_runtime.h"));
+                                }
+                                PchArtifact::ClangPchFile(file) => {
+                                    cmd.arg("-include-pch").arg(file);
+                                }
+                            }
+                        }
+                        let _cc_permit = acquire_cc_permit();
+                        let res = match cmd.output() {
+                            Ok(out) if out.status.success() => Ok(()),
+                            Ok(out) => {
+                                let _ = fs::remove_file(&tmp_obj);
+                                let stderr =
+                                    String::from_utf8_lossy(&out.stderr).trim().to_string();
+                                Err(format!(
+                                    "C compilation failed ({}):\n{}",
+                                    compiler.display(),
+                                    stderr
+                                ))
+                            }
+                            Err(e) => Err(format!(
+                                "Failed to invoke C compiler '{}': {}",
+                                compiler.display(),
+                                e
+                            )),
+                        };
+                        match res {
+                            Ok(()) => {
+                                if fs::rename(&tmp_obj, obj_path).is_err() {
+                                    let _ = fs::remove_file(&tmp_obj);
+                                }
+                            }
+                            Err(err) => {
+                                let mut guard =
+                                    first_err.lock().unwrap_or_else(|e| e.into_inner());
+                                if guard.is_none() {
+                                    *guard = Some(err);
+                                }
+                            }
+                        }
+                    }
+                });
+            }
+        });
+
+        if let Some(err) = first_err.into_inner().unwrap_or_else(|e| e.into_inner()) {
+            return Err(err);
+        }
+    }
+
+    let mut link_cmd = build_c_link_command(&CLinkSpec {
+        compiler: &compiler,
+        kind: compiler_kind,
+        obj_files: &obj_files,
+        bin_file: &bin_file,
+        runtime_dir,
+        release: opts.release,
+        is_windows: cfg!(windows),
+        link_items: &link_items,
+    });
+    let out = link_cmd
+        .output()
+        .map_err(|e| format!("Failed to invoke C linker '{}': {}", compiler.display(), e))?;
+    if !out.status.success() {
+        let _ = fs::remove_file(&bin_file);
+        let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        return Err(format!(
+            "C linking failed ({}):\n{}",
+            compiler.display(),
+            stderr
+        ));
+    }
+
+    let final_bin = if let Some((target_bin, ok_marker)) = cache_target {
+        if fs::rename(&bin_file, &target_bin).is_ok() {
+            let _ = fs::write(&ok_marker, b"");
+            if let Some(cache_dir) = opts.cache_dir
+                && let Some(entry_id) = entry_cache_id.as_ref()
+                && let Some(key) = cache_key_for_deps.as_ref()
+            {
+                write_preparse_cache_deps(
+                    cache_dir,
+                    entry_id,
+                    key,
+                    &source_map,
+                    opts.release,
+                    cfg!(windows),
+                );
+            }
+            target_bin
+        } else {
+            bin_file
+        }
+    } else {
+        bin_file
+    };
+
+    Ok(final_bin)
+}
+
 pub fn compile_file(opts: CompileOptions) -> Result<(), String> {
     compile_and_capture(opts).map(|_| ())
 }

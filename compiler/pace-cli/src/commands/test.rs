@@ -356,6 +356,23 @@ pub(crate) async fn execute_doc_tests(
     Ok(())
 }
 
+fn file_has_async_main(path: &Path) -> bool {
+    let Ok(src) = fs::read_to_string(path) else {
+        return false;
+    };
+    src.lines().any(|line| {
+        let t = line.trim_start();
+        if t.starts_with("//") {
+            return false;
+        }
+        t.starts_with("async fn main")
+            && t["async fn main".len()..]
+                .chars()
+                .next()
+                .is_none_or(|c| c == '(' || c == '<' || c.is_whitespace())
+    })
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn execute_test(
     filter: Option<String>,
@@ -366,6 +383,7 @@ pub(crate) async fn execute_test(
     all: bool,
     lock_opts: LockOptions,
     json: bool,
+    isolate: bool,
 ) -> Result<(), String> {
     let current_dir = env::current_dir().map_err(|_| "Failed to get current directory")?;
     let dotenv_root = pace_pkg::find_manifest(&current_dir)
@@ -431,19 +449,148 @@ pub(crate) async fn execute_test(
     let aborted = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let mut join_set = tokio::task::JoinSet::new();
 
+    // Group tests by (package root, is_async_main) so sync tests run on the full
+    // OS thread stack while async tests share an async harness binary.
+    let mut groups: std::collections::BTreeMap<(Option<PathBuf>, bool), Vec<(usize, PathBuf)>> =
+        std::collections::BTreeMap::new();
     for (idx, test_file) in test_files.iter().enumerate() {
+        let test_dir = test_file.parent().unwrap_or(&current_dir);
+        let test_root =
+            pace_pkg::find_manifest(test_dir).and_then(|p| p.parent().map(|r| r.to_path_buf()));
+        let is_async = file_has_async_main(test_file);
+        groups
+            .entry((test_root, is_async))
+            .or_default()
+            .push((idx, test_file.clone()));
+    }
+
+    let mut per_file_items: Vec<(usize, PathBuf, Option<PathBuf>)> = Vec::new();
+    let mut batch_build_set = tokio::task::JoinSet::new();
+    for ((test_root, _is_async), group_entries) in groups {
+        if !isolate && group_entries.len() >= 2 {
+            let deps_cache = package_deps_cache.clone();
+            let batch_out_dir = output_dir.join(format!("batch_{}", group_entries[0].0));
+            let batch_cache = test_cache_dir.clone();
+            let batch_root = test_root.clone();
+            let batch_name = format!("test_batch_{}", group_entries[0].0);
+            batch_build_set.spawn(async move {
+                let deps_res = if let Some(ref root) = batch_root {
+                    let cell = {
+                        let mut guard = deps_cache.lock().await;
+                        guard
+                            .entry(root.clone())
+                            .or_insert_with(|| std::sync::Arc::new(tokio::sync::OnceCell::new()))
+                            .clone()
+                    };
+                    let resolved = cell
+                        .get_or_init(|| async {
+                            resolve_package_deps_for_root(root, true, true, lock_opts).await
+                        })
+                        .await;
+                    resolved.clone()
+                } else {
+                    Ok(std::collections::HashMap::new())
+                };
+
+                let Ok(deps) = deps_res else {
+                    return (batch_root, group_entries, Err("deps failed".to_string()));
+                };
+                let batch_files: Vec<PathBuf> =
+                    group_entries.iter().map(|(_, p)| p.clone()).collect();
+                let batch_root_for_build = batch_root.clone();
+                let res = tokio::task::spawn_blocking(move || {
+                    pace_driver::compile_test_batch(pace_driver::BatchCompileOptions {
+                        files: &batch_files,
+                        output_dir: &batch_out_dir,
+                        output_name: &batch_name,
+                        release,
+                        dependencies: &deps,
+                        workspace_root: batch_root_for_build.as_deref(),
+                        cache_dir: Some(&batch_cache),
+                    })
+                })
+                .await
+                .unwrap_or_else(|e| Err(format!("Batch task panicked: {}", e)));
+                (batch_root, group_entries, res)
+            });
+        } else {
+            // Single file or --isolate mode: compile separately.
+            for (idx, test_file) in group_entries {
+                per_file_items.push((idx, test_file, test_root.clone()));
+            }
+        }
+    }
+
+    while let Some(joined) = batch_build_set.join_next().await {
+        let Ok((test_root, group_entries, batch_bin_res)) = joined else {
+            continue;
+        };
+        match batch_bin_res {
+            Ok(batch_bin) => {
+                let batch_bin = std::sync::Arc::new(batch_bin);
+                for (batch_idx, (_orig_idx, test_file)) in group_entries.into_iter().enumerate() {
+                    let rel_path = test_file
+                        .strip_prefix(&current_dir)
+                        .unwrap_or(&test_file)
+                        .to_path_buf();
+                    let bin = batch_bin.clone();
+                    let sem = semaphore.clone();
+                    let aborted_flag = aborted.clone();
+                    let mut run_args =
+                        vec!["--pace-test-file".to_string(), batch_idx.to_string()];
+                    if let Some(pat) = &name_filter {
+                        run_args.push("--pace-test-name".to_string());
+                        run_args.push(pat.clone());
+                    }
+                    join_set.spawn(async move {
+                        let Ok(_permit) = sem.acquire_owned().await else {
+                            return (
+                                rel_path,
+                                Some((
+                                    Err("Test runner semaphore closed".to_string()),
+                                    std::time::Duration::ZERO,
+                                )),
+                            );
+                        };
+                        if fail_fast && aborted_flag.load(std::sync::atomic::Ordering::Relaxed) {
+                            return (rel_path, None);
+                        }
+                        let start = std::time::Instant::now();
+                        let res = tokio::task::spawn_blocking(move || {
+                            pace_driver::run_binary_and_capture(&bin, &run_args)
+                        })
+                        .await
+                        .unwrap_or_else(|e| Err(format!("Task panicked: {}", e)));
+                        let duration = start.elapsed();
+                        if res.is_err() && fail_fast {
+                            aborted_flag.store(true, std::sync::atomic::Ordering::Relaxed);
+                        }
+                        (rel_path, Some((res, duration)))
+                    });
+                }
+            }
+            Err(err) => {
+                if verbose && !json {
+                    eprintln!("  \x1b[2m[batch fallback] {}\x1b[0m", err);
+                }
+                // Batch compile failed: fall back to per-file compile for exact error attribution.
+                for (idx, test_file) in group_entries {
+                    per_file_items.push((idx, test_file, test_root.clone()));
+                }
+            }
+        }
+    }
+
+    for (idx, test_file, test_root) in per_file_items {
         let rel_path = test_file
             .strip_prefix(&current_dir)
-            .unwrap_or(test_file)
+            .unwrap_or(&test_file)
             .to_path_buf();
         let test_name = test_file
             .file_stem()
             .unwrap_or_default()
             .to_string_lossy()
             .to_string();
-        let test_dir = test_file.parent().unwrap_or(&current_dir);
-        let test_root =
-            pace_pkg::find_manifest(test_dir).and_then(|p| p.parent().map(|r| r.to_path_buf()));
         let deps_cache = package_deps_cache.clone();
         let test_out_dir = output_dir.join(format!("test_{}", idx));
         let test_cache = test_cache_dir.clone();
