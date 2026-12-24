@@ -413,27 +413,11 @@ pub fn compile_test_batch(opts: BatchCompileOptions<'_>) -> Result<PathBuf, Stri
     fs::create_dir_all(&obj_cache_dir)
         .map_err(|e| format!("Failed to create object cache dir: {}", e))?;
 
-    let (header_hash, std_header_hash) = {
-        use sha2::{Digest, Sha256};
-        let mut base = Sha256::new();
-        base.update(toolchain_cache_prefix().as_bytes());
-        base.update(compiler.to_string_lossy().as_bytes());
-        base.update([if opts.release { 1u8 } else { 0u8 }]);
-        if let Ok(cflags) = std::env::var("CFLAGS") {
-            base.update(cflags.as_bytes());
-        }
-        let mut full = base.clone();
-        full.update(generated.header.as_bytes());
-
-        let mut std_h = base;
-        for line in generated.header.lines() {
-            if is_std_relevant_header_line(line) {
-                std_h.update(line.as_bytes());
-                std_h.update(b"\n");
-            }
-        }
-        (hex_digest(full), hex_digest(std_h))
-    };
+    let header_filter = UnitHeaderHasher::new(
+        &generated.header,
+        &compiler,
+        opts.release,
+    );
 
     let obj_ext = if matches!(compiler_kind, CompilerKind::Msvc) {
         "obj"
@@ -446,11 +430,7 @@ pub fn compile_test_batch(opts: BatchCompileOptions<'_>) -> Result<PathBuf, Stri
     for (idx, unit) in generated.units.iter().enumerate() {
         use sha2::{Digest, Sha256};
         let mut h = Sha256::new();
-        let unit_hdr_hash = if unit.name == "std" || unit.name.starts_with("std_") {
-            &std_header_hash
-        } else {
-            &header_hash
-        };
+        let unit_hdr_hash = header_filter.hash_for_unit(&unit.name, &unit.c_source);
         h.update(unit_hdr_hash.as_bytes());
         h.update(unit.c_source.as_bytes());
         let tu_hash = hex_digest(h);
@@ -467,95 +447,19 @@ pub fn compile_test_batch(opts: BatchCompileOptions<'_>) -> Result<PathBuf, Stri
     }
 
     if !dirty_units.is_empty() {
-        let max_workers = std::thread::available_parallelism()
-            .map(|n| n.get())
-            .unwrap_or(4)
-            .clamp(1, 16)
-            .min(dirty_units.len());
-        let next_idx = std::sync::atomic::AtomicUsize::new(0);
-        let first_err: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
-        let pid = std::process::id();
-
-        std::thread::scope(|s| {
-            for _ in 0..max_workers {
-                s.spawn(|| {
-                    loop {
-                        if first_err
-                            .lock()
-                            .unwrap_or_else(|e| e.into_inner())
-                            .is_some()
-                        {
-                            break;
-                        }
-                        let i = next_idx.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                        if i >= dirty_units.len() {
-                            break;
-                        }
-                        let (unit_idx, ref c_path, ref obj_path) = dirty_units[i];
-                        let tmp_obj = obj_cache_dir.join(format!(
-                            ".tmp.b.{}.{}.{}.{}",
-                            pid, build_seq, unit_idx, obj_ext
-                        ));
-                        let mut cmd = build_c_object_command(&CObjectCompileSpec {
-                            compiler: &compiler,
-                            kind: compiler_kind,
-                            c_file: c_path,
-                            obj_file: &tmp_obj,
-                            include_dir: &build_tmp_dir,
-                            runtime_dir,
-                            release: opts.release,
-                        });
-                        if let Some(ref pch) = pch_artifact {
-                            match pch {
-                                PchArtifact::GccIncludeDir(dir) => {
-                                    cmd.arg("-include").arg(dir.join("pace_runtime.h"));
-                                }
-                                PchArtifact::ClangPchFile(file) => {
-                                    cmd.arg("-include-pch").arg(file);
-                                }
-                            }
-                        }
-                        let _cc_permit = acquire_cc_permit();
-                        let res = match cmd.output() {
-                            Ok(out) if out.status.success() => Ok(()),
-                            Ok(out) => {
-                                let _ = fs::remove_file(&tmp_obj);
-                                let stderr =
-                                    String::from_utf8_lossy(&out.stderr).trim().to_string();
-                                Err(format!(
-                                    "C compilation failed ({}):\n{}",
-                                    compiler.display(),
-                                    stderr
-                                ))
-                            }
-                            Err(e) => Err(format!(
-                                "Failed to invoke C compiler '{}': {}",
-                                compiler.display(),
-                                e
-                            )),
-                        };
-                        match res {
-                            Ok(()) => {
-                                if fs::rename(&tmp_obj, obj_path).is_err() {
-                                    let _ = fs::remove_file(&tmp_obj);
-                                }
-                            }
-                            Err(err) => {
-                                let mut guard =
-                                    first_err.lock().unwrap_or_else(|e| e.into_inner());
-                                if guard.is_none() {
-                                    *guard = Some(err);
-                                }
-                            }
-                        }
-                    }
-                });
-            }
-        });
-
-        if let Some(err) = first_err.into_inner().unwrap_or_else(|e| e.into_inner()) {
-            return Err(err);
-        }
+        compile_dirty_units(
+            &dirty_units,
+            &obj_cache_dir,
+            &build_tmp_dir,
+            runtime_dir,
+            &compiler,
+            compiler_kind,
+            pch_artifact.as_ref(),
+            opts.release,
+            obj_ext,
+            build_seq,
+            true,
+        )?;
     }
 
     let mut link_cmd = build_c_link_command(&CLinkSpec {
@@ -568,6 +472,7 @@ pub fn compile_test_batch(opts: BatchCompileOptions<'_>) -> Result<PathBuf, Stri
         is_windows: cfg!(windows),
         link_items: &link_items,
     });
+    let _link_permit = acquire_cc_permit();
     let out = link_cmd
         .output()
         .map_err(|e| format!("Failed to invoke C linker '{}': {}", compiler.display(), e))?;
@@ -854,27 +759,11 @@ pub fn compile_and_capture(opts: CompileOptions) -> Result<String, String> {
     fs::create_dir_all(&obj_cache_dir)
         .map_err(|e| format!("Failed to create object cache dir: {}", e))?;
 
-    let (header_hash, std_header_hash) = {
-        use sha2::{Digest, Sha256};
-        let mut base = Sha256::new();
-        base.update(toolchain_cache_prefix().as_bytes());
-        base.update(compiler.to_string_lossy().as_bytes());
-        base.update([if opts.release { 1u8 } else { 0u8 }]);
-        if let Ok(cflags) = std::env::var("CFLAGS") {
-            base.update(cflags.as_bytes());
-        }
-        let mut full = base.clone();
-        full.update(generated.header.as_bytes());
-
-        let mut std_h = base;
-        for line in generated.header.lines() {
-            if is_std_relevant_header_line(line) {
-                std_h.update(line.as_bytes());
-                std_h.update(b"\n");
-            }
-        }
-        (hex_digest(full), hex_digest(std_h))
-    };
+    let header_filter = UnitHeaderHasher::new(
+        &generated.header,
+        &compiler,
+        opts.release,
+    );
 
     let obj_ext = if matches!(compiler_kind, CompilerKind::Msvc) {
         "obj"
@@ -887,11 +776,7 @@ pub fn compile_and_capture(opts: CompileOptions) -> Result<String, String> {
     for (idx, unit) in generated.units.iter().enumerate() {
         use sha2::{Digest, Sha256};
         let mut h = Sha256::new();
-        let unit_hdr_hash = if unit.name == "std" || unit.name.starts_with("std_") {
-            &std_header_hash
-        } else {
-            &header_hash
-        };
+        let unit_hdr_hash = header_filter.hash_for_unit(&unit.name, &unit.c_source);
         h.update(unit_hdr_hash.as_bytes());
         h.update(unit.c_source.as_bytes());
         let tu_hash = hex_digest(h);
@@ -908,133 +793,20 @@ pub fn compile_and_capture(opts: CompileOptions) -> Result<String, String> {
     }
 
     if !dirty_units.is_empty() {
-        let max_workers = std::thread::available_parallelism()
-            .map(|n| n.get())
-            .unwrap_or(4)
-            .clamp(1, 8)
-            .min(dirty_units.len());
-        let next_idx = std::sync::atomic::AtomicUsize::new(0);
-        let first_err: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
-        let pid = std::process::id();
-
-        std::thread::scope(|s| {
-            for _ in 0..max_workers {
-                s.spawn(|| {
-                    loop {
-                        if first_err
-                            .lock()
-                            .unwrap_or_else(|e| e.into_inner())
-                            .is_some()
-                        {
-                            break;
-                        }
-                        let i = next_idx.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                        if i >= dirty_units.len() {
-                            break;
-                        }
-                        let (unit_idx, ref c_path, ref obj_path) = dirty_units[i];
-                        let tmp_obj = obj_cache_dir.join(format!(
-                            ".tmp.{}.{}.{}.{}",
-                            pid, build_seq, unit_idx, obj_ext
-                        ));
-                        let mut cmd = build_c_object_command(&CObjectCompileSpec {
-                            compiler: &compiler,
-                            kind: compiler_kind,
-                            c_file: c_path,
-                            obj_file: &tmp_obj,
-                            include_dir: &build_tmp_dir,
-                            runtime_dir,
-                            release: opts.release,
-                        });
-                        if let Some(ref pch) = pch_artifact {
-                            match pch {
-                                PchArtifact::GccIncludeDir(dir) => {
-                                    cmd.arg("-include").arg(dir.join("pace_runtime.h"));
-                                }
-                                PchArtifact::ClangPchFile(file) => {
-                                    cmd.arg("-include-pch").arg(file);
-                                }
-                            }
-                        }
-                        let _cc_permit = acquire_cc_permit();
-                        let res = if opts.capture_output {
-                            match cmd.output() {
-                                Ok(out) if out.status.success() => Ok(()),
-                                Ok(out) => {
-                                    let _ = fs::remove_file(&tmp_obj);
-                                    let stderr =
-                                        String::from_utf8_lossy(&out.stderr).trim().to_string();
-                                    let stdout =
-                                        String::from_utf8_lossy(&out.stdout).trim().to_string();
-                                    let combined = match (stdout.is_empty(), stderr.is_empty()) {
-                                        (true, true) => String::new(),
-                                        (false, true) => stdout,
-                                        (true, false) => stderr,
-                                        (false, false) => format!("{}\n{}", stdout, stderr),
-                                    };
-                                    Err(if combined.is_empty() {
-                                        format!("C compilation failed ({})", compiler.display())
-                                    } else {
-                                        format!(
-                                            "C compilation failed ({}):\n{}",
-                                            compiler.display(),
-                                            combined
-                                        )
-                                    })
-                                }
-                                Err(e) => Err(format!(
-                                    "Failed to invoke C compiler '{}': {}",
-                                    compiler.display(),
-                                    e
-                                )),
-                            }
-                        } else {
-                            match cmd.status() {
-                                Ok(st) if st.success() => Ok(()),
-                                Ok(_) => {
-                                    let _ = fs::remove_file(&tmp_obj);
-                                    Err(format!("C compilation failed ({})", compiler.display()))
-                                }
-                                Err(e) => Err(format!(
-                                    "Failed to invoke C compiler '{}': {}",
-                                    compiler.display(),
-                                    e
-                                )),
-                            }
-                        };
-                        match res {
-                            Ok(()) => {
-                                if let Err(e) = fs::rename(&tmp_obj, obj_path) {
-                                    let _ = fs::remove_file(&tmp_obj);
-                                    if !obj_path.is_file() {
-                                        let mut guard =
-                                            first_err.lock().unwrap_or_else(|e| e.into_inner());
-                                        if guard.is_none() {
-                                            *guard = Some(format!(
-                                                "Failed to store cached object {}: {}",
-                                                obj_path.display(),
-                                                e
-                                            ));
-                                        }
-                                    }
-                                }
-                            }
-                            Err(err) => {
-                                let mut guard = first_err.lock().unwrap_or_else(|e| e.into_inner());
-                                if guard.is_none() {
-                                    *guard = Some(err);
-                                }
-                            }
-                        }
-                    }
-                });
-            }
-        });
-
-        if let Some(err) = first_err.into_inner().unwrap_or_else(|e| e.into_inner()) {
-            return Err(err);
-        }
-        prune_dir_lru(&obj_cache_dir, 512, 256 * 1024 * 1024, false, None);
+        compile_dirty_units(
+            &dirty_units,
+            &obj_cache_dir,
+            &build_tmp_dir,
+            runtime_dir,
+            &compiler,
+            compiler_kind,
+            pch_artifact.as_ref(),
+            opts.release,
+            obj_ext,
+            build_seq,
+            opts.capture_output,
+        )?;
+        prune_dir_lru(&obj_cache_dir, 1024, 512 * 1024 * 1024, false, None);
     }
 
     let mut link_cmd = build_c_link_command(&CLinkSpec {
@@ -1047,6 +819,7 @@ pub fn compile_and_capture(opts: CompileOptions) -> Result<String, String> {
         is_windows: cfg!(windows),
         link_items: &link_items,
     });
+    let _link_permit = acquire_cc_permit();
     if opts.capture_output {
         let out = link_cmd
             .output()
@@ -1137,6 +910,175 @@ pub fn compile_and_capture(opts: CompileOptions) -> Result<String, String> {
     result
 }
 
+/// Extracts all numeric HIR type IDs referenced in Pace-generated C symbols
+/// (`pace_<N>`, `struct_<N>`, `enum_<N>`, `dyn_<N>`) inside `text`.
+fn extract_pace_type_ids(text: &str, out: &mut std::collections::HashSet<u32>) {
+    const PREFIXES: &[&str] = &["pace_", "struct_", "enum_", "dyn_"];
+    let bytes = text.as_bytes();
+    let len = bytes.len();
+    let mut i = 0;
+    while i < len {
+        let mut matched_end = None;
+        for p in PREFIXES {
+            let pb = p.as_bytes();
+            if i + pb.len() < len
+                && &bytes[i..i + pb.len()] == pb
+                && bytes[i + pb.len()].is_ascii_digit()
+            {
+                matched_end = Some(i + pb.len());
+                break;
+            }
+        }
+        if let Some(start) = matched_end {
+            let mut end = start;
+            while end < len && bytes[end].is_ascii_digit() {
+                end += 1;
+            }
+            if let Ok(id) = text[start..end].parse::<u32>() {
+                out.insert(id);
+            }
+            i = end;
+        } else {
+            i += 1;
+        }
+    }
+}
+
+/// Computes per-unit header hashes from `pace_program.h` using the transitive
+/// closure of `pace_<id>` types referenced by each translation unit, so changes
+/// to unrelated user/test modules do not invalidate cached `.o` files.
+struct UnitHeaderHasher<'a> {
+    base_hash: sha2::Sha256,
+    full_hash: String,
+    /// `(chunk_text, chunk_hash_ids, is_always_included)`
+    chunks: Vec<(&'a str, std::collections::HashSet<u32>, bool)>,
+    id_to_chunks: std::collections::HashMap<u32, Vec<usize>>,
+}
+
+impl<'a> UnitHeaderHasher<'a> {
+    fn new(header: &'a str, compiler: &Path, release: bool) -> Self {
+        use sha2::{Digest, Sha256};
+        let mut base_hash = Sha256::new();
+        base_hash.update(toolchain_cache_prefix().as_bytes());
+        base_hash.update(compiler.to_string_lossy().as_bytes());
+        base_hash.update([if release { 1u8 } else { 0u8 }]);
+        if let Ok(cflags) = std::env::var("CFLAGS") {
+            base_hash.update(cflags.as_bytes());
+        }
+        let mut full = base_hash.clone();
+        full.update(header.as_bytes());
+        let full_hash = hex_digest(full);
+
+        // Split header into top-level brace-balanced chunks.
+        let mut chunks: Vec<(&'a str, std::collections::HashSet<u32>, bool)> = Vec::new();
+        let mut id_to_chunks: std::collections::HashMap<u32, Vec<usize>> =
+            std::collections::HashMap::new();
+
+        let mut chunk_start = 0usize;
+        let mut brace_depth = 0i32;
+        let mut offset = 0usize;
+        for line in header.split_inclusive('\n') {
+            for ch in line.bytes() {
+                if ch == b'{' {
+                    brace_depth += 1;
+                } else if ch == b'}' {
+                    brace_depth -= 1;
+                }
+            }
+            offset += line.len();
+            if brace_depth <= 0 {
+                brace_depth = 0;
+                let text = &header[chunk_start..offset];
+                chunk_start = offset;
+                let trimmed = text.trim();
+                if trimmed.is_empty() {
+                    continue;
+                }
+                let mut ids = std::collections::HashSet::new();
+                extract_pace_type_ids(trimmed, &mut ids);
+                // Always include preprocessor directives and runtime-only declarations
+                // that don't reference any module-specific HIR type ID.
+                let is_preamble = trimmed.starts_with('#') || ids.is_empty();
+                let is_closure_env = trimmed.starts_with("struct __Env_");
+                let is_fn_proto = is_preamble
+                    && !trimmed.starts_with('#')
+                    && !trimmed.starts_with("typedef ")
+                    && !trimmed.starts_with("struct ")
+                    && !trimmed.starts_with("static ")
+                    && !trimmed.starts_with("/*")
+                    && !trimmed.contains("pace_")
+                    && !trimmed.contains("Pace")
+                    && trimmed.ends_with(';');
+                let idx = chunks.len();
+                if !is_preamble {
+                    for &id in &ids {
+                        id_to_chunks.entry(id).or_default().push(idx);
+                    }
+                }
+                chunks.push((text, ids, is_preamble && !is_fn_proto && !is_closure_env));
+            }
+        }
+        if chunk_start < header.len() {
+            let text = &header[chunk_start..];
+            let trimmed = text.trim();
+            if !trimmed.is_empty() {
+                let mut ids = std::collections::HashSet::new();
+                extract_pace_type_ids(trimmed, &mut ids);
+                let is_preamble = trimmed.starts_with('#') || ids.is_empty();
+                let idx = chunks.len();
+                if !is_preamble {
+                    for &id in &ids {
+                        id_to_chunks.entry(id).or_default().push(idx);
+                    }
+                }
+                chunks.push((text, ids, is_preamble));
+            }
+        }
+
+        Self {
+            base_hash,
+            full_hash,
+            chunks,
+            id_to_chunks,
+        }
+    }
+
+    fn hash_for_unit(&self, unit_name: &str, c_source: &str) -> String {
+        use sha2::Digest;
+        if unit_name == "__entry" {
+            return self.full_hash.clone();
+        }
+        let mut needed_ids = std::collections::HashSet::new();
+        extract_pace_type_ids(c_source, &mut needed_ids);
+
+        let mut included = vec![false; self.chunks.len()];
+        let mut stack: Vec<u32> = needed_ids.iter().copied().collect();
+        while let Some(id) = stack.pop() {
+            if let Some(chunk_idxs) = self.id_to_chunks.get(&id) {
+                for &ci in chunk_idxs {
+                    if !included[ci] {
+                        included[ci] = true;
+                        for &other_id in &self.chunks[ci].1 {
+                            if needed_ids.insert(other_id) {
+                                stack.push(other_id);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        let mut h = self.base_hash.clone();
+        for (ci, (text, _, always)) in self.chunks.iter().enumerate() {
+            if *always || included[ci] {
+                h.update(text.as_bytes());
+            }
+        }
+        hex_digest(h)
+    }
+}
+
+#[cfg(test)]
 pub(crate) fn is_std_relevant_header_line(line: &str) -> bool {
     let t = line.trim();
     if t.is_empty()
@@ -1155,6 +1097,208 @@ pub(crate) fn is_std_relevant_header_line(line: &str) -> bool {
     }
     // Keep runtime/std symbols and vtable/trait plumbing; exclude user module prototypes/globals.
     t.contains("std_") || t.contains("pace_") || t.contains("Pace") || !t.ends_with(';')
+}
+
+struct TuSingleflightGuard {
+    map: &'static std::sync::Mutex<std::collections::HashMap<PathBuf, std::sync::Arc<(std::sync::Mutex<bool>, std::sync::Condvar)>>>,
+    key: PathBuf,
+    state: std::sync::Arc<(std::sync::Mutex<bool>, std::sync::Condvar)>,
+}
+
+impl Drop for TuSingleflightGuard {
+    fn drop(&mut self) {
+        let (lock, cvar) = &*self.state;
+        let mut done = lock.lock().unwrap_or_else(|e| e.into_inner());
+        *done = true;
+        cvar.notify_all();
+        drop(done);
+        let mut m = self.map.lock().unwrap_or_else(|e| e.into_inner());
+        m.remove(&self.key);
+    }
+}
+
+/// Acquires singleflight ownership for compiling `obj_path`.
+/// Returns `Some(guard)` if this caller must compile it, or `None` if another
+/// thread finished compiling it and `obj_path` now exists on disk.
+fn acquire_tu_singleflight(obj_path: &Path) -> Option<TuSingleflightGuard> {
+    type SfEntry = std::sync::Arc<(std::sync::Mutex<bool>, std::sync::Condvar)>;
+    static TU_FLIGHT: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<PathBuf, SfEntry>>> =
+        std::sync::OnceLock::new();
+    let map = TU_FLIGHT.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()));
+
+    loop {
+        if obj_path.is_file() {
+            touch_mtime(obj_path);
+            return None;
+        }
+        let existing = {
+            let mut m = map.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(entry) = m.get(obj_path) {
+                Some(entry.clone())
+            } else {
+                let entry = std::sync::Arc::new((std::sync::Mutex::new(false), std::sync::Condvar::new()));
+                m.insert(obj_path.to_path_buf(), entry.clone());
+                return Some(TuSingleflightGuard {
+                    map,
+                    key: obj_path.to_path_buf(),
+                    state: entry,
+                });
+            }
+        };
+        if let Some(entry) = existing {
+            let (lock, cvar) = &*entry;
+            let mut done = lock.lock().unwrap_or_else(|e| e.into_inner());
+            while !*done {
+                done = cvar.wait(done).unwrap_or_else(|e| e.into_inner());
+            }
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn compile_dirty_units(
+    dirty_units: &[(usize, PathBuf, PathBuf)],
+    obj_cache_dir: &Path,
+    build_tmp_dir: &Path,
+    runtime_dir: &Path,
+    compiler: &Path,
+    compiler_kind: CompilerKind,
+    pch_artifact: Option<&PchArtifact>,
+    release: bool,
+    obj_ext: &str,
+    build_seq: u64,
+    capture_output: bool,
+) -> Result<(), String> {
+    let max_workers = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(4)
+        .clamp(1, 16)
+        .min(dirty_units.len());
+    let next_idx = std::sync::atomic::AtomicUsize::new(0);
+    let first_err: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+    let pid = std::process::id();
+
+    std::thread::scope(|s| {
+        for _ in 0..max_workers {
+            s.spawn(|| {
+                loop {
+                    if first_err
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .is_some()
+                    {
+                        break;
+                    }
+                    let i = next_idx.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    if i >= dirty_units.len() {
+                        break;
+                    }
+                    let (unit_idx, ref c_path, ref obj_path) = dirty_units[i];
+                    let Some(_sf_guard) = acquire_tu_singleflight(obj_path) else {
+                        continue;
+                    };
+                    let tmp_obj = obj_cache_dir.join(format!(
+                        ".tmp.{}.{}.{}.{}",
+                        pid, build_seq, unit_idx, obj_ext
+                    ));
+                    let mut cmd = build_c_object_command(&CObjectCompileSpec {
+                        compiler,
+                        kind: compiler_kind,
+                        c_file: c_path,
+                        obj_file: &tmp_obj,
+                        include_dir: build_tmp_dir,
+                        runtime_dir,
+                        release,
+                    });
+                    if let Some(pch) = pch_artifact {
+                        match pch {
+                            PchArtifact::GccIncludeDir(dir) => {
+                                cmd.arg("-include").arg(dir.join("pace_runtime.h"));
+                            }
+                            PchArtifact::ClangPchFile(file) => {
+                                cmd.arg("-include-pch").arg(file);
+                            }
+                        }
+                    }
+                    let _cc_permit = acquire_cc_permit();
+                    let res = if capture_output {
+                        match cmd.output() {
+                            Ok(out) if out.status.success() => Ok(()),
+                            Ok(out) => {
+                                let _ = fs::remove_file(&tmp_obj);
+                                let stderr =
+                                    String::from_utf8_lossy(&out.stderr).trim().to_string();
+                                let stdout =
+                                    String::from_utf8_lossy(&out.stdout).trim().to_string();
+                                let combined = match (stdout.is_empty(), stderr.is_empty()) {
+                                    (true, true) => String::new(),
+                                    (false, true) => stdout,
+                                    (true, false) => stderr,
+                                    (false, false) => format!("{}\n{}", stdout, stderr),
+                                };
+                                Err(if combined.is_empty() {
+                                    format!("C compilation failed ({})", compiler.display())
+                                } else {
+                                    format!(
+                                        "C compilation failed ({}):\n{}",
+                                        compiler.display(),
+                                        combined
+                                    )
+                                })
+                            }
+                            Err(e) => Err(format!(
+                                "Failed to invoke C compiler '{}': {}",
+                                compiler.display(),
+                                e
+                            )),
+                        }
+                    } else {
+                        match cmd.status() {
+                            Ok(st) if st.success() => Ok(()),
+                            Ok(_) => {
+                                let _ = fs::remove_file(&tmp_obj);
+                                Err(format!("C compilation failed ({})", compiler.display()))
+                            }
+                            Err(e) => Err(format!(
+                                "Failed to invoke C compiler '{}': {}",
+                                compiler.display(),
+                                e
+                            )),
+                        }
+                    };
+                    match res {
+                        Ok(()) => {
+                            if let Err(e) = fs::rename(&tmp_obj, obj_path) {
+                                let _ = fs::remove_file(&tmp_obj);
+                                if !obj_path.is_file() {
+                                    let mut guard =
+                                        first_err.lock().unwrap_or_else(|e| e.into_inner());
+                                    if guard.is_none() {
+                                        *guard = Some(format!(
+                                            "Failed to store cached object {}: {}",
+                                            obj_path.display(),
+                                            e
+                                        ));
+                                    }
+                                }
+                            }
+                        }
+                        Err(err) => {
+                            let mut guard = first_err.lock().unwrap_or_else(|e| e.into_inner());
+                            if guard.is_none() {
+                                *guard = Some(err);
+                            }
+                        }
+                    }
+                }
+            });
+        }
+    });
+
+    if let Some(err) = first_err.into_inner().unwrap_or_else(|e| e.into_inner()) {
+        return Err(err);
+    }
+    Ok(())
 }
 
 struct CcPermit {
