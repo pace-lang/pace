@@ -1,6 +1,6 @@
 [package]
 name = "pace_bench"
-version = "0.4.0"
+version = "0.5.0-dev"
 description = "Pure-Pace benchmarking suite replacing benchmarks/pace_bench.py"
 license = "MIT"
 authors = ["Pace Contributors"]
@@ -11,4 +11,4 @@ name = "pace-bench"
 path = "src/main.pace"
 
 [environment]
-sdk = ">=0.4.0"
+sdk = ">=0.5.0-dev"

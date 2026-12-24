@@ -1,6 +1,6 @@
 [package]
 name = "pace_std"
-version = "0.4.0"
+version = "0.5.0-dev"
 description = "Pace standard library"
 license = "MIT"
 authors = ["Pace Contributors"]
