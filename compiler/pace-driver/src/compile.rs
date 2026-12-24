@@ -1000,22 +1000,29 @@ impl<'a> UnitHeaderHasher<'a> {
                 // that don't reference any module-specific HIR type ID.
                 let is_preamble = trimmed.starts_with('#') || ids.is_empty();
                 let is_closure_env = trimmed.starts_with("struct __Env_");
+                let is_fixed_rt_helper = trimmed.starts_with("void* pace_make_dyn_trait(")
+                    || trimmed.starts_with("const void* pace_trait_vtable_lookup(")
+                    || trimmed.starts_with("void* pace_any_to_dyn(");
+                let is_extern_decl = trimmed.starts_with("extern ");
                 let is_fn_proto = is_preamble
+                    && !is_fixed_rt_helper
                     && !trimmed.starts_with('#')
                     && !trimmed.starts_with("typedef ")
                     && !trimmed.starts_with("struct ")
                     && !trimmed.starts_with("static ")
                     && !trimmed.starts_with("/*")
-                    && !trimmed.contains("pace_")
-                    && !trimmed.contains("Pace")
-                    && trimmed.ends_with(';');
+                    && trimmed.ends_with(");");
                 let idx = chunks.len();
                 if !is_preamble {
                     for &id in &ids {
                         id_to_chunks.entry(id).or_default().push(idx);
                     }
                 }
-                chunks.push((text, ids, is_preamble && !is_fn_proto && !is_closure_env));
+                chunks.push((
+                    text,
+                    ids,
+                    is_preamble && !is_fn_proto && !is_extern_decl && !is_closure_env,
+                ));
             }
         }
         if chunk_start < header.len() {
