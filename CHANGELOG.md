@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [Unreleased]
+
+### Added
+- **Single-Binary Batch Test Harness (`pace-driver`, `pace-cli`):** Added `analyze_test_batch()`, `compile_test_batch()`, and `run_binary_and_capture()` so `pace test` compiles all test files sharing a `(package_root, is_async_main)` group into a single harness binary and dispatches each file in an isolated subprocess via `--pace-test-file <idx>` (keeping sync tests on the full OS thread stack and compiling sync/async batches concurrently). Added `--isolate` flag to opt back into one binary per test file, automatic per-file fallback on batch compile failure, and `--verbose` fallback error reporting. Reduces cold-start CPU by **1.58×** on `pace/std` (`38.67s → 24.46s`, `160 → 81` `.o` files, `43 MB → 8.1 MB`) and **1.96×** on `pace/test` (`77.84s → 39.64s`, `263 → 116` `.o` files, `155 MB → 17 MB`).
+
+### Changed
+- **Singleflight `tu_objs`, Deterministic `HirId` Buckets & Transitive Header Hashing (`pace-driver`, `pace-hir`):**
+  - Added `TuSingleflightGuard` / `acquire_tu_singleflight()` and extracted shared `compile_dirty_units()` in `pace-driver/src/compile.rs` so concurrent workers never compile the same `.o` twice, gated linking on `acquire_cc_permit()`, and raised the `tu_objs` LRU cap to `1024 files / 512 MB`.
+  - Added `LoweringContext::stable_module_id_base()` in `pace-hir/src/lowering/mod.rs` assigning deterministic FNV-1a `16,384`-ID buckets per module (with collision probing below `0x8000_0000`) so unrelated modules stop shifting `std_*` and dependency `HirId`s.
+  - Replaced coarse `std_header_hash` filtering with `UnitHeaderHasher`, hashing only preamble/runtime declarations plus the transitive closure of `pace_<id>` types referenced by each translation unit (excluding `struct __Env_*`, `extern` declarations, and non-runtime function prototypes).
+- **CI Release Compiler for Test Suites (`.github/workflows/ci.yml`):** Updated the `test` job to build and run `pace test` / `pace check` / `pace fmt --check` with `./compiler/target/release/pace` instead of the debug binary.
+
+### Fixed
+- **Module-Scoped Enum Payload Type Resolution (`pace-mir`):** Added `module_prefix_for_id()`, `module_name_for_id()`, and `resolve_ast_type_in_prefix()` in `pace-mir/src/builder/mod.rs` and updated `program.rs` (`resolved_enum_defs`), `calls/mod.rs`, and the RC recursion helper to resolve enum payload field types in their owning module before falling back to a `HashMap` suffix scan. Fixes cross-module struct/enum payload collisions when multiple modules define types with the same name (e.g. `Rect` inside `enum Shape`).
+
+---
+
 ## [0.4.0] - 2026-12-23
 
 ### Fixed

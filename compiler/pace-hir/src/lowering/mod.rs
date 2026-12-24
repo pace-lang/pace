@@ -154,12 +154,37 @@ impl LoweringContext {
         HirId(id)
     }
 
+    fn stable_module_id_base(
+        module_name: &str,
+        used_buckets: &mut std::collections::HashSet<u32>,
+    ) -> u32 {
+        // Reserve 0x8000_0000..=u32::MAX for post-lowering passes (e.g. resolve_traits).
+        // Partition 0x0002_0000..0x7FFE_0000 into ~131k buckets of 16,384 IDs each.
+        const BUCKET_SHIFT: u32 = 14; // 16,384 IDs per bucket
+        const BUCKET_MIN: u32 = 8; // skip low IDs (0x0002_0000)
+        const BUCKET_MAX: u32 = (1 << 17) - 8; // stay well below 0x8000_0000
+        const BUCKET_SPAN: u32 = BUCKET_MAX - BUCKET_MIN;
+
+        let mut h: u32 = 0x811c_9dc5;
+        for b in module_name.as_bytes() {
+            h ^= *b as u32;
+            h = h.wrapping_mul(0x0100_0193);
+        }
+        let mut bucket = BUCKET_MIN + (h % BUCKET_SPAN);
+        while !used_buckets.insert(bucket) {
+            bucket = BUCKET_MIN + ((bucket - BUCKET_MIN + 1) % BUCKET_SPAN);
+        }
+        bucket << BUCKET_SHIFT
+    }
+
     pub fn lower_program(&mut self, ast: ast::Program) -> Result<Program, String> {
         let mut modules = std::collections::BTreeMap::new();
+        let mut used_buckets = std::collections::HashSet::new();
 
         for (name, ast_module) in ast.modules {
             self.scope.clear(); // VERY IMPORTANT: Do not leak scope across modules!
             self.scope_undo.clear();
+            self.next_id = Self::stable_module_id_base(name.as_str(), &mut used_buckets);
             let mut declarations = Vec::new();
             for decl in ast_module.declarations {
                 let decl_annots = match &decl {

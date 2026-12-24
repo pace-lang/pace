@@ -7,8 +7,34 @@ use pace_hir::HirId;
 use pace_ty::{Ty, TypeChecker};
 use std::collections::HashMap;
 
+pub(super) fn module_prefix_for_id(
+    resolved_global_names: &HashMap<HirId, String>,
+    id: HirId,
+) -> Option<&str> {
+    let mangled = resolved_global_names.get(&id)?;
+    let pos = mangled.rfind('_')?;
+    Some(&mangled[..=pos])
+}
+
+pub(super) fn module_name_for_id(
+    resolved_global_names: &HashMap<HirId, String>,
+    id: HirId,
+) -> Option<&str> {
+    let mangled = resolved_global_names.get(&id)?;
+    let pos = mangled.rfind('_')?;
+    Some(&mangled[..pos])
+}
+
 pub(super) fn resolve_ast_type(
     named_types: &HashMap<String, (HirId, u8)>,
+    ty: &pace_ast::Type,
+) -> Option<Ty> {
+    resolve_ast_type_in_prefix(named_types, None, ty)
+}
+
+pub(super) fn resolve_ast_type_in_prefix(
+    named_types: &HashMap<String, (HirId, u8)>,
+    module_prefix: Option<&str>,
     ty: &pace_ast::Type,
 ) -> Option<Ty> {
     match ty {
@@ -42,6 +68,17 @@ pub(super) fn resolve_ast_type(
                         3 => Ty::Actor(hir_id),
                         _ => Ty::Enum(hir_id),
                     });
+                }
+                if let Some(prefix) = module_prefix {
+                    let qualified = format!("{}{}", prefix, other);
+                    if let Some(&(hir_id, kind)) = named_types.get(&qualified) {
+                        return Some(match kind {
+                            1 => Ty::Class(hir_id),
+                            0 => Ty::Struct(hir_id),
+                            3 => Ty::Actor(hir_id),
+                            _ => Ty::Enum(hir_id),
+                        });
+                    }
                 }
                 for (mangled, &(hir_id, kind)) in named_types {
                     if mangled.ends_with(&suffix) {
@@ -359,11 +396,12 @@ impl<'a> MirBuilder<'a> {
                     if !visited.insert(*id) {
                         return false;
                     }
+                    let prefix = module_prefix_for_id(builder.resolved_global_names, *id);
                     builder.enum_defs.get(id).is_some_and(|vs| {
                         vs.iter().any(|v| {
                             v.fields.as_ref().is_some_and(|fields| {
                                 fields.iter().any(|(_, fty)| {
-                                    resolve_ast_type(builder.named_types, fty)
+                                    resolve_ast_type_in_prefix(builder.named_types, prefix, fty)
                                         .is_some_and(|t| inner(builder, &t, visited))
                                 })
                             })

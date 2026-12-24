@@ -31,6 +31,7 @@ pub async fn execute_publish(dry_run: bool, allow_dirty: bool, yes: bool) {
                 false,
                 LockOptions::default(),
                 false,
+                false,
             )
             .await
         {

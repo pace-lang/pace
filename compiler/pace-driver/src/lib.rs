@@ -6,11 +6,14 @@ pub mod format;
 mod link;
 
 pub use analysis::{
-    ContextAnalysis, analyze_file_in_context, analyze_workspace, find_file_id_in_source_map,
-    has_top_level_main, is_compile_fail_fixture, is_in_test_dir, is_test_entry_file,
-    sanitize_module_name,
+    ContextAnalysis, TestBatchEntry, analyze_file_in_context, analyze_test_batch,
+    analyze_workspace, find_file_id_in_source_map, has_top_level_main, is_compile_fail_fixture,
+    is_in_test_dir, is_test_entry_file, sanitize_module_name,
 };
-pub use compile::{CompileOptions, compile_and_capture, compile_file, parse_child_exit_code};
+pub use compile::{
+    BatchCompileOptions, CompileOptions, compile_and_capture, compile_file, compile_test_batch,
+    parse_child_exit_code, run_binary_and_capture,
+};
 pub use format::{format_file, format_source};
 
 pub(crate) use analysis::{collect_pace_files_recursive, find_std_package_root};
