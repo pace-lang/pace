@@ -64,6 +64,26 @@ async fn main() -> Future<Unit> {
         assertEq(log[7], "afterAll", "7=afterAll")
     })
 
+    var skippedGroupBeforeAllRan = false
+
+    group("all skipped group", () => {
+        beforeAll(() => {
+            skippedGroupBeforeAllRan = true
+        })
+
+        test(
+            "only skipped test",
+            () => {
+                fail("should not execute")
+            },
+            skip: true
+        )
+    })
+
+    test("beforeAll does not run when all tests in group are skipped", () => {
+        assertFalse(skippedGroupBeforeAllRan, "beforeAll should be deferred")
+    })
+
     await testAsync("testAsync awaits future", () => runAsyncTestCase())
 
     test("assertThrows and assertPanics and optional messages", () => {
