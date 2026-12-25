@@ -208,7 +208,7 @@ export fn dirname(p: string) -> string {
         return trimmed.sliceBytes(0, 3)
     }
 
-    return trimmed.sliceBytes(0, idx)
+    return trimmed.slice(0, idx)
 }
 
 /// Returns the final path component of `p`.
@@ -231,7 +231,7 @@ export fn basename(p: string) -> string {
         return trimmed
     }
 
-    return trimmed.sliceBytes(idx + 1, trimmed.byteLen)
+    return trimmed.slice(idx + 1, trimmed.len)
 }
 
 /// Returns the file extension of `p` including the leading `"."`, or `""` if none.

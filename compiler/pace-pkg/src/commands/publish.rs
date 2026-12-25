@@ -485,10 +485,6 @@ pub async fn publish_with_confirmation(
         eprintln!("warning: {}", warning);
     }
 
-    for warning in collect_manifest_warnings(&toml) {
-        eprintln!("warning: {}", warning);
-    }
-
     if dry_run {
         println!(
             "Dry run passed for {} v{} ({} files, {:.1} KB compressed):",

@@ -21,6 +21,8 @@ fn main() {
     })
 
     test("std.path UTF-8 extname, stem, and withExtension", () => {
+        assertEq(path.dirname("dir/résumé/file.txt"), "dir/résumé")
+        assertEq(path.basename("dir/résumé/file.txt"), "file.txt")
         assertEq(path.extname("docs/résumé.txt"), ".txt")
         assertEq(path.stem("docs/résumé.txt"), "résumé")
         assertEq(path.withExtension("src/app.pace", ".o"), "src/app.o")

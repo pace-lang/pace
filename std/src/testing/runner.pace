@@ -18,6 +18,8 @@ export var __paceTestAfterEachStack: List<List<() -> Unit>> = List<List<() -> Un
 
 export var __paceTestAfterAllStack: List<List<() -> Unit>> = List<List<() -> Unit>>()
 
+export var __paceTestPendingBeforeAllStack: List<List<() -> Unit>> = List<List<() -> Unit>>()
+
 export fn _paceTestInit() -> Unit {
     if !__paceTestRegistered {
         __paceTestRegistered = true
@@ -115,10 +117,38 @@ export fn _paceRunAfterEachHooks() -> Unit {
     }
 }
 
-/// Runs `hook` once before any tests in the current scope.
+export fn _paceRunPendingBeforeAllHooks() -> Unit {
+    var d = 0
+
+    while d < __paceTestPendingBeforeAllStack.len {
+        let hooks = __paceTestPendingBeforeAllStack[d]
+        var i = 0
+
+        while i < hooks.len {
+            let h = hooks[i]
+            h()
+            i = i + 1
+        }
+
+        while hooks.len > 0 {
+            let _ = hooks.pop()
+        }
+
+        d = d + 1
+    }
+}
+
+/// Registers `hook` to run once before the first matching non-skipped test in the current scope.
 export fn beforeAll(hook: () -> Unit) -> Unit {
     _paceTestInit()
-    hook()
+
+    if __paceTestPendingBeforeAllStack.len == 0 {
+        let frame: List<() -> Unit> = []
+        __paceTestPendingBeforeAllStack.push(frame)
+    }
+
+    let idx = __paceTestPendingBeforeAllStack.len - 1
+    __paceTestPendingBeforeAllStack[idx].push(hook)
 }
 
 /// Registers `hook` to run after all tests in the current group or file finish.
@@ -167,9 +197,11 @@ export fn group(name: string, body: () -> Unit) -> Unit {
     let beFrame: List<() -> Unit> = []
     let aeFrame: List<() -> Unit> = []
     let aaFrame: List<() -> Unit> = []
+    let baFrame: List<() -> Unit> = []
     __paceTestBeforeEachStack.push(beFrame)
     __paceTestAfterEachStack.push(aeFrame)
     __paceTestAfterAllStack.push(aaFrame)
+    __paceTestPendingBeforeAllStack.push(baFrame)
     body()
     let emptyHooks: List<() -> Unit> = []
     let afterAllHooks = __paceTestAfterAllStack.pop() ?? emptyHooks
@@ -181,6 +213,7 @@ export fn group(name: string, body: () -> Unit) -> Unit {
         i = i - 1
     }
 
+    let _ = __paceTestPendingBeforeAllStack.pop()
     let _ = __paceTestAfterEachStack.pop()
     let _ = __paceTestBeforeEachStack.pop()
 }
@@ -212,6 +245,7 @@ fn _paceBeginTest(description: string, skip: bool) -> int {
 
     __paceTestCurrentFailed = false
     let start = pace_time_now_ms()
+    _paceRunPendingBeforeAllHooks()
     _paceRunBeforeEachHooks()
     return start
 }
