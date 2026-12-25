@@ -456,6 +456,7 @@ pub fn compile_test_batch(opts: BatchCompileOptions<'_>) -> Result<PathBuf, Stri
             compiler_kind,
             pch_artifact.as_ref(),
             opts.release,
+            false,
             obj_ext,
             build_seq,
             true,
@@ -469,6 +470,7 @@ pub fn compile_test_batch(opts: BatchCompileOptions<'_>) -> Result<PathBuf, Stri
         bin_file: &bin_file,
         runtime_dir,
         release: opts.release,
+        debug_info: false,
         is_windows: cfg!(windows),
         link_items: &link_items,
     });
@@ -792,6 +794,7 @@ pub fn compile_and_capture(opts: CompileOptions) -> Result<String, String> {
         obj_files.push(obj_path);
     }
 
+    let debug_info = !opts.release && !opts.capture_output;
     if !dirty_units.is_empty() {
         compile_dirty_units(
             &dirty_units,
@@ -802,11 +805,12 @@ pub fn compile_and_capture(opts: CompileOptions) -> Result<String, String> {
             compiler_kind,
             pch_artifact.as_ref(),
             opts.release,
+            debug_info,
             obj_ext,
             build_seq,
             opts.capture_output,
         )?;
-        prune_dir_lru(&obj_cache_dir, 1024, 512 * 1024 * 1024, false, None);
+        prune_dir_lru_throttled(&obj_cache_dir, 1024, 512 * 1024 * 1024, false, None);
     }
 
     let mut link_cmd = build_c_link_command(&CLinkSpec {
@@ -816,6 +820,7 @@ pub fn compile_and_capture(opts: CompileOptions) -> Result<String, String> {
         bin_file: &bin_file,
         runtime_dir,
         release: opts.release,
+        debug_info,
         is_windows: cfg!(windows),
         link_items: &link_items,
     });
@@ -904,7 +909,7 @@ pub fn compile_and_capture(opts: CompileOptions) -> Result<String, String> {
         && !opts.check_only
         && !effective_is_lib
     {
-        prune_dir_lru(cache_dir, 256, 512 * 1024 * 1024, true, Some(&final_bin));
+        prune_dir_lru_throttled(cache_dir, 256, 512 * 1024 * 1024, true, Some(&final_bin));
     }
 
     result
@@ -1172,6 +1177,7 @@ fn compile_dirty_units(
     compiler_kind: CompilerKind,
     pch_artifact: Option<&PchArtifact>,
     release: bool,
+    debug_info: bool,
     obj_ext: &str,
     build_seq: u64,
     capture_output: bool,
@@ -1216,6 +1222,7 @@ fn compile_dirty_units(
                         include_dir: build_tmp_dir,
                         runtime_dir,
                         release,
+                        debug_info,
                     });
                     if let Some(pch) = pch_artifact {
                         match pch {

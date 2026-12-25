@@ -328,6 +328,41 @@ pub(crate) fn touch_mtime(path: &Path) {
     }
 }
 
+/// Throttled wrapper around [`prune_dir_lru`] that skips re-scanning the same
+/// directory within a 30-second window per process so multi-file `pace test`
+/// runs prune at most once per suite instead of after every dirty compile.
+pub(crate) fn prune_dir_lru_throttled(
+    dir: &Path,
+    max_files: usize,
+    max_bytes: u64,
+    remove_ok_marker: bool,
+    protected: Option<&Path>,
+) {
+    use std::collections::HashMap;
+    use std::sync::{Mutex, OnceLock};
+    use std::time::{Duration, Instant};
+
+    const COOLDOWN: Duration = Duration::from_secs(30);
+    static LAST_PRUNED: OnceLock<Mutex<HashMap<PathBuf, Instant>>> = OnceLock::new();
+
+    let key = dir.to_path_buf();
+    let now = Instant::now();
+    {
+        let mut map = LAST_PRUNED
+            .get_or_init(|| Mutex::new(HashMap::new()))
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if let Some(prev) = map.get(&key)
+            && now.duration_since(*prev) < COOLDOWN
+        {
+            return;
+        }
+        map.insert(key, now);
+    }
+
+    prune_dir_lru(dir, max_files, max_bytes, remove_ok_marker, protected);
+}
+
 /// Evicts least-recently-used entries in `dir` once file count exceeds `max_files`
 /// or total size exceeds `max_bytes`.
 ///

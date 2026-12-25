@@ -410,6 +410,7 @@ pub(crate) struct CObjectCompileSpec<'a> {
     pub include_dir: &'a Path,
     pub runtime_dir: &'a Path,
     pub release: bool,
+    pub debug_info: bool,
 }
 
 pub(crate) struct CLinkSpec<'a> {
@@ -419,6 +420,7 @@ pub(crate) struct CLinkSpec<'a> {
     pub bin_file: &'a Path,
     pub runtime_dir: &'a Path,
     pub release: bool,
+    pub debug_info: bool,
     pub is_windows: bool,
     pub link_items: &'a [LinkItem],
 }
@@ -541,7 +543,9 @@ pub(crate) fn build_c_object_command(spec: &CObjectCompileSpec<'_>) -> Command {
                     .arg("-ffunction-sections")
                     .arg("-fdata-sections");
             } else {
-                cmd.arg("-O0").arg("-g").arg("-pipe");
+                cmd.arg("-O0")
+                    .arg(if spec.debug_info { "-g" } else { "-g0" })
+                    .arg("-pipe");
             }
             if let Ok(cflags) = std::env::var("CFLAGS") {
                 for flag in cflags.split_whitespace() {
@@ -571,7 +575,9 @@ pub(crate) fn build_c_link_command(spec: &CLinkSpec<'_>) -> Command {
         }
         CompilerKind::GnuLike => {
             if !spec.release {
-                cmd.arg("-g");
+                if spec.debug_info {
+                    cmd.arg("-g");
+                }
                 let path_var = std::env::var_os("PATH");
                 if let Some(ld) = detect_fast_linker_with(
                     spec.compiler,
@@ -811,6 +817,7 @@ mod tests {
             include_dir: &inc_dir,
             runtime_dir: &rt_dir,
             release: false,
+            debug_info: true,
         });
         let gnu_obj_args: Vec<String> = gnu_obj_cmd
             .get_args()
@@ -827,6 +834,7 @@ mod tests {
             bin_file: &unix_bin,
             runtime_dir: &rt_dir,
             release: false,
+            debug_info: true,
             is_windows: false,
             link_items: &[],
         });
@@ -845,6 +853,7 @@ mod tests {
             include_dir: &inc_dir,
             runtime_dir: &rt_dir,
             release: false,
+            debug_info: true,
         });
         let msvc_obj_args: Vec<String> = msvc_obj_cmd
             .get_args()
