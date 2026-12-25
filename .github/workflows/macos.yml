@@ -42,15 +42,15 @@ jobs:
           cargo test --manifest-path runtime/Cargo.toml
 
       - name: Build Pace CLI
-        run: cargo build --bin pace
+        run: cargo build --release --bin pace
         working-directory: compiler
 
       - name: Run Pace Test Suites (test & std)
         run: |
-          ./compiler/target/debug/pace test test
-          (cd std && ../compiler/target/debug/pace check && ../compiler/target/debug/pace test)
+          ./compiler/target/release/pace test test
+          (cd std && ../compiler/target/release/pace check && ../compiler/target/release/pace test)
         shell: bash
 
       - name: Verify Code Formatting
-        run: ./compiler/target/debug/pace fmt --check test/corelib test/language test/runtime std/src std/test
+        run: ./compiler/target/release/pace fmt --check test/corelib test/language test/runtime std/src std/test
         shell: bash
