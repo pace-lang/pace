@@ -128,12 +128,13 @@ impl<'a> MirBuilder<'a> {
                         fn_builder.current_expected_ty = prev_expected;
                         let ret_ty = known_ret_ty
                             .unwrap_or_else(|| fn_builder.locals[body_local.0 as usize].clone());
+                        let body_local = fn_builder.coerce_if_any(body_local, &ret_ty);
                         let ret_local = fn_builder.new_local(ret_ty.clone());
                         fn_builder.push_stmt(Statement::Assign(
                             Lvalue::Local(ret_local),
                             Rvalue::Use(body_local),
                         ));
-                        if Self::is_rc_ty(&ret_ty) {
+                        if fn_builder.has_rc_ownership(&ret_ty) {
                             fn_builder.push_stmt(Statement::Retain(Lvalue::Local(ret_local)));
                         }
                         if fn_builder.blocks[fn_builder.current_block.0 as usize]
