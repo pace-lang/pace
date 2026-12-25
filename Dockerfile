@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 
-ARG RUST_VERSION=1.100-alpine3.25
+ARG RUST_VERSION=1.101-alpine3.25
 ARG ALPINE_VERSION=3.25
 
 # Stage 1: Build the Pace compiler
