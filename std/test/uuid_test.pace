@@ -1,0 +1,37 @@
+import std.uuid { Uuid }
+
+fn main() {
+    test("std.uuid v4, v7, nil, max, parse, fromBytes, and validation", () => {
+        let nilId = Uuid.nil()
+        assertTrue(nilId.isNil())
+        assertEq(nilId.toString(), "00000000-0000-0000-0000-000000000000")
+
+        let maxId = Uuid.max()
+        assertFalse(maxId.isNil())
+        assertEq(maxId.toString(), "ffffffff-ffff-ffff-ffff-ffffffffffff")
+
+        let id4 = Uuid.v4()!
+        assertEq(id4.version(), 4)
+        assertEq(id4.toString().byteLen, 36)
+        assertTrue(id4.equals(Uuid.parse(id4.toString())!))
+
+        let id7 = Uuid.v7()!
+        assertEq(id7.version(), 7)
+        assertEq(id7.toBytes().len, 16)
+
+        // 32-char hex and braced {...} parsing
+        let compact = Uuid.parse("550e8400e29b41d4a716446655440000")!
+        assertEq(compact.toString(), "550e8400-e29b-41d4-a716-446655440000")
+        let braced = Uuid.parse("{550E8400-E29B-41D4-A716-446655440000}")!
+        assertTrue(compact.equals(braced))
+
+        // fromBytes & error cases
+        let fb = Uuid.fromBytes(compact.toBytes())!
+        assertTrue(fb.equals(compact))
+        assertErr(Uuid.fromBytes(Bytes.ofSize(8)))
+        assertErr(Uuid.parse(""))
+        assertErr(Uuid.parse("not-a-uuid"))
+        assertErr(Uuid.parse("550e8400_e29b_41d4_a716_446655440000"))
+        assertErr(Uuid.parse("550e8400-e29b-41d4-a716-44665544000z"))
+    })
+}

@@ -1,0 +1,49 @@
+import std.os as os
+import std.process as process
+
+fn main() {
+    test("std.process cwd, args, run, runArgs, exec, and which", () => {
+        assertTrue(process.cwd().byteLen > 0)
+        let argv = process.args()
+        assertTrue(argv.len >= 0)
+
+        let out = process.run("echo pace_proc")!
+        assertTrue(out.isSuccess())
+        assertOk(out.ensureSuccess())
+        assertEq(out.code, 0)
+        assertEq(out.stdout.trim(), "pace_proc")
+
+        let argsOut = process.runArgs(["echo", "hello_args"])!
+        assertTrue(argsOut.isSuccess())
+        assertEq(argsOut.stdout.trim(), "hello_args")
+
+        let failOut = process.run("exit 7")!
+        assertFalse(failOut.isSuccess())
+        assertErr(failOut.ensureSuccess())
+        assertEq(failOut.code, 7)
+
+        let escaped = process.shellEscape("hello 'world'")
+        let escOut = process.run("echo ${escaped}")!
+        assertOk(escOut.ensureSuccess())
+
+        let expectedEsc = if os.isWindows() {
+            "\"hello 'world'\""
+        } else {
+            "hello 'world'"
+        }
+
+        assertEq(escOut.stdout.trim(), expectedEsc)
+
+        assertEq(os.isUnix(), !os.isWindows())
+
+        assertEq(os.pathListSep(), if os.isWindows() {
+            ";"
+        } else {
+            ":"
+        })
+
+        assertEq(process.exec("true")!, 0)
+        assertNull(process.which("definitely_missing_pace_cmd_99999"))
+        assertNotNull(process.which("sh"))
+    })
+}

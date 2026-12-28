@@ -1,0 +1,73 @@
+import std.net { TcpListener, TcpStream, UdpSocket, resolve }
+
+async fn _tcpEchoServer(listener: TcpListener) -> Future<Unit> {
+    let clientRes = listener.accept()
+
+    if clientRes.isError() {
+        return
+    }
+
+    let client = clientRes!
+
+    let msg = client.recv(1024, 3000) catch _ {
+        client.close()
+        return
+    }
+
+    let _ = client.sendAll(msg)
+    client.close()
+}
+
+async fn main() -> Future<Unit> {
+    test("std.net resolve, TcpListener, TcpStream loopback, and closed guards", () => {
+        let addrsRes = resolve("localhost")
+        assertOk(addrsRes)
+        assertTrue(addrsRes!.len > 0)
+
+        let listenerRes = TcpListener.bind("127.0.0.1", 0)
+        assertOk(listenerRes)
+        let listener = listenerRes!
+        let portRes = listener.localPort()
+        assertOk(portRes)
+        let port = portRes!
+        assertGt(port, 0)
+
+        let _srv = _tcpEchoServer(listener)
+        let clientRes = TcpStream.connect("127.0.0.1", port, 3000)
+        assertOk(clientRes)
+        let client = clientRes!
+        assertOk(client.setNoDelay(true))
+        assertOk(client.peerAddr())
+        assertOk(client.sendAll("hello net"))
+        let echoedRes = client.recv(64, 3000)
+        assertOk(echoedRes)
+        assertEq(echoedRes!, "hello net")
+        client.close()
+        listener.close()
+
+        assertTrue(client.send("x").isError())
+        assertTrue(client.sendAll("x").isError())
+        assertTrue(client.sendBytes(Bytes.fromString("x")).isError())
+        assertTrue(client.sendAllBytes(Bytes.fromString("x")).isError())
+        assertTrue(client.recv(16).isError())
+        assertTrue(client.recvBytes(16).isError())
+    })
+
+    test("std.net UdpSocket loopback sendTo and recvFrom", () => {
+        let receiver = UdpSocket.bind("127.0.0.1", 0)!
+        let port = receiver.localPort()!
+        assertGt(port, 0)
+
+        let sender = UdpSocket.bind("127.0.0.1", 0)!
+        let sent = sender.sendTo("udp ping", "127.0.0.1", port)!
+        assertEq(sent, 8)
+
+        let pkt = receiver.recvFrom(64, 3000)!
+        assertEq(pkt.data, "udp ping")
+        assertEq(pkt.host, "127.0.0.1")
+
+        sender.close()
+        receiver.close()
+        assertTrue(sender.sendTo("x", "127.0.0.1", port).isError())
+    })
+}

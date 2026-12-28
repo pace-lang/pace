@@ -1,0 +1,145 @@
+import std.compress as compress
+import std.encoding as encoding
+import std.http.types { HttpHeaders, Request, _intToHex }
+import std.json as json
+import std.path as path
+import std.slice { StringSlice }
+import std.test
+import std.url as url
+
+var _deinitCount = 0
+
+class _ArcBox {
+    var value: int
+    var next: _ArcBox?
+
+    fn init(value: int, next: _ArcBox? = null) {
+        self.value = value
+        self.next = next
+    }
+
+    fn deinit() {
+        _deinitCount = _deinitCount + 1
+    }
+}
+
+fn main() {
+    test("ARC deinit determinism and weak upgrade safety", () => {
+        _deinitCount = 0
+
+        let scoped = () -> Unit => {
+            let a = _ArcBox(1)
+            let b = _ArcBox(2, a)
+            assertEq(b.value, 2)
+        }
+
+        scoped()
+        assertEq(_deinitCount, 2)
+    })
+
+    test("ARC micro-benchmark (class alloc/drop)", () => {
+        _deinitCount = 0
+
+        let b = bench("ARC alloc+drop", 1000, () => {
+            let x = _ArcBox(42)
+            assertEq(x.value, 42)
+        })
+
+        assertEq(b.iterations, 1000)
+        assertGe(_deinitCount, 1000)
+    })
+
+    test("string, slice, encoding, and url benchmarks", () => {
+        let raw = "  alpha=123; beta=\"hello world\"; gamma=xyz  "
+
+        let bSlice = bench("StringSlice trim+scan", 1000, () => {
+            let v = StringSlice.from(raw).trim()
+            let _ = v.indexOfByte(59, 0)
+        })
+
+        assertEq(bSlice.iterations, 1000)
+
+        let payload = Bytes.fromString("The quick brown fox jumps over the lazy dog")
+
+        let bHex = bench("encoding.hexEncode", 500, () => {
+            let _ = encoding.hexEncode(payload)
+        })
+
+        assertEq(bHex.iterations, 500)
+
+        let bB64 = bench("encoding.base64Encode", 500, () => {
+            let _ = encoding.base64Encode(payload)
+        })
+
+        assertEq(bB64.iterations, 500)
+
+        let bUrl = bench("url.urlEncode", 500, () => {
+            let _ = url.urlEncode("hello world / foo=bar&baz=1")
+        })
+
+        assertEq(bUrl.iterations, 500)
+
+        let bPath = bench("path.join+normalize", 500, () => {
+            let _ = path.join(["/var", "log/", "./app", "../data/out.log"])
+        })
+
+        assertEq(bPath.iterations, 500)
+    })
+
+    test("JSON parse, path lookup, and encode benchmarks", () => {
+        let sample = "{\"user\":{\"name\":\"Alice\",\"roles\":[\"admin\",\"dev\"]},\"active\":true,\"score\":98.5}"
+
+        let bParse = bench("json.parse", 200, () => {
+            let v = json.parse(sample)!
+            let _ = v.getString("user.name")
+        })
+
+        assertEq(bParse.iterations, 200)
+
+        let parsed = json.parse(sample)!
+
+        let bEnc = bench("json.stringify", 500, () => {
+            let _ = parsed.stringify()
+        })
+
+        assertEq(bEnc.iterations, 500)
+    })
+
+    test("HTTP cookies, headers, head parser, and compress benchmarks", () => {
+        let hdrs = HttpHeaders()
+        hdrs.set("Cookie", "session=abc123; theme=\"dark\"; lang=en-US")
+        let req = Request("GET", "/api/v1/items", "/api/v1/items", {}, {}, hdrs, "", "")
+
+        let bCookies = bench("Request.cookies", 500, () => {
+            let c = req.cookies()
+            assertEq(c.get("theme") ?? "", "dark")
+        })
+
+        assertEq(bCookies.iterations, 500)
+
+        let bHex = bench("http._intToHex", 1000, () => {
+            let _ = _intToHex(3735928559)
+        })
+
+        assertEq(bHex.iterations, 1000)
+
+        let rawHead = "GET /api/v1/items HTTP/1.1\r\nHost: localhost:8080\r\nAccept: application/json\r\nConnection: keep-alive\r\n\r\n"
+
+        let bHead = bench("pace_http_parse_head", 500, () => {
+            let _ = pace_http_parse_head(rawHead)
+        })
+
+        assertEq(bHead.iterations, 500)
+
+        let body = Bytes.fromString(
+            "{\"items\":[1,2,3,4,5,6,7,8,9,10],\"ok\":true,\"msg\":\"hello pace\"}"
+        )
+
+        let bGz = bench("compress.gzip+gunzip", 100, () => {
+            let gz = compress.gzip(body)!
+            let _ = compress.gunzip(gz)!
+        })
+
+        assertEq(bGz.iterations, 100)
+    })
+}

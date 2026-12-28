@@ -919,14 +919,7 @@ export class Regex {
         return Match(text: text.sliceBytes(start, end), start: start, end: end, groups: groups)
     }
 
-    private fn _addPc(
-        list: List<int>,
-        seen: List<int>,
-        gen: int,
-        pc: int,
-        pos: int,
-        totalLen: int
-    ) -> Unit {
+    private fn _addPc(list: List<int>, seen: List<int>, gen: int, pc: int, pos: int, totalLen: int) -> Unit {
         if pc < 0 || seen[pc] == gen {
             return
         }

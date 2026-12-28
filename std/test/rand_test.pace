@@ -104,13 +104,9 @@ fn main() {
 
         assertListEq(counts, [1, 1, 1, 1, 1, 1, 1, 1, 1, 1])
 
-        let b = bench(
-            "Rng.nextU32",
-            1000,
-            () => {
-                let _ = rng.nextU32()
-            }
-        )
+        let b = bench("Rng.nextU32", 1000, () => {
+            let _ = rng.nextU32()
+        })
 
         assertEq(b.iterations, 1000)
     })

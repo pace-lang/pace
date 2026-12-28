@@ -56,6 +56,9 @@ fn main() {
 
     test("std.compress gzip truncated and bad magic", () => {
         assertErr(compress.gunzip(Bytes.fromList([31, 139, 8])))
-        assertErr(compress.gunzip(Bytes.fromList([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])))
+
+        assertErr(
+            compress.gunzip(Bytes.fromList([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]))
+        )
     })
 }
