@@ -1,0 +1,43 @@
+import std.csv as csv
+
+fn main() {
+    test("std.csv parse basics, quotes, escaped quotes, and newlines", () => {
+        let raw = "name,note,age\r\nAlice,\"hi, \"\"world\"\"\",30\r\n\"Bob\nJr.\",plain,25\r\n"
+        let rows = csv.parse(raw)!
+        assertEq(rows.len, 3)
+        assertListEq(rows[0], ["name", "note", "age"])
+        assertListEq(rows[1], ["Alice", "hi, \"world\"", "30"])
+        assertListEq(rows[2], ["Bob\nJr.", "plain", "25"])
+    })
+
+    test("std.csv empty input and trailing comma", () => {
+        let empty = csv.parse("")!
+        assertEq(empty.len, 0)
+
+        let trailing = csv.parse("a,b,\n1,2,")!
+        assertEq(trailing.len, 2)
+        assertListEq(trailing[0], ["a", "b", ""])
+        assertListEq(trailing[1], ["1", "2", ""])
+    })
+
+    test("std.csv custom delimiter and invalid inputs", () => {
+        let tsv = csv.parse("a\tb\tc\n1\t2\t3", delimiter: "\t")!
+        assertListEq(tsv[1], ["1", "2", "3"])
+        assertErr(csv.parse("a,b", delimiter: "::"))
+        assertErr(csv.parse("a,b", delimiter: "\""))
+        assertErr(csv.parse("\"unclosed"))
+    })
+
+    test("std.csv encode and parseRecords roundtrip", () => {
+        let headers = ["name", "city"]
+        let r1: Map<string, string> = {"name": "Alice", "city": "New York, NY"}
+        let r2: Map<string, string> = {"name": "Bob \"B\"", "city": "LA"}
+        let text = csv.encodeRecords(headers, [r1, r2])
+        let recs = csv.parseRecords(text)!
+        assertEq(recs.len, 2)
+        assertEq(recs[0].get("name")!, "Alice")
+        assertEq(recs[0].get("city")!, "New York, NY")
+        assertEq(recs[1].get("name")!, "Bob \"B\"")
+        assertEq(recs[1].get("city")!, "LA")
+    })
+}

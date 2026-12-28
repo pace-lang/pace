@@ -1,0 +1,242 @@
+/// RFC 4180 CSV parser and encoder.
+///
+/// Supports custom single-byte delimiters (default `","`), quoted fields, escaped quotes (`""`),
+/// embedded newlines/commas inside quotes, and header-keyed record maps.
+///
+/// ```pace
+/// import std.csv as csv
+///
+/// let rows = csv.parse("name,age\nAlice,30\n\"Bob, Jr.\",25")?
+/// let encoded = csv.encode(rows)
+/// ```
+
+fn _delimByte(delimiter: string) -> Result<int, string> {
+    if delimiter.byteLen != 1 {
+        return error("CSV delimiter must be a single ASCII byte, got '${delimiter}'")
+    }
+
+    let b = delimiter.byteAt(0)
+
+    if b == 34 || b == 10 || b == 13 {
+        return error("CSV delimiter cannot be quote or newline")
+    }
+
+    return ok(b)
+}
+
+/// Parses CSV text into a list of rows (`List<List<string>>`).
+export fn parse(raw: string, delimiter: string = ",") -> Result<List<List<string>>, string> {
+    let delim = _delimByte(delimiter)?
+    var rows: List<List<string>> = []
+    let n = raw.byteLen
+
+    if n == 0 {
+        return ok(rows)
+    }
+
+    var i = 0
+    var row: List<string> = []
+    var field = StringBuilder()
+    var inQuotes = false
+    var fieldStarted = false
+
+    while i < n {
+        let b = raw.byteAt(i)
+
+        if inQuotes {
+            if b == 34 {
+                if i + 1 < n && raw.byteAt(i + 1) == 34 {
+                    field.appendByte(34)
+                    i = i + 2
+                    continue
+                }
+
+                inQuotes = false
+                i = i + 1
+                continue
+            }
+
+            field.appendByte(b)
+            i = i + 1
+            continue
+        }
+
+        if b == 34 && !fieldStarted {
+            inQuotes = true
+            fieldStarted = true
+            i = i + 1
+            continue
+        }
+
+        if b == delim {
+            row.push(field.toString())
+            field = StringBuilder()
+            fieldStarted = false
+            i = i + 1
+            continue
+        }
+
+        if b == 13 || b == 10 {
+            if b == 13 && i + 1 < n && raw.byteAt(i + 1) == 10 {
+                i = i + 2
+            } else {
+                i = i + 1
+            }
+
+            row.push(field.toString())
+            rows.push(row)
+            row = []
+            field = StringBuilder()
+            fieldStarted = false
+            continue
+        }
+
+        field.appendByte(b)
+        fieldStarted = true
+        i = i + 1
+    }
+
+    if inQuotes {
+        return error("Invalid CSV: unclosed quoted field")
+    }
+
+    if fieldStarted || row.len > 0 {
+        row.push(field.toString())
+        rows.push(row)
+    }
+
+    return ok(rows)
+}
+
+/// Parses CSV text using the first row as column headers, returning `List<Map<string, string>>`.
+export fn parseRecords(raw: string, delimiter: string = ",") -> Result<List<Map<string, string>>, string> {
+    let rows = parse(raw, delimiter)?
+    var out: List<Map<string, string>> = []
+
+    if rows.len <= 1 {
+        return ok(out)
+    }
+
+    let headers = rows[0]
+    var r = 1
+
+    while r < rows.len {
+        let vals = rows[r]
+        var rec: Map<string, string> = {}
+        var c = 0
+
+        while c < headers.len {
+            let v = if c < vals.len {
+                vals[c]
+            } else {
+                ""
+            }
+
+            rec[headers[c]] = v
+            c = c + 1
+        }
+
+        out.push(rec)
+        r = r + 1
+    }
+
+    return ok(out)
+}
+
+fn _appendCsvField(sb: StringBuilder, value: string, delim: int) -> Unit {
+    let n = value.byteLen
+    var needsQuote = false
+    var i = 0
+
+    while i < n {
+        let b = value.byteAt(i)
+
+        if b == delim || b == 34 || b == 10 || b == 13 {
+            needsQuote = true
+            break
+        }
+
+        i = i + 1
+    }
+
+    if !needsQuote {
+        sb.append(value)
+        return
+    }
+
+    sb.appendByte(34)
+    i = 0
+
+    while i < n {
+        let b = value.byteAt(i)
+
+        if b == 34 {
+            sb.appendByte(34)
+        }
+
+        sb.appendByte(b)
+        i = i + 1
+    }
+
+    sb.appendByte(34)
+}
+
+/// Encodes rows (`List<List<string>>`) into RFC 4180 CSV text separated by `\n`.
+export fn encode(rows: List<List<string>>, delimiter: string = ",") -> string {
+    let delim = if delimiter.byteLen == 1 {
+        delimiter.byteAt(0)
+    } else {
+        44
+    }
+
+    let sb = StringBuilder.withCapacity(rows.len * 32)
+    var r = 0
+
+    while r < rows.len {
+        if r > 0 {
+            sb.appendByte(10)
+        }
+
+        let row = rows[r]
+        var c = 0
+
+        while c < row.len {
+            if c > 0 {
+                sb.appendByte(delim)
+            }
+
+            _appendCsvField(sb, row[c], delim)
+            c = c + 1
+        }
+
+        r = r + 1
+    }
+
+    return sb.toString()
+}
+
+/// Encodes header-keyed records into RFC 4180 CSV text using `headers` as column order.
+export fn encodeRecords(
+    headers: List<string>,
+    records: List<Map<string, string>>,
+    delimiter: string = ","
+) -> string {
+    var rows: List<List<string>> = [headers]
+    var r = 0
+
+    while r < records.len {
+        let rec = records[r]
+        var row = List<string>.withCapacity(headers.len)
+        var c = 0
+
+        while c < headers.len {
+            row.push(rec.get(headers[c]) ?? "")
+            c = c + 1
+        }
+
+        rows.push(row)
+        r = r + 1
+    }
+
+    return encode(rows, delimiter)
+}
