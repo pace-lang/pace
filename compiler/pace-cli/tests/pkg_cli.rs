@@ -86,6 +86,25 @@ fn test_cli_new_lib_init_and_pkg_commands_e2e() {
     assert!(init_toml.contains(&expected_sdk));
     assert!(init_dir.join("test/main.pace").is_file());
 
+    // 3b. `pace context` outputs compact text and single-line JSON
+    let ctx_out = run_pace(&app_dir, &["context"]);
+    assert!(
+        ctx_out.status.success(),
+        "pace context failed: {}",
+        String::from_utf8_lossy(&ctx_out.stderr)
+    );
+    let ctx_text = String::from_utf8_lossy(&ctx_out.stdout);
+    assert!(ctx_text.contains("project: app_e2e@0.1.0 (app)"));
+    assert!(ctx_text.contains("entry: src/main.pace"));
+    assert!(ctx_text.contains("docs: pace doc --lang | pace doc std"));
+
+    let ctx_json_out = run_pace(&lib_dir, &["context", "--json"]);
+    assert!(ctx_json_out.status.success());
+    let ctx_json = String::from_utf8_lossy(&ctx_json_out.stdout);
+    assert_eq!(ctx_json.lines().count(), 1);
+    assert!(ctx_json.contains("\"name\":\"lib_e2e\""));
+    assert!(ctx_json.contains("\"kind\":\"lib\""));
+
     // 4. `pace check` does not create/mutate pace.lock; `pace install --locked` fails without pace.lock
     let locked_fail = run_pace(&app_dir, &["install", "--locked"]);
     assert!(!locked_fail.status.success());
