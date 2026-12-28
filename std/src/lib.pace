@@ -14,6 +14,7 @@ export import os
 export import path
 export import process
 export import rand
+export import regex
 export import signal
 export import slice
 export import sync

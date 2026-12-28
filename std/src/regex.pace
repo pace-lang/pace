@@ -1,0 +1,1058 @@
+/// Linear-time regular expression engine (Thompson NFA).
+///
+/// Guaranteed `O(text_len * states)` execution time — immune to catastrophic backtracking (ReDoS).
+/// Supports literals, escapes, `.`, `^`, `$`, character classes (`[a-z]`, `[^0-9]`, `\d\D\w\W\s\S`),
+/// quantifiers (`*`, `+`, `?`, `{n}`, `{n,}`, `{n,m}`), grouping (`(...)`, `(?:...)`),
+/// alternation (`a|b`), capture groups, replacement (`$0`..`$9`, `$$`), and splitting.
+///
+/// ```pace
+/// import std.regex { Regex }
+///
+/// let re = Regex.compile("(\\w+)=(\\d+)")?
+/// let m = re.find("port=8080")
+/// // m.text == "port=8080", m.groups[0] == "port", m.groups[1] == "8080"
+/// ```
+let _OP_MATCH = 0
+let _OP_BYTE = 1
+let _OP_ANY = 2
+let _OP_CLASS = 3
+let _OP_SPLIT = 4
+let _OP_JMP = 5
+let _OP_START = 6
+let _OP_END = 7
+let _OP_SAVE = 8
+
+let _MAX_REPEAT = 1000
+let _MAX_GROUPS = 64
+
+struct _ByteRange {
+    let lo: int
+    let hi: int
+}
+
+struct _CharClass {
+    let negated: bool
+    let ranges: List<_ByteRange>
+}
+
+fn _isDigit(b: int) -> bool {
+    return b >= 48 && b <= 57
+}
+
+fn _isWord(b: int) -> bool {
+    return b >= 65 && b <= 90 || b >= 97 && b <= 122 || b >= 48 && b <= 57 || b == 95
+}
+
+fn _isSpace(b: int) -> bool {
+    return b == 32 || b == 9 || b == 10 || b == 13 || b == 11 || b == 12
+}
+
+fn _matchClass(cls: _CharClass, b: int) -> bool {
+    var hit = false
+    var i = 0
+
+    while i < cls.ranges.len {
+        let r = cls.ranges[i]
+
+        if b >= r.lo && b <= r.hi {
+            hit = true
+            break
+        }
+
+        i = i + 1
+    }
+
+    if cls.negated {
+        return !hit
+    }
+
+    return hit
+}
+
+fn _pushShorthandRanges(ranges: List<_ByteRange>, ch: int) -> bool {
+    // \d
+    if ch == 100 {
+        ranges.push(_ByteRange(lo: 48, hi: 57))
+        return true
+    }
+
+    // \w
+    if ch == 119 {
+        ranges.push(_ByteRange(lo: 65, hi: 90))
+        ranges.push(_ByteRange(lo: 97, hi: 122))
+        ranges.push(_ByteRange(lo: 48, hi: 57))
+        ranges.push(_ByteRange(lo: 95, hi: 95))
+        return true
+    }
+
+    // \s
+    if ch == 115 {
+        ranges.push(_ByteRange(lo: 9, hi: 13))
+        ranges.push(_ByteRange(lo: 32, hi: 32))
+        return true
+    }
+
+    return false
+}
+
+fn _makeShorthandClass(ch: int) -> _CharClass? {
+    var ranges: List<_ByteRange> = []
+
+    if ch == 100 || ch == 119 || ch == 115 {
+        let _ = _pushShorthandRanges(ranges, ch)
+        return _CharClass(negated: false, ranges: ranges)
+    }
+
+    // \D, \W, \S
+    if ch == 68 {
+        let _ = _pushShorthandRanges(ranges, 100)
+        return _CharClass(negated: true, ranges: ranges)
+    }
+
+    if ch == 87 {
+        let _ = _pushShorthandRanges(ranges, 119)
+        return _CharClass(negated: true, ranges: ranges)
+    }
+
+    if ch == 83 {
+        let _ = _pushShorthandRanges(ranges, 115)
+        return _CharClass(negated: true, ranges: ranges)
+    }
+
+    return null
+}
+
+fn _unescapeByte(ch: int) -> int {
+    if ch == 110 {
+        return 10
+    }
+
+    if ch == 114 {
+        return 13
+    }
+
+    if ch == 116 {
+        return 9
+    }
+
+    return ch
+}
+
+// ---------------------------------------------------------
+// AST & Recursive-Descent Parser
+// ---------------------------------------------------------
+let _AST_EMPTY = 0
+let _AST_BYTE = 1
+let _AST_ANY = 2
+let _AST_CLASS = 3
+let _AST_START = 4
+let _AST_END = 5
+let _AST_CONCAT = 6
+let _AST_ALT = 7
+let _AST_STAR = 8
+let _AST_PLUS = 9
+let _AST_OPT = 10
+let _AST_GROUP = 11
+
+class _Node {
+    var kind: int
+    var byteVal: int
+    var classIdx: int
+    var groupIdx: int
+    var children: List<_Node>
+
+    fn init(kind: int, byteVal: int = 0, classIdx: int = -1, groupIdx: int = -1) {
+        self.kind = kind
+        self.byteVal = byteVal
+        self.classIdx = classIdx
+        self.groupIdx = groupIdx
+        self.children = []
+    }
+}
+
+class _Parser {
+    var src: string
+    var len: int
+    var pos: int
+    var numGroups: int
+    var classes: List<_CharClass>
+
+    fn init(src: string) {
+        self.src = src
+        self.len = src.byteLen
+        self.pos = 0
+        self.numGroups = 0
+        self.classes = []
+    }
+
+    fn peek() -> int {
+        if self.pos >= self.len {
+            return -1
+        }
+
+        return self.src.byteAt(self.pos)
+    }
+
+    fn parseAlt() -> Result<_Node, string> {
+        var first = self.parseConcat()?
+
+        if self.peek() != 124 {
+            return ok(first)
+        }
+
+        let alt = _Node(_AST_ALT)
+        alt.children.push(first)
+
+        while self.peek() == 124 {
+            self.pos = self.pos + 1
+            let branch = self.parseConcat()?
+            alt.children.push(branch)
+        }
+
+        return ok(alt)
+    }
+
+    fn parseConcat() -> Result<_Node, string> {
+        var parts: List<_Node> = []
+
+        while self.pos < self.len {
+            let b = self.src.byteAt(self.pos)
+
+            if b == 124 || b == 41 {
+                break
+            }
+
+            let atom = self.parseQuantified()?
+            parts.push(atom)
+        }
+
+        if parts.len == 0 {
+            return ok(_Node(_AST_EMPTY))
+        }
+
+        if parts.len == 1 {
+            return ok(parts[0])
+        }
+
+        let seq = _Node(_AST_CONCAT)
+        seq.children = parts
+        return ok(seq)
+    }
+
+    fn parseQuantified() -> Result<_Node, string> {
+        let base = self.parseAtom()?
+        let b = self.peek()
+
+        if b == 42 || b == 43 || b == 63 {
+            if base.kind == _AST_START || base.kind == _AST_END || base.kind == _AST_EMPTY {
+                return error("Invalid quantifier target at position ${self.pos}")
+            }
+
+            self.pos = self.pos + 1
+            let nextB = self.peek()
+
+            if nextB == 42 || nextB == 43 || nextB == 63 {
+                return error("Unexpected stacked quantifier at position ${self.pos}")
+            }
+
+            let qKind = if b == 42 {
+                _AST_STAR
+            } else {
+                if b == 43 {
+                    _AST_PLUS
+                } else {
+                    _AST_OPT
+                }
+            }
+
+            let node = _Node(qKind)
+            node.children.push(base)
+            return ok(node)
+        }
+
+        if b == 123 {
+            if base.kind == _AST_START || base.kind == _AST_END || base.kind == _AST_EMPTY {
+                return error("Invalid quantifier target at position ${self.pos}")
+            }
+
+            let expanded = self.parseBraceQuantifier(base)?
+            let nextB = self.peek()
+
+            if nextB == 42 || nextB == 43 || nextB == 63 || nextB == 123 {
+                return error("Unexpected stacked quantifier at position ${self.pos}")
+            }
+
+            return ok(expanded)
+        }
+
+        return ok(base)
+    }
+
+    fn parseUnsigned() -> Result<int, string> {
+        let start = self.pos
+        var acc = 0
+
+        while self.pos < self.len && _isDigit(self.src.byteAt(self.pos)) {
+            let d = self.src.byteAt(self.pos) - 48
+            acc = acc * 10 + d
+
+            if acc > _MAX_REPEAT {
+                return error("Quantifier repetition exceeds maximum (${_MAX_REPEAT})")
+            }
+
+            self.pos = self.pos + 1
+        }
+
+        if self.pos == start {
+            return error("Expected integer in quantifier at position ${start}")
+        }
+
+        return ok(acc)
+    }
+
+    fn parseBraceQuantifier(base: _Node) -> Result<_Node, string> {
+        self.pos = self.pos + 1
+        let minVal = self.parseUnsigned()?
+        var hasMax = true
+        var maxVal = minVal
+
+        if self.peek() == 44 {
+            self.pos = self.pos + 1
+
+            if self.peek() == 125 {
+                hasMax = false
+            } else {
+                maxVal = self.parseUnsigned()?
+
+                if maxVal < minVal {
+                    return error("Invalid quantifier range {${minVal},${maxVal}}")
+                }
+            }
+        }
+
+        if self.peek() != 125 {
+            return error("Unclosed '{' quantifier at position ${self.pos}")
+        }
+
+        self.pos = self.pos + 1
+        var parts: List<_Node> = []
+        var i = 0
+
+        while i < minVal {
+            parts.push(base)
+            i = i + 1
+        }
+
+        if !hasMax {
+            let star = _Node(_AST_STAR)
+            star.children.push(base)
+            parts.push(star)
+        } else {
+            var j = minVal
+
+            while j < maxVal {
+                let opt = _Node(_AST_OPT)
+                opt.children.push(base)
+                parts.push(opt)
+                j = j + 1
+            }
+        }
+
+        if parts.len == 0 {
+            return ok(_Node(_AST_EMPTY))
+        }
+
+        if parts.len == 1 {
+            return ok(parts[0])
+        }
+
+        let seq = _Node(_AST_CONCAT)
+        seq.children = parts
+        return ok(seq)
+    }
+
+    fn parseAtom() -> Result<_Node, string> {
+        let b = self.peek()
+
+        if b < 0 {
+            return error("Unexpected end of pattern")
+        }
+
+        if b == 42 || b == 43 || b == 63 || b == 123 {
+            return error("Unexpected quantifier at position ${self.pos}")
+        }
+
+        // '.'
+        if b == 46 {
+            self.pos = self.pos + 1
+            return ok(_Node(_AST_ANY))
+        }
+
+        // '^'
+        if b == 94 {
+            self.pos = self.pos + 1
+            return ok(_Node(_AST_START))
+        }
+
+        // '$'
+        if b == 36 {
+            self.pos = self.pos + 1
+            return ok(_Node(_AST_END))
+        }
+
+        // '('
+        if b == 40 {
+            self.pos = self.pos + 1
+            var isCapturing = true
+            var gIdx = -1
+
+            if self.pos + 1 < self.len && self.src.byteAt(self.pos) == 63 && self
+                .src
+                .byteAt(self.pos + 1) == 58 {
+                isCapturing = false
+                self.pos = self.pos + 2
+            } else {
+                if self.numGroups >= _MAX_GROUPS {
+                    return error("Too many capture groups (max ${_MAX_GROUPS})")
+                }
+
+                self.numGroups = self.numGroups + 1
+                gIdx = self.numGroups
+            }
+
+            let inner = self.parseAlt()?
+
+            if self.peek() != 41 {
+                return error("Unclosed '(' at position ${self.pos}")
+            }
+
+            self.pos = self.pos + 1
+
+            if isCapturing {
+                let g = _Node(_AST_GROUP, groupIdx: gIdx)
+                g.children.push(inner)
+                return ok(g)
+            }
+
+            return ok(inner)
+        }
+
+        // '['
+        if b == 91 {
+            return self.parseCharClass()
+        }
+
+        // '\'
+        if b == 92 {
+            self.pos = self.pos + 1
+
+            if self.pos >= self.len {
+                return error("Trailing backslash in pattern")
+            }
+
+            let esc = self.src.byteAt(self.pos)
+            self.pos = self.pos + 1
+            let sh = _makeShorthandClass(esc)
+
+            if sh != null {
+                let idx = self.classes.len
+                self.classes.push(sh!)
+                return ok(_Node(_AST_CLASS, classIdx: idx))
+            }
+
+            return ok(_Node(_AST_BYTE, byteVal: _unescapeByte(esc)))
+        }
+
+        self.pos = self.pos + 1
+        return ok(_Node(_AST_BYTE, byteVal: b))
+    }
+
+    fn parseClassByte() -> Result<int, string> {
+        if self.pos >= self.len {
+            return error("Unclosed '[' character class")
+        }
+
+        let b = self.src.byteAt(self.pos)
+
+        if b == 92 {
+            self.pos = self.pos + 1
+
+            if self.pos >= self.len {
+                return error("Trailing backslash inside character class")
+            }
+
+            let esc = self.src.byteAt(self.pos)
+            self.pos = self.pos + 1
+            return ok(_unescapeByte(esc))
+        }
+
+        self.pos = self.pos + 1
+        return ok(b)
+    }
+
+    fn parseCharClass() -> Result<_Node, string> {
+        self.pos = self.pos + 1
+        var negated = false
+
+        if self.peek() == 94 {
+            negated = true
+            self.pos = self.pos + 1
+        }
+
+        var ranges: List<_ByteRange> = []
+        var first = true
+
+        while self.pos < self.len {
+            let b = self.src.byteAt(self.pos)
+
+            if b == 93 && !first {
+                self.pos = self.pos + 1
+                let idx = self.classes.len
+                self.classes.push(_CharClass(negated: negated, ranges: ranges))
+                return ok(_Node(_AST_CLASS, classIdx: idx))
+            }
+
+            first = false
+
+            if b == 92 && self.pos + 1 < self.len {
+                let esc = self.src.byteAt(self.pos + 1)
+
+                if esc == 100 || esc == 119 || esc == 115 {
+                    let _ = _pushShorthandRanges(ranges, esc)
+                    self.pos = self.pos + 2
+                    continue
+                }
+            }
+
+            let lo = self.parseClassByte()?
+
+            if self.peek() == 45 && self.pos + 1 < self.len && self.src.byteAt(self.pos + 1) != 93 {
+                self.pos = self.pos + 1
+                let hi = self.parseClassByte()?
+
+                if hi < lo {
+                    return error("Invalid character range in class")
+                }
+
+                ranges.push(_ByteRange(lo: lo, hi: hi))
+            } else {
+                ranges.push(_ByteRange(lo: lo, hi: lo))
+            }
+        }
+
+        return error("Unclosed '[' character class")
+    }
+}
+
+// ---------------------------------------------------------
+// NFA Bytecode Compiler
+// ---------------------------------------------------------
+class _Inst {
+    var op: int
+    var arg: int
+    var out1: int
+    var out2: int
+
+    fn init(op: int, arg: int = 0, out1: int = -1, out2: int = -1) {
+        self.op = op
+        self.arg = arg
+        self.out1 = out1
+        self.out2 = out2
+    }
+}
+
+class _Compiler {
+    var insts: List<_Inst>
+
+    fn init() {
+        self.insts = []
+    }
+
+    fn emit(op: int, arg: int = 0, out1: int = -1, out2: int = -1) -> int {
+        let pc = self.insts.len
+        self.insts.push(_Inst(op, arg, out1, out2))
+        return pc
+    }
+
+    fn compileNode(node: _Node, nextPc: int) -> int {
+        if node.kind == _AST_EMPTY {
+            return nextPc
+        }
+
+        if node.kind == _AST_BYTE {
+            return self.emit(_OP_BYTE, node.byteVal, nextPc, -1)
+        }
+
+        if node.kind == _AST_ANY {
+            return self.emit(_OP_ANY, 0, nextPc, -1)
+        }
+
+        if node.kind == _AST_CLASS {
+            return self.emit(_OP_CLASS, node.classIdx, nextPc, -1)
+        }
+
+        if node.kind == _AST_START {
+            return self.emit(_OP_START, 0, nextPc, -1)
+        }
+
+        if node.kind == _AST_END {
+            return self.emit(_OP_END, 0, nextPc, -1)
+        }
+
+        if node.kind == _AST_CONCAT {
+            var target = nextPc
+            var i = node.children.len - 1
+
+            while i >= 0 {
+                target = self.compileNode(node.children[i], target)
+                i = i - 1
+            }
+
+            return target
+        }
+
+        if node.kind == _AST_ALT {
+            var target = self.compileNode(node.children[node.children.len - 1], nextPc)
+            var i = node.children.len - 2
+
+            while i >= 0 {
+                let branchPc = self.compileNode(node.children[i], nextPc)
+                target = self.emit(_OP_SPLIT, 0, branchPc, target)
+                i = i - 1
+            }
+
+            return target
+        }
+
+        if node.kind == _AST_OPT {
+            let bodyPc = self.compileNode(node.children[0], nextPc)
+            return self.emit(_OP_SPLIT, 0, bodyPc, nextPc)
+        }
+
+        if node.kind == _AST_STAR {
+            let splitPc = self.emit(_OP_SPLIT, 0, -1, nextPc)
+            let bodyPc = self.compileNode(node.children[0], splitPc)
+            self.insts[splitPc].out1 = bodyPc
+            return splitPc
+        }
+
+        if node.kind == _AST_PLUS {
+            let splitPc = self.emit(_OP_SPLIT, 0, -1, nextPc)
+            let bodyPc = self.compileNode(node.children[0], splitPc)
+            self.insts[splitPc].out1 = bodyPc
+            return bodyPc
+        }
+
+        if node.kind == _AST_GROUP {
+            let closeSlot = node.groupIdx * 2 + 1
+            let openSlot = node.groupIdx * 2
+            let closePc = self.emit(_OP_SAVE, closeSlot, nextPc, -1)
+            let innerPc = self.compileNode(node.children[0], closePc)
+            return self.emit(_OP_SAVE, openSlot, innerPc, -1)
+        }
+
+        return nextPc
+    }
+}
+
+// ---------------------------------------------------------
+// Thompson NFA Thread Simulator
+// ---------------------------------------------------------
+struct _Thread {
+    let pc: int
+    let slots: List<int>
+}
+
+fn _cloneSlots(src: List<int>) -> List<int> {
+    var out = List<int>.withCapacity(src.len)
+    var i = 0
+
+    while i < src.len {
+        out.push(src[i])
+        i = i + 1
+    }
+
+    return out
+}
+
+fn _emptySlots(slotCount: int) -> List<int> {
+    var out = List<int>.withCapacity(slotCount)
+    var i = 0
+
+    while i < slotCount {
+        out.push(-1)
+        i = i + 1
+    }
+
+    return out
+}
+
+/// Result of a regular expression match.
+export struct Match {
+    let text: string
+    let start: int
+    let end: int
+    let groups: List<string?>
+}
+
+/// Compiled linear-time regular expression (Thompson NFA).
+export class Regex {
+    var pattern: string
+    private var _insts: List<_Inst>
+    private var _classes: List<_CharClass>
+    private var _startPc: int
+    private var _numGroups: int
+
+    fn init(
+        pattern: string,
+        insts: List<_Inst>,
+        classes: List<_CharClass>,
+        startPc: int,
+        numGroups: int
+    ) {
+        self.pattern = pattern
+        self._insts = insts
+        self._classes = classes
+        self._startPc = startPc
+        self._numGroups = numGroups
+    }
+
+    /// Compiles `pattern` into a linear-time `Regex`, returning an error on invalid syntax.
+    static fn compile(pattern: string) -> Result<Regex, string> {
+        let parser = _Parser(pattern)
+        let root = parser.parseAlt()?
+
+        if parser.pos < parser.len {
+            return error("Unexpected ')' at position ${parser.pos}")
+        }
+
+        let compiler = _Compiler()
+        let matchPc = compiler.emit(_OP_MATCH, 0, -1, -1)
+        let close0Pc = compiler.emit(_OP_SAVE, 1, matchPc, -1)
+        let bodyPc = compiler.compileNode(root, close0Pc)
+        let startPc = compiler.emit(_OP_SAVE, 0, bodyPc, -1)
+        return ok(Regex(pattern, compiler.insts, parser.classes, startPc, parser.numGroups))
+    }
+
+    private fn _addThread(
+        list: List<_Thread>,
+        seen: List<int>,
+        gen: int,
+        pc: int,
+        slots: List<int>,
+        pos: int,
+        totalLen: int
+    ) -> Unit {
+        if pc < 0 || seen[pc] == gen {
+            return
+        }
+
+        seen[pc] = gen
+        let inst = self._insts[pc]
+
+        if inst.op == _OP_JMP {
+            self._addThread(list, seen, gen, inst.out1, slots, pos, totalLen)
+            return
+        }
+
+        if inst.op == _OP_SPLIT {
+            self._addThread(list, seen, gen, inst.out1, _cloneSlots(slots), pos, totalLen)
+            self._addThread(list, seen, gen, inst.out2, slots, pos, totalLen)
+            return
+        }
+
+        if inst.op == _OP_START {
+            if pos == 0 {
+                self._addThread(list, seen, gen, inst.out1, slots, pos, totalLen)
+            }
+
+            return
+        }
+
+        if inst.op == _OP_END {
+            if pos == totalLen {
+                self._addThread(list, seen, gen, inst.out1, slots, pos, totalLen)
+            }
+
+            return
+        }
+
+        if inst.op == _OP_SAVE {
+            let nextSlots = _cloneSlots(slots)
+            nextSlots[inst.arg] = pos
+            self._addThread(list, seen, gen, inst.out1, nextSlots, pos, totalLen)
+            return
+        }
+
+        list.push(_Thread(pc: pc, slots: slots))
+    }
+
+    private fn _findSlotsFrom(text: string, startPos: int) -> List<int>? {
+        let totalLen = text.byteLen
+        let instCount = self._insts.len
+        let slotCount = (self._numGroups + 1) * 2
+        var seen = List<int>.withCapacity(instCount)
+        var k = 0
+
+        while k < instCount {
+            seen.push(0)
+            k = k + 1
+        }
+
+        var gen = 0
+        var cur: List<_Thread> = []
+        var bestSlots: List<int>? = null
+        var pos = startPos
+
+        while pos <= totalLen {
+            // Only seed new start threads if we haven't found a match yet.
+            if bestSlots == null {
+                gen = gen + 1
+
+                self._addThread(
+                    cur,
+                    seen,
+                    gen,
+                    self._startPc,
+                    _emptySlots(slotCount),
+                    pos,
+                    totalLen
+                )
+            }
+
+            if cur.len == 0 {
+                break
+            }
+
+            var next: List<_Thread> = []
+            gen = gen + 1
+
+            let ch = if pos < totalLen {
+                text.byteAt(pos)
+            } else {
+                -1
+            }
+
+            var matchedHere = false
+            var i = 0
+
+            while i < cur.len {
+                let th = cur[i]
+                let inst = self._insts[th.pc]
+
+                if inst.op == _OP_MATCH {
+                    if bestSlots == null || th.slots[0] < bestSlots![0] || th.slots[0] == bestSlots![0] && th.slots[1] > bestSlots![1] {
+                        bestSlots = th.slots
+                    }
+
+                    matchedHere = true
+                    break
+                }
+
+                if ch >= 0 {
+                    var stepOk = false
+
+                    if inst.op == _OP_BYTE {
+                        stepOk = ch == inst.arg
+                    } else {
+                        if inst.op == _OP_ANY {
+                            stepOk = ch != 10
+                        } else {
+                            if inst.op == _OP_CLASS {
+                                stepOk = _matchClass(self._classes[inst.arg], ch)
+                            }
+                        }
+                    }
+
+                    if stepOk {
+                        self._addThread(next, seen, gen, inst.out1, th.slots, pos + 1, totalLen)
+                    }
+                }
+
+                i = i + 1
+            }
+
+            if matchedHere && next.len == 0 {
+                break
+            }
+
+            cur = next
+            pos = pos + 1
+        }
+
+        return bestSlots
+    }
+
+    private fn _buildMatch(text: string, slots: List<int>) -> Match {
+        let start = slots[0]
+        let end = slots[1]
+        var groups: List<string?> = []
+        var g = 1
+
+        while g <= self._numGroups {
+            let gs = slots[g * 2]
+            let ge = slots[g * 2 + 1]
+
+            if gs >= 0 && ge >= gs {
+                groups.push(text.sliceBytes(gs, ge))
+            } else {
+                groups.push(null)
+            }
+
+            g = g + 1
+        }
+
+        return Match(text: text.sliceBytes(start, end), start: start, end: end, groups: groups)
+    }
+
+    /// Returns `true` if the pattern matches anywhere inside `text`.
+    fn isMatch(text: string) -> bool {
+        return self._findSlotsFrom(text, 0) != null
+    }
+
+    /// Returns the leftmost match in `text`, or `null` if there is no match.
+    fn find(text: string) -> Match? {
+        let slots = self._findSlotsFrom(text, 0)
+
+        if slots == null {
+            return null
+        }
+
+        return self._buildMatch(text, slots!)
+    }
+
+    /// Returns all non-overlapping matches in `text` (advancing past empty matches safely).
+    fn findAll(text: string) -> List<Match> {
+        var results: List<Match> = []
+        let totalLen = text.byteLen
+        var pos = 0
+
+        while pos <= totalLen {
+            let slots = self._findSlotsFrom(text, pos)
+
+            if slots == null {
+                break
+            }
+
+            let m = self._buildMatch(text, slots!)
+            results.push(m)
+
+            if m.end == m.start {
+                pos = m.end + 1
+            } else {
+                pos = m.end
+            }
+        }
+
+        return results
+    }
+
+    private fn _expandReplacement(m: Match, replacement: string) -> string {
+        let sb = StringBuilder.withCapacity(replacement.byteLen + m.text.byteLen)
+        let n = replacement.byteLen
+        var i = 0
+
+        while i < n {
+            let b = replacement.byteAt(i)
+
+            if b == 36 && i + 1 < n {
+                let next = replacement.byteAt(i + 1)
+
+                if next == 36 {
+                    sb.appendByte(36)
+                    i = i + 2
+                    continue
+                }
+
+                if next == 48 {
+                    sb.append(m.text)
+                    i = i + 2
+                    continue
+                }
+
+                if next >= 49 && next <= 57 {
+                    let gIdx = next - 49
+
+                    if gIdx < m.groups.len {
+                        let gv = m.groups[gIdx]
+
+                        if gv != null {
+                            sb.append(gv!)
+                        }
+                    }
+
+                    i = i + 2
+                    continue
+                }
+            }
+
+            sb.appendByte(b)
+            i = i + 1
+        }
+
+        return sb.toString()
+    }
+
+    /// Replaces the first match in `text` with `replacement` (supports `$0`..`$9` and `$$`).
+    fn replace(text: string, replacement: string) -> string {
+        let m = self.find(text)
+
+        if m == null {
+            return text
+        }
+
+        let found = m!
+        let sb = StringBuilder.withCapacity(text.byteLen + replacement.byteLen)
+        sb.append(text.sliceBytes(0, found.start))
+        sb.append(self._expandReplacement(found, replacement))
+        sb.append(text.sliceBytes(found.end, text.byteLen))
+        return sb.toString()
+    }
+
+    /// Replaces all non-overlapping matches in `text` with `replacement` (supports `$0`..`$9` and `$$`).
+    fn replaceAll(text: string, replacement: string) -> string {
+        let matches = self.findAll(text)
+
+        if matches.len == 0 {
+            return text
+        }
+
+        let sb = StringBuilder.withCapacity(text.byteLen + replacement.byteLen * matches.len)
+        var cursor = 0
+        var i = 0
+
+        while i < matches.len {
+            let m = matches[i]
+            sb.append(text.sliceBytes(cursor, m.start))
+            sb.append(self._expandReplacement(m, replacement))
+            cursor = m.end
+            i = i + 1
+        }
+
+        sb.append(text.sliceBytes(cursor, text.byteLen))
+        return sb.toString()
+    }
+
+    /// Splits `text` on every non-overlapping match of this pattern.
+    fn split(text: string) -> List<string> {
+        let matches = self.findAll(text)
+
+        if matches.len == 0 {
+            return [text]
+        }
+
+        var parts: List<string> = []
+        var cursor = 0
+        var i = 0
+
+        while i < matches.len {
+            let m = matches[i]
+            parts.push(text.sliceBytes(cursor, m.start))
+            cursor = m.end
+            i = i + 1
+        }
+
+        parts.push(text.sliceBytes(cursor, text.byteLen))
+        return parts
+    }
+}

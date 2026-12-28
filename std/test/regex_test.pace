@@ -1,0 +1,107 @@
+import std.regex { Regex }
+
+fn main() {
+    test("std.regex literals, wildcard, escapes, and anchors", () => {
+        let re = Regex.compile("hello")!
+        assertTrue(re.isMatch("say hello world"))
+        assertFalse(re.isMatch("say hi world"))
+
+        let dot = Regex.compile("a.c")!
+        assertTrue(dot.isMatch("abc"))
+        assertFalse(dot.isMatch("a\nc"))
+
+        let esc = Regex.compile("\\d+\\.\\d+")!
+        let em = esc.find("pi is 3.14159!")!
+        assertEq(em.text, "3.14159")
+        assertEq(em.start, 6)
+        assertEq(em.end, 13)
+
+        let anchored = Regex.compile("^abc\$")!
+        assertTrue(anchored.isMatch("abc"))
+        assertFalse(anchored.isMatch("xabc"))
+        assertFalse(anchored.isMatch("abcx"))
+    })
+
+    test("std.regex character classes and shorthands", () => {
+        let cls = Regex.compile("[a-z]+")!
+        assertEq(cls.find("123hello456")!.text, "hello")
+
+        let neg = Regex.compile("[^0-9]+")!
+        assertEq(neg.find("123abc456")!.text, "abc")
+
+        let dash = Regex.compile("[-a]+")!
+        assertEq(dash.find("xx-a-ayy")!.text, "-a-a")
+
+        let ws = Regex.compile("\\s+")!
+        assertEq(ws.replaceAll("a   b\tc\nd", " "), "a b c d")
+
+        let word = Regex.compile("\\w+")!
+        let words = word.findAll("foo, bar_2; baz!")
+        assertEq(words.len, 3)
+        assertEq(words[0].text, "foo")
+        assertEq(words[1].text, "bar_2")
+        assertEq(words[2].text, "baz")
+    })
+
+    test("std.regex quantifiers", () => {
+        let q = Regex.compile("ab?c")!
+        assertTrue(q.isMatch("ac"))
+        assertTrue(q.isMatch("abc"))
+        assertFalse(q.isMatch("abbc"))
+
+        let exact = Regex.compile("\\d{4}-\\d{2}-\\d{2}")!
+        assertEq(exact.find("date: 2026-12-28 end")!.text, "2026-12-28")
+        assertFalse(exact.isMatch("2026-1-2"))
+
+        let range = Regex.compile("a{2,4}")!
+        assertFalse(range.isMatch("a"))
+        assertEq(range.find("aa")!.text, "aa")
+        assertEq(range.find("aaaaaa")!.text, "aaaa")
+
+        let open = Regex.compile("x{2,}")!
+        assertFalse(open.isMatch("x"))
+        assertEq(open.find("xxxx")!.text, "xxxx")
+    })
+
+    test("std.regex alternation, non-capturing groups, and captures", () => {
+        let alt = Regex.compile("cat|dog")!
+        assertEq(alt.find("my dog runs")!.text, "dog")
+
+        let nc = Regex.compile("(?:foo|bar)(\\d+)")!
+        let m = nc.find("bar42")!
+        assertEq(m.text, "bar42")
+        assertEq(m.groups.len, 1)
+        assertEq(m.groups[0]!, "42")
+
+        let kv = Regex.compile("(\\w+)=(\\d+)")!
+        assertEq(kv.replace("port=8080 host=1", "\$1:\$2 (\$\$)"), "port:8080 (\$) host=1")
+        assertEq(kv.replaceAll("a=1 b=2", "[\$0->\$2]"), "[a=1->1] [b=2->2]")
+    })
+
+    test("std.regex split and empty-match safety", () => {
+        let sep = Regex.compile("\\s*,\\s*")!
+        assertListEq(sep.split("a, b ,c,  d"), ["a", "b", "c", "d"])
+
+        // Must terminate cleanly without infinite loops on zero-length matches.
+        let empty = Regex.compile("a*")!
+        assertTrue(empty.findAll("bbb").len > 0)
+        assertTrue(empty.replaceAll("ab", "X").byteLen > 0)
+    })
+
+    test("std.regex invalid patterns return errors", () => {
+        assertErr(Regex.compile("(abc"))
+        assertErr(Regex.compile("abc)"))
+        assertErr(Regex.compile("[abc"))
+        assertErr(Regex.compile("[z-a]"))
+        assertErr(Regex.compile("abc\\"))
+        assertErr(Regex.compile("*abc"))
+        assertErr(Regex.compile("a**"))
+        assertErr(Regex.compile("a{5,2}"))
+        assertErr(Regex.compile("a{999999}"))
+    })
+
+    test("std.regex immune to catastrophic backtracking (ReDoS)", () => {
+        let evil = Regex.compile("(a+)+b")!
+        assertFalse(evil.isMatch("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa!"))
+    })
+}
