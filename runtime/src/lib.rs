@@ -4,6 +4,7 @@
 
 extern crate alloc;
 
+mod compress;
 mod crypto;
 mod tls;
 

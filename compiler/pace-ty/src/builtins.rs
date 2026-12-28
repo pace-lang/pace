@@ -89,6 +89,7 @@ pub fn lookup_pace_builtin(name: &str) -> Option<(&'static [BuiltinTy], BuiltinT
     const P_STR_INT_INT: &[BuiltinTy] = &[String, Int, Int];
     const P_STR_BYTES: &[BuiltinTy] = &[String, Bytes];
     const P_BYTES: &[BuiltinTy] = &[Bytes];
+    const P_BYTES_INT: &[BuiltinTy] = &[Bytes, Int];
     const P_BYTES_BYTES: &[BuiltinTy] = &[Bytes, Bytes];
     const P_BYTES_BYTES_INT_INT: &[BuiltinTy] = &[Bytes, Bytes, Int, Int];
     const P_LIST_STR: &[BuiltinTy] = &[ListString];
@@ -218,6 +219,10 @@ pub fn lookup_pace_builtin(name: &str) -> Option<(&'static [BuiltinTy], BuiltinT
         "pace_crypto_hmac_sha256" => Some((P_BYTES_BYTES, Bytes)),
         "pace_crypto_pbkdf2_sha256" => Some((P_BYTES_BYTES_INT_INT, ResBytesString)),
         "pace_crypto_constant_time_eq" => Some((P_BYTES_BYTES, Bool)),
+
+        // Compression (`miniz_oxide`)
+        "pace_compress_gzip" | "pace_compress_deflate" => Some((P_BYTES_INT, ResBytesString)),
+        "pace_compress_gunzip" | "pace_compress_inflate" => Some((P_BYTES, ResBytesString)),
 
         _ => None,
     }

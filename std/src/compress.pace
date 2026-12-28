@@ -1,0 +1,42 @@
+/// Gzip (RFC 1952) and zlib/deflate compression and decompression.
+///
+/// Backed by pure-Rust `miniz_oxide` inside `pace-rt` with a 64 MiB decompression limit
+/// to guard against zip-bomb inputs.
+///
+/// ```pace
+/// import std.compress as compress
+///
+/// let gz = compress.gzip(Bytes.fromString("hello hello hello"))?
+/// let raw = compress.gunzip(gz)?
+/// ```
+
+/// Compresses `data` into a gzip (RFC 1952) frame using compression `level` (`0`–`10`, default `6`).
+export fn gzip(data: Bytes, level: int = 6) -> Result<Bytes, string> {
+    return pace_compress_gzip(data, level)
+}
+
+/// Decompresses a gzip (RFC 1952) frame and verifies its CRC-32 checksum and size trailer.
+export fn gunzip(data: Bytes) -> Result<Bytes, string> {
+    return pace_compress_gunzip(data)
+}
+
+/// Compresses `data` using zlib-wrapped DEFLATE at `level` (`0`–`10`, default `6`).
+export fn deflate(data: Bytes, level: int = 6) -> Result<Bytes, string> {
+    return pace_compress_deflate(data, level)
+}
+
+/// Decompresses zlib-wrapped DEFLATE data.
+export fn inflate(data: Bytes) -> Result<Bytes, string> {
+    return pace_compress_inflate(data)
+}
+
+/// Compresses UTF-8 string `s` into a gzip (RFC 1952) frame.
+export fn gzipString(s: string, level: int = 6) -> Result<Bytes, string> {
+    return pace_compress_gzip(Bytes.fromString(s), level)
+}
+
+/// Decompresses a gzip (RFC 1952) frame into a UTF-8 `string`.
+export fn gunzipString(data: Bytes) -> Result<string, string> {
+    let raw = pace_compress_gunzip(data)?
+    return ok(raw.toString())
+}

@@ -1,0 +1,39 @@
+import std.compress as compress
+
+fn main() {
+    test("std.compress gzip roundtrip and compression ratio", () => {
+        var sb = StringBuilder()
+        var i = 0
+
+        while i < 100 {
+            sb.append("hello pace compression world! ")
+            i = i + 1
+        }
+
+        let input = sb.toString()
+        let gz = compress.gzipString(input)!
+        assertTrue(gz.len < input.byteLen / 4)
+        let out = compress.gunzipString(gz)!
+        assertEq(out, input)
+    })
+
+    test("std.compress deflate/inflate roundtrip", () => {
+        let data = Bytes.fromString("aaaaabbbbbcccccdddddeeeeefffff")
+        let packed = compress.deflate(data)!
+        let unpacked = compress.inflate(packed)!
+        assertBytesEq(unpacked, data)
+    })
+
+    test("std.compress empty input roundtrip", () => {
+        let empty = Bytes.fromString("")
+        let gz = compress.gzip(empty)!
+        assertBytesEq(compress.gunzip(gz)!, empty)
+        let df = compress.deflate(empty)!
+        assertBytesEq(compress.inflate(df)!, empty)
+    })
+
+    test("std.compress rejects corrupt gzip and deflate data", () => {
+        assertErr(compress.gunzip(Bytes.fromString("not gzip data at all")))
+        assertErr(compress.inflate(Bytes.fromString("not zlib data")))
+    })
+}
