@@ -1,0 +1,31 @@
+import std.diff as diff
+
+fn main() {
+    test("std.diff identical texts return empty diff", () => {
+        assertEq(diff.diffLines("a\nb\nc", "a\nb\nc").len, 0)
+        assertEq(diff.unified("a\nb\nc", "a\nb\nc"), "")
+    })
+
+    test("std.diff insertion at top preserves later equal lines", () => {
+        let lines = diff.diffLines("b\nc\nd", "a\nb\nc\nd")
+        assertEq(lines.len, 4)
+
+        match lines[0].kind {
+            Added => assertEq(lines[0].line, "a")
+            _ => fail("expected Added line")
+        }
+
+        match lines[1].kind {
+            Equal => assertEq(lines[1].line, "b")
+            _ => fail("expected Equal line")
+        }
+    })
+
+    test("std.diff unified formatting and truncation", () => {
+        let out = diff.unified("host=localhost\nport=3000\ndebug=false", "host=localhost\nport=8080\ndebug=false")
+        assertEq(out, "- port=3000\n+ port=8080")
+
+        let big = diff.unified("1\n2\n3\n4", "a\nb\nc\nd", maxLines: 2)
+        assertContains(big, "truncated")
+    })
+}

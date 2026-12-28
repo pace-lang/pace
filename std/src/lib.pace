@@ -3,6 +3,7 @@ export import compress
 export import crypto
 export import csv
 export import datetime
+export import diff
 export import encoding
 export import env
 export import http

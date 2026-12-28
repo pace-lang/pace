@@ -1,4 +1,5 @@
 import _internal as _internal
+import std.diff as diff
 import std.env as env
 import std.io { File }
 import std.testing.runner
@@ -66,45 +67,14 @@ fn _formatBytesWindow(buf: Bytes, center: int) -> string {
 }
 
 fn _formatMultilineDiff(actual: string, expected: string) -> string {
-    let expLines = expected.split("\n")
-    let actLines = actual.split("\n")
+    let body = diff.unified(expected, actual, maxLines: 20)
 
-    let maxLines = if expLines.len > actLines.len {
-        expLines.len
-    } else {
-        actLines.len
+    if body.isEmpty {
+        return ""
     }
 
-    let sb = StringBuilder.withCapacity(128)
-    var shown = 0
-    var i = 0
-
-    while i < maxLines {
-        let hasExp = i < expLines.len
-        let hasAct = i < actLines.len
-        let same = hasExp && hasAct && expLines[i] == actLines[i]
-
-        if !same {
-            if shown >= 20 {
-                sb.append("\n        ... (more differences truncated)")
-                break
-            }
-
-            if hasExp {
-                sb.append("\n      - line ${i + 1}: ${expLines[i]}")
-            }
-
-            if hasAct {
-                sb.append("\n      + line ${i + 1}: ${actLines[i]}")
-            }
-
-            shown = shown + 1
-        }
-
-        i = i + 1
-    }
-
-    return sb.toString()
+    let indented = body.replace("\n", "\n      ")
+    return "\n      ${indented}"
 }
 
 /// Asserts that `actual == expected`.
