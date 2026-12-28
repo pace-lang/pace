@@ -200,7 +200,7 @@ fn write_project_files(
         overwrite,
     )?;
     if is_lib {
-        let paceignore_content = "# Files excluded when publishing to the Pace registry\n/test\n/example\n/.gitignore\n/.github\n";
+        let paceignore_content = "# Files excluded when publishing to the Pace registry\n/test\n/example\n/AGENTS.md\n/.gitignore\n/.github\n";
         write_if_missing(
             &project_dir.join(".paceignore"),
             paceignore_content,
@@ -220,6 +220,37 @@ fn write_project_files(
         )
     };
     write_if_missing(&project_dir.join("README.md"), &readme_content, overwrite)?;
+
+    let entry_hint = if is_lib {
+        "src/lib.pace"
+    } else {
+        "src/main.pace"
+    };
+    let agents_content = format!(
+        "# AGENTS.md — {pkg_name}\n\n\
+         Compact offline guide for AI agents working in this Pace project.\n\n\
+         ## Layout\n\
+         - Entry point: `{entry_hint}`\n\
+         - Tests: `test/`\n\
+         - Manifest: `pace.toml` (dependencies & SDK constraint)\n\n\
+         ## Key Pace Rules\n\
+         - Public by default; use `private` to hide declarations.\n\
+         - Bindings: `let` (immutable), `var` (mutable), `const` (compile-time constant).\n\
+         - Collections: `List<T>` and `Map<K, V>`.\n\
+         - Optionals: `T?`, `?.`, `??`, and `if let x = opt {{ ... }}`.\n\
+         - Errors: `Result<T, E>`, `ok(v)`, `error(e)`, and `?`.\n\
+         - Types: `struct`, `enum` + `match`, `trait`/`with`, `class`, `actor`.\n\
+         - Imports: `std.<module>` or `<pkg>.<module>`.\n\n\
+         ## Offline Toolchain Commands\n\
+         - `pace doc --lang` — Pace syntax cheat-sheet (offline).\n\
+         - `pace doc std` — list available `std.*` modules.\n\
+         - `pace doc std.<module>` — compact public signatures for a std module.\n\
+         - `pace doc <pkg>` / `pace doc <pkg.module>` — compact public signatures for a dependency.\n\
+         - `pace doc --search <term>` — search public symbols in `std` and installed deps.\n\
+         - `pace check --json` — typecheck with structured diagnostics.\n\
+         - `pace test --json` — run tests with structured results.\n"
+    );
+    write_if_missing(&project_dir.join("AGENTS.md"), &agents_content, overwrite)?;
 
     if is_lib {
         write_if_missing(
