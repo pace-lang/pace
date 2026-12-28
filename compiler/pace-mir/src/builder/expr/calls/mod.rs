@@ -178,17 +178,11 @@ impl<'a> MirBuilder<'a> {
                 is_global = true;
                 global_name = name.clone();
             } else if let Some(ty) = self.global_env.get(id) {
-                if matches!(ty, Ty::Struct(_) | Ty::Class(_) | Ty::Actor(_)) {
+                if let Ty::Struct(i) | Ty::Class(i) | Ty::Actor(i) = ty {
                     is_instantiation = true;
                     inst_ty = Some(ty.clone());
-                    let nid = match ty {
-                        Ty::Struct(i) => i,
-                        Ty::Class(i) => i,
-                        Ty::Actor(i) => i,
-                        _ => unreachable!(),
-                    };
                     for (name, &(tid, _)) in self.named_types {
-                        if *nid == tid {
+                        if *i == tid {
                             struct_name = name.clone();
                             break;
                         }
@@ -289,7 +283,10 @@ impl<'a> MirBuilder<'a> {
                     ));
                     return temp;
                 }
-                _ => unreachable!(),
+                other => {
+                    eprintln!("ICE: unexpected Ptr static method '{}'", other);
+                    return self.new_local(Ty::Void);
+                }
             }
         } else if let Expr::MemberAccess { object, member, .. } = callee
             && matches!(
@@ -317,7 +314,10 @@ impl<'a> MirBuilder<'a> {
                 "ofSize" => "pace_bytes_with_len",
                 "fromString" => "pace_bytes_from_string",
                 "fromList" => "pace_bytes_from_list",
-                _ => unreachable!(),
+                other => {
+                    eprintln!("ICE: unexpected Bytes static method '{}'", other);
+                    return self.new_local(Ty::Bytes);
+                }
             };
             let temp = self.new_local(Ty::Bytes);
             self.push_stmt(Statement::Assign(
@@ -457,13 +457,8 @@ impl<'a> MirBuilder<'a> {
                     .as_ref()
                     .filter(|t| is_type_name || matches!(t, Ty::Enum(_)))
                 {
-                    if matches!(ty, Ty::Struct(_) | Ty::Class(_)) {
+                    if let Ty::Struct(nid) | Ty::Class(nid) = ty {
                         let mut type_name = "";
-                        let nid = match ty {
-                            Ty::Struct(i) => i,
-                            Ty::Class(i) => i,
-                            _ => unreachable!(),
-                        };
                         for (name, &(tid, _)) in self.named_types {
                             if *nid == tid {
                                 type_name = name;
@@ -733,7 +728,10 @@ impl<'a> MirBuilder<'a> {
                                 "isNull" => ("pace_ptr_is_null", Ty::Bool),
                                 "readPtr" => ("pace_ptr_read_ptr", Ty::Ptr(Box::new(Ty::Void))),
                                 "writePtr" => ("pace_ptr_write_ptr", Ty::Void),
-                                _ => unreachable!(),
+                                other => {
+                                    eprintln!("ICE: unexpected Ptr method '{}'", other);
+                                    return self.new_local(Ty::Void);
+                                }
                             };
                             let mut call_args = vec![obj_local];
                             for arg in args {

@@ -1061,7 +1061,10 @@ impl<'a> MirBuilder<'a> {
                             l
                         }
                         "reduce" => {
-                            let init_l = init_local.unwrap();
+                            let Some(init_l) = init_local else {
+                                eprintln!("ICE: missing init_local in List.reduce");
+                                return Some(self.new_local(Ty::Any));
+                            };
                             let init_ty = self.locals[init_l.0 as usize].clone();
                             let l = self.new_local(init_ty);
                             self.push_stmt(Statement::Assign(
@@ -1071,7 +1074,10 @@ impl<'a> MirBuilder<'a> {
                             self.retain_if_rc(l);
                             l
                         }
-                        _ => unreachable!(),
+                        other => {
+                            eprintln!("ICE: unexpected List combinator '{}'", other);
+                            return Some(self.new_local(Ty::Any));
+                        }
                     };
 
                     let cond_bb = self.new_block();
@@ -1268,7 +1274,11 @@ impl<'a> MirBuilder<'a> {
                             self.blocks[self.current_block.0 as usize].terminator =
                                 Some(Terminator::Goto(step_bb));
                         }
-                        _ => unreachable!(),
+                        other => {
+                            eprintln!("ICE: unexpected List combinator step '{}'", other);
+                            self.blocks[self.current_block.0 as usize].terminator =
+                                Some(Terminator::Goto(step_bb));
+                        }
                     }
 
                     self.current_block = step_bb;
@@ -1720,7 +1730,10 @@ impl<'a> MirBuilder<'a> {
                             ));
                             l
                         }
-                        _ => unreachable!(),
+                        other => {
+                            eprintln!("ICE: unexpected Map combinator '{}'", other);
+                            return Some(self.new_local(Ty::Any));
+                        }
                     };
                     let cap_local = self.new_local(Ty::Int);
                     self.push_stmt(Statement::Assign(
@@ -1885,7 +1898,11 @@ impl<'a> MirBuilder<'a> {
                             self.blocks[self.current_block.0 as usize].terminator =
                                 Some(Terminator::Goto(done_bb));
                         }
-                        _ => unreachable!(),
+                        other => {
+                            eprintln!("ICE: unexpected Map combinator step '{}'", other);
+                            self.blocks[self.current_block.0 as usize].terminator =
+                                Some(Terminator::Goto(step_bb));
+                        }
                     }
                     self.current_block = step_bb;
                     self.push_stmt(Statement::Assign(
@@ -2138,7 +2155,10 @@ impl<'a> MirBuilder<'a> {
                             ));
                             l
                         }
-                        _ => unreachable!(),
+                        other => {
+                            eprintln!("ICE: unexpected Set combinator '{}'", other);
+                            return Some(self.new_local(Ty::Any));
+                        }
                     };
                     let cond_bb = self.new_block();
                     let body_bb = self.new_block();
@@ -2248,7 +2268,11 @@ impl<'a> MirBuilder<'a> {
                             self.blocks[self.current_block.0 as usize].terminator =
                                 Some(Terminator::Goto(done_bb));
                         }
-                        _ => unreachable!(),
+                        other => {
+                            eprintln!("ICE: unexpected Set combinator step '{}'", other);
+                            self.blocks[self.current_block.0 as usize].terminator =
+                                Some(Terminator::Goto(step_bb));
+                        }
                     }
                     self.current_block = step_bb;
                     self.release_and_zero_if_rc(elem_local);
