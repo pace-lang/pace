@@ -22,6 +22,7 @@ target/
 !benchmarks/BENCHMARK_RESULTS.md
 !.github/*.md
 !.github/**/*.md
+!compiler/pace-cli/src/assets/*.md
 
 # Ignore IDE configs
 .idea/
