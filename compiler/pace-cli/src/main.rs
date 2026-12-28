@@ -20,7 +20,19 @@ static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 #[command(
     name = "pace",
     version = env!("CARGO_PKG_VERSION"),
-    about = "Pace Toolchain and Package Manager"
+    about = "Pace Toolchain and Package Manager",
+    after_help = "\
+Examples:
+  pace new my_app                  Create a new Pace project (with AGENTS.md)
+  pace check --fix --json          Typecheck, apply quick fixes, emit JSON diagnostics
+  pace test --name auth --json     Run matching tests with per-case JSON output
+  pace context [--json]            Print compact project map (entry, files, deps)
+  pace doc --lang                  Print embedded Pace language cheat-sheet (offline)
+  pace doc std                     List available standard library modules
+  pace doc std.json                Print compact public signatures for std.json
+  pace doc --search hex            Search public symbols across std and installed deps
+
+Run 'pace <command> --help' for all options of a specific command."
 )]
 struct Cli {
     #[command(subcommand)]
@@ -75,7 +87,13 @@ enum Commands {
         #[arg(long, short = 'w')]
         watch: bool,
     },
-    /// Typecheck the current package
+    /// Typecheck the current package (--fix, --json, -w)
+    #[command(after_help = "\
+Examples:
+  pace check                       Typecheck current package
+  pace check src/main.pace         Typecheck a single script file
+  pace check --fix                 Apply machine-applicable quick fixes
+  pace check --json                Emit compact single-line JSON diagnostics")]
     Check {
         /// Optional path to a specific .pace file to check in script mode
         file: Option<String>,
@@ -121,7 +139,14 @@ enum Commands {
         #[arg(last = true, allow_hyphen_values = true)]
         args: Vec<String>,
     },
-    /// Run test files inside `test/`
+    /// Run test files inside `test/` (--name, --json, --isolate, --doc)
+    #[command(after_help = "\
+Examples:
+  pace test                        Run all tests in test/ (batched)
+  pace test json                   Run test files matching 'json'
+  pace test --name parse --json    Run matching test() cases with per-case JSON
+  pace test --isolate              Compile each test file into its own binary
+  pace test --doc                  Typecheck and run ```pace doc-comment examples")]
     Test {
         /// Optional path to a specific test file or filter pattern
         filter: Option<String>,
@@ -166,7 +191,7 @@ enum Commands {
     Version,
     /// Upgrade the toolchain to the latest version
     Upgrade,
-    /// Format Pace files or a project
+    /// Format Pace files or a project (--check, --stdout)
     Fmt {
         /// Files or directories to format (optional, formats whole project if omitted)
         paths: Vec<String>,
@@ -321,13 +346,27 @@ enum Commands {
         #[arg(long)]
         cache: bool,
     },
-    /// Print a compact project snapshot for humans and AI agents
+    /// Print a compact project snapshot (--json)
+    #[command(after_help = "\
+Examples:
+  pace context                     Print project layout, entry points, and deps
+  pace context --json              Print compact single-line JSON snapshot")]
     Context {
         /// Emit compact single-line JSON instead of plain text
         #[arg(long)]
         json: bool,
     },
-    /// Inspect signatures or generate documentation
+    /// Inspect signatures (--lang, --search, std.<mod>) or generate docs
+    #[command(after_help = "\
+Examples:
+  pace doc --lang                  Print embedded Pace language cheat-sheet (offline)
+  pace doc std                     List available std.* modules
+  pace doc std.json                Print compact public signatures for std.json
+  pace doc std.path --json         Print compact single-line JSON signatures
+  pace doc <pkg>[.<module>]        Print signatures for an installed dependency
+  pace doc --search hex            Search public symbols across std and installed deps
+  pace doc --html                  Generate HTML docs in build/docs/
+  pace doc --markdown -o docs/     Generate Markdown docs")]
     Doc {
         /// Target: std, std.<module>, <pkg>[.<module>], or .pace file (defaults to current project)
         target: Option<String>,
