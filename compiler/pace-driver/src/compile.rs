@@ -380,26 +380,36 @@ pub fn compile_test_batch(opts: BatchCompileOptions<'_>) -> Result<PathBuf, Stri
         .map_err(|e| format!("Failed to write pace_program.h: {}", e))?;
 
     let cache_key_for_deps = cache_key.clone();
-    let (bin_file, cache_target) = if let (Some(cache_dir), Some(key)) = (opts.cache_dir, cache_key)
-    {
-        fs::create_dir_all(cache_dir)
-            .map_err(|e| format!("Failed to create test cache dir: {}", e))?;
-        let final_bin = cache_dir.join(format!("{}{}", key, exe_suffix));
-        let tmp_bin = cache_dir.join(format!(
-            "{}.tmp.{}.{}{}",
-            key,
-            std::process::id(),
-            build_seq,
-            exe_suffix
-        ));
-        (tmp_bin, Some((final_bin, cache_dir.join(format!("{}.ok", key)))))
-    } else {
-        (
-            opts.output_dir
-                .join(format!("{}{}", opts.output_name, exe_suffix)),
-            None,
-        )
-    };
+    let (bin_file, cache_target, atomic_out) =
+        if let (Some(cache_dir), Some(key)) = (opts.cache_dir, cache_key) {
+            fs::create_dir_all(cache_dir)
+                .map_err(|e| format!("Failed to create test cache dir: {}", e))?;
+            let final_bin = cache_dir.join(format!("{}{}", key, exe_suffix));
+            let tmp_bin = cache_dir.join(format!(
+                "{}.tmp.{}.{}{}",
+                key,
+                std::process::id(),
+                build_seq,
+                exe_suffix
+            ));
+            (
+                tmp_bin,
+                Some((final_bin, cache_dir.join(format!("{}.ok", key)))),
+                None,
+            )
+        } else {
+            let final_bin = opts
+                .output_dir
+                .join(format!("{}{}", opts.output_name, exe_suffix));
+            let tmp_bin = opts.output_dir.join(format!(
+                "{}.tmp.{}.{}{}",
+                opts.output_name,
+                std::process::id(),
+                build_seq,
+                exe_suffix
+            ));
+            (tmp_bin, None, Some(final_bin))
+        };
 
     let runtime_dir = shared_runtime_dir()?;
     let (compiler, compiler_kind) = resolve_c_compiler_for(opts.release)?;
@@ -505,6 +515,12 @@ pub fn compile_test_batch(opts: BatchCompileOptions<'_>) -> Result<PathBuf, Stri
                     cfg!(windows),
                 );
             }
+            target_bin
+        } else {
+            bin_file
+        }
+    } else if let Some(target_bin) = atomic_out {
+        if fs::rename(&bin_file, &target_bin).is_ok() {
             target_bin
         } else {
             bin_file
@@ -747,33 +763,40 @@ pub fn compile_and_capture(opts: CompileOptions) -> Result<String, String> {
         .map_err(|e| format!("Failed to write pace_program.h: {}", e))?;
 
     let cache_key_for_deps = cache_key.clone();
-    let (bin_file, cache_target) = if let (Some(cache_dir), Some(key)) = (opts.cache_dir, cache_key)
-    {
-        fs::create_dir_all(cache_dir)
-            .map_err(|e| format!("Failed to create test cache dir: {}", e))?;
-        let final_bin = cache_dir.join(format!("{}{}", key, exe_suffix));
-        let tmp_bin = cache_dir.join(format!(
-            "{}.tmp.{}.{}{}",
-            key,
-            std::process::id(),
-            build_seq,
-            exe_suffix
-        ));
-        (
-            tmp_bin,
-            Some((
-                final_bin,
-                cache_dir.join(format!("{}.ok", key)),
-                had_warnings,
-            )),
-        )
-    } else {
-        (
-            opts.output_dir
-                .join(format!("{}{}", opts.output_name, exe_suffix)),
-            None,
-        )
-    };
+    let (bin_file, cache_target, atomic_out) =
+        if let (Some(cache_dir), Some(key)) = (opts.cache_dir, cache_key) {
+            fs::create_dir_all(cache_dir)
+                .map_err(|e| format!("Failed to create test cache dir: {}", e))?;
+            let final_bin = cache_dir.join(format!("{}{}", key, exe_suffix));
+            let tmp_bin = cache_dir.join(format!(
+                "{}.tmp.{}.{}{}",
+                key,
+                std::process::id(),
+                build_seq,
+                exe_suffix
+            ));
+            (
+                tmp_bin,
+                Some((
+                    final_bin,
+                    cache_dir.join(format!("{}.ok", key)),
+                    had_warnings,
+                )),
+                None,
+            )
+        } else {
+            let final_bin = opts
+                .output_dir
+                .join(format!("{}{}", opts.output_name, exe_suffix));
+            let tmp_bin = opts.output_dir.join(format!(
+                "{}.tmp.{}.{}{}",
+                opts.output_name,
+                std::process::id(),
+                build_seq,
+                exe_suffix
+            ));
+            (tmp_bin, None, Some(final_bin))
+        };
 
     let runtime_dir = shared_runtime_dir()?;
     let (compiler, compiler_kind) = resolve_c_compiler_for(opts.release)?;
@@ -900,6 +923,12 @@ pub fn compile_and_capture(opts: CompileOptions) -> Result<String, String> {
                     cfg!(windows),
                 );
             }
+            target_bin
+        } else {
+            bin_file
+        }
+    } else if let Some(target_bin) = atomic_out {
+        if fs::rename(&bin_file, &target_bin).is_ok() {
             target_bin
         } else {
             bin_file
