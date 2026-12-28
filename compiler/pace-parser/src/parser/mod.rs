@@ -222,7 +222,13 @@ impl<'a> Parser<'a> {
                 let span = lparen.span.merge(ret.span());
                 Type::Closure(params, Box::new(ret), span)
             } else if params.len() == 1 {
-                params.into_iter().next().unwrap()
+                let Some(single) = params.pop() else {
+                    return Err(
+                        Diagnostic::error("ICE: expected single parenthesized type")
+                            .with_span(rparen.span),
+                    );
+                };
+                single
             } else if params.len() >= 2 {
                 let span = lparen.span.merge(rparen.span);
                 Type::Tuple(params, span)

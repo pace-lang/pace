@@ -230,7 +230,9 @@ impl LoweringContext {
                     pace_ast::ClosureBody::Block(b) => crate::hir::ClosureBody::Block(self.lower_block(b)?),
                 };
 
-                let ctx = self.closure_stack.pop().unwrap();
+                let ctx = self.closure_stack.pop().ok_or_else(|| {
+                    "ICE: closure stack underflow during HIR lowering".to_string()
+                })?;
                 let captured_vars: Vec<HirId> = ctx.captures.into_iter().collect();
 
                 self.pop_scope(inner_scope);

@@ -27,7 +27,9 @@ fn escape_c_trigraphs(s: &str) -> String {
             out.push_str("?\\?");
             i += 2;
         } else {
-            let ch = s[i..].chars().next().unwrap();
+            let Some(ch) = s[i..].chars().next() else {
+                break;
+            };
             out.push(ch);
             i += ch.len_utf8();
         }

@@ -254,7 +254,13 @@ impl CGenerator {
                                     neg, id.0, lhs.0, rhs.0
                                 );
                             }
-                            _ => unreachable!(),
+                            other => {
+                                let _ = write!(
+                                    &mut self.output,
+                                    "/* ICE: unexpected value equality type {:?} */ 0",
+                                    other
+                                );
+                            }
                         }
                     } else if matches!(op, BinaryOp::EqEq | BinaryOp::NotEq)
                         && matches!(&locals[lhs.0 as usize], Ty::Optional(inner) if Self::is_boxed_collection_ty(inner))
@@ -300,7 +306,13 @@ impl CGenerator {
                             BinaryOp::Lt => "<",
                             BinaryOp::GtEq => ">=",
                             BinaryOp::LtEq => "<=",
-                            _ => unreachable!(),
+                            other => {
+                                eprintln!(
+                                    "ICE: unexpected binary operator {:?} in primitive emit",
+                                    other
+                                );
+                                "=="
+                            }
                         };
                         let _ = write!(&mut self.output, "_{} {} _{}", lhs.0, op_str, rhs.0);
                     }
@@ -830,7 +842,11 @@ impl CGenerator {
             }
             Rvalue::InstantiateEnum(id, variant_name, fields) => {
                 let mut tag = 0;
-                let variants = self.enum_defs.get(id).unwrap();
+                let Some(variants) = self.enum_defs.get(id) else {
+                    eprintln!("ICE: missing enum definition for id {}", id.0);
+                    let _ = write!(&mut self.output, "/* ICE: missing enum {} */ 0", id.0);
+                    return;
+                };
                 for (i, (v_name, _)) in variants.iter().enumerate() {
                     if v_name == variant_name {
                         tag = i;
@@ -2190,7 +2206,13 @@ impl CGenerator {
                     sb
                 );
             }
-            Ty::Optional(_) => unreachable!(),
+            Ty::Optional(_) => {
+                let _ = writeln!(
+                    &mut self.output,
+                    "        pace_sb_append_cstr_len({}, \"<optional>\", 10);",
+                    sb
+                );
+            }
         }
     }
 }

@@ -674,6 +674,8 @@ pub(crate) async fn execute_test(
 
     let mut failures: Vec<(PathBuf, String, String)> = Vec::new();
     let mut json_results: Vec<(String, serde_json::Value)> = Vec::new();
+    let mut total_skipped: usize = 0;
+    let mut total_todo: usize = 0;
 
     while let Some(joined) = join_set.join_next().await {
         let (rel_path, outcome) = joined.map_err(|e| format!("Test runner join error: {}", e))?;
@@ -687,12 +689,18 @@ pub(crate) async fn execute_test(
             Ok(stdout) => {
                 if json {
                     let name = rel_path.display().to_string();
+                    let parsed = parse_test_cases(&stdout);
+                    total_skipped += parsed.skipped;
+                    total_todo += parsed.todo;
                     json_results.push((
                         name.clone(),
                         serde_json::json!({
                             "name": name,
                             "status": "passed",
                             "duration_ms": duration_ms,
+                            "skipped": parsed.skipped,
+                            "todo": parsed.todo,
+                            "cases": parsed.cases,
                             "stdout": if verbose { Some(stdout.trim_end()) } else { None },
                             "error": serde_json::Value::Null,
                         }),
@@ -721,12 +729,18 @@ pub(crate) async fn execute_test(
             Err(e) => {
                 if json {
                     let name = rel_path.display().to_string();
+                    let parsed = parse_test_cases(&e);
+                    total_skipped += parsed.skipped;
+                    total_todo += parsed.todo;
                     json_results.push((
                         name.clone(),
                         serde_json::json!({
                             "name": name,
                             "status": "failed",
                             "duration_ms": duration_ms,
+                            "skipped": parsed.skipped,
+                            "todo": parsed.todo,
+                            "cases": parsed.cases,
                             "error": e,
                         }),
                     ));
@@ -752,6 +766,8 @@ pub(crate) async fn execute_test(
             serde_json::json!({
                 "passed": passed,
                 "failed": failed,
+                "skipped": total_skipped,
+                "todo": total_todo,
                 "duration_ms": total_duration.as_secs_f64() * 1000.0,
                 "tests": tests,
             })
@@ -794,5 +810,91 @@ pub(crate) async fn execute_test(
             total_duration.as_secs_f64() * 1000.0
         );
         Err(format!("{} test(s) failed", failed))
+    }
+}
+
+struct ParsedTestOutput {
+    cases: Vec<serde_json::Value>,
+    skipped: usize,
+    todo: usize,
+}
+
+fn parse_case_duration_ms(line_body: &str) -> (String, Option<f64>) {
+    if let Some(open) = line_body.rfind(" (")
+        && let Some(ms_str) = line_body[open + 2..].strip_suffix("ms)")
+        && let Ok(ms) = ms_str.parse::<f64>()
+    {
+        return (line_body[..open].to_string(), Some(ms));
+    }
+    (line_body.to_string(), None)
+}
+
+fn parse_test_cases(output: &str) -> ParsedTestOutput {
+    let mut cases = Vec::new();
+    let mut skipped = 0;
+    let mut todo = 0;
+    for raw in output.lines() {
+        let trimmed = raw.trim();
+        if let Some(rest) = trimmed.strip_prefix("✓ ") {
+            let (name, duration_ms) = parse_case_duration_ms(rest);
+            cases.push(serde_json::json!({
+                "name": name,
+                "status": "passed",
+                "duration_ms": duration_ms,
+            }));
+        } else if let Some(rest) = trimmed.strip_prefix("✗ ") {
+            let (name, duration_ms) = parse_case_duration_ms(rest);
+            cases.push(serde_json::json!({
+                "name": name,
+                "status": "failed",
+                "duration_ms": duration_ms,
+            }));
+        } else if let Some(rest) = trimmed.strip_prefix("○ ") {
+            if let Some(name) = rest.strip_suffix(" (skipped)") {
+                skipped += 1;
+                cases.push(serde_json::json!({
+                    "name": name,
+                    "status": "skipped",
+                }));
+            } else if let Some(name) = rest.strip_suffix(" (todo)") {
+                todo += 1;
+                cases.push(serde_json::json!({
+                    "name": name,
+                    "status": "todo",
+                }));
+            }
+        }
+    }
+    ParsedTestOutput {
+        cases,
+        skipped,
+        todo,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_individual_test_cases_and_counts() {
+        let sample = "\
+    ✓ adds numbers (0ms)\n\
+    ✗ breaks on edge case (12.5ms)\n\
+    ○ skipped case (skipped)\n\
+    ○ planned feature (todo)\n\
+    Summary: 1 passed, 1 failed, 1 skipped, 1 todo\n";
+        let parsed = parse_test_cases(sample);
+        assert_eq!(parsed.cases.len(), 4);
+        assert_eq!(parsed.skipped, 1);
+        assert_eq!(parsed.todo, 1);
+        assert_eq!(parsed.cases[0]["name"], "adds numbers");
+        assert_eq!(parsed.cases[0]["status"], "passed");
+        assert_eq!(parsed.cases[0]["duration_ms"], 0.0);
+        assert_eq!(parsed.cases[1]["name"], "breaks on edge case");
+        assert_eq!(parsed.cases[1]["status"], "failed");
+        assert_eq!(parsed.cases[1]["duration_ms"], 12.5);
+        assert_eq!(parsed.cases[2]["status"], "skipped");
+        assert_eq!(parsed.cases[3]["status"], "todo");
     }
 }

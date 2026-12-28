@@ -326,13 +326,16 @@ impl LoweringContext {
                 }),
                 span,
             });
-            let first = iter.next().unwrap();
-            iter.fold(first, |acc, rhs| Expr::Binary {
-                left: Box::new(acc),
-                op: BinaryOp::And,
-                right: Box::new(rhs),
-                span,
-            })
+            if let Some(first) = iter.next() {
+                iter.fold(first, |acc, rhs| Expr::Binary {
+                    left: Box::new(acc),
+                    op: BinaryOp::And,
+                    right: Box::new(rhs),
+                    span,
+                })
+            } else {
+                Expr::BoolLiteral(true, span)
+            }
         };
 
         Decl::Function {

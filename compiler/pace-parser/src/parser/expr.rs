@@ -138,20 +138,14 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_unary_expr(&mut self) -> Result<Expr, Diagnostic> {
-        if let Some(tok) = self
-            .current
-            .as_ref()
-            .filter(|t| matches!(t.kind, TokenKind::Minus | TokenKind::Bang))
-            .cloned()
-        {
-            let op = match tok.kind {
-                TokenKind::Minus => pace_ast::UnaryOp::Neg,
-                TokenKind::Bang => pace_ast::UnaryOp::Not,
-                _ => unreachable!(),
-            };
+        if let Some((op, tok_span)) = self.current.as_ref().and_then(|t| match t.kind {
+            TokenKind::Minus => Some((pace_ast::UnaryOp::Neg, t.span)),
+            TokenKind::Bang => Some((pace_ast::UnaryOp::Not, t.span)),
+            _ => None,
+        }) {
             self.advance();
             let expr = self.parse_unary_expr()?;
-            let span = tok.span.merge(expr.span());
+            let span = tok_span.merge(expr.span());
             return Ok(Expr::Unary {
                 op,
                 expr: Box::new(expr),
@@ -753,7 +747,13 @@ impl<'a> Parser<'a> {
             }
             let rparen = self.expect(TokenKind::RParen)?;
             if elems.len() == 1 {
-                return Ok(elems.into_iter().next().unwrap());
+                let Some(single) = elems.pop() else {
+                    return Err(
+                        Diagnostic::error("ICE: expected single parenthesized pattern")
+                            .with_span(rparen.span),
+                    );
+                };
+                return Ok(single);
             }
             if elems.len() < 2 {
                 return Err(Diagnostic::error("Empty tuple pattern is not supported")

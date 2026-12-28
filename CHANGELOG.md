@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Per-Test Case `pace test --json` Reporting (`pace-cli`):** Extended `pace test --json` (`pace-cli/src/commands/test.rs`) with `parse_test_cases()` to emit individual `cases` entries (`passed`/`failed`/`skipped`/`todo` with `duration_ms`) plus aggregated `skipped` and `todo` counts per file and at the top level. Added unit test coverage.
+- **In-Memory Source & AST Cache (`pace-driver`):** Added mtime/size-validated `source_cache()` and `ast_cache()` (keyed by `(canonical_path, file_id)`) inside `pace-driver/src/analysis.rs` so multi-entry runs (`pace test --isolate`, `pace doc --search`, batch runs) avoid re-reading and re-parsing unchanged `std` and dependency files while bypassing the cache for in-memory `overrides`.
 - **Seeded PRNG Module `std.rand` (`std`):** Added pure-Pace `std/src/rand.pace` (re-exported in `std/src/lib.pace`) providing overflow-safe `Rng` with `init(seed)`, `fromSeed(seed)`, `fromOs()` (seeded via `os.randomBytes(8)`), `nextU32()`, `nextInt()`, `range(min, max)`, `nextFloat()`, `floatRange(min, max)`, `nextBool()`, `chance(p)`, `shuffle<T>(items)`, and `choice<T>(items)`. Added unit test coverage in `std/test/rand_test.pace` (6 tests).
 - **Quick Fix Rendering & `pace check --fix` (`pace-errors`, `pace-driver`, `pace-cli`):**
   - Rendered `FixSuggestion` hints in `Reporter::emit_all()` human output.
@@ -57,6 +59,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **CI Release Compiler for Test Suites (`.github/workflows/ci.yml`):** Updated the `test` job to build and run `pace test` / `pace check` / `pace fmt --check` with `./compiler/target/release/pace` instead of the debug binary.
 
 ### Fixed
+- **Hardened Compiler `unwrap` / `unreachable!` Sites (`pace-codegen`, `pace-hir`, `pace-parser`):** Replaced remaining panic sites in `c_backend/emit/rvalue.rs`, `c_backend/mod.rs`, `derive.rs`, `lowering/expr.rs`, `parser/mod.rs`, and `parser/expr.rs` with clean `ICE:` diagnostics/fallbacks and exhaustive pattern matching.
 - **RC-Owned Expression Closure Returns (`pace-mir`):** Updated `ClosureBody::Expr` lowering in `pace-mir/src/builder/expr/mod.rs` to call `coerce_if_any(body_local, &ret_ty)` and check `has_rc_ownership(&ret_ty)` instead of `is_rc_ty(&ret_ty)` before retaining `ret_local`. Fixes runtime crashes when expression-bodied lambdas return `Result<T, E>`, structs, or enums containing RC-owned payloads (such as `ok(c.text(...))` in `stride` routes).
 - **UTF-8 Codepoint Slicing in `std.path` (`std.path`):** Switched `dirname()` and `basename()` in `std/src/path.pace` from `sliceBytes()` to `slice()` after `lastIndexOf("/")`, matching the UTF-8 codepoint index returned by `pace_string_last_index_of`, and added UTF-8 assertions in `std/test/path_test.pace`.
 - **Deferred `beforeAll` Execution (`std.test`):** Queued `beforeAll()` hooks in `__paceTestPendingBeforeAllStack` (scoped per `group()`) in `std/src/testing/runner.pace` and drained them inside `_paceBeginTest()` only after `--name` and `skip` checks pass, preventing `beforeAll` from running when all tests in a scope are skipped or filtered out. Added regression test coverage in `std/test/test_framework_test.pace`.

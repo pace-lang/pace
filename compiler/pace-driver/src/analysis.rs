@@ -303,6 +303,56 @@ struct ImportParseState<'a> {
     all_diags: &'a mut Vec<pace_errors::Diagnostic>,
 }
 
+type SourceCacheEntry = (u64, Option<std::time::SystemTime>, String);
+type AstCacheKey = (PathBuf, pace_span::FileId);
+type AstCacheEntry = (
+    u64,
+    Option<std::time::SystemTime>,
+    Vec<pace_ast::Decl>,
+    Vec<pace_errors::Diagnostic>,
+    Vec<(pace_span::Span, String)>,
+);
+
+fn source_cache() -> &'static std::sync::Mutex<std::collections::HashMap<PathBuf, SourceCacheEntry>>
+{
+    static CACHE: std::sync::OnceLock<
+        std::sync::Mutex<std::collections::HashMap<PathBuf, SourceCacheEntry>>,
+    > = std::sync::OnceLock::new();
+    CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+}
+
+fn ast_cache() -> &'static std::sync::Mutex<std::collections::HashMap<AstCacheKey, AstCacheEntry>> {
+    static CACHE: std::sync::OnceLock<
+        std::sync::Mutex<std::collections::HashMap<AstCacheKey, AstCacheEntry>>,
+    > = std::sync::OnceLock::new();
+    CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+}
+
+fn file_stamp(path: &Path) -> Option<(u64, Option<std::time::SystemTime>)> {
+    let meta = fs::metadata(path).ok()?;
+    Some((meta.len(), meta.modified().ok()))
+}
+
+fn read_source_cached(path: &Path, canonical: &Path) -> Result<(String, Option<(u64, Option<std::time::SystemTime>)>), String> {
+    let stamp = file_stamp(canonical);
+    if let Some((len, mtime)) = stamp
+        && let Ok(cache) = source_cache().lock()
+        && let Some((c_len, c_mtime, c_src)) = cache.get(canonical)
+        && *c_len == len
+        && *c_mtime == mtime
+    {
+        return Ok((c_src.clone(), stamp));
+    }
+    let src = fs::read_to_string(path)
+        .map_err(|e| format!("Failed to read {}: {}", path.display(), e))?;
+    if let Some((len, mtime)) = stamp
+        && let Ok(mut cache) = source_cache().lock()
+    {
+        cache.insert(canonical.to_path_buf(), (len, mtime, src.clone()));
+    }
+    Ok((src, stamp))
+}
+
 fn parse_file_and_imports(
     file_path: &Path,
     module_name_opt: Option<String>,
@@ -316,22 +366,57 @@ fn parse_file_and_imports(
         return Ok(existing_mod.clone());
     }
 
-    let source = if let Some(text) = state
+    let override_src = state
         .overrides
         .get(file_path)
         .or_else(|| state.overrides.get(&canonical))
-    {
-        text.clone()
+        .cloned();
+    let is_override = override_src.is_some();
+    let (source, stamp) = if let Some(text) = override_src {
+        (text, None)
     } else {
-        fs::read_to_string(file_path)
-            .map_err(|e| format!("Failed to read {}: {}", file_path.display(), e))?
+        read_source_cached(file_path, &canonical)?
     };
     let file_id = state
         .source_map
         .add_file(file_path.display().to_string(), source.clone());
-    let lexer = Lexer::new(&source, file_id);
-    let mut parser = Parser::new(lexer);
-    let (mut ast, diags, comments) = parser.parse_program();
+
+    let cache_key = (canonical.clone(), file_id);
+    let cached_parse = if !is_override
+        && let Some((len, mtime)) = stamp
+        && let Ok(cache) = ast_cache().lock()
+        && let Some((c_len, c_mtime, c_ast, c_diags, c_comments)) = cache.get(&cache_key)
+        && *c_len == len
+        && *c_mtime == mtime
+    {
+        Some((c_ast.clone(), c_diags.clone(), c_comments.clone()))
+    } else {
+        None
+    };
+
+    let (mut ast, diags, comments) = if let Some(hit) = cached_parse {
+        hit
+    } else {
+        let lexer = Lexer::new(&source, file_id);
+        let mut parser = Parser::new(lexer);
+        let (parsed_ast, parsed_diags, parsed_comments) = parser.parse_program();
+        if !is_override
+            && let Some((len, mtime)) = stamp
+            && let Ok(mut cache) = ast_cache().lock()
+        {
+            cache.insert(
+                cache_key,
+                (
+                    len,
+                    mtime,
+                    parsed_ast.clone(),
+                    parsed_diags.clone(),
+                    parsed_comments.clone(),
+                ),
+            );
+        }
+        (parsed_ast, parsed_diags, parsed_comments)
+    };
     state.all_diags.extend(diags);
 
     let mut injected_auto_test = false;
