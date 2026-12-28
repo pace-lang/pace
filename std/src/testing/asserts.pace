@@ -189,18 +189,6 @@ export fn assertErr<T, E>(res: Result<T, E>, message: string = "") -> Unit {
     }
 }
 
-/// Asserts that calling `body` returns `Result.Err`.
-export fn assertThrows<T, E>(body: () -> Result<T, E>, message: string = "") -> Unit {
-    _paceTestInit()
-    let res = body()
-
-    if res.isOk() {
-        let v = res!
-        let s = _msgSuffix(message)
-        recordPaceTestFailure("      Expected error Result.Err, got Result.Ok(${v})${s}")
-    }
-}
-
 /// Asserts that executing `body` triggers a panic.
 export fn assertPanics(body: () -> Unit, message: string = "") -> Unit {
     _paceTestInit()
@@ -368,6 +356,37 @@ export fn assertMapHasKey<V>(map: Map<string, V>, key: string, message: string =
     if !map.containsKey(key) {
         let suf = _msgSuffix(message)
         recordPaceTestFailure("      Expected map to contain key \"${key}\"${suf}")
+    }
+}
+
+/// Asserts that two lists have identical lengths and equal elements in order.
+export fn assertListEq<T>(actual: List<T>, expected: List<T>, message: string = "") -> Unit {
+    _paceTestInit()
+
+    if actual.len != expected.len {
+        let suf = _msgSuffix(message)
+
+        recordPaceTestFailure(
+            "      Expected List length ${expected.len}, Actual: ${actual.len}${suf}"
+        )
+
+        return
+    }
+
+    var i = 0
+
+    while i < actual.len {
+        if actual[i] != expected[i] {
+            let suf = _msgSuffix(message)
+
+            recordPaceTestFailure(
+                "      List mismatch at index ${i}: expected ${expected[i]}, actual ${actual[i]}${suf}"
+            )
+
+            return
+        }
+
+        i = i + 1
     }
 }
 

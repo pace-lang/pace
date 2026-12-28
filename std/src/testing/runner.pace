@@ -20,6 +20,8 @@ export var __paceTestAfterAllStack: List<List<() -> Unit>> = List<List<() -> Uni
 
 export var __paceTestPendingBeforeAllStack: List<List<() -> Unit>> = List<List<() -> Unit>>()
 
+export var __paceTestScopeRanStack: List<bool> = List<bool>()
+
 export fn _paceTestInit() -> Unit {
     if !__paceTestRegistered {
         __paceTestRegistered = true
@@ -138,59 +140,50 @@ export fn _paceRunPendingBeforeAllHooks() -> Unit {
     }
 }
 
-/// Registers `hook` to run once before the first matching non-skipped test in the current scope.
-export fn beforeAll(hook: () -> Unit) -> Unit {
+fn _pushHook(stack: List<List<() -> Unit>>, hook: () -> Unit) -> Unit {
     _paceTestInit()
 
-    if __paceTestPendingBeforeAllStack.len == 0 {
+    if stack.len == 0 {
         let frame: List<() -> Unit> = []
-        __paceTestPendingBeforeAllStack.push(frame)
+        stack.push(frame)
     }
 
-    let idx = __paceTestPendingBeforeAllStack.len - 1
-    __paceTestPendingBeforeAllStack[idx].push(hook)
+    let idx = stack.len - 1
+    stack[idx].push(hook)
 }
 
-/// Registers `hook` to run after all tests in the current group or file finish.
-export fn afterAll(hook: () -> Unit) -> Unit {
-    _paceTestInit()
+fn _runHooksReverse(hooks: List<() -> Unit>) -> Unit {
+    var i = hooks.len - 1
 
-    if __paceTestAfterAllStack.len == 0 {
-        let frame: List<() -> Unit> = []
-        __paceTestAfterAllStack.push(frame)
+    while i >= 0 {
+        let h = hooks[i]
+        h()
+        i = i - 1
     }
+}
 
-    let idx = __paceTestAfterAllStack.len - 1
-    __paceTestAfterAllStack[idx].push(hook)
+/// Registers `hook` to run once before the first matching non-skipped test in the current scope.
+export fn beforeAll(hook: () -> Unit) -> Unit {
+    _pushHook(__paceTestPendingBeforeAllStack, hook)
+}
+
+/// Registers `hook` to run once after all tests in the current group or file finish
+/// (only if at least one matching non-skipped test actually ran in that scope).
+export fn afterAll(hook: () -> Unit) -> Unit {
+    _pushHook(__paceTestAfterAllStack, hook)
 }
 
 /// Registers `hook` to run before each `test` in the current scope.
 export fn beforeEach(hook: () -> Unit) -> Unit {
-    _paceTestInit()
-
-    if __paceTestBeforeEachStack.len == 0 {
-        let frame: List<() -> Unit> = []
-        __paceTestBeforeEachStack.push(frame)
-    }
-
-    let idx = __paceTestBeforeEachStack.len - 1
-    __paceTestBeforeEachStack[idx].push(hook)
+    _pushHook(__paceTestBeforeEachStack, hook)
 }
 
 /// Registers `hook` to run after each `test` in the current scope.
 export fn afterEach(hook: () -> Unit) -> Unit {
-    _paceTestInit()
-
-    if __paceTestAfterEachStack.len == 0 {
-        let frame: List<() -> Unit> = []
-        __paceTestAfterEachStack.push(frame)
-    }
-
-    let idx = __paceTestAfterEachStack.len - 1
-    __paceTestAfterEachStack[idx].push(hook)
+    _pushHook(__paceTestAfterEachStack, hook)
 }
 
-/// Groups related tests with scoped `beforeEach`, `afterEach`, and `afterAll` hooks.
+/// Groups related tests with scoped `beforeAll`, `beforeEach`, `afterEach`, and `afterAll` hooks.
 export fn group(name: string, body: () -> Unit) -> Unit {
     _paceTestInit()
     println("  ${name}")
@@ -202,15 +195,14 @@ export fn group(name: string, body: () -> Unit) -> Unit {
     __paceTestAfterEachStack.push(aeFrame)
     __paceTestAfterAllStack.push(aaFrame)
     __paceTestPendingBeforeAllStack.push(baFrame)
+    __paceTestScopeRanStack.push(false)
     body()
+    let ranAny = __paceTestScopeRanStack.pop() ?? false
     let emptyHooks: List<() -> Unit> = []
     let afterAllHooks = __paceTestAfterAllStack.pop() ?? emptyHooks
-    var i = afterAllHooks.len - 1
 
-    while i >= 0 {
-        let h = afterAllHooks[i]
-        h()
-        i = i - 1
+    if ranAny {
+        _runHooksReverse(afterAllHooks)
     }
 
     let _ = __paceTestPendingBeforeAllStack.pop()
@@ -244,6 +236,13 @@ fn _paceBeginTest(description: string, skip: bool) -> int {
     }
 
     __paceTestCurrentFailed = false
+    var sIdx = 0
+
+    while sIdx < __paceTestScopeRanStack.len {
+        __paceTestScopeRanStack[sIdx] = true
+        sIdx = sIdx + 1
+    }
+
     let start = pace_time_now_ms()
     _paceRunPendingBeforeAllHooks()
     _paceRunBeforeEachHooks()
@@ -265,7 +264,7 @@ fn _paceFinishTest(description: string, start: int) -> Unit {
     }
 }
 
-/// Defines and runs a synchronous test case.
+/// Defines and runs a synchronous test case, catching unexpected panics so teardown and later tests still run.
 export fn test(description: string, body: () -> Unit, skip: bool = false) -> Unit {
     let start = _paceBeginTest(description, skip)
 
@@ -273,8 +272,33 @@ export fn test(description: string, body: () -> Unit, skip: bool = false) -> Uni
         return
     }
 
-    body()
+    let panicMsg = pace_test_catch_panic(body)
+
+    if panicMsg != null {
+        recordPaceTestFailure("      PANIC: ${panicMsg}")
+    }
+
     _paceFinishTest(description, start)
+}
+
+/// Runs a parameterized (table-driven) test case for each element in `cases`.
+export fn testEach<T>(description: string, cases: List<T>, body: (T) -> Unit, skip: bool = false) -> Unit {
+    var i = 0
+
+    while i < cases.len {
+        let item = cases[i]
+        let caseName = "${description} [${i}]"
+
+        test(
+            caseName,
+            () => {
+                body(item)
+            },
+            skip: skip
+        )
+
+        i = i + 1
+    }
 }
 
 /// Defines and awaits an asynchronous test case.
@@ -329,36 +353,19 @@ export fn testSummary() -> TestSummary {
     )
 }
 
-/// Returns the number of passed `test()` cases so far.
-export fn passedCount() -> int {
-    return __paceTestPassedCount
-}
-
-/// Returns the number of failed `test()` cases so far.
-export fn failedCount() -> int {
-    return __paceTestFailedCount
-}
-
-/// Returns the number of skipped `test()` cases so far.
-export fn skippedCount() -> int {
-    return __paceTestSkippedCount
-}
-
-/// Returns the number of `todo()` items recorded so far.
-export fn todoCount() -> int {
-    return __paceTestTodoCount
-}
-
 export fn _paceTestFinalize() -> Unit {
     while __paceTestAfterAllStack.len > 0 {
         let emptyHooks: List<() -> Unit> = []
         let hooks = __paceTestAfterAllStack.pop() ?? emptyHooks
-        var i = hooks.len - 1
 
-        while i >= 0 {
-            let h = hooks[i]
-            h()
-            i = i - 1
+        let ranAny = if __paceTestScopeRanStack.len > 0 {
+            __paceTestScopeRanStack.pop() ?? true
+        } else {
+            __paceTestPassedCount + __paceTestFailedCount > 0
+        }
+
+        if ranAny {
+            _runHooksReverse(hooks)
         }
     }
 

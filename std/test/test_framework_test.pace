@@ -65,10 +65,15 @@ async fn main() -> Future<Unit> {
     })
 
     var skippedGroupBeforeAllRan = false
+    var skippedGroupAfterAllRan = false
 
     group("all skipped group", () => {
         beforeAll(() => {
             skippedGroupBeforeAllRan = true
+        })
+
+        afterAll(() => {
+            skippedGroupAfterAllRan = true
         })
 
         test(
@@ -80,14 +85,15 @@ async fn main() -> Future<Unit> {
         )
     })
 
-    test("beforeAll does not run when all tests in group are skipped", () => {
+    test("beforeAll and afterAll do not run when all tests in group are skipped", () => {
         assertFalse(skippedGroupBeforeAllRan, "beforeAll should be deferred")
+        assertFalse(skippedGroupAfterAllRan, "afterAll should not run without setup")
     })
 
     await testAsync("testAsync awaits future", () => runAsyncTestCase())
 
-    test("assertThrows and assertPanics and optional messages", () => {
-        assertThrows(() => alwaysErr(), "expected Err")
+    test("assertErr and assertPanics and optional messages", () => {
+        assertErr(alwaysErr(), "expected Err")
 
         assertPanics(
             () => {
@@ -103,7 +109,10 @@ async fn main() -> Future<Unit> {
         assertApproxEq(3.14, 3.141, 0.01, "assertApproxEq msg")
         let okRes: Result<int, string> = ok(7)
         assertOk(okRes, "assertOk msg")
-        assertErr(alwaysErr(), "assertErr msg")
+    })
+
+    testEach("testEach squares", [1, 2, 3], (n: int) => {
+        assertEq(n * n, n * n)
     })
 
     test("new assertions, todo, and TestSummary", () => {
@@ -114,6 +123,7 @@ async fn main() -> Future<Unit> {
         assertEndsWith("pace-lang", "lang")
         assertNotContains("pace-lang", "rust")
         assertListContains([1, 2, 3], 2)
+        assertListEq([1, 2, 3], [1, 2, 3])
         assertMapHasKey({"a": 1}, "a")
         assertBytesEq(Bytes.fromString("hi"), Bytes.fromString("hi"))
         let noneVal: int? = null
@@ -124,9 +134,6 @@ async fn main() -> Future<Unit> {
         let s = testSummary()
         assertTrue(s.allPassed())
         assertGe(s.total(), 1)
-        assertEq(s.failed, failedCount())
-        assertEq(s.passed, passedCount())
-        assertEq(s.skipped, skippedCount())
-        assertEq(s.todo, todoCount())
+        assertEq(s.total(), s.passed + s.failed + s.skipped + s.todo)
     })
 }
