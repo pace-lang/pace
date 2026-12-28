@@ -9,7 +9,6 @@
 /// let rows = csv.parse("name,age\nAlice,30\n\"Bob, Jr.\",25")?
 /// let encoded = csv.encode(rows)
 /// ```
-
 fn _delimByte(delimiter: string) -> Result<int, string> {
     if delimiter.byteLen != 1 {
         return error("CSV delimiter must be a single ASCII byte, got '${delimiter}'")

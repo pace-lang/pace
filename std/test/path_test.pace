@@ -66,4 +66,19 @@ fn main() {
         assertEq(path.normalize("/"), "/")
         assertEq(path.normalize("///"), "/")
     })
+
+    test("std.path matchGlob wildcards and adversarial pattern", () => {
+        assertTrue(path.matchGlob("*.pace", "main.pace"))
+        assertFalse(path.matchGlob("*.pace", "src/main.pace"))
+        assertTrue(path.matchGlob("src/*.pace", "src/main.pace"))
+        assertFalse(path.matchGlob("src/*.pace", "src/http/server.pace"))
+        assertTrue(path.matchGlob("src/**/*.pace", "src/main.pace"))
+        assertTrue(path.matchGlob("src/**/*.pace", "src/http/server.pace"))
+        assertTrue(path.matchGlob("src/**/*.pace", "src\\a\\b\\c.pace"))
+        assertTrue(path.matchGlob("file_?.txt", "file_1.txt"))
+        assertFalse(path.matchGlob("file_?.txt", "file_12.txt"))
+        assertFalse(path.matchGlob("file_?.txt", "file_/.txt"))
+        assertTrue(path.matchGlob("**", "anything/at/all.txt"))
+        assertFalse(path.matchGlob("*a*a*a*a*b", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"))
+    })
 }

@@ -453,3 +453,125 @@ export fn relative(from: string, to: string) -> string {
 
     return sb.toString()
 }
+
+/// Matches a file path `value` against a glob `pattern`.
+///
+/// Supports `*` (any characters except `/`), `**` (any characters including `/`, with
+/// `**/` matching zero or more directories), and `?` (any single character except `/`).
+/// Normalizes `\\` separators to `/` before matching. Uses iterative DP (no backtracking hangs).
+///
+/// ```pace
+/// path.matchGlob("src/**/*.pace", "src/http/server.pace") // true
+/// path.matchGlob("src/*.pace", "src/http/server.pace")    // false
+/// ```
+export fn matchGlob(pattern: string, value: string) -> bool {
+    let p = _toSlash(pattern)
+    let v = _toSlash(value)
+    let pLen = p.byteLen
+    let vLen = v.byteLen
+
+    // prev[j] = pattern[0..i] matches value[0..j]
+    var prev = List<bool>.withCapacity(vLen + 1)
+    var curr = List<bool>.withCapacity(vLen + 1)
+    var k = 0
+
+    while k <= vLen {
+        prev.push(false)
+        curr.push(false)
+        k = k + 1
+    }
+
+    prev[0] = true
+    var i = 0
+
+    while i < pLen {
+        let pb = p.byteAt(i)
+        let isDoubleStar = pb == 42 && i + 1 < pLen && p.byteAt(i + 1) == 42
+        let isDoubleStarSlash = isDoubleStar && i + 2 < pLen && p.byteAt(i + 2) == 47
+
+        var z = 0
+
+        while z <= vLen {
+            curr[z] = false
+            z = z + 1
+        }
+
+        if isDoubleStarSlash {
+            // '**/' matches zero or more complete directory segments ending in '/'
+            var j = 0
+
+            while j <= vLen {
+                if prev[j] {
+                    curr[j] = true
+                } else {
+                    if j > 0 && curr[j - 1] {
+                        curr[j] = true
+                    }
+                }
+
+                j = j + 1
+            }
+
+            // Advance across '**/' and ensure non-empty matches end at '/' boundary
+            var j2 = 0
+
+            while j2 <= vLen {
+                if !prev[j2] && j2 > 0 && v.byteAt(j2 - 1) != 47 {
+                    curr[j2] = false
+                }
+
+                j2 = j2 + 1
+            }
+
+            i = i + 3
+        } else {
+            if isDoubleStar {
+                var j = 0
+
+                while j <= vLen {
+                    if prev[j] || j > 0 && curr[j - 1] {
+                        curr[j] = true
+                    }
+
+                    j = j + 1
+                }
+
+                i = i + 2
+            } else {
+                if pb == 42 {
+                    var j = 0
+
+                    while j <= vLen {
+                        if prev[j] || j > 0 && curr[j - 1] && v.byteAt(j - 1) != 47 {
+                            curr[j] = true
+                        }
+
+                        j = j + 1
+                    }
+
+                    i = i + 1
+                } else {
+                    var j = 1
+
+                    while j <= vLen {
+                        let vb = v.byteAt(j - 1)
+
+                        if prev[j - 1] && (pb == 63 && vb != 47 || pb == vb) {
+                            curr[j] = true
+                        }
+
+                        j = j + 1
+                    }
+
+                    i = i + 1
+                }
+            }
+        }
+
+        let tmp = prev
+        prev = curr
+        curr = tmp
+    }
+
+    return prev[vLen]
+}

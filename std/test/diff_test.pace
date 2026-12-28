@@ -22,7 +22,11 @@ fn main() {
     })
 
     test("std.diff unified formatting and truncation", () => {
-        let out = diff.unified("host=localhost\nport=3000\ndebug=false", "host=localhost\nport=8080\ndebug=false")
+        let out = diff.unified(
+            "host=localhost\nport=3000\ndebug=false",
+            "host=localhost\nport=8080\ndebug=false"
+        )
+
         assertEq(out, "- port=3000\n+ port=8080")
 
         let big = diff.unified("1\n2\n3\n4", "a\nb\nc\nd", maxLines: 2)

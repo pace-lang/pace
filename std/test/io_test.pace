@@ -127,6 +127,12 @@ fn main() {
             let paceFiles = Directory.walkExt(dir, ".pace")?
             assertEq(paceFiles.len, 2)
 
+            let globAll = Directory.glob(dir, "**/*.pace")?
+            assertListEq(globAll, ["a.pace", "nested/b.pace"])
+
+            let globTop = Directory.glob(dir, "*.pace")?
+            assertListEq(globTop, ["a.pace"])
+
             return ok(paceFiles.len)
         })
 
