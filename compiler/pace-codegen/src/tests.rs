@@ -1402,12 +1402,24 @@ fn test_multi_tu_codegen_and_line_directives() {
 
     let generated = CGenerator::new().generate_modules(&program, Some(&sm));
     assert!(generated.header.contains("#ifndef PACE_PROGRAM_H"));
-    assert!(generated.header.contains("long long pace_main(void);"));
     assert!(
-        generated
-            .header
-            .contains("long long util_add(long long _0);")
+        !generated.header.contains("long long pace_main(void);"),
+        "function prototypes should live in per-module headers"
     );
+    let main_hdr = generated
+        .module_headers
+        .iter()
+        .find(|(name, _)| name == "pace_mod_main.h")
+        .map(|(_, content)| content.as_str())
+        .expect("missing pace_mod_main.h");
+    let util_hdr = generated
+        .module_headers
+        .iter()
+        .find(|(name, _)| name == "pace_mod_util.h")
+        .map(|(_, content)| content.as_str())
+        .expect("missing pace_mod_util.h");
+    assert!(main_hdr.contains("long long pace_main(void);"));
+    assert!(util_hdr.contains("long long util_add(long long _0);"));
 
     assert_eq!(generated.units.len(), 3);
     let main_unit = generated.units.iter().find(|u| u.name == "main").unwrap();

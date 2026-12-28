@@ -46,6 +46,7 @@ pub struct GeneratedUnit {
 #[derive(Debug, Clone)]
 pub struct GeneratedProgram {
     pub header: String,
+    pub module_headers: Vec<(String, String)>,
     pub units: Vec<GeneratedUnit>,
     pub uses_tls: bool,
 }
@@ -1440,7 +1441,7 @@ impl CGenerator {
         }
     }
 
-    fn emit_extern_and_fn_decls(&mut self, program: &MirProgram) {
+    fn emit_extern_decls_only(&mut self, program: &MirProgram) {
         // Forward declare extern FFI functions
         if !program.extern_functions.is_empty() {
             let mut emitted_externs = std::collections::HashSet::new();
@@ -1482,37 +1483,43 @@ impl CGenerator {
             }
             self.output.push('\n');
         }
+    }
 
-        // Forward declare functions
+    fn emit_fn_proto(&mut self, func: &pace_mir::MirFunction) {
+        let func_name = if func.name == "main" {
+            "pace_main"
+        } else {
+            &func.name
+        };
+        let ret_ty = if func.is_async {
+            "void*".to_string()
+        } else {
+            self.emit_c_type(&func.return_type)
+        };
+        self.output.push_str(&format!("{} {}(", ret_ty, func_name));
+        if func.env_layout.is_some() {
+            self.output.push_str("void* __env");
+            if !func.params.is_empty() {
+                self.output.push_str(", ");
+            }
+        } else if func.params.is_empty() {
+            self.output.push_str("void");
+        }
+
+        for (i, p) in func.params.iter().enumerate() {
+            if i > 0 {
+                self.output.push_str(", ");
+            }
+            let c_ty = self.emit_c_type(&func.body.locals[p.0 as usize]);
+            self.output.push_str(&format!("{} _{}", c_ty, i));
+        }
+        self.output.push_str(");\n");
+    }
+
+    fn emit_extern_and_fn_decls(&mut self, program: &MirProgram) {
+        self.emit_extern_decls_only(program);
         for func in &program.functions {
-            let func_name = if func.name == "main" {
-                "pace_main"
-            } else {
-                &func.name
-            };
-            let ret_ty = if func.is_async {
-                "void*".to_string()
-            } else {
-                self.emit_c_type(&func.return_type)
-            };
-            self.output.push_str(&format!("{} {}(", ret_ty, func_name));
-            if func.env_layout.is_some() {
-                self.output.push_str("void* __env");
-                if !func.params.is_empty() {
-                    self.output.push_str(", ");
-                }
-            } else if func.params.is_empty() {
-                self.output.push_str("void");
-            }
-
-            for (i, p) in func.params.iter().enumerate() {
-                if i > 0 {
-                    self.output.push_str(", ");
-                }
-                let c_ty = self.emit_c_type(&func.body.locals[p.0 as usize]);
-                self.output.push_str(&format!("{} _{}", c_ty, i));
-            }
-            self.output.push_str(");\n");
+            self.emit_fn_proto(func);
         }
         self.output.push('\n');
     }
@@ -1776,7 +1783,7 @@ impl CGenerator {
         );
         self.emit_runtime_helpers_and_types(program);
         self.emit_global_var_decls(program, true);
-        self.emit_extern_and_fn_decls(program);
+        self.emit_extern_decls_only(program);
 
         for proto in &self.ffi_callback_protos {
             self.output.push_str(proto);
@@ -1823,13 +1830,39 @@ impl CGenerator {
 
         // 2. Group functions by module name (sorted for determinism)
         let mut by_module: BTreeMap<String, Vec<&pace_mir::MirFunction>> = BTreeMap::new();
+        let mut fn_to_mod: std::collections::HashMap<String, String> =
+            std::collections::HashMap::with_capacity(program.functions.len());
         for func in &program.functions {
             let mod_name = program
                 .function_modules
                 .get(&func.name)
                 .map(|s| Self::sanitize_unit_name(s))
                 .unwrap_or_else(|| "__default".to_string());
+            let c_fn_name = if func.name == "main" {
+                "pace_main".to_string()
+            } else {
+                func.name.clone()
+            };
+            fn_to_mod.insert(c_fn_name, mod_name.clone());
             by_module.entry(mod_name).or_default().push(func);
+        }
+
+        // 2b. Emit per-module prototype headers (`pace_mod_<mod>.h`)
+        let mut module_headers: Vec<(String, String)> = Vec::with_capacity(by_module.len());
+        for (mod_name, funcs) in &by_module {
+            self.output.clear();
+            let guard = format!("PACE_MOD_{}_H", mod_name.to_ascii_uppercase());
+            self.output
+                .push_str(&format!("#ifndef {}\n#define {}\n\n", guard, guard));
+            for func in funcs {
+                self.emit_fn_proto(func);
+            }
+            self.output
+                .push_str(&format!("\n#endif /* {} */\n", guard));
+            module_headers.push((
+                format!("pace_mod_{}.h", mod_name),
+                std::mem::take(&mut self.output),
+            ));
         }
 
         let mut units = Vec::with_capacity(by_module.len() + 1);
@@ -1838,7 +1871,6 @@ impl CGenerator {
         for (mod_name, funcs) in by_module {
             self.output.clear();
             self.last_emitted_line = None;
-            self.output.push_str("#include \"pace_program.h\"\n\n");
             self.emit_string_pool_for_bodies(funcs.iter().map(|f| &f.body), false);
             for func in funcs {
                 if let Some(&span) = program.function_spans.get(&func.name) {
@@ -1852,12 +1884,35 @@ impl CGenerator {
                 self.generate_function(func, source_map);
                 self.output.push('\n');
             }
-            if self.output.contains("pace_tls_") {
+            let body = std::mem::take(&mut self.output);
+            if body.contains("pace_tls_") {
                 uses_tls = true;
             }
+
+            // Include only headers for self and referenced modules.
+            let mut needed_mods: std::collections::BTreeSet<String> =
+                std::collections::BTreeSet::new();
+            needed_mods.insert(mod_name.clone());
+            for tok in body.split(|c: char| !c.is_ascii_alphanumeric() && c != '_') {
+                if tok.is_empty() {
+                    continue;
+                }
+                if let Some(target_mod) = fn_to_mod.get(tok) {
+                    needed_mods.insert(target_mod.clone());
+                }
+            }
+
+            let mut unit_src = String::with_capacity(body.len() + 128 + needed_mods.len() * 32);
+            unit_src.push_str("#include \"pace_program.h\"\n");
+            for m in needed_mods {
+                unit_src.push_str(&format!("#include \"pace_mod_{}.h\"\n", m));
+            }
+            unit_src.push('\n');
+            unit_src.push_str(&body);
+
             units.push(GeneratedUnit {
                 name: mod_name,
-                c_source: std::mem::take(&mut self.output),
+                c_source: unit_src,
             });
         }
 
@@ -1866,7 +1921,12 @@ impl CGenerator {
         self.last_emitted_line = None;
         self.current_fn_thread_local.clear();
         self.program_is_single_threaded = Self::compute_program_is_single_threaded(program);
-        self.output.push_str("#include \"pace_program.h\"\n\n");
+        self.output.push_str("#include \"pace_program.h\"\n");
+        for (hdr_name, _) in &module_headers {
+            self.output
+                .push_str(&format!("#include \"{}\"\n", hdr_name));
+        }
+        self.output.push('\n');
         self.emit_string_pool_for_bodies(std::iter::once(&program.main_body), false);
         self.emit_global_var_decls(program, false);
         if !self.ffi_callback_defs.is_empty() {
@@ -1888,6 +1948,7 @@ impl CGenerator {
 
         GeneratedProgram {
             header,
+            module_headers,
             units,
             uses_tls,
         }

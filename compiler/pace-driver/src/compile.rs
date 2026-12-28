@@ -378,6 +378,10 @@ pub fn compile_test_batch(opts: BatchCompileOptions<'_>) -> Result<PathBuf, Stri
     let _build_tmp_guard = TempBuildDirGuard(build_tmp_dir.clone());
     fs::write(build_tmp_dir.join("pace_program.h"), &generated.header)
         .map_err(|e| format!("Failed to write pace_program.h: {}", e))?;
+    for (hdr_name, hdr_src) in &generated.module_headers {
+        fs::write(build_tmp_dir.join(hdr_name), hdr_src)
+            .map_err(|e| format!("Failed to write {}: {}", hdr_name, e))?;
+    }
 
     let cache_key_for_deps = cache_key.clone();
     let (bin_file, cache_target, atomic_out) =
@@ -436,6 +440,11 @@ pub fn compile_test_batch(opts: BatchCompileOptions<'_>) -> Result<PathBuf, Stri
         "o"
     };
 
+    let mod_hdr_map: std::collections::HashMap<&str, &str> = generated
+        .module_headers
+        .iter()
+        .map(|(k, v)| (k.as_str(), v.as_str()))
+        .collect();
     let mut obj_files = Vec::with_capacity(generated.units.len());
     let mut dirty_units: Vec<(usize, PathBuf, PathBuf)> = Vec::new();
     for (idx, unit) in generated.units.iter().enumerate() {
@@ -443,6 +452,20 @@ pub fn compile_test_batch(opts: BatchCompileOptions<'_>) -> Result<PathBuf, Stri
         let mut h = Sha256::new();
         let unit_hdr_hash = header_filter.hash_for_unit(&unit.name, &unit.c_source);
         h.update(unit_hdr_hash.as_bytes());
+        for line in unit.c_source.lines() {
+            let trimmed = line.trim();
+            if trimmed.is_empty() {
+                break;
+            }
+            if let Some(hdr) = trimmed
+                .strip_prefix("#include \"")
+                .and_then(|s| s.strip_suffix('"'))
+                && let Some(content) = mod_hdr_map.get(hdr)
+            {
+                h.update(hdr.as_bytes());
+                h.update(content.as_bytes());
+            }
+        }
         h.update(unit.c_source.as_bytes());
         let tu_hash = hex_digest(h);
         let obj_path = obj_cache_dir.join(format!("{}-{}.{}", unit.name, &tu_hash[..16], obj_ext));
@@ -761,6 +784,10 @@ pub fn compile_and_capture(opts: CompileOptions) -> Result<String, String> {
     let _build_tmp_guard = TempBuildDirGuard(build_tmp_dir.clone());
     fs::write(build_tmp_dir.join("pace_program.h"), &generated.header)
         .map_err(|e| format!("Failed to write pace_program.h: {}", e))?;
+    for (hdr_name, hdr_src) in &generated.module_headers {
+        fs::write(build_tmp_dir.join(hdr_name), hdr_src)
+            .map_err(|e| format!("Failed to write {}: {}", hdr_name, e))?;
+    }
 
     let cache_key_for_deps = cache_key.clone();
     let (bin_file, cache_target, atomic_out) =
@@ -824,6 +851,11 @@ pub fn compile_and_capture(opts: CompileOptions) -> Result<String, String> {
         "o"
     };
 
+    let mod_hdr_map: std::collections::HashMap<&str, &str> = generated
+        .module_headers
+        .iter()
+        .map(|(k, v)| (k.as_str(), v.as_str()))
+        .collect();
     let mut obj_files = Vec::with_capacity(generated.units.len());
     let mut dirty_units: Vec<(usize, PathBuf, PathBuf)> = Vec::new();
     for (idx, unit) in generated.units.iter().enumerate() {
@@ -831,6 +863,20 @@ pub fn compile_and_capture(opts: CompileOptions) -> Result<String, String> {
         let mut h = Sha256::new();
         let unit_hdr_hash = header_filter.hash_for_unit(&unit.name, &unit.c_source);
         h.update(unit_hdr_hash.as_bytes());
+        for line in unit.c_source.lines() {
+            let trimmed = line.trim();
+            if trimmed.is_empty() {
+                break;
+            }
+            if let Some(hdr) = trimmed
+                .strip_prefix("#include \"")
+                .and_then(|s| s.strip_suffix('"'))
+                && let Some(content) = mod_hdr_map.get(hdr)
+            {
+                h.update(hdr.as_bytes());
+                h.update(content.as_bytes());
+            }
+        }
         h.update(unit.c_source.as_bytes());
         let tu_hash = hex_digest(h);
         let obj_path = obj_cache_dir.join(format!("{}-{}.{}", unit.name, &tu_hash[..16], obj_ext));
