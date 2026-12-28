@@ -4,6 +4,7 @@ import std.json as json
 import std.json { JsonValue }
 import std.net
 import std.path as path
+import std.slice { StringSlice }
 import std.tls
 
 /// Case-insensitive HTTP header collection supporting both single-value replacement and multi-value headers.
@@ -379,25 +380,41 @@ export class Request {
         }
 
         let raw = rawOpt ?? ""
-        let parts = raw.split(";")
+        let view = StringSlice.from(raw)
+        let total = view.len()
+        var pos = 0
 
-        for part in parts {
-            let trimmed = part.trim()
+        while pos < total {
+            let semi = view.indexOfByte(59, pos)
 
-            if !trimmed.isEmpty {
-                let eq = trimmed.indexOf("=")
+            let end = if semi < 0 {
+                total
+            } else {
+                semi
+            }
+
+            let trimmed = view.slice(pos, end).trim()
+
+            if trimmed.isNotEmpty() {
+                let eq = trimmed.indexOfByte(61, 0)
 
                 if eq > 0 {
-                    let k = trimmed.sliceBytes(0, eq).trim()
-                    var v = trimmed.sliceBytes(eq + 1, trimmed.byteLen).trim()
+                    let k = trimmed.sliceTo(eq).trim().toString()
+                    var vSlice = trimmed.sliceFrom(eq + 1).trim()
 
-                    if v.byteLen >= 2 && v.startsWith("\"") && v.endsWith("\"") {
-                        v = v.sliceBytes(1, v.byteLen - 1)
+                    if vSlice.len() >= 2 && vSlice.startsWith("\"") && vSlice.endsWith("\"") {
+                        vSlice = vSlice.slice(1, vSlice.len() - 1)
                     }
 
-                    out[k] = v
+                    out[k] = vSlice.toString()
                 }
             }
+
+            if semi < 0 {
+                break
+            }
+
+            pos = semi + 1
         }
 
         return out

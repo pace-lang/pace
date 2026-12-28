@@ -1,4 +1,5 @@
 import std.os as os
+import std.slice { StringSlice }
 
 /// Returns the platform path separator (`"\\"` on Windows, `"/"` elsewhere).
 export fn sep() -> string {
@@ -105,31 +106,47 @@ export fn normalize(p: string) -> string {
     let s = _toSlash(p)
     let abs = s.startsWith("/")
     let hasDrive = _isDrivePrefix(s)
-    let rawParts = s.split("/")
+    let view = StringSlice.from(s)
+    let total = view.len()
+    var pos = 0
     var stack: List<string> = []
 
-    for seg in rawParts {
-        if seg == "" || seg == "." {
-            continue
-        }
+    while pos <= total {
+        let slash = view.indexOfByte(47, pos)
 
-        if seg == ".." {
-            let minLen = if hasDrive {
-                1
-            } else {
-                0
-            }
-
-            if stack.len > minLen && stack[stack.len - 1] != ".." {
-                let _ = stack.pop()
-            } else {
-                if !abs && !hasDrive {
-                    stack.push("..")
-                }
-            }
+        let end = if slash < 0 {
+            total
         } else {
-            stack.push(seg)
+            slash
         }
+
+        let segView = view.slice(pos, end)
+
+        if segView.isNotEmpty() && !segView.equalsString(".") {
+            if segView.equalsString("..") {
+                let minLen = if hasDrive {
+                    1
+                } else {
+                    0
+                }
+
+                if stack.len > minLen && stack[stack.len - 1] != ".." {
+                    let _ = stack.pop()
+                } else {
+                    if !abs && !hasDrive {
+                        stack.push("..")
+                    }
+                }
+            } else {
+                stack.push(segView.toString())
+            }
+        }
+
+        if slash < 0 {
+            break
+        }
+
+        pos = slash + 1
     }
 
     let joined = stack.join("/")

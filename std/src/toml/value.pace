@@ -1,4 +1,5 @@
 import std.json.path
+import std.slice { StringSlice }
 
 /// Kind of a parsed or constructed `TomlValue`.
 export enum TomlKind {
@@ -265,33 +266,37 @@ export class TomlValue {
             return error("TOML path cannot be empty")
         }
 
-        let parts = path.split(".")
-
-        if parts.len == 1 {
-            let leaf = parts[0]
-
-            if leaf.isEmpty {
-                return error("Invalid empty leaf key in TOML path '${path}'")
-            }
-
-            return self.set(leaf, val)
-        }
-
+        let view = StringSlice.from(path)
+        let total = view.len()
+        var pos = 0
         var cur: TomlValue? = null
-        var i = 0
 
-        while i < parts.len - 1 {
+        while pos <= total {
+            let dot = view.indexOfByte(46, pos)
+
             let target = if cur == null {
                 self
             } else {
                 cur!
             }
 
-            let seg = parts[i]
+            if dot < 0 {
+                let leaf = view.sliceFrom(pos).toString()
 
-            if seg.isEmpty {
+                if leaf.isEmpty {
+                    return error("Invalid empty leaf key in TOML path '${path}'")
+                }
+
+                return target.set(leaf, val)
+            }
+
+            let segView = view.slice(pos, dot)
+
+            if segView.isEmpty() {
                 return error("Invalid empty segment in TOML path '${path}'")
             }
+
+            let seg = segView.toString()
 
             if !target.isTable() {
                 return error("Cannot traverse non-table at '${seg}' in '${path}'")
@@ -311,16 +316,10 @@ export class TomlValue {
                 cur = existing!
             }
 
-            i = i + 1
+            pos = dot + 1
         }
 
-        let leaf = parts[parts.len - 1]
-
-        if leaf.isEmpty {
-            return error("Invalid empty leaf key in TOML path '${path}'")
-        }
-
-        return cur!.set(leaf, val)
+        return error("Invalid empty leaf key in TOML path '${path}'")
     }
 
     /// Returns the string value at dotted `path`, or `null` if missing or not a string.
