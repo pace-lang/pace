@@ -671,7 +671,7 @@ export fn _intToHex(n: int) -> string {
     var shift = 60
 
     while shift >= 0 {
-        let d = (n >> shift) & 15
+        let d = n >> shift & 15
 
         if d != 0 || started {
             started = true

@@ -181,7 +181,10 @@ export class Url {
     }
 
     fn toString() -> string {
-        var sb = StringBuilder.withCapacity(self.scheme.byteLen + 3 + self.host.byteLen + self.path.byteLen + 16)
+        var sb = StringBuilder.withCapacity(
+            self.scheme.byteLen + 3 + self.host.byteLen + self.path.byteLen + 16
+        )
+
         sb.append(self.scheme)
         sb.append("://")
 
