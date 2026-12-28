@@ -89,6 +89,7 @@ fn _appendPercentEncoded(sb: StringBuilder, s: string, keepSlash: bool) -> Unit 
     }
 }
 
+/// Encodes a map of query parameters into an `application/x-www-form-urlencoded` string.
 export fn formatQuery(params: Map<string, string>) -> string {
     var sb = StringBuilder.withCapacity(params.len * 16)
     var first = true

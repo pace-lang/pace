@@ -32,10 +32,12 @@ fn _wsRandomBytes(len: int) -> Bytes {
     return res
 }
 
+/// Computes the RFC 6455 `Sec-WebSocket-Accept` handshake header value from a client key.
 export fn wsAcceptKey(key: string) -> string {
     return pace_ws_accept_key(key)
 }
 
+/// Decoded WebSocket frame/message with opcode, payload text, and `fin` flag.
 export class WsMessage {
     var opcode: int
     var text: string
@@ -153,6 +155,7 @@ fn _wsRandomKey() -> string {
     return encoding.base64Encode(_wsRandomBytes(16))
 }
 
+/// Client or server WebSocket connection over TCP or TLS (RFC 6455).
 export class WebSocket {
     var tcp: TcpStream?
     var tls: TlsStream?

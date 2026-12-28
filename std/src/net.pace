@@ -1,5 +1,6 @@
 import _internal as _internal
 
+/// Resolves a hostname to a list of IP address strings.
 export fn resolve(host: string) -> Result<List<string>, string> {
     return pace_net_resolve(host)
 }

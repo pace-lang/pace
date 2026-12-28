@@ -1,3 +1,4 @@
+import _internal as _internal
 import std.testing.runner
 
 export fn _msgSuffix(message: string) -> string {
@@ -29,22 +30,8 @@ export fn assertFalse(cond: bool, message: string = "") -> Unit {
 }
 
 fn _byteHex(b: int) -> string {
-    let hi = b >> 4 & 15
-    let lo = b & 15
     let sb = StringBuilder.withCapacity(2)
-
-    sb.appendByte(if hi < 10 {
-        48 + hi
-    } else {
-        87 + hi
-    })
-
-    sb.appendByte(if lo < 10 {
-        48 + lo
-    } else {
-        87 + lo
-    })
-
+    _internal.appendHexLower(sb, b)
     return sb.toString()
 }
 

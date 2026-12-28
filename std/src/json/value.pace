@@ -152,6 +152,7 @@ fn _resolveJsonPath(root: JsonValue, path: string) -> JsonValue? {
     return cur
 }
 
+/// Dynamic JSON AST node supporting null, bool, int/float, string, array, and object values.
 export class JsonValue {
     var _kind: int
     var _boolVal: bool
