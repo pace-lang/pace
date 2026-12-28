@@ -1055,7 +1055,7 @@ fn extract_pace_type_ids(text: &str, out: &mut std::collections::HashSet<u32>) {
 /// Computes per-unit header hashes from `pace_program.h` using the transitive
 /// closure of `pace_<id>` types referenced by each translation unit, so changes
 /// to unrelated user/test modules do not invalidate cached `.o` files.
-struct UnitHeaderHasher<'a> {
+pub(crate) struct UnitHeaderHasher<'a> {
     base_hash: sha2::Sha256,
     full_hash: String,
     /// `(chunk_text, chunk_hash_ids, is_always_included)`
@@ -1064,7 +1064,7 @@ struct UnitHeaderHasher<'a> {
 }
 
 impl<'a> UnitHeaderHasher<'a> {
-    fn new(header: &'a str, compiler: &Path, release: bool) -> Self {
+    pub(crate) fn new(header: &'a str, compiler: &Path, release: bool) -> Self {
         use sha2::{Digest, Sha256};
         let mut base_hash = Sha256::new();
         base_hash.update(toolchain_cache_prefix().as_bytes());
@@ -1158,7 +1158,7 @@ impl<'a> UnitHeaderHasher<'a> {
         }
     }
 
-    fn hash_for_unit(&self, unit_name: &str, c_source: &str) -> String {
+    pub(crate) fn hash_for_unit(&self, unit_name: &str, c_source: &str) -> String {
         use sha2::Digest;
         if unit_name == "__entry" {
             return self.full_hash.clone();
@@ -1191,27 +1191,6 @@ impl<'a> UnitHeaderHasher<'a> {
         }
         hex_digest(h)
     }
-}
-
-#[cfg(test)]
-pub(crate) fn is_std_relevant_header_line(line: &str) -> bool {
-    let t = line.trim();
-    if t.is_empty()
-        || t.starts_with('#')
-        || t.starts_with("typedef ")
-        || t.starts_with("struct ")
-        || t.starts_with("static ")
-        || t.starts_with("/*")
-        || t == "}"
-        || t == "};"
-    {
-        return true;
-    }
-    if t.contains("pace_main(") {
-        return false;
-    }
-    // Keep runtime/std symbols and vtable/trait plumbing; exclude user module prototypes/globals.
-    t.contains("std_") || t.contains("pace_") || t.contains("Pace") || !t.ends_with(';')
 }
 
 struct TuSingleflightGuard {

@@ -26,7 +26,7 @@ use analysis::DependencyGraph;
 #[cfg(test)]
 use cache::*;
 #[cfg(test)]
-use compile::is_std_relevant_header_line;
+use compile::UnitHeaderHasher;
 #[cfg(test)]
 use pace_hir::LoweringContext;
 #[cfg(test)]
@@ -413,24 +413,54 @@ mod tests {
     }
 
     #[test]
-    fn test_std_header_filter_ignores_user_prototypes() {
-        assert!(is_std_relevant_header_line("#include \"pace_runtime.h\""));
-        assert!(is_std_relevant_header_line(
-            "struct pace_12 { long long x; };"
-        ));
-        assert!(is_std_relevant_header_line(
-            "long long std_io_print(struct PaceString* _0);"
-        ));
-        assert!(is_std_relevant_header_line(
-            "void pace_12_deinit(void* ptr);"
-        ));
-        assert!(!is_std_relevant_header_line("long long pace_main(void);"));
-        assert!(!is_std_relevant_header_line(
-            "long long main_helper(long long _0);"
-        ));
-        assert!(!is_std_relevant_header_line(
-            "extern long long main_counter;"
-        ));
+    fn test_unit_header_hasher_transitive_closure_and_exclusions() {
+        let cc = std::path::Path::new("clang");
+        let base_hdr = "\
+#ifndef PACE_PROGRAM_H
+#define PACE_PROGRAM_H
+#include \"pace_runtime.h\"
+typedef struct PaceStaticString { PaceArcHeader hdr; struct PaceString str; } PaceStaticString;
+struct pace_10 { struct pace_20* inner; };
+struct pace_20 { long long x; };
+struct __Env_99 { long long cap; };
+extern long long user_global;
+long long unrelated_user_fn(void);
+void* pace_make_dyn_trait(void* data, const void* vtable);
+#endif
+";
+        let changed_unrelated_hdr = base_hdr
+            .replace("struct __Env_99 { long long cap; };", "struct __Env_99 { long long cap; long long extra; };")
+            .replace("extern long long user_global;", "extern long long user_global_v2;")
+            .replace("long long unrelated_user_fn(void);", "long long unrelated_user_fn_v2(int x);");
+        let changed_transitive_hdr =
+            base_hdr.replace("struct pace_20 { long long x; };", "struct pace_20 { double x; };");
+
+        let unit_src = "void f(struct pace_10* p) { (void)p; }\n";
+        let h_base = UnitHeaderHasher::new(base_hdr, cc, false);
+        let h_unrel = UnitHeaderHasher::new(&changed_unrelated_hdr, cc, false);
+        let h_trans = UnitHeaderHasher::new(&changed_transitive_hdr, cc, false);
+
+        // Changes to __Env_*, extern globals, and unrelated fn prototypes must NOT bust unit cache.
+        assert_eq!(
+            h_base.hash_for_unit("mod_a", unit_src),
+            h_unrel.hash_for_unit("mod_a", unit_src)
+        );
+        // Transitive struct change (pace_10 -> pace_20) MUST bust unit cache.
+        assert_ne!(
+            h_base.hash_for_unit("mod_a", unit_src),
+            h_trans.hash_for_unit("mod_a", unit_src)
+        );
+        // Unrelated unit that does not reference pace_10/pace_20 stays unchanged.
+        let other_src = "void g(void) {}\n";
+        assert_eq!(
+            h_base.hash_for_unit("mod_b", other_src),
+            h_trans.hash_for_unit("mod_b", other_src)
+        );
+        // __entry always hashes the full header.
+        assert_ne!(
+            h_base.hash_for_unit("__entry", other_src),
+            h_unrel.hash_for_unit("__entry", other_src)
+        );
     }
 
     #[test]
