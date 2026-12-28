@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Seeded PRNG Module `std.rand` (`std`):** Added pure-Pace `std/src/rand.pace` (re-exported in `std/src/lib.pace`) providing overflow-safe `Rng` with `init(seed)`, `fromSeed(seed)`, `fromOs()` (seeded via `os.randomBytes(8)`), `nextU32()`, `nextInt()`, `range(min, max)`, `nextFloat()`, `floatRange(min, max)`, `nextBool()`, `chance(p)`, `shuffle<T>(items)`, and `choice<T>(items)`. Added unit test coverage in `std/test/rand_test.pace` (6 tests).
 - **Quick Fix Rendering & `pace check --fix` (`pace-errors`, `pace-driver`, `pace-cli`):**
   - Rendered `FixSuggestion` hints in `Reporter::emit_all()` human output.
   - Added `Reporter::apply_fixes()` (`AppliedFixSummary`) to deterministically apply non-overlapping, char-boundary-safe edits (skipping overlapping spans, `FileId::DUMMY`, and `__pace_std__/`).

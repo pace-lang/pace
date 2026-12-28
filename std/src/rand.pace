@@ -1,0 +1,152 @@
+/// Fast deterministic seeded pseudo-random number generator (PRNG) for simulations,
+/// games, shuffling, and property-based tests.
+///
+/// Not cryptographically secure — use `os.randomBytes()` for secrets, tokens, or keys.
+///
+/// ```pace
+/// import std.rand { Rng }
+///
+/// let rng = Rng(42)
+/// let roll = rng.range(1, 7)
+/// let p = rng.nextFloat()
+/// ```
+
+import std.os as os
+
+let _U32_MASK = 4294967295
+let _I63_HIGH_MASK = 2147483647
+let _U32_SCALE = 4294967296.0
+let _DEFAULT_SEED = 1831565813
+
+fn _normalizeSeed(seed: int) -> int {
+    var s = seed & _U32_MASK
+
+    if s == 0 {
+        s = _DEFAULT_SEED
+    }
+
+    return s
+}
+
+/// Deterministic seeded PRNG (overflow-safe 32-bit xorshift state).
+export class Rng {
+    var _state: int
+
+    /// Creates a new generator initialized from `seed`.
+    fn init(seed: int = _DEFAULT_SEED) {
+        self._state = _normalizeSeed(seed)
+    }
+
+    /// Creates a new generator seeded from the given integer.
+    static fn fromSeed(seed: int) -> Rng {
+        return Rng(seed)
+    }
+
+    /// Creates a new generator seeded from `os.randomBytes(8)`.
+    static fn fromOs() -> Result<Rng, string> {
+        let bytes = os.randomBytes(8)?
+        var seed = 0
+        var i = 0
+
+        while i < 4 {
+            seed = seed << 8 | bytes.get(i)
+            i = i + 1
+        }
+
+        if seed == 0 {
+            var j = 4
+
+            while j < 8 {
+                seed = seed << 8 | bytes.get(j)
+                j = j + 1
+            }
+        }
+
+        return ok(Rng(seed))
+    }
+
+    /// Advances the generator and returns a non-negative 32-bit integer in `[0, 2^32 - 1]`.
+    fn nextU32() -> int {
+        var x = self._state & _U32_MASK
+        x = (x ^ x << 13 & _U32_MASK) & _U32_MASK
+        x = (x ^ x >> 17) & _U32_MASK
+        x = (x ^ x << 5 & _U32_MASK) & _U32_MASK
+        self._state = x
+        return x
+    }
+
+    /// Returns a non-negative 63-bit integer in `[0, 2^63 - 1]`.
+    fn nextInt() -> int {
+        let hi = self.nextU32() & _I63_HIGH_MASK
+        let lo = self.nextU32()
+        return hi << 32 | lo
+    }
+
+    /// Returns a uniform integer in `[min, max)` (returns `min` if `max <= min`).
+    fn range(min: int, max: int) -> int {
+        if max <= min {
+            return min
+        }
+
+        let span = max - min
+        return min + self.nextInt() % span
+    }
+
+    /// Returns a float uniformly distributed in `[0.0, 1.0)`.
+    fn nextFloat() -> float {
+        return self.nextU32().toFloat() / _U32_SCALE
+    }
+
+    /// Returns a float uniformly distributed in `[min, max)` (returns `min` if `max <= min`).
+    fn floatRange(min: float, max: float) -> float {
+        if max <= min {
+            return min
+        }
+
+        return min + self.nextFloat() * (max - min)
+    }
+
+    /// Returns a pseudo-random boolean.
+    fn nextBool() -> bool {
+        return (self.nextU32() & 1) == 1
+    }
+
+    /// Returns `true` with probability `p` (clamped to `[0.0, 1.0]`).
+    fn chance(p: float) -> bool {
+        if p <= 0.0 {
+            return false
+        }
+
+        if p >= 1.0 {
+            return true
+        }
+
+        return self.nextFloat() < p
+    }
+
+    /// Randomly shuffles `items` in place using Fisher-Yates.
+    fn shuffle<T>(items: List<T>) -> Unit {
+        var i = items.len - 1
+
+        while i > 0 {
+            let j = self.range(0, i + 1)
+
+            if i != j {
+                let tmp = items[i]
+                items[i] = items[j]
+                items[j] = tmp
+            }
+
+            i = i - 1
+        }
+    }
+
+    /// Returns a uniformly chosen element from `items`, or `null` if empty.
+    fn choice<T>(items: List<T>) -> T? {
+        if items.len == 0 {
+            return null
+        }
+
+        return items[self.range(0, items.len)]
+    }
+}

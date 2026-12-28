@@ -1,0 +1,94 @@
+import std.rand { Rng }
+
+fn main() {
+    test("std.rand deterministic seeding", () => {
+        let a = Rng(42)
+        let b = Rng.fromSeed(42)
+        var i = 0
+
+        while i < 16 {
+            assertEq(a.nextU32(), b.nextU32())
+            i = i + 1
+        }
+
+        let z1 = Rng(0)
+        let z2 = Rng(0)
+        assertEq(z1.nextInt(), z2.nextInt())
+    })
+
+    test("std.rand different seeds diverge", () => {
+        let a = Rng(1)
+        let b = Rng(2)
+        assertNotEq(a.nextU32(), b.nextU32())
+    })
+
+    test("std.rand range and floatRange bounds", () => {
+        let rng = Rng(12345)
+        var i = 0
+
+        while i < 200 {
+            let r = rng.range(10, 20)
+            assertTrue(r >= 10 && r < 20)
+            let f = rng.floatRange(-5.0, 5.0)
+            assertTrue(f >= -5.0 && f < 5.0)
+            let u = rng.nextFloat()
+            assertTrue(u >= 0.0 && u < 1.0)
+            assertTrue(rng.nextInt() >= 0)
+            i = i + 1
+        }
+
+        assertEq(rng.range(7, 7), 7)
+        assertEq(rng.range(10, 3), 10)
+        assertEq(rng.floatRange(2.5, 1.0), 2.5)
+    })
+
+    test("std.rand bool and chance", () => {
+        let rng = Rng(99)
+        assertFalse(rng.chance(0.0))
+        assertFalse(rng.chance(-1.0))
+        assertTrue(rng.chance(1.0))
+        assertTrue(rng.chance(2.0))
+
+        var trues = 0
+        var i = 0
+
+        while i < 200 {
+            if rng.nextBool() {
+                trues = trues + 1
+            }
+
+            i = i + 1
+        }
+
+        assertTrue(trues > 50 && trues < 150)
+    })
+
+    test("std.rand shuffle and choice", () => {
+        let rng = Rng(2026)
+        let empty: List<int> = []
+        assertTrue(rng.choice(empty) == null)
+
+        var items: List<int> = [1, 2, 3, 4, 5, 6, 7, 8]
+        rng.shuffle(items)
+        assertEq(items.len, 8)
+
+        var sum = 0
+
+        for x in items {
+            sum = sum + x
+        }
+
+        assertEq(sum, 36)
+
+        let picked = rng.choice(items)
+        assertTrue(picked != null)
+        assertTrue(picked! >= 1 && picked! <= 8)
+    })
+
+    test("std.rand fromOs", () => {
+        let res = Rng.fromOs()
+        assertOk(res)
+        let rng = res!
+        assertTrue(rng.nextInt() >= 0)
+    })
+}
