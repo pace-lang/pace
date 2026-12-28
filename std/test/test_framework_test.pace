@@ -1,3 +1,6 @@
+import std.io { File }
+import std.os as os
+
 fn alwaysErr() -> Result<int, string> {
     return error("boom")
 }
@@ -135,5 +138,24 @@ async fn main() -> Future<Unit> {
         assertTrue(s.allPassed())
         assertGe(s.total(), 1)
         assertEq(s.total(), s.passed + s.failed + s.skipped + s.todo)
+    })
+
+    test("bench and assertSnapshot", () => {
+        var acc = 0
+
+        let b = bench("add loop", 20, () => {
+            acc = acc + 1
+        })
+
+        assertEq(b.iterations, 20)
+        assertTrue(b.totalNs >= 0)
+        assertTrue(acc >= 20)
+
+        let snapPath = "${os.tempDir()}/pace_snapshot_test_${os.pid()}.snap"
+        let _ = File.remove(snapPath)
+        assertSnapshot("line1\nline2\n", snapPath)
+        assertTrue(File.exists(snapPath))
+        assertSnapshot("line1\nline2\n", snapPath)
+        let _ = File.remove(snapPath)
     })
 }

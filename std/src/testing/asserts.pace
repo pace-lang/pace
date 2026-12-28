@@ -1,4 +1,6 @@
 import _internal as _internal
+import std.env as env
+import std.io { File }
 import std.testing.runner
 
 export fn _msgSuffix(message: string) -> string {
@@ -375,6 +377,36 @@ export fn assertListEq<T>(actual: List<T>, expected: List<T>, message: string = 
 
         i = i + 1
     }
+}
+
+/// Compares `actual` against the snapshot stored at `path`.
+///
+/// Creates the snapshot file on first run or when `PACE_UPDATE_SNAPSHOTS=1`.
+/// Subsequent mismatches reuse `assertEq`'s multiline line-by-line diff.
+export fn assertSnapshot(actual: string, path: string, message: string = "") -> Unit {
+    _paceTestInit()
+    let update = (env.get("PACE_UPDATE_SNAPSHOTS") ?? "") == "1"
+
+    if update || !File.exists(path) {
+        let wRes = File.writeText(path, actual)
+
+        wRes catch err {
+            let suf = _msgSuffix(message)
+            recordPaceTestFailure("      Failed to write snapshot '${path}': ${err}${suf}")
+        }
+
+        return
+    }
+
+    let rRes = File.readText(path)
+
+    rRes catch err {
+        let suf = _msgSuffix(message)
+        recordPaceTestFailure("      Failed to read snapshot '${path}': ${err}${suf}")
+        return
+    }
+
+    assertEq(actual, rRes!, message)
 }
 
 /// Asserts that two `Bytes` buffers have identical lengths and contents.
