@@ -104,4 +104,37 @@ fn main() {
         let evil = Regex.compile("(a+)+b")!
         assertFalse(evil.isMatch("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa!"))
     })
+
+    test("std.regex optional capture groups, empty input, and bench", () => {
+        let opt = Regex.compile("(foo)|(bar)")!
+        let m = opt.find("bar")!
+        assertEq(m.text, "bar")
+        assertEq(m.groups.len, 2)
+        assertNull(m.groups[0])
+        assertEq(m.groups[1]!, "bar")
+
+        let emptyPat = Regex.compile("^$")!
+        assertTrue(emptyPat.isMatch(""))
+        assertFalse(emptyPat.isMatch("a"))
+
+        let multi = Regex.compile("a+")!
+        assertListEq(multi.split("no m_tch h_r_"), ["no m_tch h_r_"])
+
+        let semver = Regex.compile("^(\\d+)\\.(\\d+)\\.(\\d+)(?:-([a-z0-9.]+))?$")!
+        let sm = semver.find("1.2.3-beta.1")!
+        assertEq(sm.groups[0]!, "1")
+        assertEq(sm.groups[1]!, "2")
+        assertEq(sm.groups[2]!, "3")
+        assertEq(sm.groups[3]!, "beta.1")
+
+        let b = bench(
+            "Regex.find semver",
+            200,
+            () => {
+                let _ = semver.find("12.34.56-rc.2")
+            }
+        )
+
+        assertEq(b.iterations, 200)
+    })
 }

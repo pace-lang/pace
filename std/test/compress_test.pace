@@ -35,5 +35,27 @@ fn main() {
     test("std.compress rejects corrupt gzip and deflate data", () => {
         assertErr(compress.gunzip(Bytes.fromString("not gzip data at all")))
         assertErr(compress.inflate(Bytes.fromString("not zlib data")))
+
+        // Corrupt last byte (ISIZE trailer) of a valid gzip frame
+        let valid = compress.gzipString("checksum verification test")!
+        let mutBytes = valid.toList()
+        mutBytes[mutBytes.len - 1] = mutBytes[mutBytes.len - 1] ^ 255
+        assertErr(compress.gunzip(Bytes.fromList(mutBytes)))
+    })
+
+    test("std.compress compression levels 0, 1, 6, 9", () => {
+        let payload = Bytes.fromString("abcdefghijabcdefghijabcdefghijabcdefghij")
+
+        for lvl in [0, 1, 6, 9] {
+            let gz = compress.gzip(payload, level: lvl)!
+            assertBytesEq(compress.gunzip(gz)!, payload)
+            let df = compress.deflate(payload, level: lvl)!
+            assertBytesEq(compress.inflate(df)!, payload)
+        }
+    })
+
+    test("std.compress gzip truncated and bad magic", () => {
+        assertErr(compress.gunzip(Bytes.fromList([31, 139, 8])))
+        assertErr(compress.gunzip(Bytes.fromList([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])))
     })
 }

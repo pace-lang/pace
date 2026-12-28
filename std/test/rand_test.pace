@@ -91,4 +91,27 @@ fn main() {
         let rng = res!
         assertTrue(rng.nextInt() >= 0)
     })
+
+    test("std.rand shuffle preserves exact element multiset and bench", () => {
+        let rng = Rng(777)
+        var items: List<int> = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+        rng.shuffle(items)
+        var counts: List<int> = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+
+        for x in items {
+            counts[x] = counts[x] + 1
+        }
+
+        assertListEq(counts, [1, 1, 1, 1, 1, 1, 1, 1, 1, 1])
+
+        let b = bench(
+            "Rng.nextU32",
+            1000,
+            () => {
+                let _ = rng.nextU32()
+            }
+        )
+
+        assertEq(b.iterations, 1000)
+    })
 }

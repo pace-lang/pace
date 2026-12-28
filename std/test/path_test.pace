@@ -54,4 +54,16 @@ fn main() {
         assertEq(path.join(["a\\b", "c/../d"]), "a/b/d")
         assertEq(path.join(["/a/b", "/"]), "/a/b")
     })
+
+    test("std.path normalize edge cases", () => {
+        assertEq(path.normalize(""), ".")
+        assertEq(path.normalize("."), ".")
+        assertEq(path.normalize(".."), "..")
+        assertEq(path.normalize("../.."), "../..")
+        assertEq(path.normalize("/../../a"), "/a")
+        assertEq(path.normalize("a/b/../../../c"), "../c")
+        assertEq(path.normalize("a//b///./c/"), "a/b/c")
+        assertEq(path.normalize("/"), "/")
+        assertEq(path.normalize("///"), "/")
+    })
 }
