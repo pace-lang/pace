@@ -75,7 +75,12 @@ fn format_dir_recursively(
     }
 }
 
-pub(crate) fn execute_fmt(paths: Vec<String>, stdout: bool, check: bool) -> Result<(), String> {
+pub(crate) fn execute_fmt(
+    paths: Vec<String>,
+    stdout: bool,
+    check: bool,
+    json: bool,
+) -> Result<(), String> {
     if stdout && check {
         return Err("Cannot use --stdout and --check together".to_string());
     }
@@ -88,18 +93,36 @@ pub(crate) fn execute_fmt(paths: Vec<String>, stdout: bool, check: bool) -> Resu
             let test_dir = root.join("test");
             if src_dir.exists() || test_dir.exists() {
                 if src_dir.exists() {
-                    format_dir_recursively(&src_dir, !stdout, check, &mut needs_fmt, &mut errors);
+                    format_dir_recursively(
+                        &src_dir,
+                        !stdout && !check,
+                        check,
+                        &mut needs_fmt,
+                        &mut errors,
+                    );
                 }
                 if test_dir.exists() {
-                    format_dir_recursively(&test_dir, !stdout, check, &mut needs_fmt, &mut errors);
+                    format_dir_recursively(
+                        &test_dir,
+                        !stdout && !check,
+                        check,
+                        &mut needs_fmt,
+                        &mut errors,
+                    );
                 }
             } else {
-                format_dir_recursively(&root, !stdout, check, &mut needs_fmt, &mut errors);
+                format_dir_recursively(
+                    &root,
+                    !stdout && !check,
+                    check,
+                    &mut needs_fmt,
+                    &mut errors,
+                );
             }
         } else {
             let cwd = std::env::current_dir()
                 .map_err(|e| format!("Failed to read current directory: {}", e))?;
-            format_dir_recursively(&cwd, !stdout, check, &mut needs_fmt, &mut errors);
+            format_dir_recursively(&cwd, !stdout && !check, check, &mut needs_fmt, &mut errors);
         }
     } else {
         for p in &paths {
@@ -107,11 +130,30 @@ pub(crate) fn execute_fmt(paths: Vec<String>, stdout: bool, check: bool) -> Resu
             if !path.exists() {
                 errors.push(format!("Path not found: {}", path.display()));
             } else if path.is_dir() {
-                format_dir_recursively(path, !stdout, check, &mut needs_fmt, &mut errors);
+                format_dir_recursively(path, !stdout && !check, check, &mut needs_fmt, &mut errors);
             } else {
-                format_single_file(path, !stdout, check, &mut needs_fmt, &mut errors);
+                format_single_file(path, !stdout && !check, check, &mut needs_fmt, &mut errors);
             }
         }
+    }
+
+    if json {
+        let files: Vec<String> = needs_fmt
+            .iter()
+            .map(|p| p.display().to_string())
+            .collect();
+        let ok = errors.is_empty() && (!check || needs_fmt.is_empty());
+        let payload = serde_json::json!({
+            "ok": ok,
+            "check": check,
+            "files_needing_format": files,
+            "errors": errors,
+        });
+        println!("{}", payload);
+        if !ok {
+            return Err(String::new());
+        }
+        return Ok(());
     }
 
     if !errors.is_empty() {

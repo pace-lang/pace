@@ -1,3 +1,4 @@
+pub mod api;
 pub mod bindgen;
 pub mod context;
 pub mod doc;

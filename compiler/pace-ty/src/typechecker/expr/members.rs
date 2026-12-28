@@ -420,7 +420,7 @@ impl TypeChecker {
                 }
 
                 let method_name = format!("{}_{}", struct_name, member);
-                if let Some(mty) = self.methods_env.get(&method_name) {
+                if let Some(mty) = self.methods_env.get(&method_name).cloned() {
                     self.resolved_member_methods
                         .insert(span, method_name.clone());
                     self.used_bindings_by_name.insert(method_name.clone());
@@ -430,21 +430,19 @@ impl TypeChecker {
                     if let Some(def_span) = self.global_spans.get(&method_name) {
                         self.definition_info.insert(span, *def_span);
                     }
-                    return Ok(mty.clone());
+                    self.emit_deprecation_warning(member, &method_name, span);
+                    return Ok(mty);
                 }
 
                 let msg = format!("Struct has no member '{}'", member);
-                let field_names: Vec<String> = fields.iter().map(|f| f.name.clone()).collect();
-                let suggestion = Self::suggest_similar_name(
-                    member.as_str(),
-                    field_names.iter().map(|s| s.as_str()),
-                );
-                if let Some(s) = suggestion {
+                if let Some(hint) =
+                    self.suggest_similar_member_hint(member.as_str(), struct_name, fields, None)
+                {
                     return Err(self.report_err_with_hint(
                         msg,
                         span,
                         ErrorCode::UnknownField,
-                        format!("Did you mean '{}'?", s),
+                        hint,
                     ));
                 }
                 Err(self.report_err(msg, span, ErrorCode::UnknownField))
@@ -465,6 +463,15 @@ impl TypeChecker {
                     .map(|s| s.as_str())
                     .unwrap_or("Trait");
                 let msg = format!("Trait '{}' has no method '{}'", tname, member);
+                if let Some(hint) = self.suggest_similar_trait_method_hint(member.as_str(), trait_id)
+                {
+                    return Err(self.report_err_with_hint(
+                        msg,
+                        span,
+                        ErrorCode::UnknownField,
+                        hint,
+                    ));
+                }
                 Err(self.report_err(msg, span, ErrorCode::UnknownField))
             }
             Ty::Class(hir_id) | Ty::Actor(hir_id) => {
@@ -525,7 +532,7 @@ impl TypeChecker {
                         }
                     }
                     let method_name = format!("{}_{}", cname, member);
-                    if let Some(mty) = self.methods_env.get(&method_name) {
+                    if let Some(mty) = self.methods_env.get(&method_name).cloned() {
                         self.resolved_member_methods
                             .insert(span, method_name.clone());
                         self.used_bindings_by_name.insert(method_name.clone());
@@ -535,27 +542,24 @@ impl TypeChecker {
                         if let Some(def_span) = self.global_spans.get(&method_name) {
                             self.definition_info.insert(span, *def_span);
                         }
-                        return Ok(mty.clone());
+                        self.emit_deprecation_warning(member, &method_name, span);
+                        return Ok(mty);
                     }
                     curr_class_id = self.class_parents.get(&cid).copied();
                 }
 
                 let msg = format!("Class/Actor has no member '{}'", member);
-                let field_names: Vec<String> = fields
-                    .iter()
-                    .filter(|f| !f.name.starts_with("__"))
-                    .map(|f| f.name.clone())
-                    .collect();
-                let suggestion = Self::suggest_similar_name(
+                if let Some(hint) = self.suggest_similar_member_hint(
                     member.as_str(),
-                    field_names.iter().map(|s| s.as_str()),
-                );
-                if let Some(s) = suggestion {
+                    class_name,
+                    fields,
+                    Some(hir_id),
+                ) {
                     return Err(self.report_err_with_hint(
                         msg,
                         span,
                         ErrorCode::UnknownField,
-                        format!("Did you mean '{}'?", s),
+                        hint,
                     ));
                 }
                 Err(self.report_err(msg, span, ErrorCode::UnknownField))

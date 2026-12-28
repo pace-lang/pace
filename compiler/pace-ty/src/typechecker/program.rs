@@ -439,6 +439,7 @@ impl TypeChecker {
                         if let Decl::Function {
                             name: m_name,
                             generic_params: m_gps,
+                            annotations,
                             params,
                             param_defaults,
                             return_type,
@@ -493,6 +494,10 @@ impl TypeChecker {
                                 method_mangled_name.clone(),
                                 Ty::Function(param_tys, Box::new(ret_ty)),
                             );
+                            if let Some(dep) = Self::extract_deprecation_info(annotations) {
+                                self.deprecated_symbols
+                                    .insert(method_mangled_name.clone(), dep);
+                            }
                             self.global_spans.insert(method_mangled_name, *m_span);
                         }
                     }
@@ -541,6 +546,7 @@ impl TypeChecker {
                         if let Decl::Function {
                             name: m_name,
                             generic_params: m_gps,
+                            annotations,
                             params,
                             param_defaults,
                             return_type,
@@ -595,6 +601,10 @@ impl TypeChecker {
                                 method_mangled_name.clone(),
                                 Ty::Function(param_tys, Box::new(ret_ty)),
                             );
+                            if let Some(dep) = Self::extract_deprecation_info(annotations) {
+                                self.deprecated_symbols
+                                    .insert(method_mangled_name.clone(), dep);
+                            }
                             self.global_spans.insert(method_mangled_name, *m_span);
                         }
                     }
@@ -613,6 +623,7 @@ impl TypeChecker {
                         if let Decl::Function {
                             name: m_name,
                             generic_params: m_gps,
+                            annotations,
                             params,
                             param_defaults,
                             return_type,
@@ -667,6 +678,10 @@ impl TypeChecker {
                                 method_mangled_name.clone(),
                                 Ty::Function(param_tys, Box::new(ret_ty)),
                             );
+                            if let Some(dep) = Self::extract_deprecation_info(annotations) {
+                                self.deprecated_symbols
+                                    .insert(method_mangled_name.clone(), dep);
+                            }
                             self.global_spans.insert(method_mangled_name, *m_span);
                         }
                     }
@@ -975,6 +990,7 @@ impl TypeChecker {
                 name,
                 is_private,
                 generic_params,
+                annotations,
                 params,
                 param_defaults,
                 return_type,
@@ -1037,6 +1053,9 @@ impl TypeChecker {
                     mangled_name.clone(),
                     Ty::Function(param_tys, Box::new(ret_ty)),
                 );
+                if let Some(dep) = Self::extract_deprecation_info(annotations) {
+                    self.deprecated_symbols.insert(mangled_name.clone(), dep);
+                }
                 self.global_spans.insert(mangled_name.clone(), *span);
                 self.resolved_global_names
                     .insert(*func_id, mangled_name.clone());

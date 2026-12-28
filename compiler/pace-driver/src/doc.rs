@@ -1003,13 +1003,43 @@ fn is_internal_module(package: &str, module: &str) -> bool {
         .any(|seg| seg.starts_with('_'))
 }
 
+/// Formats a short checksum prefix (first 8 chars, stripping an optional `sha256:` prefix).
+fn short_checksum(checksum: Option<&str>) -> Option<&str> {
+    let raw = checksum?.trim();
+    let stripped = raw.strip_prefix("sha256:").unwrap_or(raw).trim();
+    if stripped.is_empty() {
+        return None;
+    }
+    let end = stripped
+        .char_indices()
+        .nth(8)
+        .map(|(i, _)| i)
+        .unwrap_or(stripped.len());
+    Some(&stripped[..end])
+}
+
 /// Renders compact public-only signature stubs (no bodies, no private or internal `_`-prefixed items).
 pub fn render_docs_stubs(pkg: &DocPackage) -> String {
-    let mut out = String::new();
-    match &pkg.version {
-        Some(ver) => out.push_str(&format!("# {}@{}\n", pkg.name, ver)),
-        None => out.push_str(&format!("# {}\n", pkg.name)),
-    }
+    let header = match &pkg.version {
+        Some(ver) => format!("# {}@{}\n", pkg.name, ver),
+        None => format!("# {}\n", pkg.name),
+    };
+    render_docs_stubs_with_header(pkg, &header)
+}
+
+/// Renders a version-locked `.api` stub stamped with `# <name>@<version> (<sha256-short>)`.
+pub fn render_docs_api_stub(pkg: &DocPackage, checksum: Option<&str>) -> String {
+    let header = match (&pkg.version, short_checksum(checksum)) {
+        (Some(ver), Some(short)) => format!("# {}@{} ({})\n", pkg.name, ver, short),
+        (Some(ver), None) => format!("# {}@{}\n", pkg.name, ver),
+        (None, Some(short)) => format!("# {} ({})\n", pkg.name, short),
+        (None, None) => format!("# {}\n", pkg.name),
+    };
+    render_docs_stubs_with_header(pkg, &header)
+}
+
+fn render_docs_stubs_with_header(pkg: &DocPackage, header: &str) -> String {
+    let mut out = String::from(header);
 
     let visible_items: Vec<&DocItem> = pkg
         .items
@@ -1522,5 +1552,23 @@ fn add(a: int, b: int) -> int => a + b
         let mods = list_std_modules(&dir);
         assert_eq!(mods, vec!["std.json", "std.json.value", "std.path"]);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn renders_api_stub_with_version_and_checksum() {
+        let pkg = DocPackage {
+            name: "stride".to_string(),
+            version: Some("0.4.2".to_string()),
+            dependencies: BTreeMap::new(),
+            items: Vec::new(),
+        };
+        assert_eq!(
+            render_docs_api_stub(&pkg, Some("sha256:abcdef0123456789")),
+            "# stride@0.4.2 (abcdef01)\n// no public declarations found\n"
+        );
+        assert_eq!(
+            render_docs_api_stub(&pkg, None),
+            "# stride@0.4.2\n// no public declarations found\n"
+        );
     }
 }

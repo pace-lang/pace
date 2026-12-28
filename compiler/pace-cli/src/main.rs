@@ -135,6 +135,9 @@ Examples:
         /// Watch for file changes and re-run automatically
         #[arg(long, short = 'w')]
         watch: bool,
+        /// Emit compiler diagnostics as JSON (separate from program stdout)
+        #[arg(long)]
+        json: bool,
         /// Arguments passed to the executed Pace program (after `--`)
         #[arg(last = true, allow_hyphen_values = true)]
         args: Vec<String>,
@@ -201,6 +204,9 @@ Examples:
         /// Check if files are formatted without modifying them (exits non-zero if changes needed)
         #[arg(long)]
         check: bool,
+        /// Output machine-readable JSON
+        #[arg(long)]
+        json: bool,
     },
     /// Start the Language Server (Internal use by editors)
     #[command(hide = true)]
@@ -219,6 +225,9 @@ Examples:
         /// Resolve strictly from local cache without network access
         #[arg(long)]
         offline: bool,
+        /// Output machine-readable JSON (lockfile diff + API diff)
+        #[arg(long)]
+        json: bool,
     },
     /// Remove one or more dependencies from the project
     Remove {
@@ -239,6 +248,9 @@ Examples:
         /// Update lockfile using only the local cache without network access
         #[arg(long)]
         offline: bool,
+        /// Output machine-readable JSON (lockfile diff + API diff)
+        #[arg(long)]
+        json: bool,
     },
     /// Install dependencies from pace.toml and pace.lock, or install a binary globally
     Install {
@@ -271,6 +283,9 @@ Examples:
         /// Skip dev-dependencies (useful for production/CI builds)
         #[arg(long, alias = "production")]
         no_dev: bool,
+        /// Output machine-readable JSON (lockfile diff + API diff)
+        #[arg(long)]
+        json: bool,
     },
     /// Uninstall a globally installed Pace binary package from ~/.pace/bin/
     Uninstall {
@@ -364,6 +379,7 @@ Examples:
   pace doc std.json                Print compact public signatures for std.json
   pace doc std.path --json         Print compact single-line JSON signatures
   pace doc <pkg>[.<module>]        Print signatures for an installed dependency
+  pace doc <pkg> --guide           Print package AGENT.md guide (offline)
   pace doc --search hex            Search public symbols across std and installed deps
   pace doc --html                  Generate HTML docs in build/docs/
   pace doc --markdown -o docs/     Generate Markdown docs")]
@@ -373,6 +389,9 @@ Examples:
         /// Print embedded Pace language cheat-sheet (offline)
         #[arg(long)]
         lang: bool,
+        /// Print a package's optional AGENT.md guide (offline)
+        #[arg(long)]
+        guide: bool,
         /// Search public symbols across std and installed dependencies
         #[arg(long)]
         search: Option<String>,
@@ -530,6 +549,7 @@ async fn async_main() {
             frozen,
             offline,
             watch,
+            json,
             args,
         } => {
             let lock_opts = LockOptions {
@@ -537,18 +557,14 @@ async fn async_main() {
                 frozen,
                 offline,
             };
+            let extra = ExtraBuildOptions {
+                json_diagnostics: json,
+                ..ExtraBuildOptions::default()
+            };
             if watch {
                 project::watch_run_loop(file, release, args, lock_opts).await;
-            } else if let Err(e) = execute_build_or_run(
-                file,
-                true,
-                false,
-                release,
-                &args,
-                lock_opts,
-                ExtraBuildOptions::default(),
-            )
-            .await
+            } else if let Err(e) =
+                execute_build_or_run(file, true, false, release, &args, lock_opts, extra).await
             {
                 if let Some(code) = pace_driver::parse_child_exit_code(&e) {
                     std::process::exit(code);
@@ -623,8 +639,12 @@ async fn async_main() {
             paths,
             stdout,
             check,
+            json,
         } => {
-            if let Err(e) = execute_fmt(paths, stdout, check) {
+            if let Err(e) = execute_fmt(paths, stdout, check, json) {
+                if e.is_empty() {
+                    std::process::exit(1);
+                }
                 fatal_exit(e);
             }
         }
@@ -633,7 +653,13 @@ async fn async_main() {
             path,
             dev,
             offline,
+            json,
         } => {
+            let old_lock = if json {
+                commands::api::read_current_lock()
+            } else {
+                None
+            };
             commands::pkg::unwrap_pkg_result(
                 pace_pkg::commands::add_dependencies_with_options(
                     &packages,
@@ -643,6 +669,21 @@ async fn async_main() {
                 )
                 .await,
             );
+            if json {
+                let new_lock = commands::api::read_current_lock();
+                let diffs = commands::api::sync_current_project_api_stubs_quiet().await;
+                println!(
+                    "{}",
+                    commands::api::render_pkg_command_json(
+                        "add",
+                        old_lock.as_ref(),
+                        new_lock.as_ref(),
+                        &diffs,
+                    )
+                );
+            } else {
+                commands::api::sync_current_project_api_stubs().await;
+            }
         }
         Commands::Install {
             package,
@@ -655,6 +696,7 @@ async fn async_main() {
             frozen,
             offline,
             no_dev,
+            json,
         } => {
             if list {
                 commands::pkg::unwrap_pkg_result(commands::install::execute_list_global());
@@ -675,12 +717,32 @@ async fn async_main() {
                     .await,
                 );
             } else {
+                let old_lock = if json {
+                    commands::api::read_current_lock()
+                } else {
+                    None
+                };
                 commands::pkg::unwrap_pkg_result(
                     pace_pkg::commands::install_dependencies_with_options(
                         locked, frozen, offline, no_dev,
                     )
                     .await,
                 );
+                if json {
+                    let new_lock = commands::api::read_current_lock();
+                    let diffs = commands::api::sync_current_project_api_stubs_quiet().await;
+                    println!(
+                        "{}",
+                        commands::api::render_pkg_command_json(
+                            "install",
+                            old_lock.as_ref(),
+                            new_lock.as_ref(),
+                            &diffs,
+                        )
+                    );
+                } else {
+                    commands::api::sync_current_project_api_stubs().await;
+                }
             }
         }
         Commands::Uninstall { name } => {
@@ -691,7 +753,13 @@ async fn async_main() {
             latest,
             dry_run,
             offline,
+            json,
         } => {
+            let old_lock = if json {
+                commands::api::read_current_lock()
+            } else {
+                None
+            };
             commands::pkg::unwrap_pkg_result(
                 pace_pkg::commands::update_dependencies_full(
                     package.as_deref(),
@@ -701,6 +769,33 @@ async fn async_main() {
                 )
                 .await,
             );
+            if !dry_run {
+                if json {
+                    let new_lock = commands::api::read_current_lock();
+                    let diffs = commands::api::sync_current_project_api_stubs_quiet().await;
+                    println!(
+                        "{}",
+                        commands::api::render_pkg_command_json(
+                            "update",
+                            old_lock.as_ref(),
+                            new_lock.as_ref(),
+                            &diffs,
+                        )
+                    );
+                } else {
+                    commands::api::sync_current_project_api_stubs().await;
+                }
+            } else if json {
+                println!(
+                    "{}",
+                    commands::api::render_pkg_command_json(
+                        "update",
+                        old_lock.as_ref(),
+                        old_lock.as_ref(),
+                        &[],
+                    )
+                );
+            }
         }
         Commands::Outdated {
             json,
@@ -746,6 +841,7 @@ async fn async_main() {
         }
         Commands::Remove { names } => {
             commands::pkg::unwrap_pkg_result(pace_pkg::commands::remove_dependencies(&names).await);
+            commands::api::sync_current_project_api_stubs().await;
         }
         Commands::Clean { cache } => {
             if cache {
@@ -772,6 +868,7 @@ async fn async_main() {
         Commands::Doc {
             target,
             lang,
+            guide,
             search,
             html,
             json,
@@ -780,7 +877,7 @@ async fn async_main() {
             open,
         } => {
             if let Err(e) =
-                execute_doc(target, lang, search, html, json, markdown, output, open).await
+                execute_doc(target, lang, guide, search, html, json, markdown, output, open).await
             {
                 fatal_exit(e);
             }

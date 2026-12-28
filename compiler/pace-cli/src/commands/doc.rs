@@ -89,10 +89,23 @@ fn write_or_print(
     Ok(())
 }
 
+fn load_guide_from_dir(dir: &Path, label: &str) -> Result<String, String> {
+    let guide_path = dir.join("AGENT.md");
+    if !guide_path.is_file() {
+        return Err(format!(
+            "Package '{}' does not ship an AGENT.md guide. Run `pace doc {}` for public API signatures.",
+            label, label
+        ));
+    }
+    fs::read_to_string(&guide_path)
+        .map_err(|e| format!("Failed to read {}: {}", guide_path.display(), e))
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn execute_doc(
     target: Option<String>,
     lang: bool,
+    guide: bool,
     search: Option<String>,
     html: bool,
     json: bool,
@@ -102,6 +115,35 @@ pub(crate) async fn execute_doc(
 ) -> Result<(), String> {
     if lang {
         return write_or_print(LANG_CHEATSHEET.to_string(), output, "language cheat-sheet");
+    }
+
+    if guide {
+        let (label, content) = if let Some(ref t) = target {
+            let pkg_key = t
+                .split('.')
+                .find(|s| !s.is_empty())
+                .ok_or_else(|| format!("Invalid doc target '{}'", t))?;
+            let (_ws_root, deps) = load_project_deps_offline().await;
+            let dep_dir = deps.get(pkg_key).ok_or_else(|| {
+                format!(
+                    "Unknown package '{}'. Pass a dependency in pace.toml or run `pace doc --guide` inside a package.",
+                    pkg_key
+                )
+            })?;
+            (pkg_key.to_string(), load_guide_from_dir(dep_dir, pkg_key)?)
+        } else {
+            let (root, pkg_name) = get_project_info()?;
+            (pkg_name.clone(), load_guide_from_dir(&root, &pkg_name)?)
+        };
+        if json {
+            let rendered = serde_json::json!({
+                "package": label,
+                "guide": content,
+            })
+            .to_string();
+            return write_or_print(rendered, output, "AGENT.md guide JSON");
+        }
+        return write_or_print(content, output, "AGENT.md guide");
     }
 
     if let Some(query) = search {
@@ -339,4 +381,26 @@ pub(crate) async fn execute_doc(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn loads_optional_agent_guide() {
+        let dir = std::env::temp_dir().join(format!("pace_doc_guide_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+
+        let err = load_guide_from_dir(&dir, "demo").unwrap_err();
+        assert!(err.contains("does not ship an AGENT.md guide"));
+        assert!(err.contains("pace doc demo"));
+
+        fs::write(dir.join("AGENT.md"), "# Demo Guide\nUse demo.run()\n").unwrap();
+        let content = load_guide_from_dir(&dir, "demo").unwrap();
+        assert!(content.contains("# Demo Guide"));
+
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

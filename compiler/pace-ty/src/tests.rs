@@ -3092,3 +3092,93 @@ fn main() {
         "cross-module generic field referencing defining module's private helper should succeed",
     );
 }
+
+fn check_single_module(src: &str) -> Vec<pace_errors::Diagnostic> {
+    let mut sm = pace_span::SourceMap::new();
+    let fid = sm.add_file("main.pace".to_string(), src.to_string());
+    let mut p = pace_parser::Parser::new(pace_lexer::Lexer::new(src, fid));
+    let (decls, diags, _) = p.parse_program();
+    assert!(diags.is_empty(), "parse error: {:?}", diags);
+    let mut modules = std::collections::BTreeMap::new();
+    modules.insert(
+        pace_span::intern("main"),
+        pace_ast::Module {
+            name: pace_span::intern("main"),
+            file_id: fid,
+            declarations: decls,
+            comments: vec![],
+        },
+    );
+    let prog = pace_ast::Program {
+        modules,
+        module_order: vec![pace_span::intern("main")],
+        span: pace_span::Span::DUMMY,
+    };
+    let hir = LoweringContext::new().lower_program(prog).unwrap();
+    let mut tc = TypeChecker::new();
+    let _ = tc.check_program(&hir);
+    tc.reporter.diagnostics
+}
+
+#[test]
+fn test_similar_method_signature_hint_on_class_and_struct() {
+    let src = r#"
+class App {
+    fn getResult(path: string, code: int) -> bool {
+        return true
+    }
+}
+
+fn main() {
+    let app = App()
+    app.getReslt("/ok", 200)
+}
+"#;
+    let diags = check_single_module(src);
+    let has_sig_hint = diags.iter().any(|d| {
+        d.hint.as_deref().is_some_and(|h| {
+            h.contains("Did you mean 'getResult'?")
+                && h.contains("Similar: fn getResult(")
+                && h.contains("path: string")
+                && h.contains("-> bool")
+        })
+    });
+    assert!(
+        has_sig_hint,
+        "expected similar-signature hint, got: {:?}",
+        diags
+    );
+}
+
+#[test]
+fn test_deprecated_warning_with_since_and_fix_suggestion() {
+    let src = r#"
+@deprecated("Use newAdd()", since: "0.4.0", replace: "newAdd")
+fn oldAdd(a: int, b: int) -> int {
+    return a + b
+}
+
+fn newAdd(a: int, b: int) -> int {
+    return a + b
+}
+
+fn main() {
+    let _ = oldAdd(1, 2)
+}
+"#;
+    let diags = check_single_module(src);
+    let dep_diag = diags
+        .iter()
+        .find(|d| d.severity == pace_errors::Severity::Warning && d.message.contains("oldAdd"))
+        .expect("expected deprecation warning");
+    assert!(
+        dep_diag
+            .message
+            .contains("is deprecated since 0.4.0: Use newAdd()"),
+        "unexpected message: {}",
+        dep_diag.message
+    );
+    assert_eq!(dep_diag.hint.as_deref(), Some("Replace with 'newAdd'"));
+    assert_eq!(dep_diag.fixes.len(), 1);
+    assert_eq!(dep_diag.fixes[0].replacement, "newAdd");
+}

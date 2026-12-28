@@ -104,6 +104,26 @@ fn is_ignored_path(name: &str, relative: &Path, patterns: &[String]) -> bool {
     ignored
 }
 
+pub const MAX_AGENT_GUIDE_BYTES: usize = 4 * 1024;
+
+/// Validates an optional `AGENT.md` package guide against the 4 KB size cap.
+pub fn validate_agent_guide(root: &Path) -> Result<(), String> {
+    let guide_path = root.join("AGENT.md");
+    if !guide_path.exists() {
+        return Ok(());
+    }
+    let content = fs::read_to_string(&guide_path)
+        .map_err(|e| format!("Failed to read AGENT.md: {}", e))?;
+    if content.len() > MAX_AGENT_GUIDE_BYTES {
+        return Err(format!(
+            "AGENT.md is too large ({} bytes, max {} bytes / 4 KB). Keep it concise with 1 minimal snippet, 3-5 gotchas, and breaking changes.",
+            content.len(),
+            MAX_AGENT_GUIDE_BYTES
+        ));
+    }
+    Ok(())
+}
+
 fn changelog_has_version(changelog: &str, version: &str) -> bool {
     changelog.lines().any(|line| {
         let trimmed = line.trim();
@@ -423,6 +443,8 @@ pub async fn publish_with_confirmation(
         ));
     }
 
+    validate_agent_guide(root)?;
+
     let gitignore_patterns = collect_ignore_patterns(root);
 
     let root_owned = root.to_path_buf();
@@ -695,5 +717,32 @@ sdk = ">=0.1.0"
         assert!(validate_publish_sdk("any", &cur).is_ok());
         assert!(validate_publish_sdk(">=0.3.0", &cur).is_err());
         assert!(validate_publish_sdk("bad-constraint", &cur).is_err());
+    }
+
+    #[test]
+    fn test_validate_agent_guide_size_cap() {
+        let temp_dir =
+            std::env::temp_dir().join(format!("pace_agent_guide_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&temp_dir);
+        fs::create_dir_all(&temp_dir).unwrap();
+
+        // Missing AGENT.md is allowed (optional).
+        assert!(validate_agent_guide(&temp_dir).is_ok());
+
+        // Exactly at the 4 KB limit is allowed.
+        fs::write(temp_dir.join("AGENT.md"), "a".repeat(MAX_AGENT_GUIDE_BYTES)).unwrap();
+        assert!(validate_agent_guide(&temp_dir).is_ok());
+
+        // Over 4 KB is rejected.
+        fs::write(
+            temp_dir.join("AGENT.md"),
+            "a".repeat(MAX_AGENT_GUIDE_BYTES + 1),
+        )
+        .unwrap();
+        let err = validate_agent_guide(&temp_dir).unwrap_err();
+        assert!(err.contains("AGENT.md is too large"));
+        assert!(err.contains("4 KB"));
+
+        let _ = fs::remove_dir_all(&temp_dir);
     }
 }

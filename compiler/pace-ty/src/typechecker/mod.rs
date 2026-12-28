@@ -29,6 +29,13 @@ pub struct TypeLayout {
     pub align: Option<u32>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeprecationInfo {
+    pub message: Option<String>,
+    pub since: Option<String>,
+    pub replace: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct ResolvedMethod {
     pub name: String,
@@ -169,6 +176,7 @@ pub struct TypeChecker {
     pub extern_fn_names: HashSet<String>,
     pub unsafe_fn_ids: HashSet<HirId>,
     pub unsafe_fn_names: HashSet<String>,
+    pub deprecated_symbols: HashMap<String, DeprecationInfo>,
     pub repr_c_structs: HashSet<HirId>,
     pub type_layouts: HashMap<HirId, TypeLayout>,
     pub is_lib: bool,
@@ -258,6 +266,7 @@ impl TypeChecker {
             extern_fn_names: HashSet::new(),
             unsafe_fn_ids: HashSet::new(),
             unsafe_fn_names: HashSet::new(),
+            deprecated_symbols: HashMap::new(),
             repr_c_structs: HashSet::new(),
             type_layouts: HashMap::new(),
             global_spans: HashMap::new(),
@@ -532,6 +541,139 @@ impl TypeChecker {
             }
         }
         best.map(|(s, _)| s.to_string())
+    }
+
+    pub(super) fn suggest_similar_member_hint(
+        &self,
+        needle: &str,
+        type_name: &str,
+        fields: &[ResolvedField],
+        include_parents: Option<HirId>,
+    ) -> Option<String> {
+        let mut candidates: HashMap<String, String> = HashMap::new();
+        for f in fields {
+            if f.name.starts_with("__") {
+                continue;
+            }
+            candidates.insert(
+                f.name.clone(),
+                format!("{}: {}", f.name, self.display_ty(&f.ty)),
+            );
+        }
+
+        let mut prefixes = Vec::new();
+        if let Some(mut cid) = include_parents {
+            loop {
+                let mut cname = "";
+                for (name, &(nid, _)) in &self.named_types {
+                    if nid == cid {
+                        cname = name;
+                        break;
+                    }
+                }
+                if !cname.is_empty() {
+                    prefixes.push(format!("{}_", cname));
+                }
+                match self.class_parents.get(&cid).copied() {
+                    Some(parent) => cid = parent,
+                    None => break,
+                }
+            }
+        } else if !type_name.is_empty() {
+            prefixes.push(format!("{}_", type_name));
+        }
+
+        for prefix in prefixes {
+            for (mangled_key, mty) in &self.methods_env {
+                if let Some(short_name) = mangled_key.strip_prefix(&prefix) {
+                    if short_name.starts_with("__") || short_name == "init" || short_name == "deinit"
+                    {
+                        continue;
+                    }
+                    candidates
+                        .entry(short_name.to_string())
+                        .or_insert_with(|| self.format_fn_signature(short_name, mangled_key, mty));
+                }
+            }
+        }
+
+        let suggested =
+            Self::suggest_similar_name(needle, candidates.keys().map(|s| s.as_str()))?;
+        let sig = candidates.get(&suggested)?;
+        Some(format!("Did you mean '{}'? Similar: {}", suggested, sig))
+    }
+
+    pub(super) fn suggest_similar_trait_method_hint(
+        &self,
+        needle: &str,
+        trait_id: HirId,
+    ) -> Option<String> {
+        let methods = self.trait_methods.get(&trait_id)?;
+        let candidates: HashMap<&str, String> = methods
+            .iter()
+            .map(|(mname, mty)| (mname.as_str(), self.format_fn_signature(mname, mname, mty)))
+            .collect();
+        let suggested = Self::suggest_similar_name(needle, candidates.keys().copied())?;
+        let sig = candidates.get(suggested.as_str())?;
+        Some(format!("Did you mean '{}'? Similar: {}", suggested, sig))
+    }
+
+    pub(super) fn extract_deprecation_info(
+        annotations: &[pace_hir::HirAnnotation],
+    ) -> Option<DeprecationInfo> {
+        let annot = annotations.iter().find(|a| a.name.as_str() == "deprecated")?;
+        let mut message = None;
+        let mut since = None;
+        let mut replace = None;
+        if let Some(args) = &annot.args {
+            for arg in args {
+                let pace_hir::Expr::StringLiteral(raw, _) = &arg.expr else {
+                    continue;
+                };
+                let val = raw.trim_matches('"').to_string();
+                match arg.label.as_deref() {
+                    None if message.is_none() => message = Some(val),
+                    Some("since") => since = Some(val),
+                    Some("replace") => replace = Some(val),
+                    _ => {}
+                }
+            }
+        }
+        Some(DeprecationInfo {
+            message,
+            since,
+            replace,
+        })
+    }
+
+    pub(super) fn emit_deprecation_warning(
+        &mut self,
+        symbol_name: &str,
+        mangled_key: &str,
+        span: pace_span::Span,
+    ) {
+        let Some(info) = self.deprecated_symbols.get(mangled_key).cloned() else {
+            return;
+        };
+        let msg = match (&info.since, &info.message) {
+            (Some(since), Some(m)) => {
+                format!("'{}' is deprecated since {}: {}", symbol_name, since, m)
+            }
+            (None, Some(m)) => format!("'{}' is deprecated: {}", symbol_name, m),
+            (Some(since), None) => format!("'{}' is deprecated since {}", symbol_name, since),
+            (None, None) => format!("'{}' is deprecated", symbol_name),
+        };
+        let mut diag = pace_errors::Diagnostic::warning(msg).with_span(span);
+        if let Some(repl) = info.replace {
+            diag = diag
+                .with_hint(format!("Replace with '{}'", repl))
+                .with_fix(
+                    format!("Replace '{}' with '{}'", symbol_name, repl),
+                    span,
+                    repl,
+                );
+        }
+        self.reporter.report(diag);
     }
 
     pub fn format_fn_signature(&self, name: &str, mangled_key: &str, ty: &Ty) -> String {

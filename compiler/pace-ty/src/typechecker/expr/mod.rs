@@ -198,6 +198,7 @@ impl TypeChecker {
                     if let Some(def_span) = self.global_spans.get(&mangled_name) {
                         self.definition_info.insert(*span, *def_span);
                     }
+                    self.emit_deprecation_warning(name, &mangled_name, *span);
                     let sig = self.format_fn_signature(name, &mangled_name, &ty);
                     self.hover_info.insert(*span, sig);
                     Ok(ty)
