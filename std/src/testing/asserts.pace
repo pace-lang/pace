@@ -28,13 +28,112 @@ export fn assertFalse(cond: bool, message: string = "") -> Unit {
     }
 }
 
+fn _byteHex(b: int) -> string {
+    let hi = b >> 4 & 15
+    let lo = b & 15
+    let sb = StringBuilder.withCapacity(2)
+
+    sb.appendByte(if hi < 10 {
+        48 + hi
+    } else {
+        87 + hi
+    })
+
+    sb.appendByte(if lo < 10 {
+        48 + lo
+    } else {
+        87 + lo
+    })
+
+    return sb.toString()
+}
+
+fn _formatBytesWindow(buf: Bytes, center: int) -> string {
+    let start = if center > 4 {
+        center - 4
+    } else {
+        0
+    }
+
+    let end = if center + 5 < buf.len {
+        center + 5
+    } else {
+        buf.len
+    }
+
+    let sb = StringBuilder.withCapacity((end - start) * 3)
+    var i = start
+
+    while i < end {
+        if i > start {
+            sb.append(" ")
+        }
+
+        sb.append(_byteHex(buf.get(i)))
+        i = i + 1
+    }
+
+    return "[${start}..${end}]: ${sb.toString()}"
+}
+
+fn _formatMultilineDiff(actual: string, expected: string) -> string {
+    let expLines = expected.split("\n")
+    let actLines = actual.split("\n")
+
+    let maxLines = if expLines.len > actLines.len {
+        expLines.len
+    } else {
+        actLines.len
+    }
+
+    let sb = StringBuilder.withCapacity(128)
+    var shown = 0
+    var i = 0
+
+    while i < maxLines {
+        let hasExp = i < expLines.len
+        let hasAct = i < actLines.len
+        let same = hasExp && hasAct && expLines[i] == actLines[i]
+
+        if !same {
+            if shown >= 20 {
+                sb.append("\n        ... (more differences truncated)")
+                break
+            }
+
+            if hasExp {
+                sb.append("\n      - line ${i + 1}: ${expLines[i]}")
+            }
+
+            if hasAct {
+                sb.append("\n      + line ${i + 1}: ${actLines[i]}")
+            }
+
+            shown = shown + 1
+        }
+
+        i = i + 1
+    }
+
+    return sb.toString()
+}
+
 /// Asserts that `actual == expected`.
 export fn assertEq<T>(actual: T, expected: T, message: string = "") -> Unit {
     _paceTestInit()
 
     if actual != expected {
         let s = _msgSuffix(message)
-        recordPaceTestFailure("      Expected: ${expected}, Actual: ${actual}${s}")
+        let actStr = "${actual}"
+        let expStr = "${expected}"
+
+        if actStr.contains("\n") || expStr.contains("\n") {
+            let diff = _formatMultilineDiff(actStr, expStr)
+            recordPaceTestFailure("      Multiline mismatch${s}${diff}")
+            return
+        }
+
+        recordPaceTestFailure("      Expected: ${expStr}, Actual: ${actStr}${s}")
     }
 }
 
@@ -294,9 +393,13 @@ export fn assertBytesEq(actual: Bytes, expected: Bytes, message: string = "") ->
 
         if a != e {
             let suf = _msgSuffix(message)
+            let expWin = _formatBytesWindow(expected, i)
+            let actWin = _formatBytesWindow(actual, i)
 
             recordPaceTestFailure(
-                "      Bytes mismatch at byte ${i}: expected ${e}, actual ${a}${suf}"
+                "      Bytes mismatch at byte ${i}: expected 0x${_byteHex(e)} (${e}), actual 0x${_byteHex(
+                    a
+                )} (${a})${suf}\n        expected ${expWin}\n        actual   ${actWin}"
             )
 
             return

@@ -342,50 +342,114 @@ export fn relative(from: string, to: string) -> string {
         return normTo
     }
 
-    let emptyParts: List<string> = []
+    let fromView = StringSlice.from(normFrom)
+    let toView = StringSlice.from(normTo)
 
-    let fromParts = if normFrom == "." || normFrom == "/" {
-        emptyParts
+    let fromTotal = if normFrom == "." || normFrom == "/" {
+        0
     } else {
-        normFrom.split("/")
+        fromView.len()
     }
 
-    let toParts = if normTo == "." || normTo == "/" {
-        emptyParts
+    let toTotal = if normTo == "." || normTo == "/" {
+        0
     } else {
-        normTo.split("/")
+        toView.len()
     }
 
-    var common = 0
+    var fromPos = 0
+    var toPos = 0
 
-    while common < fromParts.len && common < toParts.len && fromParts[common] == toParts[common] {
-        common = common + 1
-    }
+    // Skip shared leading segments without allocating split Lists.
+    while fromPos < fromTotal && toPos < toTotal {
+        let fSlash = fromView.indexOfByte(47, fromPos)
+        let tSlash = toView.indexOfByte(47, toPos)
 
-    var out: List<string> = []
-    var i = common
-
-    while i < fromParts.len {
-        if fromParts[i] != "" {
-            out.push("..")
+        let fEnd = if fSlash < 0 {
+            fromTotal
+        } else {
+            fSlash
         }
 
-        i = i + 1
-    }
-
-    var j = common
-
-    while j < toParts.len {
-        if toParts[j] != "" {
-            out.push(toParts[j])
+        let tEnd = if tSlash < 0 {
+            toTotal
+        } else {
+            tSlash
         }
 
-        j = j + 1
+        if !fromView.slice(fromPos, fEnd).equals(toView.slice(toPos, tEnd)) {
+            break
+        }
+
+        fromPos = if fSlash < 0 {
+            fromTotal
+        } else {
+            fSlash + 1
+        }
+
+        toPos = if tSlash < 0 {
+            toTotal
+        } else {
+            tSlash + 1
+        }
     }
 
-    if out.len == 0 {
+    let sb = StringBuilder.withCapacity(normFrom.byteLen + normTo.byteLen)
+    var hasAny = false
+
+    while fromPos < fromTotal {
+        let fSlash = fromView.indexOfByte(47, fromPos)
+
+        let fEnd = if fSlash < 0 {
+            fromTotal
+        } else {
+            fSlash
+        }
+
+        if fEnd > fromPos {
+            if hasAny {
+                sb.append("/")
+            }
+
+            sb.append("..")
+            hasAny = true
+        }
+
+        if fSlash < 0 {
+            break
+        }
+
+        fromPos = fSlash + 1
+    }
+
+    while toPos < toTotal {
+        let tSlash = toView.indexOfByte(47, toPos)
+
+        let tEnd = if tSlash < 0 {
+            toTotal
+        } else {
+            tSlash
+        }
+
+        if tEnd > toPos {
+            if hasAny {
+                sb.append("/")
+            }
+
+            sb.append(toView.slice(toPos, tEnd).toString())
+            hasAny = true
+        }
+
+        if tSlash < 0 {
+            break
+        }
+
+        toPos = tSlash + 1
+    }
+
+    if !hasAny {
         return "."
     }
 
-    return out.join("/")
+    return sb.toString()
 }
