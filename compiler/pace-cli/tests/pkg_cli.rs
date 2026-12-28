@@ -26,6 +26,11 @@ fn test_cli_new_lib_init_and_pkg_commands_e2e() {
     let app_dir = base.join("app_e2e");
     assert!(app_dir.join("test/main.pace").is_file());
     assert!(!app_dir.join("tests").exists());
+    let app_agents = fs::read_to_string(app_dir.join("AGENTS.md")).unwrap();
+    assert!(app_agents.contains("src/main.pace"));
+    assert!(app_agents.contains("pace doc --lang"));
+    assert!(app_agents.contains("pace check --json"));
+    assert!(app_agents.contains("pace test --json"));
     let app_toml = fs::read_to_string(app_dir.join("pace.toml")).unwrap();
     let expected_sdk = format!("sdk = \"{}\"", pace_pkg::resolve::default_sdk_constraint());
     assert!(
@@ -44,6 +49,11 @@ fn test_cli_new_lib_init_and_pkg_commands_e2e() {
     );
     let lib_dir = base.join("lib_e2e");
     assert!(lib_dir.join("test/lib.pace").is_file());
+    let lib_agents = fs::read_to_string(lib_dir.join("AGENTS.md")).unwrap();
+    assert!(lib_agents.contains("src/lib.pace"));
+    assert!(!lib_dir.join("example/AGENTS.md").exists());
+    let lib_paceignore = fs::read_to_string(lib_dir.join(".paceignore")).unwrap();
+    assert!(lib_paceignore.contains("/AGENTS.md"));
     let lib_toml = fs::read_to_string(lib_dir.join("pace.toml")).unwrap();
     assert!(
         lib_toml.contains(&expected_sdk),
@@ -56,6 +66,7 @@ fn test_cli_new_lib_init_and_pkg_commands_e2e() {
     let init_dir = base.join("existing_proj");
     fs::create_dir_all(init_dir.join("src")).unwrap();
     fs::write(init_dir.join("README.md"), "# Keep Me\n").unwrap();
+    fs::write(init_dir.join("AGENTS.md"), "# Custom Agents\n").unwrap();
     fs::write(init_dir.join("src/main.pace"), "fn main() {}\n").unwrap();
     let init_out = run_pace(&init_dir, &["init"]);
     assert!(
@@ -66,6 +77,10 @@ fn test_cli_new_lib_init_and_pkg_commands_e2e() {
     assert_eq!(
         fs::read_to_string(init_dir.join("README.md")).unwrap(),
         "# Keep Me\n"
+    );
+    assert_eq!(
+        fs::read_to_string(init_dir.join("AGENTS.md")).unwrap(),
+        "# Custom Agents\n"
     );
     let init_toml = fs::read_to_string(init_dir.join("pace.toml")).unwrap();
     assert!(init_toml.contains(&expected_sdk));
