@@ -135,6 +135,15 @@ fn main() {
             }
         )
 
+        let bMatch = bench(
+            "Regex.isMatch semver",
+            200,
+            () => {
+                let _ = semver.isMatch("12.34.56-rc.2")
+            }
+        )
+
         assertEq(b.iterations, 200)
+        assertEq(bMatch.iterations, 200)
     })
 }

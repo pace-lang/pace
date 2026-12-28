@@ -756,8 +756,22 @@ export class Regex {
         }
 
         if inst.op == _OP_SPLIT {
-            self._addThread(list, seen, gen, inst.out1, _cloneSlots(slots), pos, totalLen)
-            self._addThread(list, seen, gen, inst.out2, slots, pos, totalLen)
+            let need1 = inst.out1 >= 0 && seen[inst.out1] != gen
+            let need2 = inst.out2 >= 0 && seen[inst.out2] != gen
+
+            if need1 && need2 {
+                self._addThread(list, seen, gen, inst.out1, _cloneSlots(slots), pos, totalLen)
+                self._addThread(list, seen, gen, inst.out2, slots, pos, totalLen)
+            } else {
+                if need1 {
+                    self._addThread(list, seen, gen, inst.out1, slots, pos, totalLen)
+                } else {
+                    if need2 {
+                        self._addThread(list, seen, gen, inst.out2, slots, pos, totalLen)
+                    }
+                }
+            }
+
             return
         }
 
@@ -905,9 +919,125 @@ export class Regex {
         return Match(text: text.sliceBytes(start, end), start: start, end: end, groups: groups)
     }
 
-    /// Returns `true` if the pattern matches anywhere inside `text`.
+    private fn _addPc(
+        list: List<int>,
+        seen: List<int>,
+        gen: int,
+        pc: int,
+        pos: int,
+        totalLen: int
+    ) -> Unit {
+        if pc < 0 || seen[pc] == gen {
+            return
+        }
+
+        seen[pc] = gen
+        let inst = self._insts[pc]
+
+        if inst.op == _OP_JMP || inst.op == _OP_SAVE {
+            self._addPc(list, seen, gen, inst.out1, pos, totalLen)
+            return
+        }
+
+        if inst.op == _OP_SPLIT {
+            self._addPc(list, seen, gen, inst.out1, pos, totalLen)
+            self._addPc(list, seen, gen, inst.out2, pos, totalLen)
+            return
+        }
+
+        if inst.op == _OP_START {
+            if pos == 0 {
+                self._addPc(list, seen, gen, inst.out1, pos, totalLen)
+            }
+
+            return
+        }
+
+        if inst.op == _OP_END {
+            if pos == totalLen {
+                self._addPc(list, seen, gen, inst.out1, pos, totalLen)
+            }
+
+            return
+        }
+
+        list.push(pc)
+    }
+
+    /// Returns `true` if the pattern matches anywhere inside `text` (zero capture allocations).
     fn isMatch(text: string) -> bool {
-        return self._findSlotsFrom(text, 0) != null
+        let totalLen = text.byteLen
+        let instCount = self._insts.len
+        var seen = List<int>.withCapacity(instCount)
+        var k = 0
+
+        while k < instCount {
+            seen.push(0)
+            k = k + 1
+        }
+
+        var gen = 0
+        var cur: List<int> = []
+        var next: List<int> = []
+        var pos = 0
+
+        while pos <= totalLen {
+            gen = gen + 1
+            self._addPc(cur, seen, gen, self._startPc, pos, totalLen)
+
+            if cur.len == 0 {
+                return false
+            }
+
+            next.clear()
+            gen = gen + 1
+
+            let ch = if pos < totalLen {
+                text.byteAt(pos)
+            } else {
+                -1
+            }
+
+            var i = 0
+
+            while i < cur.len {
+                let pc = cur[i]
+                let inst = self._insts[pc]
+
+                if inst.op == _OP_MATCH {
+                    return true
+                }
+
+                if ch >= 0 {
+                    var stepOk = false
+
+                    if inst.op == _OP_BYTE {
+                        stepOk = ch == inst.arg
+                    } else {
+                        if inst.op == _OP_ANY {
+                            stepOk = ch != 10
+                        } else {
+                            if inst.op == _OP_CLASS {
+                                stepOk = _matchClass(self._classes[inst.arg], ch)
+                            }
+                        }
+                    }
+
+                    if stepOk {
+                        self._addPc(next, seen, gen, inst.out1, pos + 1, totalLen)
+                    }
+                }
+
+                i = i + 1
+            }
+
+            let tmp = cur
+            cur = next
+            next = tmp
+            pos = pos + 1
+        }
+
+        return false
     }
 
     /// Returns the leftmost match in `text`, or `null` if there is no match.
