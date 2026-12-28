@@ -372,7 +372,7 @@ pub async fn list_outdated_full(
     if json {
         println!(
             "{}",
-            serde_json::to_string_pretty(&entries).unwrap_or_else(|_| "[]".to_string())
+            serde_json::to_string(&entries).unwrap_or_else(|_| "[]".to_string())
         );
     } else if entries.is_empty() {
         println!("Everything is up to date.");

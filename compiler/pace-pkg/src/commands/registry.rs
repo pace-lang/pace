@@ -63,7 +63,7 @@ pub async fn search_packages(query: &str, limit: usize, json: bool) -> Result<()
     if json {
         println!(
             "{}",
-            serde_json::to_string_pretty(&body.packages).unwrap_or_else(|_| "[]".to_string())
+            serde_json::to_string(&body.packages).unwrap_or_else(|_| "[]".to_string())
         );
         return Ok(());
     }
@@ -152,7 +152,7 @@ pub async fn package_info(target: &str, json: bool) -> Result<(), String> {
     if json {
         println!(
             "{}",
-            serde_json::to_string_pretty(&val).unwrap_or_else(|_| "{}".to_string())
+            serde_json::to_string(&val).unwrap_or_else(|_| "{}".to_string())
         );
         return Ok(());
     }

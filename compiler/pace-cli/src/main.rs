@@ -91,6 +91,9 @@ enum Commands {
         /// Emit diagnostics as JSON
         #[arg(long)]
         json: bool,
+        /// Apply machine-applicable quick fixes to source files
+        #[arg(long)]
+        fix: bool,
         /// Watch for file changes and recheck automatically
         #[arg(long, short = 'w')]
         watch: bool,
@@ -432,6 +435,7 @@ async fn async_main() {
             let extra = ExtraBuildOptions {
                 emit_c,
                 json_diagnostics: json,
+                apply_fixes: false,
             };
             if watch {
                 watch_loop(|| {
@@ -453,6 +457,7 @@ async fn async_main() {
             frozen,
             offline,
             json,
+            fix,
             watch,
         } => {
             let lock_opts = LockOptions {
@@ -463,6 +468,7 @@ async fn async_main() {
             let extra = ExtraBuildOptions {
                 emit_c: false,
                 json_diagnostics: json,
+                apply_fixes: fix,
             };
             if watch {
                 watch_loop(|| {

@@ -10,6 +10,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Quick Fix Rendering & `pace check --fix` (`pace-errors`, `pace-driver`, `pace-cli`):**
+  - Rendered `FixSuggestion` hints in `Reporter::emit_all()` human output.
+  - Added `Reporter::apply_fixes()` (`AppliedFixSummary`) to deterministically apply non-overlapping, char-boundary-safe edits (skipping overlapping spans, `FileId::DUMMY`, and `__pace_std__/`).
+  - Added `pace check --fix` (threaded via `ExtraBuildOptions::apply_fixes` / `CompileOptions::apply_fixes`) to apply machine-applicable fixes on syntax errors, type errors, and warnings, reporting applied counts on stderr in human mode.
+  - Added unit tests for non-overlapping application, overlap skipping, deletions, and dummy span filtering in `pace-errors/src/lib.rs`.
 - **Project Snapshot Command `pace context` (`pace-cli`):** Added `pace context [--json]` (`pace-cli/src/commands/context.rs`) emitting a compact project map with SDK version, package name/version/kind (`app`/`lib`/`lib+bin`), entry points, `[[bin]]` targets, sorted `src/` and `test/` `.pace` files, dependencies (preferring locked versions from `pace.lock`), and ready-to-run `pace doc` commands. Added unit tests and e2e assertions in `pace-cli/tests/pkg_cli.rs`.
 - **Scaffold `AGENTS.md` in `pace new` / `pace init` (`pace-pkg`):** `write_project_files()` now creates a compact committed `AGENTS.md` summarizing project layout, non-obvious Pace language rules, and offline toolchain commands (`pace doc --lang`, `pace doc std.<module>`, `pace doc <pkg>`, `pace doc --search`, `pace check --json`, `pace test --json`). Uses `write_if_missing()` so `pace init` preserves any existing `AGENTS.md`, and adds `/AGENTS.md` to `.paceignore` for library packages. Added e2e assertions in `pace-cli/tests/pkg_cli.rs`.
 - **Unified `pace doc` Signatures, Search & Embedded Cheat-Sheet (`pace-driver`, `pace-cli`):** Extended `pace doc` to act as the single offline command for inspecting signatures, searching symbols, and generating documentation:
@@ -21,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Single-Binary Batch Test Harness (`pace-driver`, `pace-cli`):** Added `analyze_test_batch()`, `compile_test_batch()`, and `run_binary_and_capture()` so `pace test` compiles all test files sharing a `(package_root, is_async_main)` group into a single harness binary and dispatches each file in an isolated subprocess via `--pace-test-file <idx>` (keeping sync tests on the full OS thread stack and compiling sync/async batches concurrently). Added `--isolate` flag to opt back into one binary per test file, automatic per-file fallback on batch compile failure, and `--verbose` fallback error reporting. Reduces cold-start CPU by **1.58×** on `pace/std` (`38.67s → 24.46s`, `160 → 81` `.o` files, `43 MB → 8.1 MB`) and **1.96×** on `pace/test` (`77.84s → 39.64s`, `263 → 116` `.o` files, `155 MB → 17 MB`).
 
 ### Changed
+- **Compact Single-Line `--json` Everywhere (`pace-pkg`):** Switched `pace outdated --json`, `pace search --json`, and `pace info --json` from `serde_json::to_string_pretty` to `serde_json::to_string` so all CLI `--json` outputs are consistently compact single-line JSON.
 - **Compact Single-Line `pace doc --json` (`pace-driver`):** Switched `render_docs_json()` in `pace-driver/src/doc.rs` from `serde_json::to_string_pretty` to `serde_json::to_string` and added `DocOptions { include_std, json_errors }` so syntax errors during `pace doc --json` emit `reporter.to_json(&source_map)` instead of human-formatted diagnostics.
 - **Compiler Speed Bundle (`compiler`, `pace-driver`):**
   - Switched `compiler/Cargo.toml` `[profile.release]` from `opt-level = "z"` to `opt-level = 3` (`pace` binary: `10.0 → 14.8 MiB`; `pace/std` `pace check`: `0.098s → 0.085s`; cold `pace test` user CPU: `15.75s → 13.95s`).

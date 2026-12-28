@@ -238,6 +238,17 @@ impl Reporter {
                 );
             }
 
+            for fix in &diag.fixes {
+                if fix.replacement.is_empty() {
+                    builder = builder.with_note(format!("fix: {}", fix.message));
+                } else {
+                    builder = builder.with_note(format!(
+                        "fix: {} (replace with `{}`)",
+                        fix.message, fix.replacement
+                    ));
+                }
+            }
+
             if let Err(err) = builder.finish().eprint(ariadne::sources(extra_sources)) {
                 eprintln!(
                     "{}: {} ({})",
@@ -416,5 +427,164 @@ impl Reporter {
             ));
         }
         format!("[{}]", items.join(","))
+    }
+
+    /// Applies non-overlapping machine-applicable `FixSuggestion` edits to disk deterministically.
+    pub fn apply_fixes(&self, source_map: &pace_span::SourceMap) -> AppliedFixSummary {
+        use std::collections::BTreeMap;
+        use std::path::Path;
+
+        let mut by_file: BTreeMap<u32, Vec<&FixSuggestion>> = BTreeMap::new();
+        for diag in &self.diagnostics {
+            for fix in &diag.fixes {
+                if fix.span.file_id == pace_span::FileId::DUMMY {
+                    continue;
+                }
+                by_file.entry(fix.span.file_id.0).or_default().push(fix);
+            }
+        }
+
+        let mut summary = AppliedFixSummary::default();
+        for (file_id_raw, mut fixes) in by_file {
+            let file_id = pace_span::FileId(file_id_raw);
+            let Some((path_str, orig_src)) = source_map.get_file(file_id) else {
+                continue;
+            };
+            if path_str.starts_with("__pace_std__/") {
+                continue;
+            }
+            let path = Path::new(path_str);
+            if !path.is_file() {
+                continue;
+            }
+
+            fixes.sort_by_key(|f| (f.span.start, f.span.end));
+
+            let mut selected: Vec<(usize, usize, &str)> = Vec::new();
+            let mut last_end: usize = 0;
+            for fix in fixes {
+                let start = fix.span.start as usize;
+                let end = fix.span.end as usize;
+                if start > end
+                    || end > orig_src.len()
+                    || !orig_src.is_char_boundary(start)
+                    || !orig_src.is_char_boundary(end)
+                {
+                    continue;
+                }
+                if !selected.is_empty() && start < last_end {
+                    summary.skipped_overlapping += 1;
+                    continue;
+                }
+                selected.push((start, end, fix.replacement.as_str()));
+                last_end = end;
+            }
+
+            if selected.is_empty() {
+                continue;
+            }
+
+            let mut updated = orig_src.clone();
+            for (start, end, replacement) in selected.into_iter().rev() {
+                updated.replace_range(start..end, replacement);
+                summary.fixes_applied += 1;
+            }
+
+            if updated != *orig_src && std::fs::write(path, updated).is_ok() {
+                summary.files_modified += 1;
+            }
+        }
+        summary
+    }
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct AppliedFixSummary {
+    pub files_modified: usize,
+    pub fixes_applied: usize,
+    pub skipped_overlapping: usize,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn apply_fixes_handles_non_overlapping_and_skips_overlaps() {
+        let dir = std::env::temp_dir().join(format!("pace_fix_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("demo.pace");
+        let original = "let x = foo + bar\n";
+        std::fs::write(&file, original).unwrap();
+
+        let mut sm = pace_span::SourceMap::new();
+        let fid = sm.add_file(file.to_string_lossy().to_string(), original.to_string());
+
+        let foo_start = original.find("foo").unwrap() as u32;
+        let foo_end = foo_start + 3;
+        let bar_start = original.find("bar").unwrap() as u32;
+        let bar_end = bar_start + 3;
+
+        let mut reporter = Reporter::new();
+        reporter.report(
+            Diagnostic::warning("rename foo")
+                .with_span(Span::new(fid, foo_start, foo_end))
+                .with_fix("use alpha", Span::new(fid, foo_start, foo_end), "alpha"),
+        );
+        // Overlapping fix on `foo` should be skipped deterministically.
+        reporter.report(
+            Diagnostic::warning("conflicting rename foo")
+                .with_span(Span::new(fid, foo_start + 1, foo_end))
+                .with_fix("use z", Span::new(fid, foo_start + 1, foo_end), "z"),
+        );
+        reporter.report(
+            Diagnostic::warning("rename bar")
+                .with_span(Span::new(fid, bar_start, bar_end))
+                .with_fix("use beta", Span::new(fid, bar_start, bar_end), "beta"),
+        );
+
+        let summary = reporter.apply_fixes(&sm);
+        assert_eq!(summary.files_modified, 1);
+        assert_eq!(summary.fixes_applied, 2);
+        assert_eq!(summary.skipped_overlapping, 1);
+        assert_eq!(
+            std::fs::read_to_string(&file).unwrap(),
+            "let x = alpha + beta\n"
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn apply_fixes_supports_deletions_and_ignores_dummy_spans() {
+        let dir = std::env::temp_dir().join(format!("pace_fix_del_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("del.pace");
+        let original = "let a = 1\n";
+        std::fs::write(&file, original).unwrap();
+
+        let mut sm = pace_span::SourceMap::new();
+        let fid = sm.add_file(file.to_string_lossy().to_string(), original.to_string());
+
+        let mut reporter = Reporter::new();
+        reporter.report(
+            Diagnostic::warning("dummy").with_fix("ignored", Span::DUMMY, "nope"),
+        );
+        reporter.report(
+            Diagnostic::warning("remove initializer").with_fix(
+                "remove",
+                Span::new(fid, 6, 9),
+                "",
+            ),
+        );
+
+        let summary = reporter.apply_fixes(&sm);
+        assert_eq!(summary.files_modified, 1);
+        assert_eq!(summary.fixes_applied, 1);
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "let a \n");
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

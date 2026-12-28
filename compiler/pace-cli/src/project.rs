@@ -42,6 +42,7 @@ pub(crate) struct LockOptions {
 pub(crate) struct ExtraBuildOptions {
     pub(crate) emit_c: bool,
     pub(crate) json_diagnostics: bool,
+    pub(crate) apply_fixes: bool,
 }
 
 pub(crate) fn load_dotenv_files(dir: &Path) {
@@ -320,6 +321,7 @@ async fn execute_build_for_watch(
         run_args: &[],
         emit_c: false,
         json_diagnostics: false,
+        apply_fixes: false,
     })?;
 
     let bin_name = if cfg!(windows) {
@@ -412,6 +414,7 @@ pub(crate) async fn execute_build_or_run(
             run_args,
             emit_c: extra.emit_c,
             json_diagnostics: extra.json_diagnostics,
+        apply_fixes: extra.apply_fixes,
         })
     } else {
         let (root, project_name) = get_project_info()?;
@@ -469,6 +472,7 @@ pub(crate) async fn execute_build_or_run(
                 run_args,
                 emit_c: extra.emit_c,
                 json_diagnostics: extra.json_diagnostics,
+        apply_fixes: extra.apply_fixes,
             })
         } else if !bins.is_empty() {
             for bin in &bins {
@@ -496,6 +500,7 @@ pub(crate) async fn execute_build_or_run(
                     run_args: &[],
                     emit_c: extra.emit_c,
                     json_diagnostics: extra.json_diagnostics,
+        apply_fixes: extra.apply_fixes,
                 })?;
             }
             Ok(())
@@ -517,6 +522,7 @@ pub(crate) async fn execute_build_or_run(
                 run_args: &[],
                 emit_c: extra.emit_c,
                 json_diagnostics: extra.json_diagnostics,
+        apply_fixes: extra.apply_fixes,
             })
         } else {
             Err("Neither [[bin]] target, src/main.pace, nor src/lib.pace found".to_string())

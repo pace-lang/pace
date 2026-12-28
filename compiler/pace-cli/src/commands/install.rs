@@ -290,6 +290,7 @@ pub async fn execute_install_global(
             run_args: &[],
             emit_c: false,
             json_diagnostics: false,
+            apply_fixes: false,
         })?;
 
         let exe_name = exe_filename(&bin.name);

@@ -251,6 +251,7 @@ pub(crate) async fn execute_doc_tests(
                     run_args: &[],
                     emit_c: false,
                     json_diagnostics: false,
+                    apply_fixes: false,
                 })
             })
             .await
@@ -657,6 +658,7 @@ pub(crate) async fn execute_test(
                     run_args: &test_run_args,
                     emit_c: false,
                     json_diagnostics: false,
+                    apply_fixes: false,
                 })
             })
             .await
