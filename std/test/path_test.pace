@@ -45,4 +45,13 @@ fn main() {
         assertEq(path.relative("a/b", "a/b"), ".")
         assertEq(path.relative("a/b", "/c/d"), "/c/d")
     })
+
+    test("std.path join edge cases", () => {
+        assertEq(path.join([]), "")
+        assertEq(path.join(["", ""]), "")
+        assertEq(path.join(["/", "usr", "", "bin"]), "/usr/bin")
+        assertEq(path.join(["a/", "/b/", "/c"]), "a/b/c")
+        assertEq(path.join(["a\\b", "c/../d"]), "a/b/d")
+        assertEq(path.join(["/a/b", "/"]), "/a/b")
+    })
 }

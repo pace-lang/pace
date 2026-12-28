@@ -1,4 +1,4 @@
-import std.http.types { _HttpClientConn, _readHttpMessage }
+import std.http.types { _HttpClientConn, _intToHex, _readHttpMessage }
 import std.net { TcpListener, TcpStream }
 
 fn _readRawOverLoopback(raw: string) -> Result<List<string>, string> {
@@ -45,5 +45,17 @@ fn main() {
 
         let badHeaderLf = "GET / HTTP/1.1\r\nX-Test: a\nb\r\n"
         assertErr(pace_http_parse_head(badHeaderLf))
+    })
+
+    test("std.http _intToHex edge cases", () => {
+        assertEq(_intToHex(0), "0")
+        assertEq(_intToHex(-5), "0")
+        assertEq(_intToHex(1), "1")
+        assertEq(_intToHex(10), "a")
+        assertEq(_intToHex(15), "f")
+        assertEq(_intToHex(16), "10")
+        assertEq(_intToHex(255), "ff")
+        assertEq(_intToHex(4096), "1000")
+        assertEq(_intToHex(3735928559), "deadbeef")
     })
 }

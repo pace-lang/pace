@@ -666,22 +666,28 @@ export fn _intToHex(n: int) -> string {
         return "0"
     }
 
-    let digits = "0123456789abcdef"
-    var v = n
-    var rev: List<string> = []
+    let sb = StringBuilder.withCapacity(16)
+    var started = false
+    var shift = 60
 
-    while v > 0 {
-        let d = v % 16
-        rev.push(digits.sliceBytes(d, d + 1))
-        v = v / 16
+    while shift >= 0 {
+        let d = (n >> shift) & 15
+
+        if d != 0 || started {
+            started = true
+
+            if d < 10 {
+                sb.appendByte(48 + d)
+            } else {
+                sb.appendByte(87 + d)
+            }
+        }
+
+        shift = shift - 4
     }
 
-    var sb = StringBuilder()
-    var i = rev.len - 1
-
-    while i >= 0 {
-        sb.append(rev[i])
-        i = i - 1
+    if !started {
+        return "0"
     }
 
     return sb.toString()

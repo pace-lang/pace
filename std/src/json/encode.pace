@@ -6,7 +6,7 @@ import std.io
 import std.json.format
 import std.json.value
 
-export let _MAX_ENCODE_DEPTH = 512
+let _MAX_ENCODE_DEPTH = 512
 
 /// Encodes `val` (`JsonSerializable`, `JsonValue`, `Map`, `List`, or primitive) as compact JSON.
 export fn encode(val: Any) -> string {
@@ -18,7 +18,7 @@ export fn encode(val: Any) -> string {
         return val.stringify()
     }
 
-    let sb = StringBuilder()
+    let sb = StringBuilder.withCapacity(64)
     let _ = _appendAnyJsonTo(val, sb, false, 0, 2, _MAX_ENCODE_DEPTH)
     return sb.toString()
 }
@@ -39,7 +39,7 @@ export fn encodePretty(val: Any, indent: int = 2) -> string {
         return val.stringifyPretty(spaces)
     }
 
-    let sb = StringBuilder()
+    let sb = StringBuilder.withCapacity(128)
     let _ = _appendAnyJsonTo(val, sb, true, 0, spaces, _MAX_ENCODE_DEPTH)
     return sb.toString()
 }
@@ -56,7 +56,7 @@ export fn tryEncode(val: Any, pretty: bool = false, indent: int = 2, maxDepth: i
         indent
     }
 
-    let sb = StringBuilder()
+    let sb = StringBuilder.withCapacity(64)
     _appendAnyJsonTo(val, sb, pretty, 0, spaces, maxDepth)?
     return ok(sb.toString())
 }

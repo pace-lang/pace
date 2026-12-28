@@ -11,7 +11,7 @@ fn _base64EncodeWith(data: Bytes, alphabet: string, pad: bool) -> string {
         return ""
     }
 
-    let sb = StringBuilder()
+    let sb = StringBuilder.withCapacity(((n + 2) / 3) * 4)
     var i = 0
 
     while i < n {
@@ -179,8 +179,8 @@ fn _base64DecodeWith(raw: string, urlSafe: bool) -> Result<Bytes, string> {
 
 /// Encodes `data` as a lowercase hexadecimal string.
 export fn hexEncode(data: Bytes) -> string {
-    let sb = StringBuilder()
     let n = data.len
+    let sb = StringBuilder.withCapacity(n * 2)
     var i = 0
 
     while i < n {
@@ -193,8 +193,8 @@ export fn hexEncode(data: Bytes) -> string {
 
 /// Encodes `data` as an uppercase hexadecimal string.
 export fn hexEncodeUpper(data: Bytes) -> string {
-    let sb = StringBuilder()
     let n = data.len
+    let sb = StringBuilder.withCapacity(n * 2)
     var i = 0
 
     while i < n {
@@ -295,7 +295,7 @@ export fn escapeHtml(s: string) -> string {
 
         if rep != "" {
             if sb == null {
-                sb = StringBuilder()
+                sb = StringBuilder.withCapacity(n + 16)
             }
 
             if i > last {

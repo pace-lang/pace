@@ -131,7 +131,7 @@ export class _JsonParser {
     }
 
     fn parseEscapedString(fastStart: int) -> Result<string, string> {
-        let sb = StringBuilder()
+        let sb = StringBuilder.withCapacity(32)
         var chunkStart = fastStart
 
         while self.pos < self.len {

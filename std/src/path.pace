@@ -56,47 +56,40 @@ export fn join(parts: List<string>) -> string {
         return ""
     }
 
-    var out = ""
+    var totalLen = parts.len
     var i = 0
 
     while i < parts.len {
-        let part = _toSlash(parts[i])
+        totalLen = totalLen + parts[i].byteLen
+        i = i + 1
+    }
+
+    let sb = StringBuilder.withCapacity(totalLen)
+    var hasAny = false
+    i = 0
+
+    while i < parts.len {
+        let part = parts[i]
 
         if part == "" {
             i = i + 1
             continue
         }
 
-        if out == "" {
-            out = part
-        } else {
-            let trimmedLeft = if out.endsWith("/") && out.byteLen > 1 {
-                out.sliceBytes(0, out.byteLen - 1)
-            } else {
-                out
-            }
-
-            let trimmedRight = if part.startsWith("/") {
-                part.sliceBytes(1, part.byteLen)
-            } else {
-                part
-            }
-
-            if trimmedLeft == "/" {
-                out = "/${trimmedRight}"
-            } else {
-                if trimmedRight == "" {
-                    out = trimmedLeft
-                } else {
-                    out = "${trimmedLeft}/${trimmedRight}"
-                }
-            }
+        if hasAny {
+            sb.append("/")
         }
 
+        sb.append(_toSlash(part))
+        hasAny = true
         i = i + 1
     }
 
-    return normalize(out)
+    if !hasAny {
+        return ""
+    }
+
+    return normalize(sb.toString())
 }
 
 /// Normalizes `.` and `..` segments and redundant separators in `p`.

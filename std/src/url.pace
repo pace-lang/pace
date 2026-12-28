@@ -22,7 +22,7 @@ fn _isUnreserved(b: int) -> bool {
 
 /// Percent-encodes `s` for use in query strings or form bodies (`application/x-www-form-urlencoded`).
 export fn urlEncode(s: string) -> string {
-    var sb = StringBuilder()
+    var sb = StringBuilder.withCapacity(s.byteLen)
     var i = 0
 
     while i < s.byteLen {
@@ -90,7 +90,7 @@ fn _appendPercentEncoded(sb: StringBuilder, s: string, keepSlash: bool) -> Unit 
 }
 
 export fn formatQuery(params: Map<string, string>) -> string {
-    var sb = StringBuilder()
+    var sb = StringBuilder.withCapacity(params.len * 16)
     var first = true
 
     for k in params.keys() {
@@ -181,7 +181,7 @@ export class Url {
     }
 
     fn toString() -> string {
-        var sb = StringBuilder()
+        var sb = StringBuilder.withCapacity(self.scheme.byteLen + 3 + self.host.byteLen + self.path.byteLen + 16)
         sb.append(self.scheme)
         sb.append("://")
 
