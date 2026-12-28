@@ -31,6 +31,7 @@ pub struct CompileOptions<'a> {
     pub run_args: &'a [String],
     pub emit_c: bool,
     pub json_diagnostics: bool,
+    pub apply_fixes: bool,
 }
 
 const CHILD_EXIT_PREFIX: &str = "__PACE_CHILD_EXIT__:";
@@ -570,6 +571,15 @@ pub fn compile_and_capture(opts: CompileOptions) -> Result<String, String> {
             for diag in diags {
                 reporter.report(diag);
             }
+            if opts.apply_fixes {
+                let summary = reporter.apply_fixes(&source_map);
+                if !opts.json_diagnostics && summary.fixes_applied > 0 {
+                    eprintln!(
+                        "Applied {} fix(es) across {} file(s).",
+                        summary.fixes_applied, summary.files_modified
+                    );
+                }
+            }
             if opts.json_diagnostics {
                 println!("{}", reporter.to_json(&source_map));
             } else {
@@ -624,6 +634,15 @@ pub fn compile_and_capture(opts: CompileOptions) -> Result<String, String> {
             tc.reporter.diagnostics.retain(|d| {
                 !is_external_or_stdlib_warning(d, &source_map, opts.workspace_root, target_file_id)
             });
+            if opts.apply_fixes {
+                let summary = tc.reporter.apply_fixes(&source_map);
+                if !opts.json_diagnostics && summary.fixes_applied > 0 {
+                    eprintln!(
+                        "Applied {} fix(es) across {} file(s).",
+                        summary.fixes_applied, summary.files_modified
+                    );
+                }
+            }
             if opts.json_diagnostics {
                 println!("{}", tc.reporter.to_json(&source_map));
             } else {
@@ -636,6 +655,15 @@ pub fn compile_and_capture(opts: CompileOptions) -> Result<String, String> {
     tc.reporter.diagnostics.retain(|d| {
         !is_external_or_stdlib_warning(d, &source_map, opts.workspace_root, target_file_id)
     });
+    if !opts.capture_output && opts.apply_fixes {
+        let summary = tc.reporter.apply_fixes(&source_map);
+        if !opts.json_diagnostics && summary.fixes_applied > 0 {
+            eprintln!(
+                "Applied {} fix(es) across {} file(s).",
+                summary.fixes_applied, summary.files_modified
+            );
+        }
+    }
     let had_warnings = !tc.reporter.diagnostics.is_empty();
     if !opts.capture_output {
         if opts.json_diagnostics {
