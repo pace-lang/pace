@@ -317,11 +317,20 @@ enum Commands {
         #[arg(long)]
         cache: bool,
     },
-    /// Generate static documentation from /// doc comments
+    /// Inspect signatures or generate documentation
     Doc {
-        /// Optional .pace file (defaults to current project)
-        file: Option<String>,
-        /// Output JSON documentation to stdout (or --output file)
+        /// Target: std, std.<module>, <pkg>[.<module>], or .pace file (defaults to current project)
+        target: Option<String>,
+        /// Print embedded Pace language cheat-sheet (offline)
+        #[arg(long)]
+        lang: bool,
+        /// Search public symbols across std and installed dependencies
+        #[arg(long)]
+        search: Option<String>,
+        /// Generate HTML documentation files (default when no target is given)
+        #[arg(long)]
+        html: bool,
+        /// Output compact single-line JSON documentation to stdout (or --output file)
         #[arg(long)]
         json: bool,
         /// Output Markdown instead of HTML
@@ -704,13 +713,18 @@ async fn async_main() {
             commands::pkg::unwrap_pkg_result(pace_pkg::commands::clean(cache));
         }
         Commands::Doc {
-            file,
+            target,
+            lang,
+            search,
+            html,
             json,
             markdown,
             output,
             open,
         } => {
-            if let Err(e) = execute_doc(file, json, markdown, output, open).await {
+            if let Err(e) =
+                execute_doc(target, lang, search, html, json, markdown, output, open).await
+            {
                 fatal_exit(e);
             }
         }

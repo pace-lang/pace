@@ -283,12 +283,46 @@ fn collect_method_members(
     }
 }
 
+#[derive(Debug, Clone, Copy, Default)]
+pub struct DocOptions {
+    pub include_std: bool,
+    pub json_errors: bool,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct DocSearchHit {
+    pub package: String,
+    pub module: String,
+    pub kind: String,
+    pub name: String,
+    pub signature: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub deprecated: Option<String>,
+}
+
 /// Generates static documentation for all public declarations in a Pace workspace.
 pub fn generate_docs(
     entry_file: &Path,
     package_name: &str,
     dependencies: &HashMap<String, PathBuf>,
     workspace_root: Option<&Path>,
+) -> Result<DocPackage, String> {
+    generate_docs_with_options(
+        entry_file,
+        package_name,
+        dependencies,
+        workspace_root,
+        DocOptions::default(),
+    )
+}
+
+/// Generates static documentation with configurable std inclusion and JSON error output.
+pub fn generate_docs_with_options(
+    entry_file: &Path,
+    package_name: &str,
+    dependencies: &HashMap<String, PathBuf>,
+    workspace_root: Option<&Path>,
+    options: DocOptions,
 ) -> Result<DocPackage, String> {
     let empty_overrides = HashMap::new();
     let (program, source_map, diags) =
@@ -299,7 +333,11 @@ pub fn generate_docs(
         for d in diags {
             reporter.report(d);
         }
-        reporter.emit_all(&source_map);
+        if options.json_errors {
+            println!("{}", reporter.to_json(&source_map));
+        } else {
+            reporter.emit_all(&source_map);
+        }
         return Err("Documentation generation failed due to syntax errors".to_string());
     }
 
@@ -313,14 +351,23 @@ pub fn generate_docs(
         let Some((file_path, source)) = source_map.get_file(module.file_id) else {
             continue;
         };
-        if file_path.starts_with("__pace_std__/") {
+        if !options.include_std && file_path.starts_with("__pace_std__/") {
             continue;
         }
         if let Some(root) = &canon_root
             && let Ok(canon_file) = Path::new(file_path).canonicalize()
             && !canon_file.starts_with(root)
         {
-            continue;
+            let in_sibling_module_dir = root.is_file()
+                && root.extension().and_then(|e| e.to_str()) == Some("pace")
+                && root
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .zip(root.parent())
+                    .is_some_and(|(stem, parent)| canon_file.starts_with(parent.join(stem)));
+            if !in_sibling_module_dir {
+                continue;
+            }
         }
 
         let rel_file = if let Some(root) = workspace_root {
@@ -886,8 +933,198 @@ pub fn extract_doc_examples(pkg: &DocPackage) -> Vec<DocExample> {
     examples
 }
 
+/// Lists available public `std.*` module names in sorted order.
+pub fn list_std_modules(std_root: &Path) -> Vec<String> {
+    let src_dir = std_root.join("src");
+    let mut files = Vec::new();
+    crate::collect_pace_files_recursive(&src_dir, &mut files);
+    let mut modules = Vec::new();
+    for file in files {
+        let Ok(rel) = file.strip_prefix(&src_dir) else {
+            continue;
+        };
+        let mut parts: Vec<String> = Vec::new();
+        let mut skip = false;
+        let comps: Vec<_> = rel.components().collect();
+        for (i, comp) in comps.iter().enumerate() {
+            let name = comp.as_os_str().to_string_lossy();
+            let stem = if i == comps.len() - 1 {
+                name.strip_suffix(".pace").unwrap_or(&name)
+            } else {
+                &name
+            };
+            if stem.starts_with('_') || (comps.len() == 1 && stem == "lib") {
+                skip = true;
+                break;
+            }
+            parts.push(stem.to_string());
+        }
+        if !skip && !parts.is_empty() {
+            modules.push(format!("std.{}", parts.join(".")));
+        }
+    }
+    modules.sort();
+    modules.dedup();
+    modules
+}
+
+fn normalize_module_name(package: &str, module: &str) -> String {
+    if module.is_empty() {
+        return String::new();
+    }
+    if package == "std" || package.starts_with("std.") {
+        if let Some(rest) = module.strip_prefix("std_") {
+            return rest.replace('_', ".");
+        }
+        return module.to_string();
+    }
+    let pkg_prefix = format!("{}_", package);
+    if let Some(rest) = module.strip_prefix(&pkg_prefix) {
+        return rest.replace('_', ".");
+    }
+    module.to_string()
+}
+
+fn format_module_label(package: &str, module: &str) -> String {
+    let norm = normalize_module_name(package, module);
+    if norm.is_empty() {
+        return package.to_string();
+    }
+    if package == "std" || package.starts_with("std.") {
+        format!("std.{}", norm)
+    } else {
+        format!("{}.{}", package, norm)
+    }
+}
+
+fn is_internal_module(package: &str, module: &str) -> bool {
+    normalize_module_name(package, module)
+        .split('.')
+        .any(|seg| seg.starts_with('_'))
+}
+
+/// Renders compact public-only signature stubs (no bodies, no private or internal `_`-prefixed items).
+pub fn render_docs_stubs(pkg: &DocPackage) -> String {
+    let mut out = String::new();
+    match &pkg.version {
+        Some(ver) => out.push_str(&format!("# {}@{}\n", pkg.name, ver)),
+        None => out.push_str(&format!("# {}\n", pkg.name)),
+    }
+
+    let visible_items: Vec<&DocItem> = pkg
+        .items
+        .iter()
+        .filter(|item| !item.name.starts_with('_') && !is_internal_module(&pkg.name, &item.module))
+        .collect();
+
+    if visible_items.is_empty() {
+        out.push_str("// no public declarations found\n");
+        return out;
+    }
+
+    let mut by_module: BTreeMap<String, Vec<&DocItem>> = BTreeMap::new();
+    for item in visible_items {
+        let mod_label = format_module_label(&pkg.name, &item.module);
+        by_module.entry(mod_label).or_default().push(item);
+    }
+
+    let multi_module = by_module.len() > 1;
+    for (mod_name, mod_items) in by_module {
+        if multi_module {
+            out.push_str(&format!("\n// module {}\n", mod_name));
+        }
+        for item in mod_items {
+            if let Some(dep) = &item.deprecated {
+                out.push_str(&format!("@deprecated(\"{}\")\n", dep));
+            }
+            let visible_members: Vec<&DocMember> = item
+                .members
+                .iter()
+                .filter(|m| !m.name.starts_with('_'))
+                .collect();
+            if visible_members.is_empty() {
+                out.push_str(&format!("{}\n", item.signature));
+            } else {
+                out.push_str(&format!("{} {{\n", item.signature));
+                for m in visible_members {
+                    out.push_str(&format!("  {}\n", m.signature));
+                }
+                out.push_str("}\n");
+            }
+        }
+    }
+    out
+}
+
+/// Searches public items and members across `packages` case-insensitively,
+/// skipping internal `_`-prefixed modules, types, functions, and members.
+pub fn search_docs(packages: &[DocPackage], query: &str) -> Vec<DocSearchHit> {
+    let q = query.trim().to_ascii_lowercase();
+    if q.is_empty() {
+        return Vec::new();
+    }
+    let mut hits = Vec::new();
+    for pkg in packages {
+        for item in &pkg.items {
+            if item.name.starts_with('_') || is_internal_module(&pkg.name, &item.module) {
+                continue;
+            }
+            let mod_label = normalize_module_name(&pkg.name, &item.module);
+            if item.name.to_ascii_lowercase().contains(&q)
+                || item.signature.to_ascii_lowercase().contains(&q)
+            {
+                hits.push(DocSearchHit {
+                    package: pkg.name.clone(),
+                    module: mod_label.clone(),
+                    kind: item.kind.clone(),
+                    name: item.name.clone(),
+                    signature: item.signature.clone(),
+                    deprecated: item.deprecated.clone(),
+                });
+            }
+            for member in &item.members {
+                if member.name.starts_with('_') {
+                    continue;
+                }
+                if member.name.to_ascii_lowercase().contains(&q)
+                    || member.signature.to_ascii_lowercase().contains(&q)
+                {
+                    hits.push(DocSearchHit {
+                        package: pkg.name.clone(),
+                        module: mod_label.clone(),
+                        kind: member.kind.clone(),
+                        name: format!("{}.{}", item.name, member.name),
+                        signature: format!("{}.{}", item.name, member.signature),
+                        deprecated: item.deprecated.clone(),
+                    });
+                }
+            }
+        }
+    }
+    hits
+}
+
+pub fn render_search_stubs(hits: &[DocSearchHit]) -> String {
+    if hits.is_empty() {
+        return "// no matching public symbols\n".to_string();
+    }
+    let mut out = String::new();
+    for hit in hits {
+        let label = format_module_label(&hit.package, &hit.module);
+        if let Some(dep) = &hit.deprecated {
+            out.push_str(&format!(
+                "{} [deprecated: {}]: {}\n",
+                label, dep, hit.signature
+            ));
+        } else {
+            out.push_str(&format!("{}: {}\n", label, hit.signature));
+        }
+    }
+    out
+}
+
 pub fn render_docs_json(pkg: &DocPackage) -> Result<String, String> {
-    serde_json::to_string_pretty(pkg).map_err(|e| format!("Failed to serialize docs JSON: {}", e))
+    serde_json::to_string(pkg).map_err(|e| format!("Failed to serialize docs JSON: {}", e))
 }
 
 pub fn render_docs_markdown(pkg: &DocPackage) -> String {
@@ -1084,10 +1321,14 @@ fn add(a: int, b: int) -> int => a + b
             }],
         };
         let json = render_docs_json(&pkg).unwrap();
-        assert!(json.contains("\"version\": \"0.1.0\""));
-        assert!(json.contains("\"http\": \"^1.0.0\""));
-        assert!(json.contains("\"module\": \"main\""));
-        assert!(json.contains("\"deprecated\": \"Use add2 instead\""));
+        assert!(
+            !json.contains('\n'),
+            "JSON output should be compact single-line"
+        );
+        assert!(json.contains("\"version\":\"0.1.0\""));
+        assert!(json.contains("\"http\":\"^1.0.0\""));
+        assert!(json.contains("\"module\":\"main\""));
+        assert!(json.contains("\"deprecated\":\"Use add2 instead\""));
 
         let pkg_with_doc = DocPackage {
             name: "math_pkg".to_string(),
@@ -1133,5 +1374,153 @@ fn add(a: int, b: int) -> int => a + b
             }],
         };
         assert!(extract_doc_examples(&pkg_with_ignored).is_empty());
+    }
+
+    #[test]
+    fn renders_compact_stubs_and_searches_public_symbols() {
+        let pkg = DocPackage {
+            name: "std".to_string(),
+            version: Some("0.5.0".to_string()),
+            dependencies: BTreeMap::new(),
+            items: vec![
+                DocItem {
+                    kind: "class".to_string(),
+                    name: "Encoder".to_string(),
+                    module: "std_codec".to_string(),
+                    signature: "class Encoder".to_string(),
+                    doc: Some("Encodes payloads.".to_string()),
+                    file: "src/codec.pace".to_string(),
+                    line: 1,
+                    annotations: Vec::new(),
+                    deprecated: None,
+                    members: vec![
+                        DocMember {
+                            kind: "method".to_string(),
+                            name: "encodeHex".to_string(),
+                            signature: "fn encodeHex(data: string) -> string".to_string(),
+                            doc: None,
+                        },
+                        DocMember {
+                            kind: "method".to_string(),
+                            name: "_encodeInternal".to_string(),
+                            signature: "fn _encodeInternal()".to_string(),
+                            doc: None,
+                        },
+                    ],
+                },
+                DocItem {
+                    kind: "function".to_string(),
+                    name: "legacyEncode".to_string(),
+                    module: "std_http_types".to_string(),
+                    signature: "fn legacyEncode(s: string) -> string".to_string(),
+                    doc: None,
+                    file: "src/http/types.pace".to_string(),
+                    line: 5,
+                    annotations: vec!["@deprecated(\"Use Encoder.encodeHex\")".to_string()],
+                    deprecated: Some("Use Encoder.encodeHex".to_string()),
+                    members: Vec::new(),
+                },
+                DocItem {
+                    kind: "function".to_string(),
+                    name: "_hiddenEncode".to_string(),
+                    module: "std_codec".to_string(),
+                    signature: "fn _hiddenEncode()".to_string(),
+                    doc: None,
+                    file: "src/codec.pace".to_string(),
+                    line: 10,
+                    annotations: Vec::new(),
+                    deprecated: None,
+                    members: Vec::new(),
+                },
+                DocItem {
+                    kind: "function".to_string(),
+                    name: "encodeInInternalMod".to_string(),
+                    module: "_internal".to_string(),
+                    signature: "fn encodeInInternalMod()".to_string(),
+                    doc: None,
+                    file: "src/_internal.pace".to_string(),
+                    line: 1,
+                    annotations: Vec::new(),
+                    deprecated: None,
+                    members: Vec::new(),
+                },
+            ],
+        };
+
+        let stubs = render_docs_stubs(&pkg);
+        assert!(stubs.starts_with("# std@0.5.0\n"));
+        assert!(stubs.contains(
+            "// module std.codec\nclass Encoder {\n  fn encodeHex(data: string) -> string\n}\n"
+        ));
+        assert!(stubs.contains("// module std.http.types\n@deprecated(\"Use Encoder.encodeHex\")\nfn legacyEncode(s: string) -> string\n"));
+        assert!(
+            !stubs.contains("_encodeInternal"),
+            "stubs should filter internal members"
+        );
+        assert!(
+            !stubs.contains("_hiddenEncode"),
+            "stubs should filter internal items"
+        );
+        assert!(
+            !stubs.contains("_internal"),
+            "stubs should filter internal modules"
+        );
+        assert!(
+            !stubs.contains("std_codec"),
+            "stubs should normalize std_ module prefixes"
+        );
+        assert!(
+            !stubs.contains("Encodes payloads."),
+            "stubs should omit prose doc comments"
+        );
+
+        let hits = search_docs(std::slice::from_ref(&pkg), "ENCODE");
+        assert_eq!(hits.len(), 3);
+        assert_eq!(hits[0].name, "Encoder");
+        assert_eq!(hits[1].name, "Encoder.encodeHex");
+        assert_eq!(hits[2].name, "legacyEncode");
+        let rendered = render_search_stubs(&hits);
+        assert!(rendered.contains("std.codec: Encoder.fn encodeHex(data: string) -> string"));
+        assert!(
+            rendered
+                .contains("std.http.types [deprecated: Use Encoder.encodeHex]: fn legacyEncode")
+        );
+        assert!(!rendered.contains("std.std_"));
+        assert!(!rendered.contains("_encodeInternal"));
+        assert!(!rendered.contains("_hiddenEncode"));
+        assert!(!rendered.contains("_internal"));
+
+        assert!(search_docs(std::slice::from_ref(&pkg), "   ").is_empty());
+        assert_eq!(
+            render_search_stubs(&search_docs(&[pkg], "nonexistent_xyz")),
+            "// no matching public symbols\n"
+        );
+    }
+
+    #[test]
+    fn renders_empty_stubs_and_lists_std_modules() {
+        let empty = DocPackage {
+            name: "empty_pkg".to_string(),
+            version: None,
+            dependencies: BTreeMap::new(),
+            items: Vec::new(),
+        };
+        assert_eq!(
+            render_docs_stubs(&empty),
+            "# empty_pkg\n// no public declarations found\n"
+        );
+
+        let dir = std::env::temp_dir().join(format!("pace_std_list_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("src/json")).unwrap();
+        std::fs::write(dir.join("src/lib.pace"), "").unwrap();
+        std::fs::write(dir.join("src/_internal.pace"), "").unwrap();
+        std::fs::write(dir.join("src/path.pace"), "").unwrap();
+        std::fs::write(dir.join("src/json.pace"), "").unwrap();
+        std::fs::write(dir.join("src/json/value.pace"), "").unwrap();
+
+        let mods = list_std_modules(&dir);
+        assert_eq!(mods, vec!["std.json", "std.json.value", "std.path"]);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

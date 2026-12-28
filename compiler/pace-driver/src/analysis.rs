@@ -175,7 +175,7 @@ pub(crate) fn walk_up_for_std(start: &Path) -> Option<PathBuf> {
     None
 }
 
-pub(crate) fn find_std_package_root(hint: Option<&Path>) -> Option<PathBuf> {
+pub fn find_std_package_root(hint: Option<&Path>) -> Option<PathBuf> {
     if let Some(env_dir) = std::env::var_os("PACE_STD_DIR") {
         let p = PathBuf::from(env_dir);
         if is_pace_std_root(&p) {
@@ -210,7 +210,7 @@ pub(crate) fn find_std_package_root(hint: Option<&Path>) -> Option<PathBuf> {
     None
 }
 
-pub(crate) fn resolve_module_in_src(
+pub fn resolve_module_in_src(
     src_dir: &Path,
     segments: &[&str],
     self_canonical: &Path,
@@ -822,7 +822,10 @@ pub fn analyze_test_batch(
     }
     harness_src.push_str("}\n");
 
-    let harness_file_id = source_map.add_file("__pace_test_harness__.pace".to_string(), harness_src.clone());
+    let harness_file_id = source_map.add_file(
+        "__pace_test_harness__.pace".to_string(),
+        harness_src.clone(),
+    );
     let lexer = Lexer::new(&harness_src, harness_file_id);
     let mut parser = Parser::new(lexer);
     let (mut harness_decls, harness_diags, harness_comments) = parser.parse_program();

@@ -10,9 +10,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Unified `pace doc` Signatures, Search & Embedded Cheat-Sheet (`pace-driver`, `pace-cli`):** Extended `pace doc` to act as the single offline command for inspecting signatures, searching symbols, and generating documentation:
+  - `pace doc --lang`: prints a canonical embedded Pace language cheat-sheet (`pace-cli/src/assets/lang_cheatsheet.md`) offline with zero network/filesystem requirements.
+  - `pace doc std` / `pace doc std.<module>` / `pace doc <pkg>[.<module>]`: prints compact public-only signature stubs (no bodies or `private` items) via `render_docs_stubs()`, resolving dependencies offline from `pace.toml`/`pace.lock`.
+  - `pace doc --search <term>`: searches public items and members case-insensitively across `std` and installed dependencies (`search_docs()` / `render_search_stubs()`).
+  - Added `--html` flag while keeping existing HTML/Markdown/`-o`/`--open` doc generation behavior intact.
+  - Added unit tests for compact stubs, symbol search, empty packages, and `list_std_modules()` in `pace-driver/src/doc.rs`.
 - **Single-Binary Batch Test Harness (`pace-driver`, `pace-cli`):** Added `analyze_test_batch()`, `compile_test_batch()`, and `run_binary_and_capture()` so `pace test` compiles all test files sharing a `(package_root, is_async_main)` group into a single harness binary and dispatches each file in an isolated subprocess via `--pace-test-file <idx>` (keeping sync tests on the full OS thread stack and compiling sync/async batches concurrently). Added `--isolate` flag to opt back into one binary per test file, automatic per-file fallback on batch compile failure, and `--verbose` fallback error reporting. Reduces cold-start CPU by **1.58×** on `pace/std` (`38.67s → 24.46s`, `160 → 81` `.o` files, `43 MB → 8.1 MB`) and **1.96×** on `pace/test` (`77.84s → 39.64s`, `263 → 116` `.o` files, `155 MB → 17 MB`).
 
 ### Changed
+- **Compact Single-Line `pace doc --json` (`pace-driver`):** Switched `render_docs_json()` in `pace-driver/src/doc.rs` from `serde_json::to_string_pretty` to `serde_json::to_string` and added `DocOptions { include_std, json_errors }` so syntax errors during `pace doc --json` emit `reporter.to_json(&source_map)` instead of human-formatted diagnostics.
 - **Compiler Speed Bundle (`compiler`, `pace-driver`):**
   - Switched `compiler/Cargo.toml` `[profile.release]` from `opt-level = "z"` to `opt-level = 3` (`pace` binary: `10.0 → 14.8 MiB`; `pace/std` `pace check`: `0.098s → 0.085s`; cold `pace test` user CPU: `15.75s → 13.95s`).
   - Added `prune_dir_lru_throttled()` in `pace-driver/src/cache.rs` (30s per-process per-directory cooldown) and switched `compile.rs` call sites to avoid rescanning cache directories after every dirty compile.
