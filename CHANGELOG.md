@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Project Snapshot Command `pace context` (`pace-cli`):** Added `pace context [--json]` (`pace-cli/src/commands/context.rs`) emitting a compact project map with SDK version, package name/version/kind (`app`/`lib`/`lib+bin`), entry points, `[[bin]]` targets, sorted `src/` and `test/` `.pace` files, dependencies (preferring locked versions from `pace.lock`), and ready-to-run `pace doc` commands. Added unit tests and e2e assertions in `pace-cli/tests/pkg_cli.rs`.
 - **Scaffold `AGENTS.md` in `pace new` / `pace init` (`pace-pkg`):** `write_project_files()` now creates a compact committed `AGENTS.md` summarizing project layout, non-obvious Pace language rules, and offline toolchain commands (`pace doc --lang`, `pace doc std.<module>`, `pace doc <pkg>`, `pace doc --search`, `pace check --json`, `pace test --json`). Uses `write_if_missing()` so `pace init` preserves any existing `AGENTS.md`, and adds `/AGENTS.md` to `.paceignore` for library packages. Added e2e assertions in `pace-cli/tests/pkg_cli.rs`.
 - **Unified `pace doc` Signatures, Search & Embedded Cheat-Sheet (`pace-driver`, `pace-cli`):** Extended `pace doc` to act as the single offline command for inspecting signatures, searching symbols, and generating documentation:
   - `pace doc --lang`: prints a canonical embedded Pace language cheat-sheet (`pace-cli/src/assets/lang_cheatsheet.md`) offline with zero network/filesystem requirements.

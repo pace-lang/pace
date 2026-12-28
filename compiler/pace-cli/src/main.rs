@@ -6,6 +6,7 @@ use std::env;
 use std::path::PathBuf;
 
 use commands::bindgen::execute_bindgen;
+use commands::context::execute_context;
 use commands::doc::execute_doc;
 use commands::external::execute_external;
 use commands::fmt::execute_fmt;
@@ -316,6 +317,12 @@ enum Commands {
         /// Also clean the global package cache
         #[arg(long)]
         cache: bool,
+    },
+    /// Print a compact project snapshot for humans and AI agents
+    Context {
+        /// Emit compact single-line JSON instead of plain text
+        #[arg(long)]
+        json: bool,
     },
     /// Inspect signatures or generate documentation
     Doc {
@@ -711,6 +718,11 @@ async fn async_main() {
                 }
             }
             commands::pkg::unwrap_pkg_result(pace_pkg::commands::clean(cache));
+        }
+        Commands::Context { json } => {
+            if let Err(e) = execute_context(json) {
+                fatal_exit(e);
+            }
         }
         Commands::Doc {
             target,
