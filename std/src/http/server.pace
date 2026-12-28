@@ -3,6 +3,7 @@ import std.http.types
 import std.io
 import std.net
 import std.path as path
+import std.slice { StringSlice }
 import std.ws
 
 /// Configuration for `HttpServer`.
@@ -670,12 +671,30 @@ export class HttpRouter {
                 rel
             }
 
-            let relParts = cleanRel.split("/")
+            let relView = StringSlice.from(cleanRel)
+            let relTotal = relView.len()
+            var relPos = 0
 
-            for part in relParts {
-                if part == ".." || part.contains("\\") {
+            while relPos < relTotal {
+                let slash = relView.indexOfByte(47, relPos)
+
+                let end = if slash < 0 {
+                    relTotal
+                } else {
+                    slash
+                }
+
+                let partView = relView.slice(relPos, end)
+
+                if partView.equalsString("..") || partView.indexOfByte(92, 0) >= 0 {
                     return Response.forbidden()
                 }
+
+                if slash < 0 {
+                    break
+                }
+
+                relPos = slash + 1
             }
 
             var target = if cleanRel.isEmpty {

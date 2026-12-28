@@ -2,6 +2,7 @@ import _internal as _internal
 import std.encoding as encoding
 import std.net
 import std.os as os
+import std.slice { StringSlice }
 import std.tls
 
 export var _wsRandState: int = 0
@@ -347,11 +348,18 @@ export class WebSocket {
         }
 
         let headStr = hdrBuf.toString().sliceBytes(0, hdrEnd)
-        let lines = headStr.split("\r\n")
+        let headView = StringSlice.from(headStr)
+        let firstCrLf = headView.indexOf("\r\n", 0)
 
-        if lines.len == 0 || !lines[0].startsWith("HTTP/1.") || !lines[0].contains(" 101 ") && !lines[0].endsWith(
-            " 101"
-        ) {
+        let statusView = if firstCrLf < 0 {
+            headView
+        } else {
+            headView.sliceTo(firstCrLf)
+        }
+
+        if statusView.isEmpty() || !statusView.startsWith("HTTP/1.") || !statusView.contains(
+            " 101 "
+        ) && !statusView.endsWith(" 101") {
             ws.close()
             return error("WebSocket upgrade failed: ${headStr}")
         }
@@ -359,30 +367,46 @@ export class WebSocket {
         var acceptVal = ""
         var upgradeHdr = ""
         var connHdr = ""
-        var i = 1
 
-        while i < lines.len {
-            let line = lines[i]
-            let col = line.indexOf(":")
+        if firstCrLf >= 0 {
+            let total = headView.len()
+            var pos = firstCrLf + 2
 
-            if col > 0 {
-                let hk = line.sliceBytes(0, col).trim().toLower()
-                let hv = line.sliceBytes(col + 1, line.byteLen).trim()
+            while pos < total {
+                let nl = headView.indexOf("\r\n", pos)
 
-                if hk == "sec-websocket-accept" {
-                    acceptVal = hv
+                let end = if nl < 0 {
+                    total
                 } else {
-                    if hk == "upgrade" {
-                        upgradeHdr = hv.toLower()
+                    nl
+                }
+
+                let line = headView.slice(pos, end)
+                let col = line.indexOfByte(58, 0)
+
+                if col > 0 {
+                    let hk = line.sliceTo(col).trim().toString().toLower()
+                    let hv = line.sliceFrom(col + 1).trim().toString()
+
+                    if hk == "sec-websocket-accept" {
+                        acceptVal = hv
                     } else {
-                        if hk == "connection" {
-                            connHdr = hv.toLower()
+                        if hk == "upgrade" {
+                            upgradeHdr = hv.toLower()
+                        } else {
+                            if hk == "connection" {
+                                connHdr = hv.toLower()
+                            }
                         }
                     }
                 }
-            }
 
-            i = i + 1
+                if nl < 0 {
+                    break
+                }
+
+                pos = nl + 2
+            }
         }
 
         if upgradeHdr != "websocket" || !connHdr.contains("upgrade") {

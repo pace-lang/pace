@@ -2,6 +2,7 @@ import _internal as _internal
 import std.http.types
 import std.json as json
 import std.net
+import std.slice { StringSlice }
 import std.tls
 import std.url as url
 
@@ -344,31 +345,47 @@ export fn _sendOnConn(
         maxBodyBytes
     )?
 
-    let headLines = msg[0].split("\r\n")
+    let headView = StringSlice.from(msg[0])
 
-    if headLines.len == 0 {
+    if headView.isEmpty() {
         return error("Empty HTTP response")
     }
 
-    let statusLine = headLines[0]
-    let sp1 = statusLine.indexOf(" ")
+    let firstCrLf = headView.indexOf("\r\n", 0)
+
+    let statusView = if firstCrLf < 0 {
+        headView
+    } else {
+        headView.sliceTo(firstCrLf)
+    }
+
+    let statusLine = statusView.toString()
+    let sp1 = statusView.indexOfByte(32, 0)
 
     if sp1 < 0 {
         return error("Invalid HTTP status line: '${statusLine}'")
     }
 
-    let afterVer = statusLine.sliceBytes(sp1 + 1, statusLine.byteLen)
-    let sp2 = afterVer.indexOf(" ")
-    var codeStr = afterVer
+    let afterVer = statusView.sliceFrom(sp1 + 1)
+    let sp2 = afterVer.indexOfByte(32, 0)
+    var codeStr = ""
     var statusText = ""
 
     if sp2 >= 0 {
-        codeStr = afterVer.sliceBytes(0, sp2)
-        statusText = afterVer.sliceBytes(sp2 + 1, afterVer.byteLen).trim()
+        codeStr = afterVer.sliceTo(sp2).toString()
+        statusText = afterVer.sliceFrom(sp2 + 1).trim().toString()
+    } else {
+        codeStr = afterVer.toString()
     }
 
     let status = codeStr.toInt()?
-    let respHeaders = _parseHeaders(headLines, 1)
+
+    let respHeaders = if firstCrLf < 0 {
+        HttpHeaders()
+    } else {
+        _parseHeadersSlice(headView.sliceFrom(firstCrLf + 2), "\r\n")
+    }
+
     return ok(HttpResponse(status, statusText, respHeaders, msg[1]))
 }
 

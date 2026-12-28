@@ -263,6 +263,43 @@ export class HttpResponse {
     }
 }
 
+export fn _parseHeadersSlice(view: StringSlice, sep: string) -> HttpHeaders {
+    let headers = HttpHeaders()
+    let total = view.len()
+    let sepLen = sep.byteLen
+    var pos = 0
+
+    while pos < total {
+        let nl = view.indexOf(sep, pos)
+
+        let end = if nl < 0 {
+            total
+        } else {
+            nl
+        }
+
+        let line = view.slice(pos, end).trim()
+
+        if line.isNotEmpty() {
+            let colon = line.indexOfByte(58, 0)
+
+            if colon > 0 {
+                let k = line.sliceTo(colon).trim().toString()
+                let v = line.sliceFrom(colon + 1).trim().toString()
+                headers.add(k, v)
+            }
+        }
+
+        if nl < 0 {
+            break
+        }
+
+        pos = nl + sepLen
+    }
+
+    return headers
+}
+
 export fn _parseHeaders(lines: List<string>, startIdx: int) -> HttpHeaders {
     let headers = HttpHeaders()
     var i = startIdx
@@ -663,8 +700,7 @@ export fn _parseMultipartBody(raw: string, boundary: string) -> Result<List<Mult
         if sepIdx >= 0 {
             let hdrStr = segment.sliceBytes(0, sepIdx)
             let bodyStr = segment.sliceBytes(sepIdx + hdrSepLen, segment.byteLen)
-            let hdrLines = hdrStr.split("\n")
-            let hdrs = _parseHeaders(hdrLines, 0)
+            let hdrs = _parseHeadersSlice(StringSlice.from(hdrStr), "\n")
             let disp = hdrs.get("content-disposition") ?? ""
             let fieldName = _extractDispositionAttr(disp, "name") ?? ""
             let fileName = _extractDispositionAttr(disp, "filename")
