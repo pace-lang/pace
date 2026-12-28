@@ -118,10 +118,18 @@ impl MirInliner {
                 continue;
             };
 
+            if !matches!(
+                &body.blocks[bb_idx].statements[stmt_idx],
+                Statement::Assign(_, Rvalue::GlobalCall(..))
+            ) {
+                bb_idx += 1;
+                continue;
+            }
             let Statement::Assign(call_lval, Rvalue::GlobalCall(callee_name, args)) =
                 body.blocks[bb_idx].statements.remove(stmt_idx)
             else {
-                unreachable!();
+                bb_idx += 1;
+                continue;
             };
             let callee = &candidates[&callee_name];
 

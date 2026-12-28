@@ -233,8 +233,14 @@ impl<'a> MirBuilder<'a> {
                         let var_ty = main_builder
                             .local_types
                             .get(id)
-                            .expect("Type not found in local_types")
-                            .clone();
+                            .cloned()
+                            .unwrap_or_else(|| {
+                                eprintln!(
+                                    "ICE: global variable type missing in local_types for {:?}",
+                                    id
+                                );
+                                Ty::Any
+                            });
                         global_vars.push((global_name, var_ty));
                     }
                 }

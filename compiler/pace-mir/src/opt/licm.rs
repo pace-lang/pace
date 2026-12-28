@@ -115,7 +115,9 @@ impl LicmOptimizer {
                     continue;
                 }
                 let mut iter = preds[b].iter();
-                let first = *iter.next().unwrap();
+                let Some(&first) = iter.next() else {
+                    continue;
+                };
                 let mut new_dom = doms[first].clone();
                 for &p in iter {
                     new_dom.retain(|d| doms[p].contains(d));

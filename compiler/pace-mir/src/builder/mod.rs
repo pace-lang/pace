@@ -489,8 +489,11 @@ impl<'a> MirBuilder<'a> {
     }
 
     pub(super) fn register_scope_managed_local(&mut self, l: Local) {
-        if self.scope_stack.len() > 1 && self.scope_managed_locals.insert(l) {
-            self.scope_stack.last_mut().unwrap().push(l);
+        if self.scope_stack.len() > 1
+            && self.scope_managed_locals.insert(l)
+            && let Some(top) = self.scope_stack.last_mut()
+        {
+            top.push(l);
         }
     }
 
@@ -507,8 +510,10 @@ impl<'a> MirBuilder<'a> {
         let l = Local(self.locals.len() as u32);
         self.locals.push(Ty::Optional(Box::new(Ty::Void)));
         self.boxed_cell_locals.insert(l);
-        if self.scope_stack.len() > 1 {
-            self.scope_stack.last_mut().unwrap().push(l);
+        if self.scope_stack.len() > 1
+            && let Some(top) = self.scope_stack.last_mut()
+        {
+            top.push(l);
             self.scope_managed_locals.insert(l);
         }
         l

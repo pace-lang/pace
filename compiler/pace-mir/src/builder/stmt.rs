@@ -56,7 +56,9 @@ impl<'a> MirBuilder<'a> {
                 self.build_block(&defer_block);
             }
         }
-        let scope_locals = self.scope_stack.pop().unwrap();
+        let Some(scope_locals) = self.scope_stack.pop() else {
+            return;
+        };
         if is_inner_scope
             && self.blocks[self.current_block.0 as usize]
                 .terminator
@@ -86,8 +88,11 @@ impl<'a> MirBuilder<'a> {
                 let var_ty = self
                     .local_types
                     .get(id)
-                    .expect("Variable type not found in local_types environment")
-                    .clone();
+                    .cloned()
+                    .unwrap_or_else(|| {
+                        eprintln!("ICE: variable type missing in local_types for {:?}", id);
+                        Ty::Any
+                    });
                 if let Some(val) = value {
                     let prev = self.current_expected_ty.take();
                     self.current_expected_ty = Some(var_ty.clone());
@@ -115,8 +120,11 @@ impl<'a> MirBuilder<'a> {
                 let var_ty = self
                     .local_types
                     .get(id)
-                    .expect("Variable type not found in local_types environment")
-                    .clone();
+                    .cloned()
+                    .unwrap_or_else(|| {
+                        eprintln!("ICE: variable type missing in local_types for {:?}", id);
+                        Ty::Any
+                    });
                 let is_boxed = self.captured_vars_in_scope.contains(id);
                 if let Some(val) = value {
                     let prev = self.current_expected_ty.take();
