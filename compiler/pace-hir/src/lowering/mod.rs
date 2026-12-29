@@ -188,7 +188,8 @@ impl LoweringContext {
             let mut declarations = Vec::new();
             for decl in ast_module.declarations {
                 let decl_annots = match &decl {
-                    ast::Decl::Function { annotations, .. }
+                    ast::Decl::Import { annotations, .. }
+                    | ast::Decl::Function { annotations, .. }
                     | ast::Decl::ExternConst { annotations, .. }
                     | ast::Decl::ExternBlock { annotations, .. }
                     | ast::Decl::Struct { annotations, .. }

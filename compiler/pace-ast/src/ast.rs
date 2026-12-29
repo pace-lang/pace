@@ -90,6 +90,7 @@ pub enum Decl {
         alias: Option<Ident>,
         filter: Option<ImportFilter>,
         is_export: bool,
+        annotations: Vec<Annotation>,
         span: Span,
     },
     Let {

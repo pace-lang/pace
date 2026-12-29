@@ -40,6 +40,7 @@ impl LoweringContext {
                 filter,
                 is_export,
                 span,
+                ..
             } => Ok(Some(Decl::Import {
                 path: path.into_iter().map(|i| i.name).collect(),
                 alias: alias.map(|i| i.name),

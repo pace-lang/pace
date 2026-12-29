@@ -16,7 +16,8 @@ type ParsedParams = (
 impl<'a> Parser<'a> {
     pub(super) fn attach_annotations(decl: &mut Decl, annots: Vec<Annotation>) {
         match decl {
-            Decl::Function { annotations, .. }
+            Decl::Import { annotations, .. }
+            | Decl::Function { annotations, .. }
             | Decl::Struct { annotations, .. }
             | Decl::Class { annotations, .. }
             | Decl::Actor { annotations, .. }
@@ -212,6 +213,7 @@ impl<'a> Parser<'a> {
                 alias,
                 filter,
                 is_export,
+                annotations,
                 span: start_span.merge(end_span),
             })
         } else if self.check(&TokenKind::Let) {

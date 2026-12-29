@@ -12,8 +12,13 @@ impl Formatter {
                 alias,
                 filter,
                 is_export,
+                annotations,
                 ..
             } => {
+                if !annotations.is_empty() {
+                    self.format_annotations(annotations);
+                    self.write_indent();
+                }
                 if *is_export {
                     self.write("export ");
                 }

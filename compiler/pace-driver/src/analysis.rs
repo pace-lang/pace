@@ -446,6 +446,7 @@ fn parse_file_and_imports(
                     alias: None,
                     filter: None,
                     is_export: false,
+                    annotations: Vec::new(),
                     span: pace_span::Span::DUMMY,
                 },
             );
@@ -475,6 +476,13 @@ fn parse_file_and_imports(
 
     for (decl_idx, decl) in ast.into_iter().enumerate() {
         let is_synthetic_auto_test = injected_auto_test && decl_idx == 0;
+
+        if let pace_ast::Decl::Import { annotations, .. } = &decl
+            && !import_cfg_matches(annotations, std::env::consts::OS)
+        {
+            continue;
+        }
+
         module_decls.push(decl.clone());
 
         if let pace_ast::Decl::Import { path, span, .. } = &decl {
@@ -933,6 +941,7 @@ pub fn analyze_test_batch(
             }),
             filter: None,
             is_export: false,
+            annotations: Vec::new(),
             span: pace_span::Span::DUMMY,
         });
         deps.add_edge(harness_mod_name.clone(), entry.module_name.clone());
@@ -1166,4 +1175,43 @@ pub fn analyze_file_in_context(
         entry_path: file_path.to_path_buf(),
         is_lib: file_is_lib,
     })
+}
+
+fn import_cfg_matches(annotations: &[pace_ast::Annotation], target_os: &str) -> bool {
+    for annot in annotations {
+        if annot.name.name.as_str() != "cfg" {
+            continue;
+        }
+        let Some(args) = &annot.args else {
+            return true; // let HIR lowering report the diagnostic
+        };
+        if args.is_empty() {
+            return true;
+        }
+        let mut matched = false;
+        for arg in args {
+            let key = arg.label.as_ref().map(|l| l.name.as_str()).unwrap_or("");
+            if key != "os" {
+                return true; // let HIR lowering report the diagnostic
+            }
+            let pace_ast::Expr::StringLiteral(raw, _) = &arg.expr else {
+                return true;
+            };
+            let val = raw.trim_matches('"').trim();
+            let normalized = match val {
+                "darwin" => "macos",
+                other => other,
+            };
+            if !matches!(normalized, "linux" | "macos" | "windows") {
+                return true; // let HIR lowering report the diagnostic
+            }
+            if normalized == target_os {
+                matched = true;
+            }
+        }
+        if !matched {
+            return false;
+        }
+    }
+    true
 }
