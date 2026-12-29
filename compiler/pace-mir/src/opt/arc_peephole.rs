@@ -588,6 +588,186 @@ impl ArcPeephole {
             }
         }
 
+        // Pass C: Fresh-object field release elision.
+        // `pace_alloc` zero-initializes class fields, so `Release(obj.field)` on a
+        // freshly instantiated object before `obj.field` has been assigned (and before
+        // `obj` escapes to any call) is guaranteed to be `Release(NULL)`.
+        for block in &mut body.blocks {
+            let mut fresh_objs: HashSet<Local> = HashSet::new();
+            let mut written_fields: HashMap<Local, HashSet<String>> = HashMap::new();
+            let mut alias_to_root: HashMap<Local, Local> = HashMap::new();
+            let mut to_remove: HashSet<usize> = HashSet::new();
+
+            for (i, stmt) in block.statements.iter().enumerate() {
+                match stmt {
+                    Statement::Assign(Lvalue::Local(dst), rval) => {
+                        alias_to_root.remove(dst);
+                        fresh_objs.remove(dst);
+                        written_fields.remove(dst);
+                        match rval {
+                            Rvalue::Instantiate(_, _) | Rvalue::StackInstantiate(_, _) => {
+                                fresh_objs.insert(*dst);
+                            }
+                            Rvalue::Use(src) => {
+                                let root = alias_to_root.get(src).copied().unwrap_or(*src);
+                                if fresh_objs.contains(&root) {
+                                    alias_to_root.insert(*dst, root);
+                                }
+                            }
+                            Rvalue::Call(_, _)
+                            | Rvalue::VirtualCall(_, _, _)
+                            | Rvalue::DynCall(_, _, _, _)
+                            | Rvalue::GlobalCall(_, _)
+                            | Rvalue::BuiltinCall(_, _) => {
+                                for root in fresh_objs.clone() {
+                                    if Self::rvalue_uses_local(rval, root)
+                                        || alias_to_root
+                                            .iter()
+                                            .any(|(a, r)| *r == root && Self::rvalue_uses_local(rval, *a))
+                                    {
+                                        fresh_objs.remove(&root);
+                                    }
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                    Statement::Assign(Lvalue::FieldAccess(obj, field), rval) => {
+                        if let Some(root) = fresh_objs
+                            .contains(obj)
+                            .then_some(*obj)
+                            .or_else(|| alias_to_root.get(obj).copied().filter(|r| fresh_objs.contains(r)))
+                        {
+                            written_fields
+                                .entry(root)
+                                .or_default()
+                                .insert(field.clone());
+                        }
+                        // If a fresh object is stored as a field value, it escapes.
+                        if let Rvalue::Use(val) = rval {
+                            let val_root = alias_to_root.get(val).copied().unwrap_or(*val);
+                            fresh_objs.remove(&val_root);
+                        }
+                    }
+                    Statement::Release(Lvalue::FieldAccess(obj, field)) => {
+                        let root_opt = if fresh_objs.contains(obj) {
+                            Some(*obj)
+                        } else {
+                            alias_to_root
+                                .get(obj)
+                                .copied()
+                                .filter(|r| fresh_objs.contains(r))
+                        };
+                        if let Some(root) = root_opt
+                            && !written_fields
+                                .get(&root)
+                                .is_some_and(|s| s.contains(field.as_str()))
+                        {
+                            to_remove.insert(i);
+                        }
+                    }
+                    Statement::GlobalWrite(_, l) => {
+                        let root = alias_to_root.get(l).copied().unwrap_or(*l);
+                        fresh_objs.remove(&root);
+                    }
+                    Statement::BoxSet(c, v) => {
+                        for l in [c, v] {
+                            let root = alias_to_root.get(l).copied().unwrap_or(*l);
+                            fresh_objs.remove(&root);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+
+            if !to_remove.is_empty() {
+                let mut idx = 0usize;
+                block.statements.retain(|_| {
+                    let keep = !to_remove.contains(&idx);
+                    idx += 1;
+                    keep
+                });
+                changed = true;
+            }
+        }
+
+        // Pass D: Move-on-last-use into an object field.
+        // Converts:
+        //   Retain(x);
+        //   ... (safe ops that do not drop obj or reuse/reassign x) ...
+        //   obj.field = x;
+        //   ... (safe ops that do not drop obj or reuse/reassign x) ...
+        //   Release(x);   // x not used afterwards
+        // into direct ownership transfer:
+        //   obj.field = x;
+        for block in &mut body.blocks {
+            let mut to_remove: HashSet<usize> = HashSet::new();
+            let stmts = &block.statements;
+            for i in 0..stmts.len() {
+                if to_remove.contains(&i) {
+                    continue;
+                }
+                let Statement::Retain(Lvalue::Local(x)) = stmts[i] else {
+                    continue;
+                };
+                if ro_params.contains(&x) || returned_locals.contains(&x) {
+                    continue;
+                }
+
+                let mut stored_at: Option<(usize, Local, &str)> = None;
+                let mut rel_at: Option<usize> = None;
+                for (j, s) in stmts.iter().enumerate().skip(i + 1) {
+                    if to_remove.contains(&j) {
+                        continue;
+                    }
+                    if matches!(s, Statement::Release(Lvalue::Local(l)) if *l == x) {
+                        if stored_at.is_some() {
+                            rel_at = Some(j);
+                        }
+                        break;
+                    }
+                    match s {
+                        Statement::Assign(Lvalue::FieldAccess(obj, field), Rvalue::Use(val))
+                            if *val == x && *obj != x && stored_at.is_none() =>
+                        {
+                            stored_at = Some((j, *obj, field.as_str()));
+                        }
+                        Statement::Assign(Lvalue::FieldAccess(obj, field), Rvalue::Use(val))
+                            if *val != x
+                                && stored_at.as_ref().is_none_or(|(_, s_obj, s_field)| {
+                                    *obj != *s_obj || field.as_str() != *s_field
+                                }) => {}
+                        Statement::Retain(Lvalue::Local(l)) if *l != x => {}
+                        Statement::Release(Lvalue::Local(l)) if *l != x => {
+                            // Only safe if we haven't stored into `obj` or `l` isn't `obj`.
+                            if stored_at.is_some_and(|(_, s_obj, _)| *l == s_obj) {
+                                break;
+                            }
+                        }
+                        Statement::Line(_) => {}
+                        _ => break,
+                    }
+                }
+
+                if let (Some((_store_j, _obj, _field)), Some(rel_j)) = (stored_at, rel_at)
+                    && !Self::block_uses_local_after(block, rel_j + 1, x)
+                {
+                    to_remove.insert(i);
+                    to_remove.insert(rel_j);
+                }
+            }
+
+            if !to_remove.is_empty() {
+                let mut idx = 0usize;
+                block.statements.retain(|_| {
+                    let keep = !to_remove.contains(&idx);
+                    idx += 1;
+                    keep
+                });
+                changed = true;
+            }
+        }
+
         changed
     }
 }

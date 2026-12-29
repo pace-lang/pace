@@ -114,7 +114,7 @@ fn resolve_c_compiler_for_with(
     path_var: Option<&std::ffi::OsStr>,
     is_windows: bool,
     is_msvc_env: bool,
-    release: bool,
+    _release: bool,
 ) -> Result<(PathBuf, CompilerKind), String> {
     if let Some(cc) = cc_env.map(str::trim).filter(|s| !s.is_empty()) {
         if let Some(found) = find_executable_in_path(cc, path_var, is_windows) {
@@ -128,10 +128,8 @@ fn resolve_c_compiler_for_with(
         &["cl.exe", "clang-cl.exe", "clang.exe", "cc.exe", "gcc.exe"]
     } else if is_windows {
         &["cc.exe", "gcc.exe", "clang.exe", "cl.exe"]
-    } else if !release {
-        &["clang", "cc", "gcc"]
     } else {
-        &["cc", "clang", "gcc"]
+        &["clang", "cc", "gcc"]
     };
 
     for candidate in candidates {
@@ -678,7 +676,7 @@ mod tests {
 
         let (cc_path, cc_kind) =
             resolve_c_compiler_with(None, Some(path_var.as_os_str()), false, false).unwrap();
-        assert_eq!(cc_path, dir2.join("cc"));
+        assert_eq!(cc_path, dir2.join("clang"));
         assert_eq!(cc_kind, CompilerKind::GnuLike);
 
         let (msvc_path, msvc_kind) =
@@ -1017,7 +1015,7 @@ mod tests {
 
         let (rel_cc, _) = resolve_c_compiler_for_with(None, Some(path_var), false, false, true)
             .expect("release cc");
-        assert_eq!(rel_cc, base.join("cc"));
+        assert_eq!(rel_cc, base.join("clang"));
 
         // Detects lld for dev clang on Linux
         assert_eq!(

@@ -1712,6 +1712,9 @@ impl CGenerator {
         for (i, block) in program.main_body.blocks.iter().enumerate() {
             self.output.push_str(&format!("init_bb_{}:\n", i));
             self.generate_block(block, &program.main_body.locals, source_map);
+            if block.statements.is_empty() && block.terminator.is_none() {
+                self.output.push_str("    ;\n");
+            }
         }
         self.output.push_str("}\n\n");
 
