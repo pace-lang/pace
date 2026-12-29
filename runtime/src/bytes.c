@@ -1,11 +1,6 @@
+#define PACE_RUNTIME_IMPL
 #include "../pace_runtime.h"
 #include <string.h>
-
-typedef struct PaceBytes {
-    uint8_t* data;
-    size_t length;
-    size_t capacity;
-} PaceBytes;
 
 static void pace_bytes_deinit(void* obj) {
     if (!obj) return;

@@ -8,7 +8,7 @@ mod compress;
 mod crypto;
 mod tls;
 
-use alloc::alloc::{Layout, alloc_zeroed, dealloc, handle_alloc_error};
+use alloc::alloc::{Layout, dealloc, handle_alloc_error};
 use core::ffi::{c_char, c_double, c_int, c_longlong, c_void};
 use core::sync::atomic::{AtomicUsize, Ordering};
 #[cfg(not(feature = "system-alloc"))]
@@ -212,7 +212,7 @@ pub extern "C" fn pace_alloc(
         });
 
     unsafe {
-        let ptr = alloc_zeroed(layout);
+        let ptr = alloc::alloc::alloc(layout);
         if ptr.is_null() {
             handle_alloc_error(layout);
         }
@@ -228,7 +228,11 @@ pub extern "C" fn pace_alloc(
             },
         );
 
-        ptr.add(header_size) as *mut c_void
+        let payload = ptr.add(header_size);
+        if size > 0 {
+            core::ptr::write_bytes(payload, 0, size);
+        }
+        payload as *mut c_void
     }
 }
 

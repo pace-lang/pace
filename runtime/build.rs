@@ -19,6 +19,11 @@ fn main() {
     println!("cargo:rerun-if-changed=pace_runtime.h");
 
     let mut build = cc::Build::new();
+    if std::env::var("PROFILE").as_deref() == Ok("release") {
+        // Override pace-rt's Cargo opt-level = "z" (used to keep Rust deps like
+        // rustls/miniz_oxide compact) so hot C collection/runtime code runs at -O3.
+        build.opt_level(3);
+    }
     build
         .flag_if_supported("-fwrapv")
         .flag_if_supported("-ffunction-sections")

@@ -1,26 +1,9 @@
+#define PACE_RUNTIME_IMPL
 #include "collections_common.h"
 
 // ---------------------------------------------------------
 // PaceMap Implementation
 // ---------------------------------------------------------
-
-typedef struct PaceMapEntry {
-    uint64_t hash;
-    void* key;
-    void* val;
-    uint8_t state;
-    uint8_t opt_has_val;
-} PaceMapEntry;
-
-typedef struct PaceMap {
-    PaceMapEntry* entries;
-    size_t capacity;
-    size_t count;
-    size_t tombstones;
-    int key_is_string;
-    const PaceKeyOps* key_ops;
-    void (*val_deinit)(void*);
-} PaceMap;
 
 long long pace_map_eq_any(PaceMap* a, PaceMap* b, int depth) {
     if (a == b) return 1;

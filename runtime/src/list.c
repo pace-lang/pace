@@ -1,19 +1,12 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#define PACE_RUNTIME_IMPL
 #include "../pace_runtime.h"
 
 // ---------------------------------------------------------
 // PaceList Implementation
 // ---------------------------------------------------------
-
-typedef struct PaceList {
-    void** data;
-    uint8_t* opt_present;
-    size_t length;
-    size_t capacity;
-    void (*elem_deinit)(void*);
-} PaceList;
 
 long long pace_list_eq_any(PaceList* a, PaceList* b, int depth) {
     if (a == b) return 1;

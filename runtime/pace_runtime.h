@@ -21,8 +21,15 @@ extern "C" {
 struct PaceString;
 const char* pace_strerror_buf(int err, char* buf, size_t buf_len);
 struct PaceString* pace_strerror_string(int err);
-void pace_panic(const char* msg);
-void pace_panic_str(struct PaceString* msg);
+#if defined(__GNUC__) || defined(__clang__)
+#define PACE_NORETURN __attribute__((noreturn))
+#elif defined(_MSC_VER)
+#define PACE_NORETURN __declspec(noreturn)
+#else
+#define PACE_NORETURN
+#endif
+PACE_NORETURN void pace_panic(const char* msg);
+PACE_NORETURN void pace_panic_str(struct PaceString* msg);
 void* pace_alloc(size_t size, void (*deinit)(void*));
 void* pace_raw_calloc(size_t count, size_t size);
 void pace_raw_free(void* ptr);
@@ -93,11 +100,41 @@ static inline void pace_release_local(void* obj) {
     if (rc == SIZE_MAX) return;
     if (rc == 1) {
         h->ref_count = 0;
+#if !(defined(PACE_SYSTEM_ALLOC) && defined(_WIN32))
+        if (h->weak_count == 1) {
+            void (*dtor)(void*) = h->deinit;
+            if (dtor) dtor(obj);
+            mi_free(h);
+            return;
+        }
+#endif
         pace_release_slow(obj);
     } else {
         h->ref_count = rc - 1;
     }
 }
+
+#if !defined(PACE_RUNTIME_IMPL) && !(defined(PACE_SYSTEM_ALLOC) && defined(_WIN32))
+static inline void* pace_alloc_inline(size_t size, void (*deinit)(void*)) {
+    if (size > SIZE_MAX - sizeof(PaceArcHeader)) {
+        pace_panic("Allocation size overflow");
+    }
+    PaceArcHeader* h = (PaceArcHeader*)mi_malloc(sizeof(PaceArcHeader) + size);
+    if (!h) {
+        pace_panic("Fatal error: out of memory in pace_alloc");
+    }
+    h->ref_count = 1;
+    h->weak_count = 1;
+    h->size = size;
+    h->deinit = deinit;
+    void* payload = (void*)(h + 1);
+    if (size > 0) {
+        memset(payload, 0, size);
+    }
+    return payload;
+}
+#define pace_alloc(size, deinit) pace_alloc_inline((size), (deinit))
+#endif
 
 struct PaceString {
     char* data;
@@ -212,12 +249,32 @@ void pace_send_actor_message_detached(void* actor, void (*func)(void*), void* ar
 void pace_actor_deinit_mailbox(void* actor);
 
 // Collections API
-struct PaceList;
-struct PaceMap;
+typedef struct PaceList {
+    void** data;
+    uint8_t* opt_present;
+    size_t length;
+    size_t capacity;
+    void (*elem_deinit)(void*);
+} PaceList;
+typedef struct PaceMapEntry {
+    uint64_t hash;
+    void* key;
+    void* val;
+    uint8_t state;
+    uint8_t opt_has_val;
+} PaceMapEntry;
+
+typedef struct PaceMap {
+    PaceMapEntry* entries;
+    size_t capacity;
+    size_t count;
+    size_t tombstones;
+    int key_is_string;
+    const struct PaceKeyOps* key_ops;
+    void (*val_deinit)(void*);
+} PaceMap;
 struct PaceSet;
 
-typedef struct PaceList PaceList;
-typedef struct PaceMap PaceMap;
 typedef struct PaceSet PaceSet;
 
 PaceList* pace_list_new(size_t capacity, void (*elem_deinit)(void*));
@@ -274,12 +331,64 @@ struct PaceString* pace_list_min_str(PaceList* list);
 struct PaceString* pace_list_max_str(PaceList* list);
 struct PaceString* pace_list_join(PaceList* list, struct PaceString* sep);
 
+#ifndef PACE_RUNTIME_IMPL
+#if defined(__GNUC__) || defined(__clang__)
+#define PACE_UNLIKELY(x) __builtin_expect(!!(x), 0)
+#else
+#define PACE_UNLIKELY(x) (x)
+#endif
+
+static inline void* pace_list_get_inline(PaceList* list, int64_t index) {
+    if (PACE_UNLIKELY(!list)) return NULL;
+    if (PACE_UNLIKELY((uint64_t)index >= (uint64_t)list->length)) {
+        pace_panic("List index out of bounds");
+    }
+    return list->data[(size_t)index];
+}
+
+static inline void pace_list_set_inline(PaceList* list, int64_t index, void* val) {
+    if (PACE_UNLIKELY(!list)) return;
+    if (PACE_UNLIKELY((uint64_t)index >= (uint64_t)list->length)) {
+        pace_panic("List index out of bounds");
+    }
+    if (PACE_UNLIKELY(list->elem_deinit != NULL)) {
+        pace_list_set(list, index, val);
+        return;
+    }
+    list->data[(size_t)index] = val;
+    if (PACE_UNLIKELY(list->opt_present != NULL)) {
+        list->opt_present[(size_t)index] = 1;
+    }
+}
+
+static inline int64_t pace_list_len_inline(PaceList* list) {
+    return list ? (int64_t)list->length : 0;
+}
+
+static inline void pace_list_push_inline(PaceList* list, void* val) {
+    if (PACE_UNLIKELY(!list)) return;
+    if (PACE_UNLIKELY(list->length >= list->capacity || list->elem_deinit != NULL || list->opt_present != NULL)) {
+        pace_list_push(list, val);
+        return;
+    }
+    list->data[list->length++] = val;
+}
+
+#define pace_list_get(list, index) pace_list_get_inline((list), (index))
+#define pace_list_set(list, index, val) pace_list_set_inline((list), (index), (val))
+#define pace_list_len(list) pace_list_len_inline((list))
+#define pace_list_push(list, val) pace_list_push_inline((list), (val))
+#endif
+
 typedef struct PaceKeyOps {
     uint64_t (*hash)(const void* key);
     int (*eq)(const void* a, const void* b);
     void* (*clone)(const void* key);
     void (*deinit)(void* key);
 } PaceKeyOps;
+
+extern uint64_t pace_hash_seed_cached;
+uint64_t pace_hash_seed(void);
 
 uint64_t pace_hash_int_pub(int64_t x);
 uint64_t pace_hash_float_pub(double x);
@@ -299,6 +408,41 @@ void pace_map_reserve(PaceMap* map, int64_t additional);
 void pace_map_set_int(PaceMap* map, int64_t key, void* val);
 void pace_map_set_int_opt(PaceMap* map, int64_t key, int has_val, void* val);
 void* pace_map_get_int(PaceMap* map, int64_t key, int* found);
+#ifndef PACE_RUNTIME_IMPL
+static inline uint64_t pace_hash_int_inline_hdr(int64_t x) {
+    uint64_t s = pace_hash_seed_cached;
+    if (PACE_UNLIKELY(s == 0)) s = pace_hash_seed();
+    uint64_t z = (uint64_t)x ^ s;
+    z = (z ^ (z >> 30)) * UINT64_C(0xbf58476d1ce4e5b9);
+    z = (z ^ (z >> 27)) * UINT64_C(0x94d049bb133111eb);
+    return z ^ (z >> 31);
+}
+
+static inline void* pace_map_get_int_inline(PaceMap* map, int64_t key, int* found) {
+    if (PACE_UNLIKELY(!map || map->count == 0)) {
+        if (found) *found = 0;
+        return NULL;
+    }
+    uint64_t h = pace_hash_int_inline_hdr(key);
+    uint64_t mask = (uint64_t)(map->capacity - 1);
+    size_t idx = (size_t)(h & mask);
+    PaceMapEntry* entries = map->entries;
+    while (1) {
+        PaceMapEntry* e = &entries[idx];
+        if (e->state == 0) {
+            if (found) *found = 0;
+            return NULL;
+        }
+        if (e->state == 1 && e->hash == h && (int64_t)(intptr_t)e->key == key) {
+            if (found) *found = 1;
+            return e->val;
+        }
+        idx = (idx + 1) & mask;
+    }
+}
+
+#define pace_map_get_int(map, key, found) pace_map_get_int_inline((map), (key), (found))
+#endif
 void* pace_map_get_int_opt(PaceMap* map, int64_t key, int* found, int* has_val);
 int pace_map_has_int(PaceMap* map, int64_t key);
 void* pace_map_remove_int(PaceMap* map, int64_t key);
@@ -434,8 +578,11 @@ struct PaceString* pace_sb_to_string(PaceStringBuilder* sb);
 int64_t pace_sb_len(PaceStringBuilder* sb);
 void pace_sb_clear(PaceStringBuilder* sb);
 
-struct PaceBytes;
-typedef struct PaceBytes PaceBytes;
+typedef struct PaceBytes {
+    uint8_t* data;
+    size_t length;
+    size_t capacity;
+} PaceBytes;
 PaceBytes* pace_bytes_new(void);
 PaceBytes* pace_bytes_alloc_buf(size_t cap);
 uint8_t* pace_bytes_raw_mut(PaceBytes* b);
@@ -450,6 +597,26 @@ int64_t pace_bytes_len(PaceBytes* b);
 const uint8_t* pace_bytes_data(PaceBytes* b);
 int64_t pace_bytes_get(PaceBytes* b, int64_t index);
 void pace_bytes_set(PaceBytes* b, int64_t index, int64_t value);
+#ifndef PACE_RUNTIME_IMPL
+static inline int64_t pace_bytes_get_inline(PaceBytes* b, int64_t index) {
+    if (PACE_UNLIKELY(!b)) pace_panic("Bytes is null");
+    if (PACE_UNLIKELY((uint64_t)index >= (uint64_t)b->length)) {
+        pace_panic("Bytes index out of bounds");
+    }
+    return (int64_t)b->data[(size_t)index];
+}
+
+static inline void pace_bytes_set_inline(PaceBytes* b, int64_t index, int64_t value) {
+    if (PACE_UNLIKELY(!b)) return;
+    if (PACE_UNLIKELY((uint64_t)index >= (uint64_t)b->length)) {
+        pace_panic("Bytes index out of bounds");
+    }
+    b->data[(size_t)index] = (uint8_t)(value & 0xFF);
+}
+
+#define pace_bytes_get(b, index) pace_bytes_get_inline((b), (index))
+#define pace_bytes_set(b, index, value) pace_bytes_set_inline((b), (index), (value))
+#endif
 void pace_bytes_push(PaceBytes* b, int64_t value);
 void pace_bytes_append(PaceBytes* b, PaceBytes* other);
 PaceBytes* pace_bytes_slice(PaceBytes* b, int64_t start, int64_t end);
