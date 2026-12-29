@@ -488,8 +488,25 @@ pub(crate) fn write_preparse_cache_deps(
     }
 }
 
+pub(crate) fn source_map_may_have_includes(source_map: &pace_span::SourceMap) -> bool {
+    source_map.iter_files().any(|(id, _)| {
+        source_map
+            .get_source(id)
+            .is_some_and(|src| src.contains("includeString") || src.contains("includeBytes"))
+    })
+}
+
 pub(crate) fn compute_compile_cache_key(
     source_map: &pace_span::SourceMap,
+    release: bool,
+    is_win32: bool,
+) -> String {
+    compute_compile_cache_key_with_embedded(source_map, &[], release, is_win32)
+}
+
+pub(crate) fn compute_compile_cache_key_with_embedded(
+    source_map: &pace_span::SourceMap,
+    embedded_files: &[PathBuf],
     release: bool,
     is_win32: bool,
 ) -> String {
@@ -503,6 +520,15 @@ pub(crate) fn compute_compile_cache_key(
         if let Some(src) = source_map.get_source(id) {
             h.update(src.len().to_le_bytes());
             h.update(src.as_bytes());
+        }
+    }
+    let mut emb_sorted: Vec<&PathBuf> = embedded_files.iter().collect();
+    emb_sorted.sort();
+    for emb in emb_sorted {
+        h.update(normalize_cache_path(&emb.to_string_lossy()).as_bytes());
+        if let Ok(bytes) = fs::read(emb) {
+            h.update(bytes.len().to_le_bytes());
+            h.update(&bytes);
         }
     }
     hex_digest(h)[..24].to_string()

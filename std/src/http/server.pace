@@ -16,6 +16,7 @@ export class HttpServerConfig {
     var host: string
     var port: int
     var readTimeoutMs: int
+    var handlerTimeoutMs: int
     var maxHeaderBytes: int
     var maxBodyBytes: int
     var keepAlive: bool
@@ -37,11 +38,13 @@ export class HttpServerConfig {
         shutdownTimeoutMs: int = 1000,
         noDelay: bool = true,
         reusePort: bool = false,
-        workers: int = 1
+        workers: int = 1,
+        handlerTimeoutMs: int = 0
     ) {
         self.host = host
         self.port = port
         self.readTimeoutMs = readTimeoutMs
+        self.handlerTimeoutMs = handlerTimeoutMs
         self.maxHeaderBytes = maxHeaderBytes
         self.maxBodyBytes = maxBodyBytes
         self.keepAlive = keepAlive
@@ -50,6 +53,12 @@ export class HttpServerConfig {
         self.noDelay = noDelay
         self.reusePort = reusePort
         self.workers = workers
+    }
+
+    /// Sets the cooperative per-request handler deadline in milliseconds (`0` disables it).
+    fn withHandlerTimeoutMs(ms: int) -> HttpServerConfig {
+        self.handlerTimeoutMs = ms
+        return self
     }
 
     /// Sets the bind host address.
@@ -885,7 +894,13 @@ export fn _handleSingleRequest(
     let version = parsed[4]
 
     let reqPath = _normalizePath(_internal.urlDecodeBytes(rawPath, false))
-    let query = _internal.parseQueryMap(queryStr)
+
+    let query: Map<string, string> = if queryStr.isEmpty {
+        {}
+    } else {
+        _internal.parseQueryMap(queryStr)
+    }
+
     let headers = HttpHeaders()
     var hi = 5
 
@@ -910,7 +925,25 @@ export fn _handleSingleRequest(
 
     let keepAlive = config.keepAlive && clientWantsKeepAlive
     let emptyParams: Map<string, string> = {}
-    let req = Request(method, reqPath, target, query, emptyParams, headers, msg[1], remote)
+
+    let deadlineMs = if config.handlerTimeoutMs > 0 {
+        pace_time_monotonic_ms() + config.handlerTimeoutMs
+    } else {
+        -1
+    }
+
+    let req = Request(
+        method,
+        reqPath,
+        target,
+        query,
+        emptyParams,
+        headers,
+        msg[1],
+        remote,
+        deadlineMs
+    )
+
     let upgradeRaw = headers._getLower("upgrade") ?? ""
 
     let upgradeHdr = if upgradeRaw.isEmpty {
@@ -958,8 +991,16 @@ export fn _handleSingleRequest(
         }
     }
 
-    let resp = wsRejectedResp ?? router.handle(req)
-    var sb = StringBuilder()
+    let handled = wsRejectedResp ?? router.handle(req)
+
+    let resp = if req.isCancelled() && !handled._hasStream {
+        Response(504, HttpHeaders({"Content-Type": "text/plain; charset=utf-8"}), "Gateway Timeout")
+    } else {
+        handled
+    }
+
+    let sb = conn.responseBuf
+    sb.clear()
     sb.append("HTTP/1.1 ${resp.status} ${_statusReason(resp.status)}\r\n")
     let hdrFlags = resp.headers._appendFormattedTo(sb)
     let hasContentLen = (hdrFlags & 1) != 0
@@ -1003,6 +1044,10 @@ export fn _handleSingleRequest(
 
         if method != "HEAD" && resp.status != 204 && resp.status != 304 {
             let writer = StreamWriter((chunk: string) -> Result<Unit, string> => {
+                if req.isCancelled() {
+                    return error("Request handler deadline exceeded")
+                }
+
                 return client.sendAll(chunk)
             })
 
@@ -1051,6 +1096,7 @@ export fn _handleClientConnection(client: TcpStream, router: HttpRouter, config:
     let conn = _HttpClientConn(client, null)
 
     while _handleSingleRequest(client, conn, router, config, remote) {
+        conn.resetForNextRequest()
     }
 }
 

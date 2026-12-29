@@ -292,8 +292,10 @@ pub fn compile_test_batch(opts: BatchCompileOptions<'_>) -> Result<PathBuf, Stri
         return Err("Batch compilation failed due to syntax errors".to_string());
     }
 
-    let cache_key = opts
+    let has_includes = source_map_may_have_includes(&source_map);
+    let mut cache_key = opts
         .cache_dir
+        .filter(|_| !has_includes)
         .map(|_| compute_compile_cache_key(&source_map, opts.release, cfg!(windows)));
     if let (Some(cache_dir), Some(key)) = (opts.cache_dir, cache_key.as_ref()) {
         let cached_bin = cache_dir.join(format!("{}{}", key, exe_suffix));
@@ -324,6 +326,14 @@ pub fn compile_test_batch(opts: BatchCompileOptions<'_>) -> Result<PathBuf, Stri
         crate::includes::resolve_compile_time_includes(&mut hir, &source_map, &mut tc.reporter);
     if tc.reporter.has_errors() {
         return Err("Batch compilation failed due to include errors".to_string());
+    }
+    if has_includes && opts.cache_dir.is_some() {
+        cache_key = Some(compute_compile_cache_key_with_embedded(
+            &source_map,
+            &embedded_files,
+            opts.release,
+            cfg!(windows),
+        ));
     }
     hir.resolve_traits(&mut tc.reporter);
     if let Err(e) = tc.check_program(&hir) {
@@ -635,9 +645,10 @@ pub fn compile_and_capture(opts: CompileOptions) -> Result<String, String> {
         return Err("Compilation failed due to syntax errors".to_string());
     }
 
-    let cache_key = opts
+    let has_includes = source_map_may_have_includes(&source_map);
+    let mut cache_key = opts
         .cache_dir
-        .filter(|_| !opts.check_only && !effective_is_lib)
+        .filter(|_| !opts.check_only && !effective_is_lib && !has_includes)
         .map(|_| compute_compile_cache_key(&source_map, opts.release, cfg!(windows)));
     if let (Some(cache_dir), Some(key)) = (opts.cache_dir, cache_key.as_ref()) {
         let cached_bin = cache_dir.join(format!("{}{}", key, exe_suffix));
@@ -680,6 +691,14 @@ pub fn compile_and_capture(opts: CompileOptions) -> Result<String, String> {
             }
         }
         return Err("Compilation failed due to include errors".to_string());
+    }
+    if has_includes && !opts.check_only && !effective_is_lib && opts.cache_dir.is_some() {
+        cache_key = Some(compute_compile_cache_key_with_embedded(
+            &source_map,
+            &embedded_files,
+            opts.release,
+            cfg!(windows),
+        ));
     }
     hir.resolve_traits(&mut tc.reporter);
     let target_file_id = opts

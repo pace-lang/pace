@@ -2,6 +2,7 @@ import _internal as _internal
 import std.io
 import std.json as json
 import std.json { JsonValue }
+import std.mem { Arena }
 import std.net
 import std.path as path
 import std.slice { StringSlice }
@@ -333,6 +334,7 @@ export class Request {
     var headers: HttpHeaders
     var body: string
     var remoteAddr: string
+    var deadlineMs: int
 
     /// Creates a server `Request`.
     fn init(
@@ -343,7 +345,8 @@ export class Request {
         params: Map<string, string>,
         headers: HttpHeaders,
         body: string,
-        remoteAddr: string = ""
+        remoteAddr: string = "",
+        deadlineMs: int = -1
     ) {
         self.method = method
         self.path = path
@@ -353,6 +356,27 @@ export class Request {
         self.headers = headers
         self.body = body
         self.remoteAddr = remoteAddr
+        self.deadlineMs = deadlineMs
+    }
+
+    /// Returns `true` if this request has exceeded its handler deadline.
+    fn isCancelled() -> bool {
+        return self.deadlineMs >= 0 && pace_time_monotonic_ms() >= self.deadlineMs
+    }
+
+    /// Returns remaining milliseconds before the handler deadline, or `-1` if no deadline is set.
+    fn remainingMs() -> int {
+        if self.deadlineMs < 0 {
+            return -1
+        }
+
+        let rem = self.deadlineMs - pace_time_monotonic_ms()
+
+        if rem < 0 {
+            return 0
+        }
+
+        return rem
     }
 
     /// Returns the first value of header `name` (case-insensitive), or `null` if absent.
@@ -1073,10 +1097,32 @@ export fn _parseChunkSizeHex(line: string) -> int {
 export class _HttpClientConn {
     var tcp: TcpStream?
     var tls: TlsStream?
+    var responseBuf: StringBuilder
+    var _arena: Arena?
 
     fn init(tcp: TcpStream?, tls: TlsStream?) {
         self.tcp = tcp
         self.tls = tls
+        self.responseBuf = StringBuilder.withCapacity(512)
+        self._arena = null
+    }
+
+    /// Returns a lazily initialized per-connection scratch `Arena`, reset between keep-alive requests.
+    fn scratchArena() -> Arena {
+        if self._arena == null {
+            self._arena = Arena(16384)
+        }
+
+        return self._arena!
+    }
+
+    /// Clears reusable per-connection buffers between keep-alive requests.
+    fn resetForNextRequest() -> Unit {
+        self.responseBuf.clear()
+
+        if self._arena != null {
+            self._arena!.reset()
+        }
     }
 
     fn sendAll(data: string) -> Result<Unit, string> {
