@@ -449,7 +449,6 @@ export fn _matchRoutePath(pSegs: List<string>, path: string) -> Map<string, stri
             rem = rem.sliceFrom(slashIdx + 1)
         } else {
             hasMore = false
-            rem = rem
         }
 
         let p = pSegs[i]

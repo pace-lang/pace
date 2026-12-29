@@ -633,10 +633,10 @@ impl<'a> MirBuilder<'a> {
                     else_block: else_bb,
                 });
 
-                let assign_if_branch = |this: &mut Self, temp_ty: &mut Ty, branch_local: Local| {
+                let assign_if_branch = |this: &mut Self, temp_ty: &mut Ty, branch_local: Local| -> bool {
                     let branch_ty = this.locals[branch_local.0 as usize].clone();
                     if branch_ty == Ty::Never || branch_ty == Ty::Void {
-                        return;
+                        return false;
                     }
                     if *temp_ty == Ty::Void {
                         *temp_ty = branch_ty;
@@ -663,10 +663,18 @@ impl<'a> MirBuilder<'a> {
                                 this.scope_stack.len().saturating_sub(2),
                             );
                         }
+                    } else if branch_ty != *temp_ty
+                        && this.current_expected_ty.is_none()
+                        && !Self::are_if_branch_types_compatible(temp_ty, &branch_ty)
+                    {
+                        // Statement-position if/else with unrelated branch tail types
+                        // (e.g. `rem = Slice(...)` in `then`, `hasMore = false` in `else`).
+                        return false;
                     }
                     let coerced = this.coerce_to_ty(branch_local, temp_ty);
                     this.push_stmt(Statement::Assign(Lvalue::Local(temp), Rvalue::Use(coerced)));
                     this.retain_if_rc(temp);
+                    true
                 };
 
                 self.current_block = then_bb;
@@ -680,8 +688,7 @@ impl<'a> MirBuilder<'a> {
                 {
                     let tl_ty = &self.locals[tl.0 as usize];
                     if *tl_ty != Ty::Never && *tl_ty != Ty::Void {
-                        assign_if_branch(self, &mut temp_ty, tl);
-                        then_assigned = true;
+                        then_assigned = assign_if_branch(self, &mut temp_ty, tl);
                     }
                 }
                 self.pop_and_release_scope(then_inner);
@@ -716,8 +723,7 @@ impl<'a> MirBuilder<'a> {
                     {
                         let el_ty = &self.locals[el.0 as usize];
                         if *el_ty != Ty::Never && *el_ty != Ty::Void {
-                            assign_if_branch(self, &mut temp_ty, el);
-                            else_assigned = true;
+                            else_assigned = assign_if_branch(self, &mut temp_ty, el);
                         }
                     }
                     self.pop_and_release_scope(else_inner);
@@ -1951,6 +1957,35 @@ impl<'a> MirBuilder<'a> {
             self.retain_if_rc(coerced);
         }
         coerced
+    }
+
+    fn are_if_branch_types_compatible(target_ty: &Ty, src_ty: &Ty) -> bool {
+        if target_ty == src_ty {
+            return true;
+        }
+        if matches!(target_ty, Ty::Any)
+            || matches!(target_ty, Ty::Optional(inner) if **inner == Ty::Any)
+            || matches!(src_ty, Ty::Any)
+            || matches!(src_ty, Ty::Optional(inner) if **inner == Ty::Any)
+        {
+            return true;
+        }
+        if matches!(target_ty, Ty::DynTrait(_))
+            || matches!(target_ty, Ty::Optional(inner) if matches!(inner.as_ref(), Ty::DynTrait(_)))
+        {
+            return true;
+        }
+        if matches!(src_ty, Ty::Optional(inner) if **inner == Ty::Void)
+            && matches!(target_ty, Ty::Optional(_))
+        {
+            return true;
+        }
+        if let Ty::Optional(inner) = target_ty
+            && inner.as_ref() == src_ty
+        {
+            return true;
+        }
+        false
     }
 
     fn unify_mir_literal_types(a: Ty, b: &Ty) -> Ty {
