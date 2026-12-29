@@ -158,6 +158,9 @@ pub(crate) fn ensure_runtime_pch(
     h.update(ver_out.stdout);
     h.update(b"|cflags=");
     h.update(cflags.as_bytes());
+    if release {
+        h.update(b"|no-unwind");
+    }
     let comp_hash = &hex_digest(h)[..12];
     let pch_dir = runtime_dir.join(format!(
         "pch_{}_{}",
@@ -200,7 +203,9 @@ pub(crate) fn ensure_runtime_pch(
         if release {
             cmd.arg("-O3")
                 .arg("-ffunction-sections")
-                .arg("-fdata-sections");
+                .arg("-fdata-sections")
+                .arg("-fno-asynchronous-unwind-tables")
+                .arg("-fno-unwind-tables");
         } else {
             cmd.arg("-O0");
         }

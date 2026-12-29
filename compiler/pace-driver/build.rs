@@ -103,12 +103,16 @@ fn main() {
 
     let src_header = runtime_dir.join("pace_runtime.h");
     let dest_header = Path::new(&out_dir).join("pace_runtime.h");
-    fs::copy(&src_header, &dest_header).unwrap_or_else(|e| {
-        panic!(
-            "Failed to copy {} to {}: {}",
-            src_header.display(),
-            dest_header.display(),
-            e
-        );
+    let mut header_bytes = fs::read(&src_header).unwrap_or_else(|e| {
+        panic!("Failed to read {}: {}", src_header.display(), e);
+    });
+    if env::var_os("CARGO_FEATURE_SYSTEM_ALLOC").is_some() {
+        let mut prefixed =
+            b"#ifndef PACE_SYSTEM_ALLOC\n#define PACE_SYSTEM_ALLOC 1\n#endif\n".to_vec();
+        prefixed.extend_from_slice(&header_bytes);
+        header_bytes = prefixed;
+    }
+    fs::write(&dest_header, &header_bytes).unwrap_or_else(|e| {
+        panic!("Failed to write {}: {}", dest_header.display(), e);
     });
 }
