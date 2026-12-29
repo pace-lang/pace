@@ -1,32 +1,36 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="960" height="310" viewBox="0 0 960 310" font-family="ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="360" viewBox="0 0 960 360" font-family="ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,sans-serif">
 <rect width="100%" height="100%" rx="12" fill="#0f172a"/>
-<text x="28" y="34" fill="#f8fafc" font-size="18" font-weight="700">6-Language Benchmark Summary</text>
+<text x="28" y="34" fill="#f8fafc" font-size="18" font-weight="700">7-Language Benchmark Summary</text>
 <text x="28" y="54" fill="#94a3b8" font-size="12">AMD Ryzen 7 7730U with Radeon Graphics · pinned core 15 · 12 programs · SHA-256 verified</text>
 <text x="28" y="86" fill="#e2e8f0" font-size="13" font-weight="600">Total Runtime (lower is better)</text>
-<text x="28" y="119" fill="#cbd5e1" font-size="12" font-weight="500">Foundation</text>
+<text x="28" y="119" fill="#cbd5e1" font-size="12" font-weight="500">Pace</text>
 <rect x="106" y="106" width="145" height="18" rx="4" fill="#1e293b"/>
-<rect x="106" y="106" width="71.9" height="18" rx="4" fill="#2563EB"/>
-<text x="259" y="119" fill="#f1f5f9" font-size="11" font-weight="600">2297 ms</text>
-<text x="28" y="151" fill="#cbd5e1" font-size="12" font-weight="500">Blood</text>
+<rect x="106" y="106" width="61.3" height="18" rx="4" fill="#06B6D4"/>
+<text x="259" y="119" fill="#f1f5f9" font-size="11" font-weight="600">2067 ms</text>
+<text x="28" y="151" fill="#cbd5e1" font-size="12" font-weight="500">Foundation</text>
 <rect x="106" y="138" width="145" height="18" rx="4" fill="#1e293b"/>
-<rect x="106" y="138" width="76.2" height="18" rx="4" fill="#DC2626"/>
-<text x="259" y="151" fill="#f1f5f9" font-size="11" font-weight="600">2434 ms</text>
+<rect x="106" y="138" width="68.0" height="18" rx="4" fill="#2563EB"/>
+<text x="259" y="151" fill="#f1f5f9" font-size="11" font-weight="600">2292 ms</text>
 <text x="28" y="183" fill="#cbd5e1" font-size="12" font-weight="500">C</text>
 <rect x="106" y="170" width="145" height="18" rx="4" fill="#1e293b"/>
-<rect x="106" y="170" width="87.0" height="18" rx="4" fill="#059669"/>
-<text x="259" y="183" fill="#f1f5f9" font-size="11" font-weight="600">2779 ms</text>
-<text x="28" y="215" fill="#cbd5e1" font-size="12" font-weight="500">Rust</text>
+<rect x="106" y="170" width="77.4" height="18" rx="4" fill="#059669"/>
+<text x="259" y="183" fill="#f1f5f9" font-size="11" font-weight="600">2611 ms</text>
+<text x="28" y="215" fill="#cbd5e1" font-size="12" font-weight="500">Blood</text>
 <rect x="106" y="202" width="145" height="18" rx="4" fill="#1e293b"/>
-<rect x="106" y="202" width="100.1" height="18" rx="4" fill="#EA580C"/>
-<text x="259" y="215" fill="#f1f5f9" font-size="11" font-weight="600">3196 ms</text>
-<text x="28" y="247" fill="#cbd5e1" font-size="12" font-weight="500">Zig</text>
+<rect x="106" y="202" width="77.5" height="18" rx="4" fill="#DC2626"/>
+<text x="259" y="215" fill="#f1f5f9" font-size="11" font-weight="600">2614 ms</text>
+<text x="28" y="247" fill="#cbd5e1" font-size="12" font-weight="500">Rust</text>
 <rect x="106" y="234" width="145" height="18" rx="4" fill="#1e293b"/>
-<rect x="106" y="234" width="137.2" height="18" rx="4" fill="#F59E0B"/>
-<text x="259" y="247" fill="#f1f5f9" font-size="11" font-weight="600">4381 ms</text>
-<text x="28" y="279" fill="#cbd5e1" font-size="12" font-weight="500">Zev</text>
+<rect x="106" y="234" width="92.3" height="18" rx="4" fill="#EA580C"/>
+<text x="259" y="247" fill="#f1f5f9" font-size="11" font-weight="600">3114 ms</text>
+<text x="28" y="279" fill="#cbd5e1" font-size="12" font-weight="500">Zig</text>
 <rect x="106" y="266" width="145" height="18" rx="4" fill="#1e293b"/>
-<rect x="106" y="266" width="145.0" height="18" rx="4" fill="#7C3AED"/>
-<text x="259" y="279" fill="#f1f5f9" font-size="11" font-weight="600">4632 ms</text>
+<rect x="106" y="266" width="123.6" height="18" rx="4" fill="#F59E0B"/>
+<text x="259" y="279" fill="#f1f5f9" font-size="11" font-weight="600">4169 ms</text>
+<text x="28" y="311" fill="#cbd5e1" font-size="12" font-weight="500">Zev</text>
+<rect x="106" y="298" width="145" height="18" rx="4" fill="#1e293b"/>
+<rect x="106" y="298" width="145.0" height="18" rx="4" fill="#7C3AED"/>
+<text x="259" y="311" fill="#f1f5f9" font-size="11" font-weight="600">4891 ms</text>
 <text x="338" y="86" fill="#e2e8f0" font-size="13" font-weight="600">Median Binary Size (log scale)</text>
 <text x="338" y="119" fill="#cbd5e1" font-size="12" font-weight="500">Zev</text>
 <rect x="416" y="106" width="145" height="18" rx="4" fill="#1e293b"/>
@@ -36,45 +40,53 @@
 <rect x="416" y="138" width="145" height="18" rx="4" fill="#1e293b"/>
 <rect x="416" y="138" width="48.5" height="18" rx="4" fill="#059669"/>
 <text x="569" y="151" fill="#f1f5f9" font-size="11" font-weight="600">15.7 KB</text>
-<text x="338" y="183" fill="#cbd5e1" font-size="12" font-weight="500">Foundation</text>
+<text x="338" y="183" fill="#cbd5e1" font-size="12" font-weight="500">Pace</text>
 <rect x="416" y="170" width="145" height="18" rx="4" fill="#1e293b"/>
-<rect x="416" y="170" width="84.2" height="18" rx="4" fill="#2563EB"/>
-<text x="569" y="183" fill="#f1f5f9" font-size="11" font-weight="600">131.1 KB</text>
-<text x="338" y="215" fill="#cbd5e1" font-size="12" font-weight="500">Blood</text>
+<rect x="416" y="170" width="83.8" height="18" rx="4" fill="#06B6D4"/>
+<text x="569" y="183" fill="#f1f5f9" font-size="11" font-weight="600">128.5 KB</text>
+<text x="338" y="215" fill="#cbd5e1" font-size="12" font-weight="500">Foundation</text>
 <rect x="416" y="202" width="145" height="18" rx="4" fill="#1e293b"/>
-<rect x="416" y="202" width="85.6" height="18" rx="4" fill="#DC2626"/>
-<text x="569" y="215" fill="#f1f5f9" font-size="11" font-weight="600">142.3 KB</text>
-<text x="338" y="247" fill="#cbd5e1" font-size="12" font-weight="500">Zig</text>
+<rect x="416" y="202" width="84.2" height="18" rx="4" fill="#2563EB"/>
+<text x="569" y="215" fill="#f1f5f9" font-size="11" font-weight="600">131.1 KB</text>
+<text x="338" y="247" fill="#cbd5e1" font-size="12" font-weight="500">Blood</text>
 <rect x="416" y="234" width="145" height="18" rx="4" fill="#1e293b"/>
-<rect x="416" y="234" width="142.7" height="18" rx="4" fill="#F59E0B"/>
-<text x="569" y="247" fill="#f1f5f9" font-size="11" font-weight="600">3.84 MB</text>
-<text x="338" y="279" fill="#cbd5e1" font-size="12" font-weight="500">Rust</text>
+<rect x="416" y="234" width="85.6" height="18" rx="4" fill="#DC2626"/>
+<text x="569" y="247" fill="#f1f5f9" font-size="11" font-weight="600">142.3 KB</text>
+<text x="338" y="279" fill="#cbd5e1" font-size="12" font-weight="500">Zig</text>
 <rect x="416" y="266" width="145" height="18" rx="4" fill="#1e293b"/>
-<rect x="416" y="266" width="145.0" height="18" rx="4" fill="#EA580C"/>
-<text x="569" y="279" fill="#f1f5f9" font-size="11" font-weight="600">4.40 MB</text>
+<rect x="416" y="266" width="142.7" height="18" rx="4" fill="#F59E0B"/>
+<text x="569" y="279" fill="#f1f5f9" font-size="11" font-weight="600">3927.3 KB</text>
+<text x="338" y="311" fill="#cbd5e1" font-size="12" font-weight="500">Rust</text>
+<rect x="416" y="298" width="145" height="18" rx="4" fill="#1e293b"/>
+<rect x="416" y="298" width="145.0" height="18" rx="4" fill="#EA580C"/>
+<text x="569" y="311" fill="#f1f5f9" font-size="11" font-weight="600">4500.6 KB</text>
 <text x="648" y="86" fill="#e2e8f0" font-size="13" font-weight="600">Median Build Time (log scale)</text>
 <text x="648" y="119" fill="#cbd5e1" font-size="12" font-weight="500">Zev</text>
 <rect x="726" y="106" width="145" height="18" rx="4" fill="#1e293b"/>
-<rect x="726" y="106" width="18.1" height="18" rx="4" fill="#7C3AED"/>
-<text x="879" y="119" fill="#f1f5f9" font-size="11" font-weight="600">2.3 ms</text>
+<rect x="726" y="106" width="20.9" height="18" rx="4" fill="#7C3AED"/>
+<text x="879" y="119" fill="#f1f5f9" font-size="11" font-weight="600">2.9 ms</text>
 <text x="648" y="151" fill="#cbd5e1" font-size="12" font-weight="500">Foundation</text>
 <rect x="726" y="138" width="145" height="18" rx="4" fill="#1e293b"/>
-<rect x="726" y="138" width="33.9" height="18" rx="4" fill="#2563EB"/>
+<rect x="726" y="138" width="34.5" height="18" rx="4" fill="#2563EB"/>
 <text x="879" y="151" fill="#f1f5f9" font-size="11" font-weight="600">8.4 ms</text>
 <text x="648" y="183" fill="#cbd5e1" font-size="12" font-weight="500">C</text>
 <rect x="726" y="170" width="145" height="18" rx="4" fill="#1e293b"/>
-<rect x="726" y="170" width="62.5" height="18" rx="4" fill="#059669"/>
-<text x="879" y="183" fill="#f1f5f9" font-size="11" font-weight="600">61.2 ms</text>
+<rect x="726" y="170" width="61.0" height="18" rx="4" fill="#059669"/>
+<text x="879" y="183" fill="#f1f5f9" font-size="11" font-weight="600">51.6 ms</text>
 <text x="648" y="215" fill="#cbd5e1" font-size="12" font-weight="500">Rust</text>
 <rect x="726" y="202" width="145" height="18" rx="4" fill="#1e293b"/>
-<rect x="726" y="202" width="70.7" height="18" rx="4" fill="#EA580C"/>
-<text x="879" y="215" fill="#f1f5f9" font-size="11" font-weight="600">105.6 ms</text>
-<text x="648" y="247" fill="#cbd5e1" font-size="12" font-weight="500">Blood</text>
+<rect x="726" y="202" width="69.2" height="18" rx="4" fill="#EA580C"/>
+<text x="879" y="215" fill="#f1f5f9" font-size="11" font-weight="600">88.9 ms</text>
+<text x="648" y="247" fill="#cbd5e1" font-size="12" font-weight="500">Pace</text>
 <rect x="726" y="234" width="145" height="18" rx="4" fill="#1e293b"/>
-<rect x="726" y="234" width="95.3" height="18" rx="4" fill="#DC2626"/>
-<text x="879" y="247" fill="#f1f5f9" font-size="11" font-weight="600">542.2 ms</text>
-<text x="648" y="279" fill="#cbd5e1" font-size="12" font-weight="500">Zig</text>
+<rect x="726" y="234" width="78.6" height="18" rx="4" fill="#06B6D4"/>
+<text x="879" y="247" fill="#f1f5f9" font-size="11" font-weight="600">164.8 ms</text>
+<text x="648" y="279" fill="#cbd5e1" font-size="12" font-weight="500">Blood</text>
 <rect x="726" y="266" width="145" height="18" rx="4" fill="#1e293b"/>
-<rect x="726" y="266" width="145.0" height="18" rx="4" fill="#F59E0B"/>
-<text x="879" y="279" fill="#f1f5f9" font-size="11" font-weight="600">14.5 s</text>
+<rect x="726" y="266" width="96.9" height="18" rx="4" fill="#DC2626"/>
+<text x="879" y="279" fill="#f1f5f9" font-size="11" font-weight="600">542.2 ms</text>
+<text x="648" y="311" fill="#cbd5e1" font-size="12" font-weight="500">Zig</text>
+<rect x="726" y="298" width="145" height="18" rx="4" fill="#1e293b"/>
+<rect x="726" y="298" width="145.0" height="18" rx="4" fill="#F59E0B"/>
+<text x="879" y="311" fill="#f1f5f9" font-size="11" font-weight="600">12.39 s</text>
 </svg>

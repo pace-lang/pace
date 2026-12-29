@@ -2,6 +2,8 @@
 
 12-program suite adapted from [`zev/benchmarks`](../../zev/zev/benchmarks) (originally from [`mirkobrombin/foundation-benchmarks`](https://github.com/mirkobrombin/foundation-benchmarks)), comparing **Pace**, **Foundation**, [**Blood**](https://blood-lang.org/), **Rust**, **Zev**, **Zig**, and **C** with identical algorithms and SHA-256-verified stdout ([`expected.json`](expected.json)).
 
+![7-Language Benchmark Summary](results/summary.svg)
+
 ## Runtime Results (Same Machine)
 
 - **CPU:** `AMD Ryzen 7 7730U with Radeon Graphics` (pinned core `15`)
@@ -24,6 +26,8 @@
 | `n-queens` | 🟡 30.9 ms | 🟡 35.7 ms | 🟡 49.3 ms | 🟡 31.8 ms | 🟡 38.7 ms | 🟢 **28.3 ms** | 🟡 28.4 ms |
 | `loop` | 🔴 12.8 ms | 🟢 **1.6 ms** | 🔴 12.7 ms | 🔴 11.9 ms | 🔴 59.5 ms | 🟠 3.3 ms | 🔴 57.0 ms |
 | **Total** | **🟢 2,067.2 ms** | **🟡 2,292.4 ms** | **🟡 2,613.7 ms** | **🟡 3,114.4 ms** | **🟠 4,890.6 ms** | **🟠 4,168.8 ms** | **🟡 2,611.2 ms** |
+
+![Runtime by Benchmark](results/by-case.svg)
 
 ## Summary: Pace vs Foundation, Blood, and Rust
 
