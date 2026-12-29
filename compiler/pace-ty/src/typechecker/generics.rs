@@ -918,6 +918,7 @@ fn substitute_types_in_expr(
         | pace_hir::Expr::FloatLiteral(_, _)
         | pace_hir::Expr::BoolLiteral(_, _)
         | pace_hir::Expr::StringLiteral(_, _)
+        | pace_hir::Expr::BytesLiteral(_, _)
         | pace_hir::Expr::Null(_)
         | pace_hir::Expr::Ident(_, _, None, _) => {}
     }

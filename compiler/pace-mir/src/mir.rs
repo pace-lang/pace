@@ -37,6 +37,7 @@ pub enum Constant {
     Float(String),
     Bool(bool),
     String(String),
+    Bytes(Vec<u8>),
 }
 
 #[derive(Debug, Clone, PartialEq)]

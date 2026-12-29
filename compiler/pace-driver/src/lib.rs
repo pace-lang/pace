@@ -3,6 +3,7 @@ pub mod cache;
 pub mod compile;
 pub mod doc;
 pub mod format;
+pub mod includes;
 mod link;
 
 pub use analysis::{

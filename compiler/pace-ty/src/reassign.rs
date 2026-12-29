@@ -227,6 +227,7 @@ pub fn reassign_expr_ids(
         | Expr::FloatLiteral(..)
         | Expr::BoolLiteral(..)
         | Expr::StringLiteral(..)
+        | Expr::BytesLiteral(..)
         | Expr::Null(_) => {}
         Expr::Closure {
             params,

@@ -84,6 +84,7 @@ impl TypeChecker {
             Expr::FloatLiteral(..) => Ok(Ty::Float),
             Expr::BoolLiteral(..) => Ok(Ty::Bool),
             Expr::StringLiteral(..) => Ok(Ty::String),
+            Expr::BytesLiteral(..) => Ok(Ty::Bytes),
             Expr::InterpolatedString(exprs, _) => {
                 for expr in exprs {
                     self.check_expr(expr)?;

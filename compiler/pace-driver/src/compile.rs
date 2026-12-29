@@ -305,6 +305,7 @@ pub fn compile_test_batch(opts: BatchCompileOptions<'_>) -> Result<PathBuf, Stri
                     entry_id,
                     key,
                     &source_map,
+                    &[],
                     opts.release,
                     cfg!(windows),
                 );
@@ -319,6 +320,11 @@ pub fn compile_test_batch(opts: BatchCompileOptions<'_>) -> Result<PathBuf, Stri
     let mut tc = TypeChecker::new();
     tc.is_lib = false;
     tc.allow_missing_main = false;
+    let embedded_files =
+        crate::includes::resolve_compile_time_includes(&mut hir, &source_map, &mut tc.reporter);
+    if tc.reporter.has_errors() {
+        return Err("Batch compilation failed due to include errors".to_string());
+    }
     hir.resolve_traits(&mut tc.reporter);
     if let Err(e) = tc.check_program(&hir) {
         return Err(format!("Batch compilation failed due to type errors: {}", e));
@@ -534,6 +540,7 @@ pub fn compile_test_batch(opts: BatchCompileOptions<'_>) -> Result<PathBuf, Stri
                     entry_id,
                     key,
                     &source_map,
+                    &embedded_files,
                     opts.release,
                     cfg!(windows),
                 );
@@ -642,6 +649,7 @@ pub fn compile_and_capture(opts: CompileOptions) -> Result<String, String> {
                     entry_id,
                     key,
                     &source_map,
+                    &[],
                     opts.release,
                     cfg!(windows),
                 );
@@ -661,6 +669,18 @@ pub fn compile_and_capture(opts: CompileOptions) -> Result<String, String> {
     let mut tc = TypeChecker::new();
     tc.is_lib = effective_is_lib;
     tc.allow_missing_main = opts.allow_missing_main;
+    let embedded_files =
+        crate::includes::resolve_compile_time_includes(&mut hir, &source_map, &mut tc.reporter);
+    if tc.reporter.has_errors() {
+        if !opts.capture_output {
+            if opts.json_diagnostics {
+                println!("{}", tc.reporter.to_json(&source_map));
+            } else {
+                tc.reporter.emit_all(&source_map);
+            }
+        }
+        return Err("Compilation failed due to include errors".to_string());
+    }
     hir.resolve_traits(&mut tc.reporter);
     let target_file_id = opts
         .check_target_file
@@ -965,6 +985,7 @@ pub fn compile_and_capture(opts: CompileOptions) -> Result<String, String> {
                     entry_id,
                     key,
                     &source_map,
+                    &embedded_files,
                     opts.release,
                     cfg!(windows),
                 );

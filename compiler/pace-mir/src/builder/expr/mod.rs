@@ -521,6 +521,14 @@ impl<'a> MirBuilder<'a> {
                 ));
                 temp
             }
+            Expr::BytesLiteral(bytes, _) => {
+                let temp = self.new_local(Ty::Bytes);
+                self.push_stmt(Statement::Assign(
+                    Lvalue::Local(temp),
+                    Rvalue::Constant(Constant::Bytes(bytes.clone())),
+                ));
+                temp
+            }
             Expr::InterpolatedString(exprs, _) => {
                 let mut args = Vec::new();
                 for expr in exprs {

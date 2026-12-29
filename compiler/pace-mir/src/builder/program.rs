@@ -896,6 +896,7 @@ fn collect_captures_and_mutations_in_expr(
         | pace_hir::Expr::FloatLiteral(_, _)
         | pace_hir::Expr::BoolLiteral(_, _)
         | pace_hir::Expr::StringLiteral(_, _)
+        | pace_hir::Expr::BytesLiteral(_, _)
         | pace_hir::Expr::Null(_)
         | pace_hir::Expr::Ident(_, _, _, _) => {}
     }

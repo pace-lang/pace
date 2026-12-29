@@ -457,6 +457,7 @@ pub(crate) fn write_preparse_cache_deps(
     entry_id: &str,
     compile_key: &str,
     source_map: &pace_span::SourceMap,
+    embedded_files: &[PathBuf],
     release: bool,
     is_win32: bool,
 ) {
@@ -465,6 +466,11 @@ pub(crate) fn write_preparse_cache_deps(
         .filter(|&(_, p)| Path::new(p).is_file())
         .map(|(_, p)| p.to_string())
         .collect();
+    for emb in embedded_files {
+        if emb.is_file() {
+            paths.push(emb.to_string_lossy().to_string());
+        }
+    }
     paths.sort();
     paths.dedup();
     let Some(disk_hash) = compute_disk_files_hash(&paths, release, is_win32) else {

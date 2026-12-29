@@ -39,6 +39,20 @@ impl CGenerator {
                     let _ = write!(&mut self.output, "pace_string_new(\"{}\")", unquoted);
                 }
             }
+            Rvalue::Constant(Constant::Bytes(bytes)) => {
+                if bytes.is_empty() {
+                    self.output.push_str("pace_bytes_from_raw(NULL, 0)");
+                } else {
+                    self.output.push_str("pace_bytes_from_raw((const uint8_t[]){");
+                    for (i, b) in bytes.iter().enumerate() {
+                        if i > 0 {
+                            self.output.push(',');
+                        }
+                        let _ = write!(&mut self.output, "{}", b);
+                    }
+                    let _ = write!(&mut self.output, "}}, {})", bytes.len());
+                }
+            }
             Rvalue::BinaryOp(op, lhs, rhs) => {
                 if matches!(op, BinaryOp::NullCoalesce) {
                     if Self::is_primitive_opt(&locals[lhs.0 as usize]).is_some() {
