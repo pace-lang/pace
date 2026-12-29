@@ -1,0 +1,66 @@
+fn make_tree(depth: i64, lefts: mut Vec[i64], rights: mut Vec[i64]) -> i64 {
+    if depth <= 0 {
+        return -1
+    }
+    let l = make_tree(depth - 1, lefts, rights)
+    let r = make_tree(depth - 1, lefts, rights)
+    let id = vec_len(ref lefts)
+    vec_push(lefts, l)
+    vec_push(rights, r)
+    return id
+}
+
+fn check_tree(id: i64, lefts: ref Vec[i64], rights: ref Vec[i64]) -> i64 {
+    if id < 0 {
+        return 1
+    }
+    let l = vec_get(lefts, id)
+    let r = vec_get(rights, id)
+    return 1 + check_tree(l, lefts, rights) + check_tree(r, lefts, rights)
+}
+
+fn main() -> i64 {
+    let least = 4
+    let most = 18
+    var total = 0
+
+    region top_r {
+        var tl = vec_new[i64](top_r, 524288)
+        var tr = vec_new[i64](top_r, 524288)
+        let top = make_tree(most + 1, mut tl, mut tr)
+        total = total + check_tree(top, ref tl, ref tr)
+    }
+
+    region kept_r {
+        var kl = vec_new[i64](kept_r, 262144)
+        var kr = vec_new[i64](kept_r, 262144)
+        let kept = make_tree(most, mut kl, mut kr)
+
+        var depth = least
+        while depth <= most {
+            var rounds = 1
+            var k = most - depth + least
+            while k > 0 {
+                rounds = rounds * 2
+                k = k - 1
+            }
+            let cap = 1 << depth
+            while rounds > 0 {
+                region r {
+                    var nl = vec_new[i64](r, cap)
+                    var nr = vec_new[i64](r, cap)
+                    let node = make_tree(depth, mut nl, mut nr)
+                    total = total + check_tree(node, ref nl, ref nr)
+                }
+                rounds = rounds - 1
+            }
+            depth = depth + 2
+        }
+
+        total = total + check_tree(kept, ref kl, ref kr)
+    }
+
+    print_i64(total)
+    write_str("\n")
+    return 0
+}

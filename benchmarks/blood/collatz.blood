@@ -1,0 +1,22 @@
+fn collatz_steps(start: i64) -> i64 {
+    let n = start
+    let steps: i64 = 0
+    while n != 1 {
+        if n % 2 == 0 { n = n / 2 } else { n = n * 3 + 1 }
+        steps += 1
+    }
+    steps
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let total: i64 = 0
+        let i: i64 = 1
+        while i <= 1000000 {
+            total += collatz_steps(i)
+            i += 1
+        }
+        std.sys.Stdio.write_out("$total\n")?
+        0
+    } catch { _ => 2 }
+}

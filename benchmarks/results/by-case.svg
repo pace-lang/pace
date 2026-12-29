@@ -1,0 +1,178 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="1116" viewBox="0 0 960 1116" font-family="ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,sans-serif">
+<rect width="100%" height="100%" rx="12" fill="#0f172a"/>
+<text x="28" y="34" fill="#f8fafc" font-size="18" font-weight="700">Runtime by Benchmark (ms, lower is better)</text>
+<rect x="28" y="50" width="12" height="12" rx="3" fill="#7C3AED"/>
+<text x="45" y="61" fill="#cbd5e1" font-size="12">Zev 0.2.0-dev</text>
+<rect x="176" y="50" width="12" height="12" rx="3" fill="#2563EB"/>
+<text x="193" y="61" fill="#cbd5e1" font-size="12">Foundation 1.7.5</text>
+<rect x="324" y="50" width="12" height="12" rx="3" fill="#DC2626"/>
+<text x="341" y="61" fill="#cbd5e1" font-size="12">Blood 0.0.25</text>
+<rect x="472" y="50" width="12" height="12" rx="3" fill="#F59E0B"/>
+<text x="489" y="61" fill="#cbd5e1" font-size="12">Zig 0.17.1</text>
+<rect x="620" y="50" width="12" height="12" rx="3" fill="#059669"/>
+<text x="637" y="61" fill="#cbd5e1" font-size="12">C (gcc 15.2)</text>
+<rect x="755" y="50" width="12" height="12" rx="3" fill="#EA580C"/>
+<text x="772" y="61" fill="#cbd5e1" font-size="12">Rust 1.101</text>
+<rect x="20" y="84" width="920" height="78" rx="8" fill="#1e293b" fill-opacity="0.45"/>
+<text x="34" y="128" fill="#f8fafc" font-size="13" font-weight="600">lists</text>
+<rect x="148" y="92" width="273.2" height="8" rx="3" fill="#7C3AED"/>
+<text x="427.2" y="100" fill="#cbd5e1" font-size="9.5">966.3 ms</text>
+<rect x="148" y="103" width="155.1" height="8" rx="3" fill="#2563EB"/>
+<text x="309.1" y="111" fill="#cbd5e1" font-size="9.5">548.7 ms</text>
+<rect x="148" y="114" width="157.3" height="8" rx="3" fill="#DC2626"/>
+<text x="311.3" y="122" fill="#cbd5e1" font-size="9.5">556.2 ms</text>
+<rect x="148" y="125" width="715.0" height="8" rx="3" fill="#F59E0B"/>
+<text x="869.0" y="133" fill="#cbd5e1" font-size="9.5">2528.8 ms</text>
+<rect x="148" y="136" width="118.1" height="8" rx="3" fill="#059669"/>
+<text x="272.1" y="144" fill="#cbd5e1" font-size="9.5">417.8 ms</text>
+<rect x="148" y="147" width="165.9" height="8" rx="3" fill="#EA580C"/>
+<text x="319.9" y="155" fill="#cbd5e1" font-size="9.5">586.9 ms</text>
+<text x="34" y="212" fill="#f8fafc" font-size="13" font-weight="600">floyd</text>
+<rect x="148" y="176" width="715.0" height="8" rx="3" fill="#7C3AED"/>
+<text x="869.0" y="184" fill="#cbd5e1" font-size="9.5">528.2 ms</text>
+<rect x="148" y="187" width="262.4" height="8" rx="3" fill="#2563EB"/>
+<text x="416.4" y="195" fill="#cbd5e1" font-size="9.5">193.9 ms</text>
+<rect x="148" y="198" width="257.7" height="8" rx="3" fill="#DC2626"/>
+<text x="411.7" y="206" fill="#cbd5e1" font-size="9.5">190.4 ms</text>
+<rect x="148" y="209" width="206.1" height="8" rx="3" fill="#F59E0B"/>
+<text x="360.1" y="217" fill="#cbd5e1" font-size="9.5">152.3 ms</text>
+<rect x="148" y="220" width="344.2" height="8" rx="3" fill="#059669"/>
+<text x="498.2" y="228" fill="#cbd5e1" font-size="9.5">254.3 ms</text>
+<rect x="148" y="231" width="232.2" height="8" rx="3" fill="#EA580C"/>
+<text x="386.2" y="239" fill="#cbd5e1" font-size="9.5">171.6 ms</text>
+<rect x="20" y="252" width="920" height="78" rx="8" fill="#1e293b" fill-opacity="0.45"/>
+<text x="34" y="296" fill="#f8fafc" font-size="13" font-weight="600">trees</text>
+<rect x="148" y="260" width="196.4" height="8" rx="3" fill="#7C3AED"/>
+<text x="350.4" y="268" fill="#cbd5e1" font-size="9.5">327.1 ms</text>
+<rect x="148" y="271" width="152.0" height="8" rx="3" fill="#2563EB"/>
+<text x="306.0" y="279" fill="#cbd5e1" font-size="9.5">253.1 ms</text>
+<rect x="148" y="282" width="180.3" height="8" rx="3" fill="#DC2626"/>
+<text x="334.3" y="290" fill="#cbd5e1" font-size="9.5">300.3 ms</text>
+<rect x="148" y="293" width="256.8" height="8" rx="3" fill="#F59E0B"/>
+<text x="410.8" y="301" fill="#cbd5e1" font-size="9.5">427.8 ms</text>
+<rect x="148" y="304" width="500.5" height="8" rx="3" fill="#059669"/>
+<text x="654.5" y="312" fill="#cbd5e1" font-size="9.5">833.6 ms</text>
+<rect x="148" y="315" width="715.0" height="8" rx="3" fill="#EA580C"/>
+<text x="869.0" y="323" fill="#cbd5e1" font-size="9.5">1190.8 ms</text>
+<text x="34" y="380" fill="#f8fafc" font-size="13" font-weight="600">mandelbrot</text>
+<rect x="148" y="344" width="715.0" height="8" rx="3" fill="#7C3AED"/>
+<text x="869.0" y="352" fill="#cbd5e1" font-size="9.5">372.5 ms</text>
+<rect x="148" y="355" width="283.6" height="8" rx="3" fill="#2563EB"/>
+<text x="437.6" y="363" fill="#cbd5e1" font-size="9.5">147.8 ms</text>
+<rect x="148" y="366" width="454.2" height="8" rx="3" fill="#DC2626"/>
+<text x="608.2" y="374" fill="#cbd5e1" font-size="9.5">236.6 ms</text>
+<rect x="148" y="377" width="490.3" height="8" rx="3" fill="#F59E0B"/>
+<text x="644.3" y="385" fill="#cbd5e1" font-size="9.5">255.4 ms</text>
+<rect x="148" y="388" width="474.3" height="8" rx="3" fill="#059669"/>
+<text x="628.3" y="396" fill="#cbd5e1" font-size="9.5">247.1 ms</text>
+<rect x="148" y="399" width="505.4" height="8" rx="3" fill="#EA580C"/>
+<text x="659.4" y="407" fill="#cbd5e1" font-size="9.5">263.3 ms</text>
+<rect x="20" y="420" width="920" height="78" rx="8" fill="#1e293b" fill-opacity="0.45"/>
+<text x="34" y="464" fill="#f8fafc" font-size="13" font-weight="600">vecsum</text>
+<rect x="148" y="428" width="679.5" height="8" rx="3" fill="#7C3AED"/>
+<text x="833.5" y="436" fill="#cbd5e1" font-size="9.5">146.3 ms</text>
+<rect x="148" y="439" width="377.2" height="8" rx="3" fill="#2563EB"/>
+<text x="531.2" y="447" fill="#cbd5e1" font-size="9.5">81.2 ms</text>
+<rect x="148" y="450" width="677.1" height="8" rx="3" fill="#DC2626"/>
+<text x="831.1" y="458" fill="#cbd5e1" font-size="9.5">145.8 ms</text>
+<rect x="148" y="461" width="715.0" height="8" rx="3" fill="#F59E0B"/>
+<text x="869.0" y="469" fill="#cbd5e1" font-size="9.5">153.9 ms</text>
+<rect x="148" y="472" width="332.1" height="8" rx="3" fill="#059669"/>
+<text x="486.1" y="480" fill="#cbd5e1" font-size="9.5">71.5 ms</text>
+<rect x="148" y="483" width="332.6" height="8" rx="3" fill="#EA580C"/>
+<text x="486.6" y="491" fill="#cbd5e1" font-size="9.5">71.6 ms</text>
+<text x="34" y="548" fill="#f8fafc" font-size="13" font-weight="600">sha256</text>
+<rect x="148" y="512" width="715.0" height="8" rx="3" fill="#7C3AED"/>
+<text x="869.0" y="520" fill="#cbd5e1" font-size="9.5">900.2 ms</text>
+<rect x="148" y="523" width="131.2" height="8" rx="3" fill="#2563EB"/>
+<text x="285.2" y="531" fill="#cbd5e1" font-size="9.5">165.2 ms</text>
+<rect x="148" y="534" width="140.6" height="8" rx="3" fill="#DC2626"/>
+<text x="294.6" y="542" fill="#cbd5e1" font-size="9.5">177.0 ms</text>
+<rect x="148" y="545" width="95.3" height="8" rx="3" fill="#F59E0B"/>
+<text x="249.3" y="553" fill="#cbd5e1" font-size="9.5">119.9 ms</text>
+<rect x="148" y="556" width="107.1" height="8" rx="3" fill="#059669"/>
+<text x="261.1" y="564" fill="#cbd5e1" font-size="9.5">134.8 ms</text>
+<rect x="148" y="567" width="107.2" height="8" rx="3" fill="#EA580C"/>
+<text x="261.2" y="575" fill="#cbd5e1" font-size="9.5">134.9 ms</text>
+<rect x="20" y="588" width="920" height="78" rx="8" fill="#1e293b" fill-opacity="0.45"/>
+<text x="34" y="632" fill="#f8fafc" font-size="13" font-weight="600">collatz</text>
+<rect x="148" y="596" width="715.0" height="8" rx="3" fill="#7C3AED"/>
+<text x="869.0" y="604" fill="#cbd5e1" font-size="9.5">267.4 ms</text>
+<rect x="148" y="607" width="460.7" height="8" rx="3" fill="#2563EB"/>
+<text x="614.7" y="615" fill="#cbd5e1" font-size="9.5">172.3 ms</text>
+<rect x="148" y="618" width="406.9" height="8" rx="3" fill="#DC2626"/>
+<text x="560.9" y="626" fill="#cbd5e1" font-size="9.5">152.2 ms</text>
+<rect x="148" y="629" width="292.2" height="8" rx="3" fill="#F59E0B"/>
+<text x="446.2" y="637" fill="#cbd5e1" font-size="9.5">109.3 ms</text>
+<rect x="148" y="640" width="351.5" height="8" rx="3" fill="#059669"/>
+<text x="505.5" y="648" fill="#cbd5e1" font-size="9.5">131.5 ms</text>
+<rect x="148" y="651" width="290.2" height="8" rx="3" fill="#EA580C"/>
+<text x="444.2" y="659" fill="#cbd5e1" font-size="9.5">108.5 ms</text>
+<text x="34" y="716" fill="#f8fafc" font-size="13" font-weight="600">sieve</text>
+<rect x="148" y="680" width="715.0" height="8" rx="3" fill="#7C3AED"/>
+<text x="869.0" y="688" fill="#cbd5e1" font-size="9.5">559.0 ms</text>
+<rect x="148" y="691" width="488.2" height="8" rx="3" fill="#2563EB"/>
+<text x="642.2" y="699" fill="#cbd5e1" font-size="9.5">381.7 ms</text>
+<rect x="148" y="702" width="502.2" height="8" rx="3" fill="#DC2626"/>
+<text x="656.2" y="710" fill="#cbd5e1" font-size="9.5">392.6 ms</text>
+<rect x="148" y="713" width="484.3" height="8" rx="3" fill="#F59E0B"/>
+<text x="638.3" y="721" fill="#cbd5e1" font-size="9.5">378.7 ms</text>
+<rect x="148" y="724" width="459.7" height="8" rx="3" fill="#059669"/>
+<text x="613.7" y="732" fill="#cbd5e1" font-size="9.5">359.4 ms</text>
+<rect x="148" y="735" width="484.3" height="8" rx="3" fill="#EA580C"/>
+<text x="638.3" y="743" fill="#cbd5e1" font-size="9.5">378.7 ms</text>
+<rect x="20" y="756" width="920" height="78" rx="8" fill="#1e293b" fill-opacity="0.45"/>
+<text x="34" y="800" fill="#f8fafc" font-size="13" font-weight="600">quicksort</text>
+<rect x="148" y="764" width="715.0" height="8" rx="3" fill="#7C3AED"/>
+<text x="869.0" y="772" fill="#cbd5e1" font-size="9.5">205.5 ms</text>
+<rect x="148" y="775" width="566.9" height="8" rx="3" fill="#2563EB"/>
+<text x="720.9" y="783" fill="#cbd5e1" font-size="9.5">162.9 ms</text>
+<rect x="148" y="786" width="549.0" height="8" rx="3" fill="#DC2626"/>
+<text x="703.0" y="794" fill="#cbd5e1" font-size="9.5">157.8 ms</text>
+<rect x="148" y="797" width="512.2" height="8" rx="3" fill="#F59E0B"/>
+<text x="666.2" y="805" fill="#cbd5e1" font-size="9.5">147.2 ms</text>
+<rect x="148" y="808" width="537.9" height="8" rx="3" fill="#059669"/>
+<text x="691.9" y="816" fill="#cbd5e1" font-size="9.5">154.6 ms</text>
+<rect x="148" y="819" width="546.0" height="8" rx="3" fill="#EA580C"/>
+<text x="700.0" y="827" fill="#cbd5e1" font-size="9.5">156.9 ms</text>
+<text x="34" y="884" fill="#f8fafc" font-size="13" font-weight="600">lru cache</text>
+<rect x="148" y="848" width="715.0" height="8" rx="3" fill="#7C3AED"/>
+<text x="869.0" y="856" fill="#cbd5e1" font-size="9.5">263.3 ms</text>
+<rect x="148" y="859" width="425.9" height="8" rx="3" fill="#2563EB"/>
+<text x="579.9" y="867" fill="#cbd5e1" font-size="9.5">156.8 ms</text>
+<rect x="148" y="870" width="205.3" height="8" rx="3" fill="#DC2626"/>
+<text x="359.3" y="878" fill="#cbd5e1" font-size="9.5">75.6 ms</text>
+<rect x="148" y="881" width="202.9" height="8" rx="3" fill="#F59E0B"/>
+<text x="356.9" y="889" fill="#cbd5e1" font-size="9.5">74.7 ms</text>
+<rect x="148" y="892" width="216.1" height="8" rx="3" fill="#059669"/>
+<text x="370.1" y="900" fill="#cbd5e1" font-size="9.5">79.6 ms</text>
+<rect x="148" y="903" width="226.7" height="8" rx="3" fill="#EA580C"/>
+<text x="380.7" y="911" fill="#cbd5e1" font-size="9.5">83.5 ms</text>
+<rect x="20" y="924" width="920" height="78" rx="8" fill="#1e293b" fill-opacity="0.45"/>
+<text x="34" y="968" fill="#f8fafc" font-size="13" font-weight="600">n-queens</text>
+<rect x="148" y="932" width="715.0" height="8" rx="3" fill="#7C3AED"/>
+<text x="869.0" y="940" fill="#cbd5e1" font-size="9.5">37.6 ms</text>
+<rect x="148" y="943" width="606.8" height="8" rx="3" fill="#2563EB"/>
+<text x="760.8" y="951" fill="#cbd5e1" font-size="9.5">31.9 ms</text>
+<rect x="148" y="954" width="692.8" height="8" rx="3" fill="#DC2626"/>
+<text x="846.8" y="962" fill="#cbd5e1" font-size="9.5">36.4 ms</text>
+<rect x="148" y="965" width="560.9" height="8" rx="3" fill="#F59E0B"/>
+<text x="714.9" y="973" fill="#cbd5e1" font-size="9.5">29.5 ms</text>
+<rect x="148" y="976" width="659.0" height="8" rx="3" fill="#059669"/>
+<text x="813.0" y="984" fill="#cbd5e1" font-size="9.5">34.7 ms</text>
+<rect x="148" y="987" width="707.7" height="8" rx="3" fill="#EA580C"/>
+<text x="861.7" y="995" fill="#cbd5e1" font-size="9.5">37.2 ms</text>
+<text x="34" y="1052" fill="#f8fafc" font-size="13" font-weight="600">loop</text>
+<rect x="148" y="1016" width="695.5" height="8" rx="3" fill="#7C3AED"/>
+<text x="849.5" y="1024" fill="#cbd5e1" font-size="9.5">58.2 ms</text>
+<rect x="148" y="1027" width="20.3" height="8" rx="3" fill="#2563EB"/>
+<text x="174.3" y="1035" fill="#cbd5e1" font-size="9.5">1.7 ms</text>
+<rect x="148" y="1038" width="155.6" height="8" rx="3" fill="#DC2626"/>
+<text x="309.6" y="1046" fill="#cbd5e1" font-size="9.5">13.0 ms</text>
+<rect x="148" y="1049" width="43.3" height="8" rx="3" fill="#F59E0B"/>
+<text x="197.3" y="1057" fill="#cbd5e1" font-size="9.5">3.6 ms</text>
+<rect x="148" y="1060" width="715.0" height="8" rx="3" fill="#059669"/>
+<text x="869.0" y="1068" fill="#cbd5e1" font-size="9.5">59.8 ms</text>
+<rect x="148" y="1071" width="146.9" height="8" rx="3" fill="#EA580C"/>
+<text x="300.9" y="1079" fill="#cbd5e1" font-size="9.5">12.3 ms</text>
+</svg>

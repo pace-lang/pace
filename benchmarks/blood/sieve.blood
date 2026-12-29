@@ -1,0 +1,31 @@
+fn sieve(n: u64) -> u64 {
+    let composite = Vec.filled<u8>(n, 0)
+    let p: u64 = 2
+    while p * p < n {
+        if composite[p] == 0 {
+            let j = p * p
+            while j < n {
+                composite[j] = 1
+                j += p
+            }
+        }
+        p += 1
+    }
+    let count: u64 = 0
+    let sum: u64 = 0
+    for i in 2..n {
+        if composite[i] == 0 {
+            count += 1
+            sum += i
+        }
+    }
+    count ^ sum
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let r = sieve(50000000)
+        std.sys.Stdio.write_out("$r\n")?
+        0
+    } catch { _ => 2 }
+}

@@ -150,7 +150,7 @@ Pace includes a batteries-included standard library written in Pace:
 - `std/` — Standard library written in Pace (`std/src`, `std/test`)
 - `examples/` — Example applications (`hello_world`, `demo_lib`, `language_tour`, `cli_task_manager`, `http_json_service`, `sqlite_app`)
 - `test/` — Language, corelib, runtime, and negative compiler test suites
-- `benchmarks/` — Multi-language benchmark suite ([BENCHMARK_RESULTS.md](benchmarks/BENCHMARK_RESULTS.md))
+- `benchmarks/` — Multi-language benchmark suite ([README.md](benchmarks/README.md))
 
 ---
 

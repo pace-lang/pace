@@ -1,0 +1,52 @@
+fn shorten(d: Ptr<int>, n: int) {
+    unsafe {
+        var k = 0
+        while k < n {
+            var i = 0
+            while i < n {
+                let first = d.offset(i * n + k).read()
+                var j = 0
+                while j < n {
+                    let through = first + d.offset(k * n + j).read()
+                    let cur = d.offset(i * n + j).read()
+                    if through < cur {
+                        d.offset(i * n + j).write(through)
+                    }
+                    j = j + 1
+                }
+                i = i + 1
+            }
+            k = k + 1
+        }
+    }
+}
+
+fn main() {
+    let n = 700
+    let totalCells = n * n
+
+    unsafe {
+        let d = Ptr<int>.alloc(totalCells)
+        var state = 42
+        var i = 0
+        while i < totalCells {
+            state = (state * 1103515245 + 12345) & 2147483647
+            d.offset(i).write(state % 10000 + 1)
+            i = i + 1
+        }
+        i = 0
+        while i < n {
+            d.offset(i * n + i).write(0)
+            i = i + 1
+        }
+        shorten(d, n)
+        var total = 0
+        i = 0
+        while i < totalCells {
+            total = total + d.offset(i).read()
+            i = i + 1
+        }
+        println(total)
+        d.free()
+    }
+}

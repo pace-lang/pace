@@ -1,0 +1,147 @@
+fn turned(x: i64, n: i64) -> i64 { ((x >> n) | (x << (32 - n))) & 4294967295 }
+
+fn digest(message: [u8], k: [i64], mut h: Vec<i64>, mut w: Vec<i64>) {
+    let at: u64 = 0
+    while at + 64 <= message.len() {
+        let t: u64 = 0
+        while t < 16 {
+            let p = at + t * 4
+            w[t] = (message[p].to_i64() << 24) | (message[p + 1].to_i64() << 16) |
+                (message[p + 2].to_i64() << 8) | message[p + 3].to_i64()
+            t += 1
+        }
+        while t < 64 {
+            let x = w[t - 15]
+            let y = w[t - 2]
+            let s0 = turned(x, 7) ^ turned(x, 18) ^ (x >> 3)
+            let s1 = turned(y, 17) ^ turned(y, 19) ^ (y >> 10)
+            w[t] = (w[t - 16] + s0 + w[t - 7] + s1) & 4294967295
+            t += 1
+        }
+        let a = h[0]
+        let b = h[1]
+        let c = h[2]
+        let d = h[3]
+        let e = h[4]
+        let f = h[5]
+        let g = h[6]
+        let l = h[7]
+        t = 0
+        while t < 64 {
+            let s1 = turned(e, 6) ^ turned(e, 11) ^ turned(e, 25)
+            let ch = (e & f) ^ (~e & g)
+            let t1 = l + s1 + (ch & 4294967295) + k[t] + w[t]
+            let s0 = turned(a, 2) ^ turned(a, 13) ^ turned(a, 22)
+            let t2 = s0 + ((a & b) ^ (a & c) ^ (b & c))
+            l = g
+            g = f
+            f = e
+            e = (d + t1) & 4294967295
+            d = c
+            c = b
+            b = a
+            a = (t1 + t2) & 4294967295
+            t += 1
+        }
+        h[0] = (h[0] + a) & 4294967295
+        h[1] = (h[1] + b) & 4294967295
+        h[2] = (h[2] + c) & 4294967295
+        h[3] = (h[3] + d) & 4294967295
+        h[4] = (h[4] + e) & 4294967295
+        h[5] = (h[5] + f) & 4294967295
+        h[6] = (h[6] + g) & 4294967295
+        h[7] = (h[7] + l) & 4294967295
+        at += 64
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let n: u64 = 33554432
+        let message = Vec.filled<u8>(n, 0)
+        let i: u64 = 0
+        while i < n {
+            message[i] = 97
+            i += 4099
+        }
+        let k = Vec.new<i64>()
+        k.push(1116352408)
+        k.push(1899447441)
+        k.push(3049323471)
+        k.push(3921009573)
+        k.push(961987163)
+        k.push(1508970993)
+        k.push(2453635748)
+        k.push(2870763221)
+        k.push(3624381080)
+        k.push(310598401)
+        k.push(607225278)
+        k.push(1426881987)
+        k.push(1925078388)
+        k.push(2162078206)
+        k.push(2614888103)
+        k.push(3248222580)
+        k.push(3835390401)
+        k.push(4022224774)
+        k.push(264347078)
+        k.push(604807628)
+        k.push(770255983)
+        k.push(1249150122)
+        k.push(1555081692)
+        k.push(1996064986)
+        k.push(2554220882)
+        k.push(2821834349)
+        k.push(2952996808)
+        k.push(3210313671)
+        k.push(3336571891)
+        k.push(3584528711)
+        k.push(113926993)
+        k.push(338241895)
+        k.push(666307205)
+        k.push(773529912)
+        k.push(1294757372)
+        k.push(1396182291)
+        k.push(1695183700)
+        k.push(1986661051)
+        k.push(2177026350)
+        k.push(2456956037)
+        k.push(2730485921)
+        k.push(2820302411)
+        k.push(3259730800)
+        k.push(3345764771)
+        k.push(3516065817)
+        k.push(3600352804)
+        k.push(4094571909)
+        k.push(275423344)
+        k.push(430227734)
+        k.push(506948616)
+        k.push(659060556)
+        k.push(883997877)
+        k.push(958139571)
+        k.push(1322822218)
+        k.push(1537002063)
+        k.push(1747873779)
+        k.push(1955562222)
+        k.push(2024104815)
+        k.push(2227730452)
+        k.push(2361852424)
+        k.push(2428436474)
+        k.push(2756734187)
+        k.push(3204031479)
+        k.push(3329325298)
+        let h = Vec.new<i64>()
+        h.push(1779033703)
+        h.push(3144134277)
+        h.push(1013904242)
+        h.push(2773480762)
+        h.push(1359893119)
+        h.push(2600822924)
+        h.push(528734635)
+        h.push(1541459225)
+        let w = Vec.filled<i64>(64, 0)
+        digest(message, k, mut h, mut w)
+        let res = h[0] * 1000003 + h[7]
+        std.sys.Stdio.write_out("$res\n")?
+        0
+    } catch { _ => 2 }
+}

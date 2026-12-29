@@ -1,0 +1,51 @@
+fn quick(mut a: Vec<i64>, low0: u64, high0: u64) {
+    let low = low0
+    let high = high0
+    while low < high {
+        let pivot = a[low + ((high - low) >> 1)]
+        let i = low
+        let j = high
+        while i <= j {
+            while a[i] < pivot { i += 1 }
+            while a[j] > pivot { j -= 1 }
+            if i <= j {
+                let held = a[i]
+                let other = a[j]
+                a[i] = other
+                a[j] = held
+                i += 1
+                if j == 0 { break }
+                j -= 1
+            }
+        }
+        if j < low + (high - i) {
+            if low < j { quick(mut a, low, j) }
+            low = i
+        } else {
+            if i < high { quick(mut a, i, high) }
+            high = j
+        }
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let n: u64 = 2000000
+        let a = Vec.with_capacity<i64>(n)
+        let state: i64 = 42
+        let idx: u64 = 0
+        while idx < n {
+            state = (state * 1103515245 + 12345) & 2147483647
+            a.push(state)
+            idx += 1
+        }
+        quick(mut a, 0, n - 1)
+        let checksum: i64 = 0
+        for i in 0..n {
+            if i > 0 && a[i - 1] > a[i] { return 2 }
+            checksum = (checksum * 31 + a[i]) & 2147483647
+        }
+        std.sys.Stdio.write_out("$checksum\n")?
+        0
+    } catch { _ => 2 }
+}

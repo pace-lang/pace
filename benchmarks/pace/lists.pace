@@ -1,0 +1,27 @@
+fn main() {
+    let n = 1000000
+    var total = 0
+    var round = 0
+
+    unsafe {
+        while round < 500 {
+            let values = Ptr<int>.alloc(n)
+            var i = 0
+            while i < n {
+                values.offset(i).write((i * 17 + round) % 997)
+                i = i + 1
+            }
+            var sum = 0
+            var k = 0
+            while k < n {
+                sum = sum + values.offset(k).read()
+                k = k + 1
+            }
+            total = total + sum
+            values.free()
+            round = round + 1
+        }
+    }
+
+    println(total)
+}

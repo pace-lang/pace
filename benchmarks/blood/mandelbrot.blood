@@ -1,0 +1,36 @@
+fn steps(cx: f64, cy: f64, limit: i64) -> i64 {
+    let x: f64 = 0.0
+    let y: f64 = 0.0
+    let n: i64 = 0
+    while n < limit {
+        let xx = x * x
+        let yy = y * y
+        if xx + yy > 4.0 { return n }
+        y = 2.0 * x * y + cy
+        x = xx - yy + cx
+        n += 1
+    }
+    n
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let size: i64 = 1200
+        let total: i64 = 0
+        let cy: f64 = -1.5
+        let row: i64 = 0
+        while row < size {
+            let cx: f64 = -2.0
+            let col: i64 = 0
+            while col < size {
+                total += steps(cx, cy, 400)
+                cx += 0.0025
+                col += 1
+            }
+            cy += 0.0025
+            row += 1
+        }
+        std.sys.Stdio.write_out("$total\n")?
+        0
+    } catch { _ => 2 }
+}

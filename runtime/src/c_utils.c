@@ -69,6 +69,11 @@ int pace_rt_eprintf(const char* fmt, ...) {
     return res;
 }
 
+void* pace_raw_malloc(size_t count, size_t size) {
+    if (size != 0 && count > SIZE_MAX / size) return NULL;
+    return mi_malloc(count * size);
+}
+
 void* pace_raw_calloc(size_t count, size_t size) {
     return mi_calloc(count, size);
 }

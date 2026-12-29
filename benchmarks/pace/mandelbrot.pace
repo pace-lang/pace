@@ -1,0 +1,39 @@
+fn steps(cx: float, cy: float, limit: int) -> int {
+    var x = 0.0
+    var y = 0.0
+    var n = 0
+
+    while n < limit {
+        let xx = x * x
+        let yy = y * y
+        if xx + yy > 4.0 {
+            return n
+        }
+        y = 2.0 * x * y + cy
+        x = xx - yy + cx
+        n = n + 1
+    }
+
+    return n
+}
+
+fn main() {
+    let size = 1200
+    var total = 0
+    var cy = -1.5
+    var row = 0
+
+    while row < size {
+        var cx = -2.0
+        var col = 0
+        while col < size {
+            total = total + steps(cx, cy, 400)
+            cx = cx + 0.0025
+            col = col + 1
+        }
+        cy = cy + 0.0025
+        row = row + 1
+    }
+
+    println(total)
+}

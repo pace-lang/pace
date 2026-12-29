@@ -31,6 +31,7 @@ struct PaceString* pace_strerror_string(int err);
 PACE_NORETURN void pace_panic(const char* msg);
 PACE_NORETURN void pace_panic_str(struct PaceString* msg);
 void* pace_alloc(size_t size, void (*deinit)(void*));
+void* pace_raw_malloc(size_t count, size_t size);
 void* pace_raw_calloc(size_t count, size_t size);
 void pace_raw_free(void* ptr);
 int64_t pace_arena_new(int64_t initial_cap);

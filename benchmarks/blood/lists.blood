@@ -1,0 +1,21 @@
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let n: i64 = 1000000
+        let total: i64 = 0
+        let round: i64 = 0
+        while round < 500 {
+            let values = Vec.with_capacity<i64>(1000000)
+            let i: i64 = 0
+            while i < n {
+                values.push((i * 17 + round) % 997)
+                i += 1
+            }
+            let sum: i64 = 0
+            for k in 0..values.len() { sum += values[k] }
+            total += sum
+            round += 1
+        }
+        std.sys.Stdio.write_out("$total\n")?
+        0
+    } catch { _ => 2 }
+}

@@ -1,0 +1,48 @@
+fn make_tree(depth: i64, mut lefts: Vec<i64>, mut rights: Vec<i64>) -> i64 {
+    if depth <= 0 { return -1 }
+    let l = make_tree(depth - 1, mut lefts, mut rights)
+    let r = make_tree(depth - 1, mut lefts, mut rights)
+    let id = lefts.len().to_i64()
+    lefts.push(l)
+    rights.push(r)
+    id
+}
+
+fn check_tree(id: i64, lefts: [i64], rights: [i64]) -> i64 {
+    if id < 0 { return 1 }
+    let u = id.to_u64()
+    1 + check_tree(lefts[u], lefts, rights) + check_tree(rights[u], lefts, rights)
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let least: i64 = 4
+        let most: i64 = 18
+        let tl = Vec.with_capacity<i64>(524288)
+        let tr = Vec.with_capacity<i64>(524288)
+        let top = make_tree(most + 1, mut tl, mut tr)
+        let total = check_tree(top, tl, tr)
+
+        let kl = Vec.with_capacity<i64>(262144)
+        let kr = Vec.with_capacity<i64>(262144)
+        let kept = make_tree(most, mut kl, mut kr)
+
+        let depth = least
+        while depth <= most {
+            let rounds: i64 = (1u64 << (most - depth + least).to_u64()).to_i64()
+            let cap: u64 = 1u64 << depth.to_u64()
+            let r: i64 = 0
+            while r < rounds {
+                let nl = Vec.with_capacity<i64>(cap)
+                let nr = Vec.with_capacity<i64>(cap)
+                let node = make_tree(depth, mut nl, mut nr)
+                total += check_tree(node, nl, nr)
+                r += 1
+            }
+            depth += 2
+        }
+        total += check_tree(kept, kl, kr)
+        std.sys.Stdio.write_out("$total\n")?
+        0
+    } catch { _ => 2 }
+}

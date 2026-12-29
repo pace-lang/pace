@@ -1,0 +1,50 @@
+{
+  "lists": {
+    "name": "lists",
+    "sha256": "f4aa7b1e6f8084468dd1ecebb9b55bfb6a6584c4da5cf9d00ac0744ab351ee16"
+  },
+  "floyd": {
+    "name": "floyd",
+    "sha256": "d6c2df4805ec33f39f3593992eb08265f2996ac53ca5bc05f059211b99593456"
+  },
+  "trees": {
+    "name": "trees",
+    "sha256": "b5bce9856c859059385fb26a6bccb39a439fec2d9b31a6e617259b6aeda96578"
+  },
+  "mandelbrot": {
+    "name": "mandelbrot",
+    "sha256": "69da17628b067e79a51cb2f5b74de6cb0b2cce60b8f0388f2c1cf92ddcf012b0"
+  },
+  "vecsum": {
+    "name": "vecsum",
+    "sha256": "8d6ce6e813d4fca1b55abee037b146076577997ee92f4f56819b1b17a6f00d01"
+  },
+  "sha256": {
+    "name": "sha256",
+    "sha256": "13ac9c9e6ea079b9f2a6745a0c56d5e0d19f0b539262ded312325c532c3f4cbf"
+  },
+  "collatz": {
+    "name": "collatz",
+    "sha256": "c6a919f7edac82ffc5ce1152c6a06cc1eec0697feb1e9e8ba7e84ece4c325cc9"
+  },
+  "sieve": {
+    "name": "sieve",
+    "sha256": "b51bd593ed64c69010c4ccf0525a0a429a1543d3afa8a02bf0dbeac667036ade"
+  },
+  "quicksort": {
+    "name": "quicksort",
+    "sha256": "6f8ef582198c6769f4ee32123611dc979fe7a875915cb00c459494a3983f96d4"
+  },
+  "lru-cache": {
+    "name": "lru cache",
+    "sha256": "b3e9526c7953d5c5d89a36cd0faaec393a7ecb5cd90e1ec54f521b59c9a25dbc"
+  },
+  "n-queens": {
+    "name": "n-queens",
+    "sha256": "18e132866a3ad47449be20308705f97d0f0fd6ee6523aae377cf5d7e362a1238"
+  },
+  "loop": {
+    "name": "loop",
+    "sha256": "b91af1c2faa3446f41cb7f8b4c337e750716e83e7801808b821fbf9bdb14b163"
+  }
+}

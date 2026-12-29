@@ -1,0 +1,19 @@
+fn place(full: i64, columns: i64, left: i64, right: i64) -> i64 {
+    if columns == full { return 1 }
+    let free = full & ~(columns | left | right)
+    let found: i64 = 0
+    while free != 0 {
+        let bit = free & (0 - free)
+        free = free ^ bit
+        found += place(full, columns | bit, ((left | bit) << 1) & full, (right | bit) >> 1)
+    }
+    found
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let r = place(8191, 0, 0, 0)
+        std.sys.Stdio.write_out("$r\n")?
+        0
+    } catch { _ => 2 }
+}

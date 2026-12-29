@@ -1,0 +1,120 @@
+fn map_hash(key: i64, cap: u64) -> u64 {
+    let h = (key ^ (key >> 16)) * 1140071481
+    if h < 0 { h = -h }
+    h.to_u64() & (cap - 1)
+}
+
+fn map_put(mut keys: Vec<i64>, mut vals: Vec<u64>, mut states: Vec<u8>, key: i64, val: u64) {
+    let cap = states.len()
+    let idx = map_hash(key, cap)
+    let first_tomb = cap
+    for _ in 0..cap {
+        let st = states[idx]
+        if st == 0 {
+            if first_tomb < cap { idx = first_tomb }
+            keys[idx] = key
+            vals[idx] = val
+            states[idx] = 1
+            return
+        } else if st == 2 {
+            if first_tomb == cap { first_tomb = idx }
+        } else if keys[idx] == key {
+            vals[idx] = val
+            return
+        }
+        idx = (idx + 1) & (cap - 1)
+    }
+    if first_tomb < cap {
+        keys[first_tomb] = key
+        vals[first_tomb] = val
+        states[first_tomb] = 1
+    }
+}
+
+fn map_get(keys: [i64], vals: [u64], states: [u8], key: i64) -> u64 {
+    let cap = states.len()
+    let idx = map_hash(key, cap)
+    for _ in 0..cap {
+        let st = states[idx]
+        if st == 0 { return 0 }
+        if st == 1 && keys[idx] == key { return vals[idx] }
+        idx = (idx + 1) & (cap - 1)
+    }
+    0
+}
+
+fn map_remove(keys: [i64], mut states: Vec<u8>, key: i64) {
+    let cap = states.len()
+    let idx = map_hash(key, cap)
+    for _ in 0..cap {
+        let st = states[idx]
+        if st == 0 { return }
+        if st == 1 && keys[idx] == key {
+            states[idx] = 2
+            return
+        }
+        idx = (idx + 1) & (cap - 1)
+    }
+}
+
+fn unlink_node(mut next: Vec<u64>, mut before: Vec<u64>, at: u64) {
+    let a = before[at]
+    let b = next[at]
+    next[a] = b
+    before[b] = a
+}
+
+fn move_first(mut next: Vec<u64>, mut before: Vec<u64>, at: u64) {
+    let b = next[0]
+    next[0] = at
+    before[at] = 0
+    next[at] = b
+    before[b] = at
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let room: u64 = 10000
+        let map_cap: u64 = 32768
+        let next = Vec.filled<u64>(10001, 0)
+        let before = Vec.filled<u64>(10001, 0)
+        let keys = Vec.filled<i64>(10001, 0)
+        let values = Vec.filled<i64>(10001, 0)
+        let m_keys = Vec.filled<i64>(map_cap, 0)
+        let m_vals = Vec.filled<u64>(map_cap, 0)
+        let m_states = Vec.filled<u8>(map_cap, 0)
+        let used: u64 = 0
+        let hits: i64 = 0
+        let sum: i64 = 0
+        let state: i64 = 42
+        let i: i64 = 0
+        while i < 5000000 {
+            state = (state * 1103515245 + 12345) & 2147483647
+            let key = (state >> 8) % 15000
+            let found = map_get(m_keys, m_vals, m_states, key)
+            if found != 0 {
+                hits += 1
+                sum += values[found]
+                unlink_node(mut next, mut before, found)
+                move_first(mut next, mut before, found)
+            } else {
+                let at = used + 1
+                if used < room {
+                    used += 1
+                } else {
+                    at = before[0]
+                    unlink_node(mut next, mut before, at)
+                    map_remove(m_keys, mut m_states, keys[at])
+                }
+                keys[at] = key
+                values[at] = i & 1023
+                map_put(mut m_keys, mut m_vals, mut m_states, key, at)
+                move_first(mut next, mut before, at)
+            }
+            i += 1
+        }
+        let res = hits * 1000003 + sum
+        std.sys.Stdio.write_out("$res\n")?
+        0
+    } catch { _ => 2 }
+}

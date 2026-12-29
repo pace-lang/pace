@@ -1,0 +1,25 @@
+fn sum_passes(values: [i64], passes: i64) -> i64 {
+    let sum: i64 = 0
+    let pass: i64 = 0
+    while pass < passes {
+        for i in 0..values.len() {
+            sum += values[i]
+        }
+        pass += 1
+    }
+    sum
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let values = Vec.with_capacity<i64>(1000000)
+        let i: i64 = 0
+        while i < 1000000 {
+            values.push((i * 17 + 3) % 997)
+            i += 1
+        }
+        let r = sum_passes(values, 500)
+        std.sys.Stdio.write_out("$r\n")?
+        0
+    } catch { _ => 2 }
+}

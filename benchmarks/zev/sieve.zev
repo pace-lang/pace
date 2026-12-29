@@ -1,0 +1,39 @@
+fn sieve(n: i64) -> i64 {
+    region r {
+        var composite = vec_new[u8](r, n)
+        var fill = 0
+        while fill < n {
+            vec_push(mut composite, 0 as u8)
+            fill = fill + 1
+        }
+        var p = 2
+        while p * p < n {
+            if (vec_get(ref composite, p) as i64) == 0 {
+                var j = p * p
+                while j < n {
+                    vec_set(mut composite, j, 1 as u8)
+                    j = j + p
+                }
+            }
+            p = p + 1
+        }
+        var count = 0
+        var sum = 0
+        var i = 2
+        while i < n {
+            if (vec_get(ref composite, i) as i64) == 0 {
+                count = count + 1
+                sum = sum + i
+            }
+            i = i + 1
+        }
+        return count ^ sum
+    }
+    return 0
+}
+
+fn main() -> i64 {
+    print_i64(sieve(50000000))
+    write_str("\n")
+    return 0
+}

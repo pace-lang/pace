@@ -1289,7 +1289,7 @@ impl CGenerator {
                 };
                 let _ = write!(
                     &mut self.output,
-                    "({})pace_raw_calloc((size_t)(_{} > 0 ? _{} : 1), sizeof({}))",
+                    "({})pace_raw_malloc((size_t)(_{} > 0 ? _{} : 1), sizeof({}))",
                     ptr_c, count.0, count.0, elem_c
                 );
             }

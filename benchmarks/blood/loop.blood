@@ -1,0 +1,17 @@
+fn lcg(count: i64, seed: i64) -> i64 {
+    let n = count
+    let state = seed
+    while n > 0 {
+        state = (state * 1103515245 + 12345) & 2147483647
+        n -= 1
+    }
+    state
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let r = lcg(50000000, 42)
+        std.sys.Stdio.write_out("$r\n")?
+        0
+    } catch { _ => 2 }
+}

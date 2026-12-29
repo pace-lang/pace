@@ -45,6 +45,7 @@ test_output_dir/
 *.exe
 
 # Benchmark build artifacts
+benchmarks/.out/
 benchmarks/**/build/
 benchmarks/**/bench
 benchmarks/**/bench_*

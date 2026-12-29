@@ -1,0 +1,37 @@
+fn steps(cx: f64, cy: f64, limit: i64) -> i64 {
+    var x = 0.0
+    var y = 0.0
+    var n = 0
+    while n < limit {
+        let xx = x * x
+        let yy = y * y
+        if xx + yy > 4.0 {
+            return n
+        }
+        y = 2.0 * x * y + cy
+        x = xx - yy + cx
+        n = n + 1
+    }
+    return n
+}
+
+fn main() -> i64 {
+    let size = 1200
+    var total = 0
+    var row = 0
+    var cy = -1.5
+    while row < size {
+        var column = 0
+        var cx = -2.0
+        while column < size {
+            total = total + steps(cx, cy, 400)
+            cx = cx + 0.0025
+            column = column + 1
+        }
+        cy = cy + 0.0025
+        row = row + 1
+    }
+    print_i64(total)
+    write_str("\n")
+    return 0
+}

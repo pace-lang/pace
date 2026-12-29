@@ -1,0 +1,19 @@
+fn place(full: i64, columns: i64, left: i64, right: i64) -> i64 {
+    if columns == full {
+        return 1
+    }
+    var free = full & ((columns | left | right) ^ -1)
+    var found = 0
+    while free != 0 {
+        let bit = free & (0 - free)
+        free = free ^ bit
+        found = found + place(full, columns | bit, ((left | bit) << 1) & full, (right | bit) >> 1)
+    }
+    return found
+}
+
+fn main() -> i64 {
+    print_i64(place(8191, 0, 0, 0))
+    write_str("\n")
+    return 0
+}

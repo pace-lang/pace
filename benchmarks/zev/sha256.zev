@@ -1,0 +1,164 @@
+fn turned(x: i64, n: i64) -> i64 {
+    return ((x >> n) | (x << (32 - n))) & 4294967295
+}
+
+fn digest(message: ref Vec[u8], k: ref Vec[i64], h: mut Vec[i64], w: mut Vec[i64]) {
+    let msg_len = vec_len(message)
+    var at = 0
+    while at + 64 <= msg_len {
+        var t = 0
+        while t < 16 {
+            let p = at + t * 4
+            let word = ((vec_get(message, p) as i64) << 24)
+                | ((vec_get(message, p + 1) as i64) << 16)
+                | ((vec_get(message, p + 2) as i64) << 8)
+                | (vec_get(message, p + 3) as i64)
+            vec_set(w, t, word)
+            t = t + 1
+        }
+        while t < 64 {
+            let x = vec_get(ref w, t - 15)
+            let y = vec_get(ref w, t - 2)
+            let s0 = turned(x, 7) ^ turned(x, 18) ^ (x >> 3)
+            let s1 = turned(y, 17) ^ turned(y, 19) ^ (y >> 10)
+            vec_set(w, t, (vec_get(ref w, t - 16) + s0 + vec_get(ref w, t - 7) + s1) & 4294967295)
+            t = t + 1
+        }
+        var a = vec_get(ref h, 0)
+        var b = vec_get(ref h, 1)
+        var c = vec_get(ref h, 2)
+        var d = vec_get(ref h, 3)
+        var e = vec_get(ref h, 4)
+        var f = vec_get(ref h, 5)
+        var g = vec_get(ref h, 6)
+        var l = vec_get(ref h, 7)
+        t = 0
+        while t < 64 {
+            let s1 = turned(e, 6) ^ turned(e, 11) ^ turned(e, 25)
+            let ch = (e & f) ^ ((e ^ -1) & g)
+            let t1 = l + s1 + (ch & 4294967295) + vec_get(k, t) + vec_get(ref w, t)
+            let s0 = turned(a, 2) ^ turned(a, 13) ^ turned(a, 22)
+            let t2 = s0 + ((a & b) ^ (a & c) ^ (b & c))
+            l = g
+            g = f
+            f = e
+            e = (d + t1) & 4294967295
+            d = c
+            c = b
+            b = a
+            a = (t1 + t2) & 4294967295
+            t = t + 1
+        }
+        vec_set(h, 0, (vec_get(ref h, 0) + a) & 4294967295)
+        vec_set(h, 1, (vec_get(ref h, 1) + b) & 4294967295)
+        vec_set(h, 2, (vec_get(ref h, 2) + c) & 4294967295)
+        vec_set(h, 3, (vec_get(ref h, 3) + d) & 4294967295)
+        vec_set(h, 4, (vec_get(ref h, 4) + e) & 4294967295)
+        vec_set(h, 5, (vec_get(ref h, 5) + f) & 4294967295)
+        vec_set(h, 6, (vec_get(ref h, 6) + g) & 4294967295)
+        vec_set(h, 7, (vec_get(ref h, 7) + l) & 4294967295)
+        at = at + 64
+    }
+}
+
+fn main() -> i64 {
+    region r {
+        let n = 33554432
+        var message = vec_new[u8](r, n)
+        var i = 0
+        while i < n {
+            vec_push(mut message, 0 as u8)
+            i = i + 1
+        }
+        var j = 0
+        while j < n {
+            vec_set(mut message, j, 97 as u8)
+            j = j + 4099
+        }
+        var k = vec_new[i64](r, 64)
+        vec_push(mut k, 1116352408)
+        vec_push(mut k, 1899447441)
+        vec_push(mut k, 3049323471)
+        vec_push(mut k, 3921009573)
+        vec_push(mut k, 961987163)
+        vec_push(mut k, 1508970993)
+        vec_push(mut k, 2453635748)
+        vec_push(mut k, 2870763221)
+        vec_push(mut k, 3624381080)
+        vec_push(mut k, 310598401)
+        vec_push(mut k, 607225278)
+        vec_push(mut k, 1426881987)
+        vec_push(mut k, 1925078388)
+        vec_push(mut k, 2162078206)
+        vec_push(mut k, 2614888103)
+        vec_push(mut k, 3248222580)
+        vec_push(mut k, 3835390401)
+        vec_push(mut k, 4022224774)
+        vec_push(mut k, 264347078)
+        vec_push(mut k, 604807628)
+        vec_push(mut k, 770255983)
+        vec_push(mut k, 1249150122)
+        vec_push(mut k, 1555081692)
+        vec_push(mut k, 1996064986)
+        vec_push(mut k, 2554220882)
+        vec_push(mut k, 2821834349)
+        vec_push(mut k, 2952996808)
+        vec_push(mut k, 3210313671)
+        vec_push(mut k, 3336571891)
+        vec_push(mut k, 3584528711)
+        vec_push(mut k, 113926993)
+        vec_push(mut k, 338241895)
+        vec_push(mut k, 666307205)
+        vec_push(mut k, 773529912)
+        vec_push(mut k, 1294757372)
+        vec_push(mut k, 1396182291)
+        vec_push(mut k, 1695183700)
+        vec_push(mut k, 1986661051)
+        vec_push(mut k, 2177026350)
+        vec_push(mut k, 2456956037)
+        vec_push(mut k, 2730485921)
+        vec_push(mut k, 2820302411)
+        vec_push(mut k, 3259730800)
+        vec_push(mut k, 3345764771)
+        vec_push(mut k, 3516065817)
+        vec_push(mut k, 3600352804)
+        vec_push(mut k, 4094571909)
+        vec_push(mut k, 275423344)
+        vec_push(mut k, 430227734)
+        vec_push(mut k, 506948616)
+        vec_push(mut k, 659060556)
+        vec_push(mut k, 883997877)
+        vec_push(mut k, 958139571)
+        vec_push(mut k, 1322822218)
+        vec_push(mut k, 1537002063)
+        vec_push(mut k, 1747873779)
+        vec_push(mut k, 1955562222)
+        vec_push(mut k, 2024104815)
+        vec_push(mut k, 2227730452)
+        vec_push(mut k, 2361852424)
+        vec_push(mut k, 2428436474)
+        vec_push(mut k, 2756734187)
+        vec_push(mut k, 3204031479)
+        vec_push(mut k, 3329325298)
+        var h = vec_new[i64](r, 8)
+        vec_push(mut h, 1779033703)
+        vec_push(mut h, 3144134277)
+        vec_push(mut h, 1013904242)
+        vec_push(mut h, 2773480762)
+        vec_push(mut h, 1359893119)
+        vec_push(mut h, 2600822924)
+        vec_push(mut h, 528734635)
+        vec_push(mut h, 1541459225)
+        var w = vec_new[i64](r, 64)
+        var wi = 0
+        while wi < 64 {
+            vec_push(mut w, 0)
+            wi = wi + 1
+        }
+        digest(ref message, ref k, mut h, mut w)
+        print_i64(vec_get(ref h, 0) * 1000003 + vec_get(ref h, 7))
+        write_str("\n")
+        return 0
+    }
+    return 1
+}

@@ -1,0 +1,37 @@
+fn sieve(n: int) -> int {
+    var count = 0
+    var sum = 0
+    unsafe {
+        let composite = Ptr<u8>.alloc(n)
+        var z = 0
+        while z < n {
+            composite.offset(z).write(0)
+            z = z + 1
+        }
+        var p = 2
+        while p * p < n {
+            if composite.offset(p).read() == 0 {
+                var j = p * p
+                while j < n {
+                    composite.offset(j).write(1)
+                    j = j + p
+                }
+            }
+            p = p + 1
+        }
+        var i = 2
+        while i < n {
+            if composite.offset(i).read() == 0 {
+                count = count + 1
+                sum = sum + i
+            }
+            i = i + 1
+        }
+        composite.free()
+    }
+    return count ^ sum
+}
+
+fn main() {
+    println(sieve(50000000))
+}

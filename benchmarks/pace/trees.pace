@@ -1,0 +1,68 @@
+fn makeTree(lefts: Ptr<int>, rights: Ptr<int>, cursor: Ptr<int>, depth: int) -> int {
+    if depth <= 0 {
+        return -1
+    }
+
+    let l = makeTree(lefts, rights, cursor, depth - 1)
+    let r = makeTree(lefts, rights, cursor, depth - 1)
+    var id = 0
+    unsafe {
+        id = cursor.read()
+        cursor.write(id + 1)
+        lefts.offset(id).write(l)
+        rights.offset(id).write(r)
+    }
+    return id
+}
+
+fn checkTree(lefts: Ptr<int>, rights: Ptr<int>, id: int) -> int {
+    if id < 0 {
+        return 1
+    }
+
+    var l = -1
+    var r = -1
+    unsafe {
+        l = lefts.offset(id).read()
+        r = rights.offset(id).read()
+    }
+    return 1 + checkTree(lefts, rights, l) + checkTree(lefts, rights, r)
+}
+
+fn main() {
+    let least = 4
+    let most = 18
+
+    unsafe {
+        let cursor = Ptr<int>.alloc(1)
+        let lefts = Ptr<int>.alloc(524288)
+        let rights = Ptr<int>.alloc(524288)
+
+        cursor.write(0)
+        let top = makeTree(lefts, rights, cursor, most + 1)
+        var total = checkTree(lefts, rights, top)
+
+        cursor.write(0)
+        let kept = makeTree(lefts, rights, cursor, most)
+        let keptEnd = cursor.read()
+
+        var depth = least
+        while depth <= most {
+            let rounds = 1 << (most - depth + least)
+            var r = 0
+            while r < rounds {
+                cursor.write(keptEnd)
+                let t = makeTree(lefts, rights, cursor, depth)
+                total = total + checkTree(lefts, rights, t)
+                r = r + 1
+            }
+            depth = depth + 2
+        }
+
+        total = total + checkTree(lefts, rights, kept)
+        rights.free()
+        lefts.free()
+        cursor.free()
+        println(total)
+    }
+}

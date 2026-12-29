@@ -1,0 +1,158 @@
+fn map_hash(key: i64, cap: i64) -> i64 {
+    var h = key ^ (key >> 16)
+    h = h * 1140071481
+    if h < 0 {
+        h = -h
+    }
+    return h & (cap - 1)
+}
+
+fn map_put(keys: mut Vec[i64], vals: mut Vec[i64], states: mut Vec[i64], key: i64, val: i64) {
+    let cap = vec_len(ref states)
+    var idx = map_hash(key, cap)
+    var step = 0
+    var first_tomb = -1
+    while step < cap {
+        let st = vec_get(ref states, idx)
+        if st == 0 {
+            if first_tomb >= 0 {
+                idx = first_tomb
+            }
+            vec_set(keys, idx, key)
+            vec_set(vals, idx, val)
+            vec_set(states, idx, 1)
+            return
+        }
+        if st == 2 {
+            if first_tomb < 0 {
+                first_tomb = idx
+            }
+        } else {
+            if vec_get(ref keys, idx) == key {
+                vec_set(vals, idx, val)
+                return
+            }
+        }
+        idx = (idx + 1) & (cap - 1)
+        step = step + 1
+    }
+    if first_tomb >= 0 {
+        vec_set(keys, first_tomb, key)
+        vec_set(vals, first_tomb, val)
+        vec_set(states, first_tomb, 1)
+    }
+}
+
+fn map_get(keys: ref Vec[i64], vals: ref Vec[i64], states: ref Vec[i64], key: i64) -> i64 {
+    let cap = vec_len(states)
+    var idx = map_hash(key, cap)
+    var step = 0
+    while step < cap {
+        let st = vec_get(states, idx)
+        if st == 0 {
+            return 0
+        }
+        if st == 1 && vec_get(keys, idx) == key {
+            return vec_get(vals, idx)
+        }
+        idx = (idx + 1) & (cap - 1)
+        step = step + 1
+    }
+    return 0
+}
+
+fn map_remove(keys: mut Vec[i64], states: mut Vec[i64], key: i64) {
+    let cap = vec_len(ref states)
+    var idx = map_hash(key, cap)
+    var step = 0
+    while step < cap {
+        let st = vec_get(ref states, idx)
+        if st == 0 {
+            return
+        }
+        if st == 1 && vec_get(ref keys, idx) == key {
+            vec_set(states, idx, 2)
+            return
+        }
+        idx = (idx + 1) & (cap - 1)
+        step = step + 1
+    }
+}
+
+fn unlink(next: mut Vec[i64], before: mut Vec[i64], at: i64) {
+    let a = vec_get(ref before, at)
+    let b = vec_get(ref next, at)
+    vec_set(next, a, b)
+    vec_set(before, b, a)
+}
+
+fn move_first(next: mut Vec[i64], before: mut Vec[i64], at: i64) {
+    let b = vec_get(ref next, 0)
+    vec_set(next, 0, at)
+    vec_set(before, at, 0)
+    vec_set(next, at, b)
+    vec_set(before, b, at)
+}
+
+fn main() -> i64 {
+    region r {
+        let room = 10000
+        let map_cap = 32768
+        var next = vec_new[i64](r, 10001)
+        var before = vec_new[i64](r, 10001)
+        var keys = vec_new[i64](r, 10001)
+        var values = vec_new[i64](r, 10001)
+        var z = 0
+        while z < 10001 {
+            vec_push(mut next, 0)
+            vec_push(mut before, 0)
+            vec_push(mut keys, 0)
+            vec_push(mut values, 0)
+            z = z + 1
+        }
+        var m_keys = vec_new[i64](r, map_cap)
+        var m_vals = vec_new[i64](r, map_cap)
+        var m_states = vec_new[i64](r, map_cap)
+        var mz = 0
+        while mz < map_cap {
+            vec_push(mut m_keys, 0)
+            vec_push(mut m_vals, 0)
+            vec_push(mut m_states, 0)
+            mz = mz + 1
+        }
+        var used = 0
+        var hits = 0
+        var sum = 0
+        var state = 42
+        var i = 0
+        while i < 5000000 {
+            state = (state * 1103515245 + 12345) & 2147483647
+            let key = (state >> 8) % 15000
+            let found = map_get(ref m_keys, ref m_vals, ref m_states, key)
+            if found != 0 {
+                hits = hits + 1
+                sum = sum + vec_get(ref values, found)
+                unlink(mut next, mut before, found)
+                move_first(mut next, mut before, found)
+            } else {
+                var at = used + 1
+                if used < room {
+                    used = used + 1
+                } else {
+                    at = vec_get(ref before, 0)
+                    unlink(mut next, mut before, at)
+                    map_remove(mut m_keys, mut m_states, vec_get(ref keys, at))
+                }
+                vec_set(mut keys, at, key)
+                vec_set(mut values, at, i & 1023)
+                map_put(mut m_keys, mut m_vals, mut m_states, key, at)
+                move_first(mut next, mut before, at)
+            }
+            i = i + 1
+        }
+        print_i64(hits * 1000003 + sum)
+        write_str("\n")
+        return 0
+    }
+    return 1
+}

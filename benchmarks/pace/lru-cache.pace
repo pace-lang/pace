@@ -1,0 +1,176 @@
+fn mapHash(key: int) -> int {
+    var h = (key ^ (key >> 16)) * 1140071481
+    if h < 0 {
+        h = 0 - h
+    }
+    return h & 32767
+}
+
+fn mapPut(keys: Ptr<int>, vals: Ptr<int>, states: Ptr<int>, key: int, val: int) {
+    let cap = 32768
+    let mask = 32767
+    var idx = mapHash(key)
+    var firstTomb = cap
+    var step = 0
+
+    unsafe {
+        while step < cap {
+            let st = states.offset(idx).read()
+            if st == 0 {
+                if firstTomb < cap {
+                    idx = firstTomb
+                }
+                keys.offset(idx).write(key)
+                vals.offset(idx).write(val)
+                states.offset(idx).write(1)
+                return
+            } else if st == 2 {
+                if firstTomb == cap {
+                    firstTomb = idx
+                }
+            } else if keys.offset(idx).read() == key {
+                vals.offset(idx).write(val)
+                return
+            }
+            idx = (idx + 1) & mask
+            step = step + 1
+        }
+        if firstTomb < cap {
+            keys.offset(firstTomb).write(key)
+            vals.offset(firstTomb).write(val)
+            states.offset(firstTomb).write(1)
+        }
+    }
+}
+
+fn mapGet(keys: Ptr<int>, vals: Ptr<int>, states: Ptr<int>, key: int) -> int {
+    let cap = 32768
+    let mask = 32767
+    var idx = mapHash(key)
+    var step = 0
+
+    unsafe {
+        while step < cap {
+            let st = states.offset(idx).read()
+            if st == 0 {
+                return 0
+            }
+            if st == 1 && keys.offset(idx).read() == key {
+                return vals.offset(idx).read()
+            }
+            idx = (idx + 1) & mask
+            step = step + 1
+        }
+    }
+
+    return 0
+}
+
+fn mapRemove(keys: Ptr<int>, states: Ptr<int>, key: int) {
+    let cap = 32768
+    let mask = 32767
+    var idx = mapHash(key)
+    var step = 0
+
+    unsafe {
+        while step < cap {
+            let st = states.offset(idx).read()
+            if st == 0 {
+                return
+            }
+            if st == 1 && keys.offset(idx).read() == key {
+                states.offset(idx).write(2)
+                return
+            }
+            idx = (idx + 1) & mask
+            step = step + 1
+        }
+    }
+}
+
+fn unlinkNode(next: Ptr<int>, before: Ptr<int>, at: int) {
+    unsafe {
+        let a = before.offset(at).read()
+        let b = next.offset(at).read()
+        next.offset(a).write(b)
+        before.offset(b).write(a)
+    }
+}
+
+fn moveFirst(next: Ptr<int>, before: Ptr<int>, at: int) {
+    unsafe {
+        let b = next.offset(0).read()
+        next.offset(0).write(at)
+        before.offset(at).write(0)
+        next.offset(at).write(b)
+        before.offset(b).write(at)
+    }
+}
+
+fn main() {
+    let room = 10000
+    let cap = 32768
+
+    unsafe {
+        let next = Ptr<int>.alloc(10001)
+        let before = Ptr<int>.alloc(10001)
+        let keys = Ptr<int>.alloc(10001)
+        let values = Ptr<int>.alloc(10001)
+        let mKeys = Ptr<int>.alloc(cap)
+        let mVals = Ptr<int>.alloc(cap)
+        let mStates = Ptr<int>.alloc(cap)
+        var i = 0
+        while i < 10001 {
+            next.offset(i).write(0)
+            before.offset(i).write(0)
+            keys.offset(i).write(0)
+            values.offset(i).write(0)
+            i = i + 1
+        }
+        i = 0
+        while i < cap {
+            mKeys.offset(i).write(0)
+            mVals.offset(i).write(0)
+            mStates.offset(i).write(0)
+            i = i + 1
+        }
+        var used = 0
+        var hits = 0
+        var sum = 0
+        var state = 42
+        i = 0
+        while i < 5000000 {
+            state = (state * 1103515245 + 12345) & 2147483647
+            let key = (state >> 8) % 15000
+            let found = mapGet(mKeys, mVals, mStates, key)
+            if found != 0 {
+                hits = hits + 1
+                sum = sum + values.offset(found).read()
+                unlinkNode(next, before, found)
+                moveFirst(next, before, found)
+            } else {
+                var at = used + 1
+                if used < room {
+                    used = used + 1
+                } else {
+                    at = before.offset(0).read()
+                    unlinkNode(next, before, at)
+                    mapRemove(mKeys, mStates, keys.offset(at).read())
+                }
+                keys.offset(at).write(key)
+                values.offset(at).write(i & 1023)
+                mapPut(mKeys, mVals, mStates, key, at)
+                moveFirst(next, before, at)
+            }
+            i = i + 1
+        }
+        println(hits * 1000003 + sum)
+        mStates.free()
+        mVals.free()
+        mKeys.free()
+        values.free()
+        keys.free()
+        before.free()
+        next.free()
+    }
+}
