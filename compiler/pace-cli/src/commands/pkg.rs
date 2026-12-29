@@ -3,8 +3,10 @@ use crate::{
     get_project_info,
 };
 
-pub async fn execute_publish(dry_run: bool, allow_dirty: bool, yes: bool) {
-    println!("Verifying package build and tests before publishing...");
+pub async fn execute_publish(dry_run: bool, allow_dirty: bool, yes: bool, json: bool) {
+    if !json {
+        println!("Verifying package build and tests before publishing...");
+    }
     if let Err(e) = execute_build_or_run(
         None,
         false,
@@ -12,10 +14,26 @@ pub async fn execute_publish(dry_run: bool, allow_dirty: bool, yes: bool) {
         true,
         &[],
         LockOptions::default(),
-        ExtraBuildOptions::default(),
+        ExtraBuildOptions {
+            json_diagnostics: json,
+            ..ExtraBuildOptions::default()
+        },
     )
     .await
     {
+        if json {
+            println!(
+                "{}",
+                serde_json::json!({
+                    "ok": false,
+                    "command": "publish",
+                    "dry_run": dry_run,
+                    "stage": "build",
+                    "error": e,
+                })
+            );
+            std::process::exit(1);
+        }
         fatal_exit(format!("Pre-publish build verification failed: {}", e));
     }
 
@@ -30,17 +48,62 @@ pub async fn execute_publish(dry_run: bool, allow_dirty: bool, yes: bool) {
                 false,
                 false,
                 LockOptions::default(),
-                false,
+                json,
                 false,
             )
             .await
         {
+            if json {
+                println!(
+                    "{}",
+                    serde_json::json!({
+                        "ok": false,
+                        "command": "publish",
+                        "dry_run": dry_run,
+                        "stage": "test",
+                        "error": e,
+                    })
+                );
+                std::process::exit(1);
+            }
             fatal_exit(format!("Pre-publish test verification failed: {}", e));
         }
     }
 
-    if let Err(e) = pace_pkg::commands::publish_with_confirmation(dry_run, allow_dirty, yes).await {
-        fatal_exit(format!("Error: {}", e));
+    match pace_pkg::commands::publish_with_options_full(dry_run, allow_dirty, yes, json).await {
+        Ok(outcome) => {
+            if json {
+                println!(
+                    "{}",
+                    serde_json::json!({
+                        "ok": true,
+                        "command": "publish",
+                        "package": outcome.package,
+                        "version": outcome.version,
+                        "dry_run": outcome.dry_run,
+                        "files": outcome.files,
+                        "bytes": outcome.bytes,
+                        "url": outcome.url,
+                        "warnings": outcome.warnings,
+                    })
+                );
+            }
+        }
+        Err(e) => {
+            if json {
+                println!(
+                    "{}",
+                    serde_json::json!({
+                        "ok": false,
+                        "command": "publish",
+                        "dry_run": dry_run,
+                        "error": e,
+                    })
+                );
+                std::process::exit(1);
+            }
+            fatal_exit(format!("Error: {}", e));
+        }
     }
 }
 

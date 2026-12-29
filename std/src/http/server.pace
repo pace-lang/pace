@@ -422,6 +422,81 @@ export fn _matchRouteSegments(pSegs: List<string>, aSegs: List<string>) -> Map<s
     return empty
 }
 
+export fn _matchRoutePath(pSegs: List<string>, path: string) -> Map<string, string>? {
+    let hasWildcard = pSegs.len > 0 && pSegs[pSegs.len - 1] == "*"
+
+    let matchCount = if hasWildcard {
+        pSegs.len - 1
+    } else {
+        pSegs.len
+    }
+
+    var rem = StringSlice.from(path)
+    var hasMore = true
+    var params: Map<string, string>? = null
+    var i = 0
+
+    while i < matchCount {
+        if !hasMore {
+            return null
+        }
+
+        let slashIdx = rem.indexOfByte(47)
+        var seg = rem
+
+        if slashIdx >= 0 {
+            seg = rem.sliceTo(slashIdx)
+            rem = rem.sliceFrom(slashIdx + 1)
+        } else {
+            hasMore = false
+            rem = rem
+        }
+
+        let p = pSegs[i]
+
+        if p.startsWith(":") {
+            if params == null {
+                let m: Map<string, string> = {}
+                params = m
+            }
+
+            params![p.sliceBytes(1, p.byteLen)] = seg.toString()
+        } else {
+            if !seg.equalsString(p) {
+                return null
+            }
+        }
+
+        i = i + 1
+    }
+
+    if hasWildcard {
+        if params == null {
+            let m: Map<string, string> = {}
+            params = m
+        }
+
+        params!["*"] = if hasMore {
+            rem.toString()
+        } else {
+            ""
+        }
+
+        return params!
+    }
+
+    if hasMore {
+        return null
+    }
+
+    if params != null {
+        return params!
+    }
+
+    let empty: Map<string, string> = {}
+    return empty
+}
+
 export fn _runMiddlewares(
     mws: List<(Request, (Request) -> Response) -> Response>,
     idx: int,
@@ -571,10 +646,10 @@ export class HttpRouter {
     }
 
     fn _matchWs(req: Request) -> _WsRoute? {
-        let reqSegs = _normalizePath(req.path).split("/")
+        let normPath = _normalizePath(req.path)
 
         for wr in self.wsRoutes {
-            let matched = _matchRouteSegments(wr.segments, reqSegs)
+            let matched = _matchRoutePath(wr.segments, normPath)
 
             if matched != null {
                 req.params = matched ?? {}
@@ -589,7 +664,7 @@ export class HttpRouter {
         var allowed: List<string> = []
         var headFallback: _HttpRoute? = null
         var headParams: Map<string, string> = {}
-        let reqSegs = _normalizePath(req.path).split("/")
+        let normPath = _normalizePath(req.path)
 
         for r in self.routes {
             var methodOk = false
@@ -598,7 +673,7 @@ export class HttpRouter {
                 methodOk = true
             }
 
-            let matched = _matchRouteSegments(r.segments, reqSegs)
+            let matched = _matchRoutePath(r.segments, normPath)
 
             if matched != null {
                 if methodOk {

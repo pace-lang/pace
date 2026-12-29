@@ -13,7 +13,7 @@ default = []
 system-alloc = []
 
 [dependencies]
-mimalloc = "0.1.43"
+mimalloc = "3.7.3"
 rustls = { version = "0.23", default-features = false, features = ["ring", "tls12"] }
 rustls-pki-types = { version = "1.10", default-features = false, features = ["alloc"] }
 webpki-roots = "1.0"

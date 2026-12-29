@@ -457,6 +457,10 @@ pub async fn remove_dependency(name: &str) -> Result<(), String> {
 }
 
 pub async fn remove_dependencies(names: &[String]) -> Result<(), String> {
+    remove_dependencies_with_options(names, false).await
+}
+
+pub async fn remove_dependencies_with_options(names: &[String], quiet: bool) -> Result<(), String> {
     if names.is_empty() {
         return Err("Specify at least one package name to remove".to_string());
     }
@@ -514,19 +518,29 @@ pub async fn remove_dependencies(names: &[String]) -> Result<(), String> {
     fs::write(&manifest_path, doc_str).map_err(|e| format!("Failed to write pace.toml: {}", e))?;
     resolver.write_lockfile(&lockfile_path, &lock)?;
 
-    println!("Removed {}", names.join(", "));
+    if !quiet {
+        println!("Removed {}", names.join(", "));
+    }
     Ok(())
 }
 
 pub fn clean(cache: bool) -> Result<(), String> {
+    clean_with_options(cache, false).map(|_| ())
+}
+
+pub fn clean_with_options(cache: bool, quiet: bool) -> Result<Vec<String>, String> {
+    let mut cleaned = Vec::new();
     if cache {
         let pace_dir = pace_home_dir()?;
         let cache_dir = pace_dir.join("cache");
         if cache_dir.exists() {
             fs::remove_dir_all(&cache_dir)
                 .map_err(|e| format!("Failed to clean cache directory: {}", e))?;
-            println!("Cleaned global cache at {}", cache_dir.display());
-        } else {
+            cleaned.push(cache_dir.display().to_string());
+            if !quiet {
+                println!("Cleaned global cache at {}", cache_dir.display());
+            }
+        } else if !quiet {
             println!("Global cache is already empty.");
         }
     }
@@ -540,18 +554,21 @@ pub fn clean(cache: bool) -> Result<(), String> {
             if dir.exists() {
                 fs::remove_dir_all(&dir)
                     .map_err(|e| format!("Failed to clean {} directory: {}", dir_name, e))?;
-                println!("Cleaned {} directory at {}", dir_name, dir.display());
+                cleaned.push(dir.display().to_string());
+                if !quiet {
+                    println!("Cleaned {} directory at {}", dir_name, dir.display());
+                }
                 cleaned_any = true;
             }
         }
-        if !cleaned_any {
+        if !cleaned_any && !quiet {
             println!("Build directory is already empty.");
         }
     } else if !cache {
         return Err("No pace.toml found in this directory or any parent directory".to_string());
     }
 
-    Ok(())
+    Ok(cleaned)
 }
 
 pub async fn update_dependencies(latest: bool) -> Result<(), String> {

@@ -210,13 +210,46 @@ fn write_project_files(
 
     let readme_content = if is_lib {
         format!(
-            "# {}\n\nWelcome to your new Pace library!\n\n## Getting Started\n\nRun the test suite:\n\n```bash\npace test\n```\n\nRun the local example app:\n\n```bash\ncd example && pace run\n```\n",
-            pkg_name
+            "# {pkg_name}\n\n\
+             Short description of what `{pkg_name}` provides.\n\n\
+             - **Pace SDK:** `{sdk}`\n\
+             - **Install:** `pace add {pkg_name}`\n\n\
+             ## Quick Start\n\n\
+             ```pace\n\
+             import {pkg_name}\n\n\
+             fn main() {{\n\
+                 greet()\n\
+                 println(add(2, 3))\n\
+             }}\n\
+             ```\n\n\
+             ## API Overview\n\n\
+             | Symbol | Purpose |\n\
+             | :--- | :--- |\n\
+             | `add(a: int, b: int) -> int` | Adds two integers |\n\
+             | `greet()` | Prints a greeting message |\n\n\
+             For exact signatures for your locked version, run `pace doc {pkg_name}`.\n\n\
+             ## Testing\n\n\
+             ```pace\n\
+             import {pkg_name}\n\n\
+             fn main() {{\n\
+                 assert(add(2, 3) == 5, \"add(2, 3) should equal 5\")\n\
+             }}\n\
+             ```\n\n\
+             ```bash\n\
+             pace test\n\
+             cd example && pace run\n\
+             ```\n"
         )
     } else {
         format!(
-            "# {}\n\nWelcome to your new Pace project!\n\n## Getting Started\n\nRun the application:\n\n```bash\npace run\n```\n\nRun the test suite:\n\n```bash\npace test\n```\n",
-            pkg_name
+            "# {pkg_name}\n\n\
+             Short description of what `{pkg_name}` does.\n\n\
+             - **Pace SDK:** `{sdk}`\n\n\
+             ## Getting Started\n\n\
+             ```bash\n\
+             pace run\n\
+             pace test\n\
+             ```\n"
         )
     };
     write_if_missing(&project_dir.join("README.md"), &readme_content, overwrite)?;

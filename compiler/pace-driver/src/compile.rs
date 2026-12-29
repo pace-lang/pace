@@ -994,10 +994,17 @@ pub fn compile_and_capture(opts: CompileOptions) -> Result<String, String> {
                 .file_name()
                 .unwrap_or_default()
                 .to_string_lossy();
-            let display_bin = std::env::current_dir()
-                .ok()
-                .and_then(|cwd| final_bin.strip_prefix(&cwd).ok().map(|p| p.to_path_buf()))
-                .unwrap_or_else(|| final_bin.clone());
+            let display_bin = if let Ok(cwd) = std::env::current_dir()
+                && let Ok(rel) = final_bin.strip_prefix(&cwd)
+            {
+                rel.to_path_buf()
+            } else if final_bin.starts_with(std::env::temp_dir())
+                && let Some(name) = final_bin.file_name()
+            {
+                PathBuf::from(name)
+            } else {
+                final_bin.clone()
+            };
             println!("build {} into {}", file_name, display_bin.display());
         }
     }

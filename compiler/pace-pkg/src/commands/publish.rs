@@ -368,11 +368,33 @@ fn validate_publish_sdk(sdk_req: &str, compiler_version: &semver::Version) -> Re
     Ok(())
 }
 
+pub struct PublishOutcome {
+    pub package: String,
+    pub version: String,
+    pub dry_run: bool,
+    pub files: Vec<String>,
+    pub bytes: usize,
+    pub url: Option<String>,
+    pub warnings: Vec<String>,
+}
+
 pub async fn publish_with_confirmation(
     dry_run: bool,
     allow_dirty: bool,
     yes: bool,
 ) -> Result<(), String> {
+    publish_with_options_full(dry_run, allow_dirty, yes, false)
+        .await
+        .map(|_| ())
+}
+
+pub async fn publish_with_options_full(
+    dry_run: bool,
+    allow_dirty: bool,
+    yes: bool,
+    quiet: bool,
+) -> Result<PublishOutcome, String> {
+    let mut warnings = Vec::new();
     let current_dir = env::current_dir().map_err(|_| "Failed to get current directory")?;
     let manifest_path = find_manifest(&current_dir)
         .ok_or("No pace.toml found in this directory or any parent directory")?;
@@ -383,10 +405,15 @@ pub async fn publish_with_confirmation(
         && !dirty_files.is_empty()
     {
         if dry_run {
-            eprintln!(
-                "warning: working tree has {} uncommitted change(s); pass --allow-dirty when publishing",
+            let msg = format!(
+                "working tree has {} uncommitted change(s); pass --allow-dirty when publishing",
                 dirty_files.len()
             );
+            if quiet {
+                warnings.push(msg);
+            } else {
+                eprintln!("warning: {}", msg);
+            }
         } else {
             return Err(format!(
                 "Working tree has {} uncommitted change(s). Commit/stash them or pass --allow-dirty to publish anyway.",
@@ -468,7 +495,12 @@ pub async fn publish_with_confirmation(
     let readme = match fs::read_to_string(root.join("README.md")) {
         Ok(r) => r,
         Err(_) => {
-            eprintln!("warning: README.md not found; publishing without README");
+            let msg = "README.md not found; publishing without README".to_string();
+            if quiet {
+                warnings.push(msg);
+            } else {
+                eprintln!("warning: {}", msg);
+            }
             String::new()
         }
     };
@@ -485,10 +517,15 @@ pub async fn publish_with_confirmation(
     .await
     {
         Ok(true) if dry_run => {
-            eprintln!(
-                "warning: version {} of '{}' is already published on {}. Bump the version in pace.toml before publishing.",
+            let msg = format!(
+                "version {} of '{}' is already published on {}. Bump the version in pace.toml before publishing.",
                 toml.package.version, toml.package.name, base_url
             );
+            if quiet {
+                warnings.push(msg);
+            } else {
+                eprintln!("warning: {}", msg);
+            }
         }
         Ok(true) => {
             return Err(format!(
@@ -498,28 +535,47 @@ pub async fn publish_with_confirmation(
         }
         Ok(false) => {}
         Err(e) if dry_run => {
-            eprintln!("warning: {}", e);
+            if quiet {
+                warnings.push(e);
+            } else {
+                eprintln!("warning: {}", e);
+            }
         }
         Err(e) => return Err(e),
     }
 
     for warning in collect_manifest_warnings(&toml) {
-        eprintln!("warning: {}", warning);
+        if quiet {
+            warnings.push(warning);
+        } else {
+            eprintln!("warning: {}", warning);
+        }
     }
 
+    let tarball_len = tarball_bytes.len();
     if dry_run {
-        println!(
-            "Dry run passed for {} v{} ({} files, {:.1} KB compressed):",
-            toml.package.name,
-            toml.package.version,
-            included_files.len(),
-            tarball_bytes.len() as f64 / 1024.0
-        );
-        for f in &included_files {
-            println!("  {}", f);
+        if !quiet {
+            println!(
+                "Dry run passed for {} v{} ({} files, {:.1} KB compressed):",
+                toml.package.name,
+                toml.package.version,
+                included_files.len(),
+                tarball_len as f64 / 1024.0
+            );
+            for f in &included_files {
+                println!("  {}", f);
+            }
+            println!("Package ready and was NOT published.");
         }
-        println!("Package ready and was NOT published.");
-        return Ok(());
+        return Ok(PublishOutcome {
+            package: toml.package.name,
+            version: toml.package.version,
+            dry_run: true,
+            files: included_files,
+            bytes: tarball_len,
+            url: None,
+            warnings,
+        });
     }
 
     if !yes && !confirm_publish(&toml.package.name, &toml.package.version, &base_url)? {
@@ -555,12 +611,23 @@ pub async fn publish_with_confirmation(
         .map_err(|e| format!("Failed to send publish request: {}", e))?;
 
     if res.status().is_success() {
-        println!(
-            "Successfully published {} v{}",
-            toml.package.name, toml.package.version
-        );
-        println!("Package page: {}/packages/{}", base_url, toml.package.name);
-        Ok(())
+        let pkg_url = format!("{}/packages/{}", base_url, toml.package.name);
+        if !quiet {
+            println!(
+                "Successfully published {} v{}",
+                toml.package.name, toml.package.version
+            );
+            println!("Package page: {}", pkg_url);
+        }
+        Ok(PublishOutcome {
+            package: toml.package.name,
+            version: toml.package.version,
+            dry_run: false,
+            files: included_files,
+            bytes: tarball_len,
+            url: Some(pkg_url),
+            warnings,
+        })
     } else {
         let status = res.status();
         let text = res.text().await.unwrap_or_default();

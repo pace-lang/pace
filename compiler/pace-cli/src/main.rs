@@ -234,6 +234,9 @@ Examples:
         /// Names of packages to remove
         #[arg(required = true)]
         names: Vec<String>,
+        /// Output machine-readable JSON (lockfile diff + API diff)
+        #[arg(long)]
+        json: bool,
     },
     /// Update dependencies
     Update {
@@ -291,6 +294,9 @@ Examples:
     Uninstall {
         /// Package name or installed binary name to remove
         name: String,
+        /// Output machine-readable JSON
+        #[arg(long)]
+        json: bool,
     },
     /// List outdated dependencies
     Outdated {
@@ -315,6 +321,9 @@ Examples:
         /// Skip interactive confirmation prompt
         #[arg(long, short = 'y')]
         yes: bool,
+        /// Output machine-readable JSON
+        #[arg(long)]
+        json: bool,
     },
     /// Login to the registry
     Login {
@@ -360,6 +369,9 @@ Examples:
         /// Also clean the global package cache
         #[arg(long)]
         cache: bool,
+        /// Output machine-readable JSON
+        #[arg(long)]
+        json: bool,
     },
     /// Print a compact project snapshot (--json)
     #[command(after_help = "\
@@ -427,6 +439,9 @@ Examples:
         /// Override the @header("...") include name
         #[arg(long)]
         header_name: Option<String>,
+        /// Output machine-readable JSON
+        #[arg(long)]
+        json: bool,
     },
     /// Forward unknown subcommands to `pace-<cmd>` executables on PATH or ~/.pace/bin/
     #[command(external_subcommand)]
@@ -745,8 +760,21 @@ async fn async_main() {
                 }
             }
         }
-        Commands::Uninstall { name } => {
-            commands::pkg::unwrap_pkg_result(commands::install::execute_uninstall_global(&name));
+        Commands::Uninstall { name, json } => {
+            if let Err(e) = commands::install::execute_uninstall_global(&name, json) {
+                if json {
+                    println!(
+                        "{}",
+                        serde_json::json!({
+                            "ok": false,
+                            "command": "uninstall",
+                            "error": e,
+                        })
+                    );
+                    std::process::exit(1);
+                }
+                fatal_exit(format!("Error: {}", e));
+            }
         }
         Commands::Update {
             package,
@@ -810,8 +838,9 @@ async fn async_main() {
             dry_run,
             allow_dirty,
             yes,
+            json,
         } => {
-            commands::pkg::execute_publish(dry_run, allow_dirty, yes).await;
+            commands::pkg::execute_publish(dry_run, allow_dirty, yes, json).await;
         }
         Commands::Login { token, with_stdin } => {
             commands::pkg::unwrap_pkg_result(
@@ -839,26 +868,95 @@ async fn async_main() {
                 pace_pkg::commands::yank_package(&package, undo).await,
             );
         }
-        Commands::Remove { names } => {
-            commands::pkg::unwrap_pkg_result(pace_pkg::commands::remove_dependencies(&names).await);
-            commands::api::sync_current_project_api_stubs().await;
+        Commands::Remove { names, json } => {
+            let old_lock = if json {
+                commands::api::read_current_lock()
+            } else {
+                None
+            };
+            if let Err(e) = pace_pkg::commands::remove_dependencies_with_options(&names, json).await
+            {
+                if json {
+                    println!(
+                        "{}",
+                        serde_json::json!({
+                            "ok": false,
+                            "command": "remove",
+                            "error": e,
+                        })
+                    );
+                    std::process::exit(1);
+                }
+                fatal_exit(format!("Error: {}", e));
+            }
+            if json {
+                let new_lock = commands::api::read_current_lock();
+                let diffs = commands::api::sync_current_project_api_stubs_quiet().await;
+                println!(
+                    "{}",
+                    commands::api::render_pkg_command_json(
+                        "remove",
+                        old_lock.as_ref(),
+                        new_lock.as_ref(),
+                        &diffs,
+                    )
+                );
+            } else {
+                commands::api::sync_current_project_api_stubs().await;
+            }
         }
-        Commands::Clean { cache } => {
+        Commands::Clean { cache, json } => {
+            let mut cleaned = Vec::new();
             if cache {
                 let compiler_cache = pace_driver::cache::pace_cache_root();
                 if compiler_cache.exists() {
                     if let Err(e) = std::fs::remove_dir_all(&compiler_cache) {
-                        eprintln!(
-                            "Warning: failed to clean compiler cache at {}: {}",
-                            compiler_cache.display(),
-                            e
-                        );
+                        if !json {
+                            eprintln!(
+                                "Warning: failed to clean compiler cache at {}: {}",
+                                compiler_cache.display(),
+                                e
+                            );
+                        }
                     } else {
-                        println!("Cleaned compiler cache at {}", compiler_cache.display());
+                        cleaned.push(compiler_cache.display().to_string());
+                        if !json {
+                            println!("Cleaned compiler cache at {}", compiler_cache.display());
+                        }
                     }
                 }
             }
-            commands::pkg::unwrap_pkg_result(pace_pkg::commands::clean(cache));
+            match pace_pkg::commands::clean_with_options(cache, json) {
+                Ok(mut pkg_cleaned) => {
+                    cleaned.append(&mut pkg_cleaned);
+                    if json {
+                        println!(
+                            "{}",
+                            serde_json::json!({
+                                "ok": true,
+                                "command": "clean",
+                                "cache": cache,
+                                "cleaned": cleaned,
+                            })
+                        );
+                    }
+                }
+                Err(e) => {
+                    if json {
+                        println!(
+                            "{}",
+                            serde_json::json!({
+                                "ok": false,
+                                "command": "clean",
+                                "cache": cache,
+                                "error": e,
+                            })
+                        );
+                        std::process::exit(1);
+                    }
+                    fatal_exit(format!("Error: {}", e));
+                }
+            }
         }
         Commands::Context { json } => {
             if let Err(e) = execute_context(json) {
@@ -888,6 +986,7 @@ async fn async_main() {
             link,
             prefix,
             header_name,
+            json,
         } => {
             execute_bindgen(
                 &header,
@@ -895,6 +994,7 @@ async fn async_main() {
                 link.as_deref(),
                 prefix.as_deref(),
                 header_name.as_deref(),
+                json,
             );
         }
         Commands::External(args) => {

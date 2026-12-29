@@ -322,7 +322,7 @@ pub async fn execute_install_global(
     Ok(())
 }
 
-pub fn execute_uninstall_global(name: &str) -> Result<(), String> {
+pub fn execute_uninstall_global(name: &str, json: bool) -> Result<(), String> {
     let bin_dir = pace_bin_dir()?;
     let manifest_record_path = installed_manifest_path()?;
     let mut installed = load_installed(&manifest_record_path);
@@ -344,18 +344,34 @@ pub fn execute_uninstall_global(name: &str) -> Result<(), String> {
         ));
     };
 
+    let mut removed_bins = Vec::new();
     if let Some(rec) = installed.remove(&pkg_name) {
         for bin in &rec.bins {
             let bin_path = bin_dir.join(bin);
             if bin_path.exists() {
                 fs::remove_file(&bin_path)
                     .map_err(|e| format!("Failed to remove '{}': {}", bin_path.display(), e))?;
-                println!("Removed {}", bin_path.display());
+                removed_bins.push(bin_path.display().to_string());
+                if !json {
+                    println!("Removed {}", bin_path.display());
+                }
             }
         }
     }
     save_installed(&manifest_record_path, &installed)?;
-    println!("Uninstalled {}", pkg_name);
+    if json {
+        println!(
+            "{}",
+            json!({
+                "ok": true,
+                "command": "uninstall",
+                "package": pkg_name,
+                "removed_bins": removed_bins,
+            })
+        );
+    } else {
+        println!("Uninstalled {}", pkg_name);
+    }
     Ok(())
 }
 

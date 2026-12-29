@@ -5,17 +5,34 @@ use std::fs;
 use std::path::Path;
 use std::process::Command;
 
+fn bindgen_error(header: &str, msg: &str, json: bool) -> ! {
+    if json {
+        println!(
+            "{}",
+            serde_json::json!({
+                "ok": false,
+                "command": "bindgen",
+                "header": header,
+                "error": msg,
+            })
+        );
+    } else {
+        eprintln!("Error: {}", msg);
+    }
+    std::process::exit(1);
+}
+
 pub fn execute_bindgen(
     header: &str,
     out: Option<&str>,
     link: Option<&str>,
     prefix: Option<&str>,
     header_name: Option<&str>,
+    json: bool,
 ) {
     let header_path = Path::new(header);
     if !header_path.exists() {
-        eprintln!("Error: Header file not found: {}", header);
-        std::process::exit(1);
+        bindgen_error(header, &format!("Header file not found: {}", header), json);
     }
 
     let output = match Command::new("clang")
@@ -24,26 +41,30 @@ pub fn execute_bindgen(
     {
         Ok(o) => o,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            eprintln!("Error: 'clang' is required for `pace bindgen` but was not found on PATH.");
-            std::process::exit(1);
+            bindgen_error(
+                header,
+                "'clang' is required for `pace bindgen` but was not found on PATH.",
+                json,
+            );
         }
         Err(e) => {
-            eprintln!("Error running clang: {}", e);
-            std::process::exit(1);
+            bindgen_error(header, &format!("Error running clang: {}", e), json);
         }
     };
 
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
-        eprintln!("Error: clang failed to parse '{}':\n{}", header, stderr);
-        std::process::exit(1);
+        bindgen_error(
+            header,
+            &format!("clang failed to parse '{}':\n{}", header, stderr),
+            json,
+        );
     }
 
     let root: Value = match serde_json::from_slice(&output.stdout) {
         Ok(v) => v,
         Err(e) => {
-            eprintln!("Error parsing clang AST JSON: {}", e);
-            std::process::exit(1);
+            bindgen_error(header, &format!("Error parsing clang AST JSON: {}", e), json);
         }
     };
 
@@ -64,10 +85,33 @@ pub fn execute_bindgen(
             let _ = fs::create_dir_all(parent);
         }
         if let Err(e) = fs::write(out_path, &generated) {
-            eprintln!("Error writing '{}': {}", out_path, e);
-            std::process::exit(1);
+            bindgen_error(header, &format!("Error writing '{}': {}", out_path, e), json);
         }
-        println!("Generated bindings at {}", out_path);
+        if json {
+            println!(
+                "{}",
+                serde_json::json!({
+                    "ok": true,
+                    "command": "bindgen",
+                    "header": header,
+                    "output": out_path,
+                    "bytes": generated.len(),
+                })
+            );
+        } else {
+            println!("Generated bindings at {}", out_path);
+        }
+    } else if json {
+        println!(
+            "{}",
+            serde_json::json!({
+                "ok": true,
+                "command": "bindgen",
+                "header": header,
+                "output": serde_json::Value::Null,
+                "content": generated,
+            })
+        );
     } else {
         print!("{}", generated);
     }
