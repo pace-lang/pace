@@ -660,7 +660,7 @@ fn test_direct_heap_object_initialization_without_memcpy() {
     let code = generator.generate(&program);
 
     assert!(code.contains("struct pace_42* __obj = (struct pace_42*)pace_alloc(sizeof(struct pace_42), pace_42_deinit);"));
-    assert!(code.contains("__obj->vtable = &pace_42_vtable_inst;"));
+    assert!(!code.contains("__obj->vtable = &pace_42_vtable_inst;"));
     assert!(code.contains("__obj->x = _0;"));
     assert!(code.contains("__obj->y = _1;"));
     assert!(!code.contains("memcpy(pace_alloc(sizeof(struct pace_42)"));

@@ -463,11 +463,13 @@ impl CGenerator {
                             "        struct pace_{}* __obj = (struct pace_{}*)pace_alloc(sizeof(struct pace_{}), pace_{}_deinit);",
                             id.0, id.0, id.0, id.0
                         );
-                        let _ = writeln!(
-                            &mut self.output,
-                            "        __obj->vtable = &pace_{}_vtable_inst;",
-                            id.0
-                        );
+                        if self.vtable_classes.contains(id) {
+                            let _ = writeln!(
+                                &mut self.output,
+                                "        __obj->vtable = &pace_{}_vtable_inst;",
+                                id.0
+                            );
+                        }
                         if is_actor {
                             self.output.push_str("#ifndef _WIN32\n        pthread_mutex_init(&__obj->__mailbox_mutex, NULL);\n#else\n        __obj->__mailbox_mutex = NULL;\n#endif\n");
                             self.output.push_str("        __obj->__mailbox_head = NULL;\n        __obj->__mailbox_tail = NULL;\n        __obj->__is_running = 0;\n");

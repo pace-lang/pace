@@ -446,6 +446,64 @@ static inline void* pace_map_get_int_inline(PaceMap* map, int64_t key, int* foun
 void* pace_map_get_int_opt(PaceMap* map, int64_t key, int* found, int* has_val);
 int pace_map_has_int(PaceMap* map, int64_t key);
 void* pace_map_remove_int(PaceMap* map, int64_t key);
+#ifndef PACE_RUNTIME_IMPL
+static inline void pace_map_set_int_inline(PaceMap* map, int64_t key, void* val) {
+    if (PACE_UNLIKELY(!map)) return;
+    if (PACE_UNLIKELY((map->count + map->tombstones + 1) * 10 >= map->capacity * 7 || map->val_deinit != NULL)) {
+        pace_map_set_int(map, key, val);
+        return;
+    }
+    uint64_t h = pace_hash_int_inline_hdr(key);
+    uint64_t mask = (uint64_t)(map->capacity - 1);
+    size_t idx = (size_t)(h & mask);
+    PaceMapEntry* entries = map->entries;
+    int64_t first_tomb = -1;
+    while (1) {
+        PaceMapEntry* e = &entries[idx];
+        if (e->state == 0) {
+            size_t target = (first_tomb != -1) ? (size_t)first_tomb : idx;
+            if (first_tomb != -1) map->tombstones--;
+            entries[target].hash = h;
+            entries[target].key = (void*)(intptr_t)key;
+            entries[target].val = val;
+            entries[target].state = 1;
+            entries[target].opt_has_val = 1;
+            map->count++;
+            return;
+        } else if (e->state == 2) {
+            if (first_tomb == -1) first_tomb = (int64_t)idx;
+        } else if (e->state == 1 && e->hash == h && (int64_t)(intptr_t)e->key == key) {
+            e->val = val;
+            return;
+        }
+        idx = (idx + 1) & mask;
+    }
+}
+
+static inline void* pace_map_remove_int_inline(PaceMap* map, int64_t key) {
+    if (PACE_UNLIKELY(!map || map->count == 0)) return NULL;
+    uint64_t h = pace_hash_int_inline_hdr(key);
+    uint64_t mask = (uint64_t)(map->capacity - 1);
+    size_t idx = (size_t)(h & mask);
+    PaceMapEntry* entries = map->entries;
+    while (1) {
+        PaceMapEntry* e = &entries[idx];
+        if (e->state == 0) return NULL;
+        if (e->state == 1 && e->hash == h && (int64_t)(intptr_t)e->key == key) {
+            e->state = 2;
+            void* removed = e->val;
+            e->val = NULL;
+            map->count--;
+            map->tombstones++;
+            return removed;
+        }
+        idx = (idx + 1) & mask;
+    }
+}
+
+#define pace_map_set_int(map, key, val) pace_map_set_int_inline((map), (key), (val))
+#define pace_map_remove_int(map, key) pace_map_remove_int_inline((map), (key))
+#endif
 void* pace_map_remove_int_opt(PaceMap* map, int64_t key, int* has_val);
 void pace_map_set_float(PaceMap* map, double key, void* val);
 void pace_map_set_float_opt(PaceMap* map, double key, int has_val, void* val);

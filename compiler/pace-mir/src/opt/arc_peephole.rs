@@ -384,6 +384,7 @@ impl ArcPeephole {
                 Some(b) => b,
                 None => continue,
             };
+            let mut is_noreturn_block = false;
             for stmt in &body.blocks[bi].statements {
                 match stmt {
                     Statement::Retain(Lvalue::Local(l)) if *l == p => {
@@ -395,8 +396,17 @@ impl ArcPeephole {
                             return false;
                         }
                     }
+                    Statement::Assign(_, Rvalue::BuiltinCall(name, _))
+                        if name == "pace_panic" || name == "pace_panic_str" =>
+                    {
+                        is_noreturn_block = true;
+                        break;
+                    }
                     _ => {}
                 }
+            }
+            if is_noreturn_block {
+                continue;
             }
             match &body.blocks[bi].terminator {
                 Some(Terminator::Return(_)) => {

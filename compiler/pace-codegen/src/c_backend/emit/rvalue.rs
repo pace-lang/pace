@@ -793,21 +793,35 @@ impl CGenerator {
                 }
                 Ty::Class(id) | Ty::Actor(id) => {
                     let is_actor = matches!(ty, Ty::Actor(_));
+                    let has_vtable = self.vtable_classes.contains(id);
                     let _ = write!(
                         &mut self.output,
-                        "memcpy(pace_alloc(sizeof(struct pace_{}), pace_{}_deinit), &(struct pace_{}){{ &pace_{}_vtable_inst",
-                        id.0, id.0, id.0, id.0
+                        "memcpy(pace_alloc(sizeof(struct pace_{}), pace_{}_deinit), &(struct pace_{}){{ ",
+                        id.0, id.0, id.0
                     );
+                    let mut need_comma = false;
+                    if has_vtable {
+                        let _ = write!(&mut self.output, "&pace_{}_vtable_inst", id.0);
+                        need_comma = true;
+                    }
                     if is_actor {
-                        let _ = write!(
-                            &mut self.output,
-                            ", PTHREAD_MUTEX_INITIALIZER, NULL, NULL, 0"
-                        );
+                        if need_comma {
+                            self.output.push_str(", ");
+                        }
+                        self.output
+                            .push_str("PTHREAD_MUTEX_INITIALIZER, NULL, NULL, 0");
+                        need_comma = true;
                     }
                     if !fields.is_empty() {
                         for arg in fields {
-                            let _ = write!(&mut self.output, ", _{}", arg.0);
+                            if need_comma {
+                                self.output.push_str(", ");
+                            }
+                            let _ = write!(&mut self.output, "_{}", arg.0);
+                            need_comma = true;
                         }
+                    } else if !need_comma {
+                        self.output.push('0');
                     }
                     let _ = write!(&mut self.output, " }}, sizeof(struct pace_{}))", id.0);
                 }
@@ -817,13 +831,22 @@ impl CGenerator {
             },
             Rvalue::StackInstantiate(ty, fields) => {
                 if let Ty::Class(id) = ty {
-                    let _ = write!(
-                        &mut self.output,
-                        "&(struct pace_{}){{ &pace_{}_vtable_inst",
-                        id.0, id.0
-                    );
+                    let has_vtable = self.vtable_classes.contains(id);
+                    let _ = write!(&mut self.output, "&(struct pace_{}){{ ", id.0);
+                    let mut need_comma = false;
+                    if has_vtable {
+                        let _ = write!(&mut self.output, "&pace_{}_vtable_inst", id.0);
+                        need_comma = true;
+                    }
                     for arg in fields {
-                        let _ = write!(&mut self.output, ", _{}", arg.0);
+                        if need_comma {
+                            self.output.push_str(", ");
+                        }
+                        let _ = write!(&mut self.output, "_{}", arg.0);
+                        need_comma = true;
+                    }
+                    if !need_comma {
+                        self.output.push('0');
                     }
                     self.output.push_str(" }");
                 } else {

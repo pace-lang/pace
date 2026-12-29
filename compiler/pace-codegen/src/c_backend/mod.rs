@@ -59,6 +59,7 @@ pub struct CGenerator {
         Vec<(String, Option<Vec<(String, pace_ty::Ty)>>)>,
     >,
     class_defs: std::collections::HashMap<pace_hir::HirId, Vec<pace_ty::ResolvedField>>,
+    vtable_classes: std::collections::HashSet<pace_hir::HirId>,
     struct_defs: std::collections::HashMap<pace_hir::HirId, Vec<pace_ty::ResolvedField>>,
     closure_env_deinits: std::collections::HashSet<String>,
     string_pool: std::collections::HashMap<String, usize>,
@@ -85,6 +86,7 @@ impl CGenerator {
             output: String::with_capacity(1024 * 1024),
             enum_defs: std::collections::HashMap::new(),
             class_defs: std::collections::HashMap::new(),
+            vtable_classes: std::collections::HashSet::new(),
             struct_defs: std::collections::HashMap::new(),
             closure_env_deinits: std::collections::HashSet::new(),
             string_pool: std::collections::HashMap::new(),
@@ -98,6 +100,35 @@ impl CGenerator {
             program_is_single_threaded: false,
             last_emitted_line: None,
         }
+    }
+
+    fn compute_vtable_classes(program: &MirProgram) -> std::collections::HashSet<pace_hir::HirId> {
+        let mut needed: std::collections::HashSet<pace_hir::HirId> =
+            program.actor_defs.iter().copied().collect();
+        for (&child, &parent) in &program.class_parents {
+            needed.insert(child);
+            needed.insert(parent);
+        }
+        let mut scan_body = |body: &pace_mir::MirBody| {
+            for block in &body.blocks {
+                for stmt in &block.statements {
+                    if let pace_mir::Statement::Assign(
+                        _,
+                        pace_mir::Rvalue::VirtualCall(_, recv, _),
+                    ) = stmt
+                        && let Some(Ty::Class(id) | Ty::Actor(id)) =
+                            body.locals.get(recv.0 as usize)
+                    {
+                        needed.insert(*id);
+                    }
+                }
+            }
+        };
+        for func in &program.functions {
+            scan_body(&func.body);
+        }
+        scan_body(&program.main_body);
+        needed
     }
 
     pub(super) fn emit_line_directive(
@@ -756,6 +787,7 @@ impl CGenerator {
         }
         self.enum_defs = program.enum_defs.clone();
         self.class_defs = program.class_defs.clone();
+        self.vtable_classes = Self::compute_vtable_classes(program);
         self.struct_defs = program.struct_defs.clone();
         self.collect_ffi_callbacks(program);
     }
@@ -881,6 +913,7 @@ impl CGenerator {
 
         self.enum_defs = program.enum_defs.clone();
         self.class_defs = program.class_defs.clone();
+        self.vtable_classes = Self::compute_vtable_classes(program);
         self.struct_defs = program.struct_defs.clone();
 
         // Emit fixed-size inline array wrapper structs (PaceArr_*) before value structs that embed them.
@@ -1337,7 +1370,12 @@ impl CGenerator {
 
         let mut class_ids: Vec<_> = program.class_defs.keys().copied().collect();
         class_ids.sort_by_key(|id| id.0);
-        let mut vtable_ids: Vec<_> = program.class_vtables.keys().copied().collect();
+        let mut vtable_ids: Vec<_> = program
+            .class_vtables
+            .keys()
+            .copied()
+            .filter(|id| self.vtable_classes.contains(id))
+            .collect();
         vtable_ids.sort_by_key(|id| id.0);
 
         // Forward declarations of class structs
@@ -1404,8 +1442,10 @@ impl CGenerator {
         for id in &class_ids {
             let fields = &program.class_defs[id];
             self.output.push_str(&format!("struct pace_{} {{\n", id.0));
-            self.output
-                .push_str(&format!("    struct pace_{}_vtable* vtable;\n", id.0));
+            if self.vtable_classes.contains(id) {
+                self.output
+                    .push_str(&format!("    struct pace_{}_vtable* vtable;\n", id.0));
+            }
             if program.actor_defs.contains(id) {
                 self.output
                     .push_str("    pthread_mutex_t __mailbox_mutex;\n");
@@ -1527,7 +1567,12 @@ impl CGenerator {
     fn emit_class_deinits_and_vtables(&mut self, program: &MirProgram) {
         let mut class_ids: Vec<_> = program.class_defs.keys().copied().collect();
         class_ids.sort_by_key(|id| id.0);
-        let mut vtable_ids: Vec<_> = program.class_vtables.keys().copied().collect();
+        let mut vtable_ids: Vec<_> = program
+            .class_vtables
+            .keys()
+            .copied()
+            .filter(|id| self.vtable_classes.contains(id))
+            .collect();
         vtable_ids.sort_by_key(|id| id.0);
 
         // Emit class ARC deinit functions after user method forward declarations so
@@ -1712,7 +1757,7 @@ impl CGenerator {
         for (i, block) in program.main_body.blocks.iter().enumerate() {
             self.output.push_str(&format!("init_bb_{}:\n", i));
             self.generate_block(block, &program.main_body.locals, source_map);
-            if block.statements.is_empty() && block.terminator.is_none() {
+            if self.output.trim_end().ends_with(':') {
                 self.output.push_str("    ;\n");
             }
         }
@@ -1802,7 +1847,12 @@ impl CGenerator {
             self.output
                 .push_str(&format!("void pace_{}_deinit(void* ptr);\n", id.0));
         }
-        let mut vtable_ids: Vec<_> = program.class_vtables.keys().copied().collect();
+        let mut vtable_ids: Vec<_> = program
+            .class_vtables
+            .keys()
+            .copied()
+            .filter(|id| self.vtable_classes.contains(id))
+            .collect();
         vtable_ids.sort_by_key(|id| id.0);
         for id in &vtable_ids {
             self.output.push_str(&format!(
