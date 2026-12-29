@@ -7,9 +7,9 @@ fn place(full: int, columns: int, left: int, right: int) -> int {
     var found = 0
 
     while free != 0 {
-        let bit = free & (0 - free)
+        let bit = free & 0 - free
         free = free ^ bit
-        found = found + place(full, columns | bit, ((left | bit) << 1) & full, (right | bit) >> 1)
+        found = found + place(full, columns | bit, (left | bit) << 1 & full, (right | bit) >> 1)
     }
 
     return found

@@ -377,53 +377,69 @@ struct PaceString* pace_string_replace(struct PaceString* s, struct PaceString* 
     return res;
 }
 
+static inline void pace_split_push_slice(PaceList* out, const char* ptr, size_t len) {
+    if (len == 0) {
+        pace_list_push(out, &PACE_STR_EMPTY.string);
+        return;
+    }
+    struct PaceString* part = pace_string_from_slice(ptr, len);
+    pace_list_push(out, part);
+    pace_release(part);
+}
+
 PaceList* pace_string_split(struct PaceString* s, struct PaceString* delim) {
-    PaceList* out = pace_list_new(8, pace_release);
-    if (!s || !s->data) return out;
+    if (!s || !s->data) return pace_list_new(0, pace_release);
     if (!delim || delim->length == 0) {
+        PaceList* out = pace_list_new(s->length > 0 ? s->length : 1, pace_release);
         size_t i = 0;
         while (i < s->length) {
             size_t char_len = pace_utf8_char_len(s->data, s->length, i);
             if (char_len == 0) break;
-            struct PaceString* ch = pace_string_from_slice(s->data + i, char_len);
-            pace_list_push(out, ch);
-            pace_release(ch);
+            pace_split_push_slice(out, s->data + i, char_len);
             i += char_len;
         }
         return out;
     }
     const char* end = s->data + s->length;
     const char* p = s->data;
-    int first_search = 1;
     if (delim->length == 1) {
         int ch = (unsigned char)delim->data[0];
-        while (p <= end) {
-            const char* hit = (const char*)memchr(p, ch, (size_t)(end - p));
+        /* Pre-count hits so PaceList allocates exact capacity once. */
+        size_t hits = 0;
+        const char* scan = p;
+        while (scan < end) {
+            const char* hit = (const char*)memchr(scan, ch, (size_t)(end - scan));
             if (!hit) break;
-            first_search = 0;
-            struct PaceString* part = pace_string_from_slice(p, (size_t)(hit - p));
-            pace_list_push(out, part);
-            pace_release(part);
+            hits++;
+            scan = hit + 1;
+        }
+        PaceList* out = pace_list_new(hits + 1, pace_release);
+        if (hits == 0) {
+            pace_list_push(out, s);
+            return out;
+        }
+        for (size_t k = 0; k < hits; k++) {
+            const char* hit = (const char*)memchr(p, ch, (size_t)(end - p));
+            pace_split_push_slice(out, p, (size_t)(hit - p));
             p = hit + 1;
         }
-    } else {
-        while (p <= end) {
-            const char* hit = pace_memmem(p, (size_t)(end - p), delim->data, delim->length);
-            if (!hit) break;
-            first_search = 0;
-            struct PaceString* part = pace_string_from_slice(p, (size_t)(hit - p));
-            pace_list_push(out, part);
-            pace_release(part);
-            p = hit + delim->length;
-        }
+        pace_split_push_slice(out, p, (size_t)(end - p));
+        return out;
+    }
+    PaceList* out = pace_list_new(8, pace_release);
+    int first_search = 1;
+    while (p <= end) {
+        const char* hit = pace_memmem(p, (size_t)(end - p), delim->data, delim->length);
+        if (!hit) break;
+        first_search = 0;
+        pace_split_push_slice(out, p, (size_t)(hit - p));
+        p = hit + delim->length;
     }
     if (first_search) {
         pace_list_push(out, s);
         return out;
     }
-    struct PaceString* tail = pace_string_from_slice(p, (size_t)(end - p));
-    pace_list_push(out, tail);
-    pace_release(tail);
+    pace_split_push_slice(out, p, (size_t)(end - p));
     return out;
 }
 // ---------------------------------------------------------

@@ -243,6 +243,7 @@ static int pace_net_getaddrinfo_async(
     return 1;
 }
 
+/* RFC 8305 Happy Eyeballs (dual-stack IPv6/IPv4 racing) connect helper. */
 PaceResult pace_net_tcp_connect(struct PaceString* host, int64_t port, int64_t timeout_ms) {
     pace_net_init_once();
     if (!host || !host->data || port < 0 || port > 65535) {
@@ -263,55 +264,213 @@ PaceResult pace_net_tcp_connect(struct PaceString* host, int64_t port, int64_t t
     if (gai != 0 || !res) {
         return (PaceResult){0, NULL, pace_string_new(gai_strerror(gai))};
     }
-    pace_sock_t sock = PACE_INVALID_SOCK;
-    int last_err = ECONNREFUSED;
+
+    /* Interleave IPv6 and IPv4 candidates per RFC 8305 Section 4. */
+    struct addrinfo* v6[32];
+    struct addrinfo* v4[32];
+    struct addrinfo* other[16];
+    size_t n6 = 0, n4 = 0, no = 0;
     for (struct addrinfo* p = res; p != NULL; p = p->ai_next) {
+        if (p->ai_family == AF_INET6 && n6 < 32) {
+            v6[n6++] = p;
+        } else if (p->ai_family == AF_INET && n4 < 32) {
+            v4[n4++] = p;
+        } else if (no < 16) {
+            other[no++] = p;
+        }
+    }
+    struct addrinfo* candidates[80];
+    size_t total = 0;
+    size_t i6 = 0, i4 = 0;
+    while (i6 < n6 || i4 < n4) {
+        if (i6 < n6) candidates[total++] = v6[i6++];
+        if (i4 < n4) candidates[total++] = v4[i4++];
+    }
+    for (size_t k = 0; k < no; k++) {
+        candidates[total++] = other[k];
+    }
+
+    pace_sock_t winner = PACE_INVALID_SOCK;
+    int last_err = ECONNREFUSED;
+
+    /* Fast single-address path uses cooperative fiber I/O wait directly. */
+    if (total == 1) {
+        struct addrinfo* p = candidates[0];
         int64_t rem = timeout_ms;
         if (timeout_ms >= 0) {
-            int64_t elapsed = pace_time_monotonic_ms() - start;
-            rem = timeout_ms - elapsed;
+            rem = timeout_ms - (pace_time_monotonic_ms() - start);
+            if (rem <= 0) {
+                freeaddrinfo(res);
+                return pace_net_err_str("TCP connect failed", ETIMEDOUT);
+            }
+        }
+        pace_sock_t sock = socket(p->ai_family, p->ai_socktype, p->ai_protocol);
+        if (sock == PACE_INVALID_SOCK) {
+            last_err = pace_net_last_err();
+        } else {
+            pace_net_set_nonblocking(sock);
+            int rc = connect(sock, p->ai_addr, (int)p->ai_addrlen);
+            if (rc == 0) {
+                winner = sock;
+            } else {
+                int err = pace_net_last_err();
+                if (pace_net_is_wouldblock(err)) {
+                    int ready = pace_net_wait_ready(sock, 1, rem);
+                    if (ready > 0) {
+                        int so_err = 0;
+                        socklen_t len = sizeof(so_err);
+                        getsockopt(sock, SOL_SOCKET, SO_ERROR, (char*)&so_err, &len);
+                        if (so_err == 0) {
+                            winner = sock;
+                        } else {
+                            last_err = so_err;
+                        }
+                    } else if (ready == 0) {
+                        last_err = ETIMEDOUT;
+                    } else {
+                        last_err = pace_net_last_err();
+                    }
+                } else {
+                    last_err = err;
+                }
+                if (winner == PACE_INVALID_SOCK) {
+                    pace_close_sock(sock);
+                }
+            }
+        }
+        freeaddrinfo(res);
+        if (winner == PACE_INVALID_SOCK) {
+            return pace_net_err_str("TCP connect failed", last_err);
+        }
+        return (PaceResult){1, (void*)(intptr_t)winner, NULL};
+    }
+
+    /* Happy Eyeballs multi-address race with 250ms connection attempt delay. */
+    enum { HE_MAX_INFLIGHT = 16, HE_DELAY_MS = 250 };
+    pace_sock_t inflight_fds[HE_MAX_INFLIGHT];
+#ifdef _WIN32
+    WSAPOLLFD pfds[HE_MAX_INFLIGHT];
+#else
+    struct pollfd pfds[HE_MAX_INFLIGHT];
+#endif
+    size_t inflight = 0;
+    size_t next_idx = 0;
+    int64_t last_launch_ms = 0;
+    int in_fiber = pace_in_fiber();
+
+    while (winner == PACE_INVALID_SOCK && (next_idx < total || inflight > 0)) {
+        int64_t now = pace_time_monotonic_ms();
+        if (timeout_ms >= 0 && now - start >= timeout_ms) {
+            last_err = ETIMEDOUT;
+            break;
+        }
+
+        /* Start next candidate if none in flight, or stagger delay elapsed. */
+        while (next_idx < total && inflight < HE_MAX_INFLIGHT &&
+               (inflight == 0 || (now - last_launch_ms) >= HE_DELAY_MS)) {
+            struct addrinfo* p = candidates[next_idx++];
+            pace_sock_t s = socket(p->ai_family, p->ai_socktype, p->ai_protocol);
+            if (s == PACE_INVALID_SOCK) {
+                last_err = pace_net_last_err();
+                continue;
+            }
+            pace_net_set_nonblocking(s);
+            int rc = connect(s, p->ai_addr, (int)p->ai_addrlen);
+            if (rc == 0) {
+                winner = s;
+                break;
+            }
+            int err = pace_net_last_err();
+            if (pace_net_is_wouldblock(err)) {
+                inflight_fds[inflight++] = s;
+                last_launch_ms = pace_time_monotonic_ms();
+                break;
+            }
+            last_err = err;
+            pace_close_sock(s);
+        }
+
+        if (winner != PACE_INVALID_SOCK || inflight == 0) {
+            continue;
+        }
+
+        int64_t wait_ms = -1;
+        now = pace_time_monotonic_ms();
+        if (timeout_ms >= 0) {
+            int64_t rem = timeout_ms - (now - start);
             if (rem <= 0) {
                 last_err = ETIMEDOUT;
                 break;
             }
+            wait_ms = rem;
         }
-        sock = socket(p->ai_family, p->ai_socktype, p->ai_protocol);
-        if (sock == PACE_INVALID_SOCK) {
-            last_err = pace_net_last_err();
-            continue;
-        }
-        pace_net_set_nonblocking(sock);
-        int rc = connect(sock, p->ai_addr, (int)p->ai_addrlen);
-        if (rc == 0) {
-            break;
-        }
-        int err = pace_net_last_err();
-        if (pace_net_is_wouldblock(err)) {
-            int ready = pace_net_wait_ready(sock, 1, rem);
-            if (ready > 0) {
-                int so_err = 0;
-                socklen_t len = sizeof(so_err);
-                getsockopt(sock, SOL_SOCKET, SO_ERROR, (char*)&so_err, &len);
-                if (so_err == 0) {
-                    break;
-                }
-                last_err = so_err;
-            } else if (ready == 0) {
-                last_err = ETIMEDOUT;
-            } else {
-                last_err = pace_net_last_err();
+        if (next_idx < total && inflight < HE_MAX_INFLIGHT) {
+            int64_t delay_rem = HE_DELAY_MS - (now - last_launch_ms);
+            if (delay_rem < 0) delay_rem = 0;
+            if (wait_ms < 0 || delay_rem < wait_ms) {
+                wait_ms = delay_rem;
             }
-        } else {
-            last_err = err;
         }
-        pace_close_sock(sock);
-        sock = PACE_INVALID_SOCK;
+        if (in_fiber && (wait_ms < 0 || wait_ms > 5)) {
+            wait_ms = 0;
+        }
+
+        for (size_t k = 0; k < inflight; k++) {
+            pfds[k].fd = inflight_fds[k];
+            pfds[k].events = POLLOUT;
+            pfds[k].revents = 0;
+        }
+        int poll_wait = wait_ms < 0 ? -1 : (wait_ms > (int64_t)INT_MAX ? INT_MAX : (int)wait_ms);
+#ifdef _WIN32
+        int prc = WSAPoll(pfds, (ULONG)inflight, poll_wait);
+#else
+        int prc = poll(pfds, (nfds_t)inflight, poll_wait);
+#endif
+        if (prc > 0) {
+            size_t k = 0;
+            while (k < inflight) {
+                if (pfds[k].revents & (POLLOUT | POLLERR | POLLHUP | POLLNVAL)) {
+                    int so_err = 0;
+                    socklen_t len = sizeof(so_err);
+                    if (getsockopt(inflight_fds[k], SOL_SOCKET, SO_ERROR, (char*)&so_err, &len) == 0 && so_err == 0) {
+                        winner = inflight_fds[k];
+                        inflight_fds[k] = PACE_INVALID_SOCK;
+                        break;
+                    }
+                    last_err = so_err != 0 ? so_err : pace_net_last_err();
+                    pace_close_sock(inflight_fds[k]);
+                    inflight--;
+                    inflight_fds[k] = inflight_fds[inflight];
+                    pfds[k] = pfds[inflight];
+                    continue;
+                }
+                k++;
+            }
+        } else if (prc == 0 && in_fiber) {
+            if (inflight == 1) {
+                pace_fiber_wait_io((intptr_t)inflight_fds[0], 1, 10);
+            } else {
+                pace_time_sleep_ms(1);
+            }
+        } else if (prc < 0) {
+            int err = pace_net_last_err();
+            if (err != EINTR) {
+                last_err = err;
+                break;
+            }
+        }
+    }
+
+    for (size_t k = 0; k < inflight; k++) {
+        if (inflight_fds[k] != PACE_INVALID_SOCK) {
+            pace_close_sock(inflight_fds[k]);
+        }
     }
     freeaddrinfo(res);
-    if (sock == PACE_INVALID_SOCK) {
+    if (winner == PACE_INVALID_SOCK) {
         return pace_net_err_str("TCP connect failed", last_err);
     }
-    return (PaceResult){1, (void*)(intptr_t)sock, NULL};
+    return (PaceResult){1, (void*)(intptr_t)winner, NULL};
 }
 
 static PaceResult pace_net_tcp_listen_impl(struct PaceString* host, int64_t port, int64_t backlog, int reuse_port) {
@@ -859,9 +1018,15 @@ PaceResult pace_net_udp_send_to(int64_t fd, struct PaceString* data, struct Pace
 
 PaceResult pace_net_udp_recv_from(int64_t fd, int64_t max_bytes, int64_t timeout_ms) {
     if (max_bytes <= 0) max_bytes = 4096;
-    char* buf = (char*)mi_malloc((size_t)max_bytes);
-    if (!buf) {
-        return (PaceResult){0, NULL, pace_string_new("Out of memory")};
+    char stack_buf[4096];
+    char* heap_buf = NULL;
+    char* buf = stack_buf;
+    if ((size_t)max_bytes > sizeof(stack_buf)) {
+        heap_buf = (char*)mi_malloc((size_t)max_bytes);
+        if (!heap_buf) {
+            return (PaceResult){0, NULL, pace_string_new("Out of memory")};
+        }
+        buf = heap_buf;
     }
     pace_sock_t sock = (pace_sock_t)fd;
     struct sockaddr_storage src;
@@ -895,21 +1060,21 @@ PaceResult pace_net_udp_recv_from(int64_t fd, int64_t max_bytes, int64_t timeout
             pace_release(data_str);
             pace_release(host_str);
             pace_release(port_str);
-            mi_free(buf);
+            if (heap_buf) mi_free(heap_buf);
             return (PaceResult){1, out, NULL};
         }
         int err = pace_net_last_err();
         if (!pace_net_is_wouldblock(err)) {
-            mi_free(buf);
+            if (heap_buf) mi_free(heap_buf);
             return pace_net_err_str("UDP recvFrom failed", err);
         }
         int ready = pace_net_wait_ready(sock, 0, timeout_ms);
         if (ready == 0) {
-            mi_free(buf);
+            if (heap_buf) mi_free(heap_buf);
             return (PaceResult){0, NULL, pace_string_new("UDP recvFrom timed out")};
         }
         if (ready < 0) {
-            mi_free(buf);
+            if (heap_buf) mi_free(heap_buf);
             return pace_net_err_str("UDP recvFrom poll failed", pace_net_last_err());
         }
     }

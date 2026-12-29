@@ -4,36 +4,44 @@ fn quick(a: Ptr<int>, low0: int, high0: int) {
 
     unsafe {
         while low < high {
-            let pivot = a.offset(low + ((high - low) >> 1)).read()
+            let pivot = a.offset(low + (high - low >> 1)).read()
             var i = low
             var j = high
+
             while i <= j {
                 while a.offset(i).read() < pivot {
                     i = i + 1
                 }
+
                 while a.offset(j).read() > pivot {
                     j = j - 1
                 }
+
                 if i <= j {
                     let held = a.offset(i).read()
                     a.offset(i).write(a.offset(j).read())
                     a.offset(j).write(held)
                     i = i + 1
+
                     if j == 0 {
                         break
                     }
+
                     j = j - 1
                 }
             }
-            if j < low + (high - i) {
+
+            if j < low + high - i {
                 if low < j {
                     quick(a, low, j)
                 }
+
                 low = i
             } else {
                 if i < high {
                     quick(a, i, high)
                 }
+
                 high = j
             }
         }
@@ -47,22 +55,27 @@ fn main() {
         let a = Ptr<int>.alloc(n)
         var state = 42
         var i = 0
+
         while i < n {
-            state = (state * 1103515245 + 12345) & 2147483647
+            state = state * 1103515245 + 12345 & 2147483647
             a.offset(i).write(state)
             i = i + 1
         }
+
         quick(a, 0, n - 1)
         var checksum = 0
         i = 0
+
         while i < n {
             if i > 0 && a.offset(i - 1).read() > a.offset(i).read() {
                 a.free()
                 return
             }
-            checksum = (checksum * 31 + a.offset(i).read()) & 2147483647
+
+            checksum = checksum * 31 + a.offset(i).read() & 2147483647
             i = i + 1
         }
+
         println(checksum)
         a.free()
     }

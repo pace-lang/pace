@@ -1,31 +1,39 @@
 fn rotr(x: int, n: int) -> int {
     let v = x & 4294967295
-    return ((v >> n) | (v << (32 - n))) & 4294967295
+    return (v >> n | v << 32 - n) & 4294967295
 }
 
 fn digest(message: Ptr<u8>, len: int, k: Ptr<int>, h: Ptr<int>) {
     unsafe {
         let w = Ptr<int>.alloc(64)
         var at = 0
+
         while at + 64 <= len {
             var t = 0
+
             while t < 16 {
                 let p = at + t * 4
                 let b0: int = message.offset(p).read()
                 let b1: int = message.offset(p + 1).read()
                 let b2: int = message.offset(p + 2).read()
                 let b3: int = message.offset(p + 3).read()
-                w.offset(t).write((b0 << 24) | (b1 << 16) | (b2 << 8) | b3)
+                w.offset(t).write(b0 << 24 | b1 << 16 | b2 << 8 | b3)
                 t = t + 1
             }
+
             while t < 64 {
                 let x = w.offset(t - 15).read()
                 let y = w.offset(t - 2).read()
-                let s0 = rotr(x, 7) ^ rotr(x, 18) ^ (x >> 3)
-                let s1 = rotr(y, 17) ^ rotr(y, 19) ^ (y >> 10)
-                w.offset(t).write((w.offset(t - 16).read() + s0 + w.offset(t - 7).read() + s1) & 4294967295)
+                let s0 = rotr(x, 7) ^ rotr(x, 18) ^ x >> 3
+                let s1 = rotr(y, 17) ^ rotr(y, 19) ^ y >> 10
+
+                w
+                    .offset(t)
+                    .write(w.offset(t - 16).read() + s0 + w.offset(t - 7).read() + s1 & 4294967295)
+
                 t = t + 1
             }
+
             var a = h.offset(0).read()
             var b = h.offset(1).read()
             var c = h.offset(2).read()
@@ -35,32 +43,35 @@ fn digest(message: Ptr<u8>, len: int, k: Ptr<int>, h: Ptr<int>) {
             var g = h.offset(6).read()
             var l = h.offset(7).read()
             t = 0
+
             while t < 64 {
                 let s1 = rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25)
-                let ch = (e & f) ^ ((e ^ 4294967295) & g)
-                let t1 = (l + s1 + ch + k.offset(t).read() + w.offset(t).read()) & 4294967295
+                let ch = e & f ^ (e ^ 4294967295) & g
+                let t1 = l + s1 + ch + k.offset(t).read() + w.offset(t).read() & 4294967295
                 let s0 = rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22)
-                let t2 = (s0 + ((a & b) ^ (a & c) ^ (b & c))) & 4294967295
+                let t2 = s0 + (a & b ^ a & c ^ b & c) & 4294967295
                 l = g
                 g = f
                 f = e
-                e = (d + t1) & 4294967295
+                e = d + t1 & 4294967295
                 d = c
                 c = b
                 b = a
-                a = (t1 + t2) & 4294967295
+                a = t1 + t2 & 4294967295
                 t = t + 1
             }
-            h.offset(0).write((h.offset(0).read() + a) & 4294967295)
-            h.offset(1).write((h.offset(1).read() + b) & 4294967295)
-            h.offset(2).write((h.offset(2).read() + c) & 4294967295)
-            h.offset(3).write((h.offset(3).read() + d) & 4294967295)
-            h.offset(4).write((h.offset(4).read() + e) & 4294967295)
-            h.offset(5).write((h.offset(5).read() + f) & 4294967295)
-            h.offset(6).write((h.offset(6).read() + g) & 4294967295)
-            h.offset(7).write((h.offset(7).read() + l) & 4294967295)
+
+            h.offset(0).write(h.offset(0).read() + a & 4294967295)
+            h.offset(1).write(h.offset(1).read() + b & 4294967295)
+            h.offset(2).write(h.offset(2).read() + c & 4294967295)
+            h.offset(3).write(h.offset(3).read() + d & 4294967295)
+            h.offset(4).write(h.offset(4).read() + e & 4294967295)
+            h.offset(5).write(h.offset(5).read() + f & 4294967295)
+            h.offset(6).write(h.offset(6).read() + g & 4294967295)
+            h.offset(7).write(h.offset(7).read() + l & 4294967295)
             at = at + 64
         }
+
         w.free()
     }
 }
@@ -71,31 +82,95 @@ fn main() {
     unsafe {
         let message = Ptr<u8>.alloc(n)
         var i = 0
+
         while i < n {
             message.offset(i).write(0)
             i = i + 1
         }
+
         i = 0
+
         while i < n {
             message.offset(i).write(97)
             i = i + 4099
         }
+
         let k = Ptr<int>.alloc(64)
+
         let kInit: [int; 64] = [
-            1116352408, 1899447441, 3049323471, 3921009573, 961987163, 1508970993, 2453635748, 2870763221,
-            3624381080, 310598401, 607225278, 1426881987, 1925078388, 2162078206, 2614888103, 3248222580,
-            3835390401, 4022224774, 264347078, 604807628, 770255983, 1249150122, 1555081692, 1996064986,
-            2554220882, 2821834349, 2952996808, 3210313671, 3336571891, 3584528711, 113926993, 338241895,
-            666307205, 773529912, 1294757372, 1396182291, 1695183700, 1986661051, 2177026350, 2456956037,
-            2730485921, 2820302411, 3259730800, 3345764771, 3516065817, 3600352804, 4094571909, 275423344,
-            430227734, 506948616, 659060556, 883997877, 958139571, 1322822218, 1537002063, 1747873779,
-            1955562222, 2024104815, 2227730452, 2361852424, 2428436474, 2756734187, 3204031479, 3329325298
+            1116352408,
+            1899447441,
+            3049323471,
+            3921009573,
+            961987163,
+            1508970993,
+            2453635748,
+            2870763221,
+            3624381080,
+            310598401,
+            607225278,
+            1426881987,
+            1925078388,
+            2162078206,
+            2614888103,
+            3248222580,
+            3835390401,
+            4022224774,
+            264347078,
+            604807628,
+            770255983,
+            1249150122,
+            1555081692,
+            1996064986,
+            2554220882,
+            2821834349,
+            2952996808,
+            3210313671,
+            3336571891,
+            3584528711,
+            113926993,
+            338241895,
+            666307205,
+            773529912,
+            1294757372,
+            1396182291,
+            1695183700,
+            1986661051,
+            2177026350,
+            2456956037,
+            2730485921,
+            2820302411,
+            3259730800,
+            3345764771,
+            3516065817,
+            3600352804,
+            4094571909,
+            275423344,
+            430227734,
+            506948616,
+            659060556,
+            883997877,
+            958139571,
+            1322822218,
+            1537002063,
+            1747873779,
+            1955562222,
+            2024104815,
+            2227730452,
+            2361852424,
+            2428436474,
+            2756734187,
+            3204031479,
+            3329325298
         ]
+
         i = 0
+
         while i < 64 {
             k.offset(i).write(kInit[i])
             i = i + 1
         }
+
         let h = Ptr<int>.alloc(8)
         h.offset(0).write(1779033703)
         h.offset(1).write(3144134277)

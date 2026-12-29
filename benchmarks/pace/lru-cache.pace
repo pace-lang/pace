@@ -1,8 +1,10 @@
 fn mapHash(key: int) -> int {
-    var h = (key ^ (key >> 16)) * 1140071481
+    var h = (key ^ key >> 16) * 1140071481
+
     if h < 0 {
         h = 0 - h
     }
+
     return h & 32767
 }
 
@@ -16,25 +18,33 @@ fn mapPut(keys: Ptr<int>, vals: Ptr<int>, states: Ptr<int>, key: int, val: int) 
     unsafe {
         while step < cap {
             let st = states.offset(idx).read()
+
             if st == 0 {
                 if firstTomb < cap {
                     idx = firstTomb
                 }
+
                 keys.offset(idx).write(key)
                 vals.offset(idx).write(val)
                 states.offset(idx).write(1)
                 return
-            } else if st == 2 {
-                if firstTomb == cap {
-                    firstTomb = idx
+            } else {
+                if st == 2 {
+                    if firstTomb == cap {
+                        firstTomb = idx
+                    }
+                } else {
+                    if keys.offset(idx).read() == key {
+                        vals.offset(idx).write(val)
+                        return
+                    }
                 }
-            } else if keys.offset(idx).read() == key {
-                vals.offset(idx).write(val)
-                return
             }
-            idx = (idx + 1) & mask
+
+            idx = idx + 1 & mask
             step = step + 1
         }
+
         if firstTomb < cap {
             keys.offset(firstTomb).write(key)
             vals.offset(firstTomb).write(val)
@@ -52,13 +62,16 @@ fn mapGet(keys: Ptr<int>, vals: Ptr<int>, states: Ptr<int>, key: int) -> int {
     unsafe {
         while step < cap {
             let st = states.offset(idx).read()
+
             if st == 0 {
                 return 0
             }
+
             if st == 1 && keys.offset(idx).read() == key {
                 return vals.offset(idx).read()
             }
-            idx = (idx + 1) & mask
+
+            idx = idx + 1 & mask
             step = step + 1
         }
     }
@@ -75,14 +88,17 @@ fn mapRemove(keys: Ptr<int>, states: Ptr<int>, key: int) {
     unsafe {
         while step < cap {
             let st = states.offset(idx).read()
+
             if st == 0 {
                 return
             }
+
             if st == 1 && keys.offset(idx).read() == key {
                 states.offset(idx).write(2)
                 return
             }
-            idx = (idx + 1) & mask
+
+            idx = idx + 1 & mask
             step = step + 1
         }
     }
@@ -120,6 +136,7 @@ fn main() {
         let mVals = Ptr<int>.alloc(cap)
         let mStates = Ptr<int>.alloc(cap)
         var i = 0
+
         while i < 10001 {
             next.offset(i).write(0)
             before.offset(i).write(0)
@@ -127,22 +144,27 @@ fn main() {
             values.offset(i).write(0)
             i = i + 1
         }
+
         i = 0
+
         while i < cap {
             mKeys.offset(i).write(0)
             mVals.offset(i).write(0)
             mStates.offset(i).write(0)
             i = i + 1
         }
+
         var used = 0
         var hits = 0
         var sum = 0
         var state = 42
         i = 0
+
         while i < 5000000 {
-            state = (state * 1103515245 + 12345) & 2147483647
+            state = state * 1103515245 + 12345 & 2147483647
             let key = (state >> 8) % 15000
             let found = mapGet(mKeys, mVals, mStates, key)
+
             if found != 0 {
                 hits = hits + 1
                 sum = sum + values.offset(found).read()
@@ -150,6 +172,7 @@ fn main() {
                 moveFirst(next, before, found)
             } else {
                 var at = used + 1
+
                 if used < room {
                     used = used + 1
                 } else {
@@ -157,13 +180,16 @@ fn main() {
                     unlinkNode(next, before, at)
                     mapRemove(mKeys, mStates, keys.offset(at).read())
                 }
+
                 keys.offset(at).write(key)
                 values.offset(at).write(i & 1023)
                 mapPut(mKeys, mVals, mStates, key, at)
                 moveFirst(next, before, at)
             }
+
             i = i + 1
         }
+
         println(hits * 1000003 + sum)
         mStates.free()
         mVals.free()

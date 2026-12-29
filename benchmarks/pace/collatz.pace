@@ -8,6 +8,7 @@ fn collatzSteps(start: int) -> int {
         } else {
             n = n * 3 + 1
         }
+
         steps = steps + 1
     }
 

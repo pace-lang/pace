@@ -223,6 +223,52 @@ fn relative_path_between(from: &Path, to: &Path) -> Option<PathBuf> {
     Some(rel)
 }
 
+/// Computes a deterministic SHA-256 hex digest over a local package's `pace.toml`
+/// and sorted `src/**/*.pace` files so `local+` lockfile entries detect edits.
+pub fn compute_local_package_checksum(pkg_dir: &Path) -> Option<String> {
+    use sha2::{Digest, Sha256};
+
+    let manifest_path = pkg_dir.join("pace.toml");
+    let manifest_bytes = fs::read(&manifest_path).ok()?;
+    let mut hasher = Sha256::new();
+    hasher.update(b"pace.toml\0");
+    hasher.update((manifest_bytes.len() as u64).to_le_bytes());
+    hasher.update(&manifest_bytes);
+
+    let src_dir = pkg_dir.join("src");
+    if src_dir.is_dir() {
+        let mut files: Vec<(String, PathBuf)> = Vec::new();
+        let mut stack = vec![src_dir];
+        while let Some(dir) = stack.pop() {
+            let entries = fs::read_dir(&dir).ok()?;
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    let name = entry.file_name();
+                    if name != ".git" && name != ".pace" && name != "build" && name != "target" {
+                        stack.push(path);
+                    }
+                } else if path.extension().and_then(|e| e.to_str()) == Some("pace")
+                    && let Ok(rel) = path.strip_prefix(pkg_dir)
+                {
+                    files.push((rel.to_string_lossy().replace('\\', "/"), path));
+                }
+            }
+        }
+        files.sort_by(|a, b| a.0.cmp(&b.0));
+        for (rel, path) in files {
+            let data = fs::read(&path).ok()?;
+            hasher.update(rel.as_bytes());
+            hasher.update(b"\0");
+            hasher.update((data.len() as u64).to_le_bytes());
+            hasher.update(&data);
+        }
+    }
+
+    let digest = hasher.finalize();
+    Some(digest.iter().map(|b| format!("{:02x}", b)).collect())
+}
+
 fn format_local_source(root_dir: Option<&Path>, local_canon: &Path, raw_fallback: &str) -> String {
     if let Some(root) = root_dir {
         let root_canon = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
@@ -672,7 +718,7 @@ impl DependencyResolver {
                     LockedPackage {
                         version: local_toml.package.version.clone(),
                         source: Some(format_local_source(root_dir, &local_canon, &raw_path)),
-                        checksum: None,
+                        checksum: compute_local_package_checksum(&local_canon),
                         dependencies: sub_names.clone(),
                         dev: false,
                     },
@@ -1227,6 +1273,10 @@ pub fn try_fast_path_lock(
                 return None;
             }
             if !is_sdk_compatible(Some(&local_toml.environment.sdk), &sdk_version) {
+                return None;
+            }
+            let expected_checksum = compute_local_package_checksum(&local_root)?;
+            if locked.checksum.as_deref() != Some(expected_checksum.as_str()) {
                 return None;
             }
             let mut expected_subs: Vec<String> = local_toml.dependencies.keys().cloned().collect();

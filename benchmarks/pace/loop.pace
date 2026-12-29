@@ -3,7 +3,7 @@ fn lcg(count: int, seed: int) -> int {
     var state = seed
 
     while n > 0 {
-        state = (state * 1103515245 + 12345) & 2147483647
+        state = state * 1103515245 + 12345 & 2147483647
         n = n - 1
     }
 

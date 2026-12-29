@@ -49,27 +49,67 @@ export var __paceTestFilterHasValue: bool = false
 
 export var __paceTestFilterValue: string = ""
 
-export fn _paceTestNameFilter() -> string? {
-    if __paceTestFilterLoaded {
-        if __paceTestFilterHasValue {
-            return __paceTestFilterValue
-        }
+export var __paceTestTagHasValue: bool = false
 
-        return null
+export var __paceTestTagValue: string = ""
+
+export var __paceTestOnlyMode: bool = false
+
+fn _loadPaceTestCliFlags() -> Unit {
+    if __paceTestFilterLoaded {
+        return
     }
 
     __paceTestFilterLoaded = true
     let args = pace_process_args()
     var i = 0
 
-    while i + 1 < args.len {
-        if args[i] == "--pace-test-name" {
+    while i < args.len {
+        if args[i] == "--pace-test-name" && i + 1 < args.len {
             __paceTestFilterHasValue = true
             __paceTestFilterValue = args[i + 1]
-            return __paceTestFilterValue
+            i = i + 2
+        } else {
+            if args[i] == "--pace-test-tag" && i + 1 < args.len {
+                __paceTestTagHasValue = true
+                __paceTestTagValue = args[i + 1]
+                i = i + 2
+            } else {
+                if args[i] == "--pace-test-only" {
+                    __paceTestOnlyMode = true
+                    i = i + 1
+                } else {
+                    i = i + 1
+                }
+            }
         }
+    }
+}
 
-        i = i + 1
+/// Enables or disables `only` filtering for subsequent test declarations.
+export fn setTestOnlyMode(enabled: bool) -> Unit {
+    _loadPaceTestCliFlags()
+    __paceTestOnlyMode = enabled
+}
+
+/// Sets or clears the active tag filter for subsequent test declarations.
+export fn setTestTagFilter(tag: string?) -> Unit {
+    _loadPaceTestCliFlags()
+
+    if tag == null {
+        __paceTestTagHasValue = false
+        __paceTestTagValue = ""
+    } else {
+        __paceTestTagHasValue = true
+        __paceTestTagValue = tag!
+    }
+}
+
+export fn _paceTestNameFilter() -> string? {
+    _loadPaceTestCliFlags()
+
+    if __paceTestFilterHasValue {
+        return __paceTestFilterValue
     }
 
     return null
@@ -83,6 +123,34 @@ export fn _paceMatchesNameFilter(description: string) -> bool {
     }
 
     return description.contains(f)
+}
+
+export fn _paceMatchesTagAndOnly(tags: List<string>, only: bool) -> bool {
+    _loadPaceTestCliFlags()
+
+    if __paceTestOnlyMode && !only {
+        return false
+    }
+
+    if __paceTestTagHasValue {
+        var found = false
+        var i = 0
+
+        while i < tags.len {
+            if tags[i] == __paceTestTagValue {
+                found = true
+                break
+            }
+
+            i = i + 1
+        }
+
+        if !found {
+            return false
+        }
+    }
+
+    return true
 }
 
 export fn _paceRunBeforeEachHooks() -> Unit {
@@ -222,10 +290,10 @@ export fn todo(description: string) -> Unit {
     println("    ○ ${description} (todo)")
 }
 
-fn _paceBeginTest(description: string, skip: bool) -> int {
+fn _paceBeginTest(description: string, skip: bool, tags: List<string>, only: bool) -> int {
     _paceTestInit()
 
-    if !_paceMatchesNameFilter(description) {
+    if !_paceMatchesNameFilter(description) || !_paceMatchesTagAndOnly(tags, only) {
         return -1
     }
 
@@ -249,9 +317,13 @@ fn _paceBeginTest(description: string, skip: bool) -> int {
     return start
 }
 
-fn _paceFinishTest(description: string, start: int) -> Unit {
+fn _paceFinishTest(description: string, start: int, timeoutMs: int = 0) -> Unit {
     _paceRunAfterEachHooks()
     let ms = pace_time_now_ms() - start
+
+    if timeoutMs > 0 && ms > timeoutMs {
+        recordPaceTestFailure("      TIMEOUT: test exceeded ${timeoutMs}ms (took ${ms}ms)")
+    }
 
     if __paceTestCurrentFailed {
         __paceTestFailedCount = __paceTestFailedCount + 1
@@ -265,8 +337,15 @@ fn _paceFinishTest(description: string, start: int) -> Unit {
 }
 
 /// Defines and runs a synchronous test case, catching unexpected panics so teardown and later tests still run.
-export fn test(description: string, body: () -> Unit, skip: bool = false) -> Unit {
-    let start = _paceBeginTest(description, skip)
+export fn test(
+    description: string,
+    body: () -> Unit,
+    skip: bool = false,
+    tags: List<string> = [],
+    timeoutMs: int = 0,
+    only: bool = false
+) -> Unit {
+    let start = _paceBeginTest(description, skip, tags, only)
 
     if start < 0 {
         return
@@ -278,11 +357,19 @@ export fn test(description: string, body: () -> Unit, skip: bool = false) -> Uni
         recordPaceTestFailure("      PANIC: ${panicMsg}")
     }
 
-    _paceFinishTest(description, start)
+    _paceFinishTest(description, start, timeoutMs: timeoutMs)
 }
 
 /// Runs a parameterized (table-driven) test case for each element in `cases`.
-export fn testEach<T>(description: string, cases: List<T>, body: (T) -> Unit, skip: bool = false) -> Unit {
+export fn testEach<T>(
+    description: string,
+    cases: List<T>,
+    body: (T) -> Unit,
+    skip: bool = false,
+    tags: List<string> = [],
+    timeoutMs: int = 0,
+    only: bool = false
+) -> Unit {
     var i = 0
 
     while i < cases.len {
@@ -294,7 +381,10 @@ export fn testEach<T>(description: string, cases: List<T>, body: (T) -> Unit, sk
             () => {
                 body(item)
             },
-            skip: skip
+            skip: skip,
+            tags: tags,
+            timeoutMs: timeoutMs,
+            only: only
         )
 
         i = i + 1
@@ -302,15 +392,22 @@ export fn testEach<T>(description: string, cases: List<T>, body: (T) -> Unit, sk
 }
 
 /// Defines and awaits an asynchronous test case.
-export async fn testAsync(description: string, body: () -> Future<Unit>, skip: bool = false) -> Future<Unit> {
-    let start = _paceBeginTest(description, skip)
+export async fn testAsync(
+    description: string,
+    body: () -> Future<Unit>,
+    skip: bool = false,
+    tags: List<string> = [],
+    timeoutMs: int = 0,
+    only: bool = false
+) -> Future<Unit> {
+    let start = _paceBeginTest(description, skip, tags, only)
 
     if start < 0 {
         return
     }
 
     await body()
-    _paceFinishTest(description, start)
+    _paceFinishTest(description, start, timeoutMs: timeoutMs)
 }
 
 /// Result of running a `bench()` micro-benchmark.

@@ -6,12 +6,14 @@ fn makeTree(lefts: Ptr<int>, rights: Ptr<int>, cursor: Ptr<int>, depth: int) -> 
     let l = makeTree(lefts, rights, cursor, depth - 1)
     let r = makeTree(lefts, rights, cursor, depth - 1)
     var id = 0
+
     unsafe {
         id = cursor.read()
         cursor.write(id + 1)
         lefts.offset(id).write(l)
         rights.offset(id).write(r)
     }
+
     return id
 }
 
@@ -22,10 +24,12 @@ fn checkTree(lefts: Ptr<int>, rights: Ptr<int>, id: int) -> int {
 
     var l = -1
     var r = -1
+
     unsafe {
         l = lefts.offset(id).read()
         r = rights.offset(id).read()
     }
+
     return 1 + checkTree(lefts, rights, l) + checkTree(lefts, rights, r)
 }
 
@@ -47,15 +51,18 @@ fn main() {
         let keptEnd = cursor.read()
 
         var depth = least
+
         while depth <= most {
-            let rounds = 1 << (most - depth + least)
+            let rounds = 1 << most - depth + least
             var r = 0
+
             while r < rounds {
                 cursor.write(keptEnd)
                 let t = makeTree(lefts, rights, cursor, depth)
                 total = total + checkTree(lefts, rights, t)
                 r = r + 1
             }
+
             depth = depth + 2
         }
 

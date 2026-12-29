@@ -1,2 +1,3 @@
 export import std.testing.asserts
+export import std.testing.mock
 export import std.testing.runner

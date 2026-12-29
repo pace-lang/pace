@@ -5,10 +5,12 @@ fn sumPasses(values: Ptr<int>, n: int, passes: int) -> int {
     unsafe {
         while pass < passes {
             var i = 0
+
             while i < n {
                 sum = sum + values.offset(i).read()
                 i = i + 1
             }
+
             pass = pass + 1
         }
     }
@@ -22,10 +24,12 @@ fn main() {
     unsafe {
         let values = Ptr<int>.alloc(n)
         var i = 0
+
         while i < n {
             values.offset(i).write((i * 17 + 3) % 997)
             i = i + 1
         }
+
         println(sumPasses(values, n, 500))
         values.free()
     }

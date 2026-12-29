@@ -1,0 +1,118 @@
+/// Deterministic fake clock for testing time-dependent code without sleeping.
+export class FakeClock {
+    var _ns: int
+
+    fn init(startMs: int = 0) {
+        self._ns = startMs * 1000000
+    }
+
+    /// Returns the current fake time in milliseconds.
+    fn nowMs() -> int {
+        return self._ns / 1000000
+    }
+
+    /// Returns the current fake time in nanoseconds.
+    fn nowNs() -> int {
+        return self._ns
+    }
+
+    /// Advances the fake clock forward by `ms` milliseconds.
+    fn advance(ms: int) -> Unit {
+        self._ns = self._ns + ms * 1000000
+    }
+
+    /// Advances the fake clock forward by `ns` nanoseconds.
+    fn advanceNs(ns: int) -> Unit {
+        self._ns = self._ns + ns
+    }
+
+    /// Resets the fake clock to `startMs` milliseconds.
+    fn reset(startMs: int = 0) -> Unit {
+        self._ns = startMs * 1000000
+    }
+}
+
+/// Records calls and arguments passed to a test double.
+export class Spy<T> {
+    var _calls: List<T>
+
+    fn init() {
+        self._calls = []
+    }
+
+    /// Records a single call with argument `value`.
+    fn record(value: T) -> Unit {
+        self._calls.push(value)
+    }
+
+    /// Returns the total number of recorded calls.
+    fn count() -> int {
+        return self._calls.len
+    }
+
+    /// Returns `true` if at least one call was recorded.
+    fn called() -> bool {
+        return self._calls.len > 0
+    }
+
+    /// Returns `true` if the recorded call count equals `n`.
+    fn calledTimes(n: int) -> bool {
+        return self._calls.len == n
+    }
+
+    /// Returns the most recently recorded argument, or `null` if never called.
+    fn last() -> T? {
+        if self._calls.len == 0 {
+            return null
+        }
+
+        return self._calls[self._calls.len - 1]
+    }
+
+    /// Returns all recorded arguments in call order.
+    fn calls() -> List<T> {
+        return self._calls
+    }
+
+    /// Clears all recorded calls.
+    fn reset() -> Unit {
+        self._calls = []
+    }
+}
+
+/// FIFO queue of stubbed return values for mocking sequential calls.
+export class StubQueue<T> {
+    var _values: List<T>
+    var _idx: int
+
+    fn init(values: List<T> = []) {
+        self._values = values
+        self._idx = 0
+    }
+
+    /// Appends a stubbed return value to the queue.
+    fn push(value: T) -> Unit {
+        self._values.push(value)
+    }
+
+    /// Returns the next stubbed value, or `null` when exhausted.
+    fn next() -> T? {
+        if self._idx >= self._values.len {
+            return null
+        }
+
+        let val = self._values[self._idx]
+        self._idx = self._idx + 1
+        return val
+    }
+
+    /// Returns the number of unread stubbed values remaining.
+    fn remaining() -> int {
+        return self._values.len - self._idx
+    }
+
+    /// Rewinds the queue back to the first stubbed value.
+    fn reset() -> Unit {
+        self._idx = 0
+    }
+}

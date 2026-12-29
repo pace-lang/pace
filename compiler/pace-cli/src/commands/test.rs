@@ -729,7 +729,9 @@ pub(crate) async fn execute_test(
             Err(e) => {
                 if json {
                     let name = rel_path.display().to_string();
-                    let parsed = parse_test_cases(&e);
+                    let source = fs::read_to_string(current_dir.join(&rel_path)).ok();
+                    let parsed =
+                        parse_test_cases_with_file(&e, Some(&name), source.as_deref());
                     total_skipped += parsed.skipped;
                     total_todo += parsed.todo;
                     json_results.push((
@@ -829,13 +831,69 @@ fn parse_case_duration_ms(line_body: &str) -> (String, Option<f64>) {
     (line_body.to_string(), None)
 }
 
+fn extract_pace_location(line: &str) -> Option<(String, usize)> {
+    let idx = line.find(".pace:")?;
+    let file_start = line[..idx]
+        .rfind(|c: char| c.is_whitespace() || c == '(' || c == '"' || c == '\'')
+        .map(|i| i + 1)
+        .unwrap_or(0);
+    let file = &line[file_start..idx + 5];
+    if file.is_empty() {
+        return None;
+    }
+    let after = &line[idx + 6..];
+    let digits_end = after
+        .find(|c: char| !c.is_ascii_digit())
+        .unwrap_or(after.len());
+    if digits_end == 0 {
+        return None;
+    }
+    let line_no = after[..digits_end].parse::<usize>().ok()?;
+    Some((file.to_string(), line_no))
+}
+
+fn find_test_case_line(source: &str, case_name: &str) -> Option<usize> {
+    let base_name = if let Some(pos) = case_name.rfind(" [")
+        && case_name.ends_with(']')
+        && case_name[pos + 2..case_name.len() - 1]
+            .chars()
+            .all(|c| c.is_ascii_digit())
+    {
+        &case_name[..pos]
+    } else {
+        case_name
+    };
+    let needles = [
+        format!("test(\"{}\"", base_name),
+        format!("testAsync(\"{}\"", base_name),
+        format!("testEach(\"{}\"", base_name),
+    ];
+    for (idx, line) in source.lines().enumerate() {
+        let trimmed = line.trim_start();
+        if needles.iter().any(|n| trimmed.starts_with(n.as_str())) {
+            return Some(idx + 1);
+        }
+    }
+    None
+}
+
 fn parse_test_cases(output: &str) -> ParsedTestOutput {
+    parse_test_cases_with_file(output, None, None)
+}
+
+fn parse_test_cases_with_file(
+    output: &str,
+    file_name: Option<&str>,
+    source: Option<&str>,
+) -> ParsedTestOutput {
     let mut cases = Vec::new();
     let mut skipped = 0;
     let mut todo = 0;
+    let mut pending_failure_lines: Vec<&str> = Vec::new();
     for raw in output.lines() {
         let trimmed = raw.trim();
         if let Some(rest) = trimmed.strip_prefix("✓ ") {
+            pending_failure_lines.clear();
             let (name, duration_ms) = parse_case_duration_ms(rest);
             cases.push(serde_json::json!({
                 "name": name,
@@ -844,12 +902,35 @@ fn parse_test_cases(output: &str) -> ParsedTestOutput {
             }));
         } else if let Some(rest) = trimmed.strip_prefix("✗ ") {
             let (name, duration_ms) = parse_case_duration_ms(rest);
-            cases.push(serde_json::json!({
+            let explicit_loc = pending_failure_lines
+                .iter()
+                .rev()
+                .find_map(|l| extract_pace_location(l));
+            pending_failure_lines.clear();
+            let loc = explicit_loc.or_else(|| {
+                let f = file_name?;
+                let src = source?;
+                let line = find_test_case_line(src, &name)?;
+                Some((f.to_string(), line))
+            });
+            let mut case_obj = serde_json::json!({
                 "name": name,
                 "status": "failed",
                 "duration_ms": duration_ms,
-            }));
+            });
+            if let Some((file, line)) = loc
+                && let Some(map) = case_obj.as_object_mut()
+            {
+                map.insert("file".to_string(), serde_json::json!(file));
+                map.insert("line".to_string(), serde_json::json!(line));
+                map.insert(
+                    "location".to_string(),
+                    serde_json::json!(format!("{}:{}", file, line)),
+                );
+            }
+            cases.push(case_obj);
         } else if let Some(rest) = trimmed.strip_prefix("○ ") {
+            pending_failure_lines.clear();
             if let Some(name) = rest.strip_suffix(" (skipped)") {
                 skipped += 1;
                 cases.push(serde_json::json!({
@@ -863,6 +944,8 @@ fn parse_test_cases(output: &str) -> ParsedTestOutput {
                     "status": "todo",
                 }));
             }
+        } else if !trimmed.is_empty() && !trimmed.starts_with("Summary: ") {
+            pending_failure_lines.push(trimmed);
         }
     }
     ParsedTestOutput {
@@ -896,5 +979,36 @@ mod tests {
         assert_eq!(parsed.cases[1]["duration_ms"], 12.5);
         assert_eq!(parsed.cases[2]["status"], "skipped");
         assert_eq!(parsed.cases[3]["status"], "todo");
+    }
+
+    #[test]
+    fn extracts_failure_locations_from_error_or_source() {
+        let src = "\
+import std.test\n\
+fn main() {\n\
+    test(\"source fallback\", () => {\n\
+        assertEq(1, 2)\n\
+    })\n\
+    testEach(\"table case\", [1, 2], (x) => {\n\
+        assertEq(x, 0)\n\
+    })\n\
+}\n";
+        let sample = "\
+      FAIL: expected 1 == 2\n\
+    ✗ source fallback (1.0ms)\n\
+      PANIC: boom at test/demo_test.pace:42:5\n\
+    ✗ explicit panic (2.0ms)\n\
+      FAIL: mismatch\n\
+    ✗ table case [1] (0.5ms)\n";
+        let parsed = parse_test_cases_with_file(sample, Some("test/demo_test.pace"), Some(src));
+        assert_eq!(parsed.cases[0]["file"], "test/demo_test.pace");
+        assert_eq!(parsed.cases[0]["line"], 3);
+        assert_eq!(parsed.cases[0]["location"], "test/demo_test.pace:3");
+        assert_eq!(parsed.cases[1]["file"], "test/demo_test.pace");
+        assert_eq!(parsed.cases[1]["line"], 42);
+        assert_eq!(parsed.cases[1]["location"], "test/demo_test.pace:42");
+        assert_eq!(parsed.cases[2]["file"], "test/demo_test.pace");
+        assert_eq!(parsed.cases[2]["line"], 6);
+        assert_eq!(parsed.cases[2]["location"], "test/demo_test.pace:6");
     }
 }
