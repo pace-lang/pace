@@ -1763,10 +1763,33 @@ impl CGenerator {
         }
         self.output.push_str("}\n\n");
 
+        let uses_concurrency = program.functions.iter().any(|f| f.is_async)
+            || !program.actor_defs.is_empty()
+            || [
+                "pace_spawn",
+                "pace_actor",
+                "pace_task",
+                "pace_future",
+                "pace_channel",
+                "pace_event_loop",
+                "pace_thread_pool",
+                "pace_sleep",
+                "pace_timer",
+                "pace_await",
+                "pace_yield",
+                "pace_async_",
+                "pace_mutex",
+                "pace_rwlock",
+            ]
+            .iter()
+            .any(|m| self.output.contains(m));
+
         self.output.push_str("int main(int argc, char** argv) {\n");
         self.output.push_str("    pace_set_args(argc, argv);\n");
-        self.output.push_str("    pace_thread_pool_init(4);\n");
-        self.output.push_str("    pace_event_loop_init();\n");
+        if uses_concurrency {
+            self.output.push_str("    pace_thread_pool_init(4);\n");
+            self.output.push_str("    pace_event_loop_init();\n");
+        }
         self.output.push_str("    pace_init();\n");
         let main_func = program.functions.iter().find(|f| f.name == "main");
         if let Some(m) = main_func {
@@ -1779,7 +1802,9 @@ impl CGenerator {
                 self.output.push_str("    pace_main();\n");
             }
         }
-        self.output.push_str("    pace_thread_pool_shutdown();\n");
+        if uses_concurrency {
+            self.output.push_str("    pace_thread_pool_shutdown();\n");
+        }
         self.output.push_str("    return 0;\n");
         self.output.push_str("}\n");
     }

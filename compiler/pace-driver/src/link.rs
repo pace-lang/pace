@@ -509,7 +509,9 @@ fn append_gnu_link_args(
         if cfg!(target_os = "macos") {
             cmd.arg("-Wl,-dead_strip");
         } else {
-            cmd.arg("-Wl,--gc-sections").arg("-s");
+            cmd.arg("-Wl,--gc-sections")
+                .arg("-Wl,--build-id=none")
+                .arg("-s");
         }
     }
     if let Ok(ldflags) = std::env::var("LDFLAGS") {
@@ -539,7 +541,9 @@ pub(crate) fn build_c_object_command(spec: &CObjectCompileSpec<'_>) -> Command {
             if spec.release {
                 cmd.arg("-O3")
                     .arg("-ffunction-sections")
-                    .arg("-fdata-sections");
+                    .arg("-fdata-sections")
+                    .arg("-fno-asynchronous-unwind-tables")
+                    .arg("-fno-unwind-tables");
             } else {
                 cmd.arg("-O0")
                     .arg(if spec.debug_info { "-g" } else { "-g0" })
@@ -636,7 +640,9 @@ pub(crate) fn build_c_compile_command(spec: &CCompileSpec<'_>) -> Command {
             if release {
                 cmd.arg("-O3")
                     .arg("-ffunction-sections")
-                    .arg("-fdata-sections");
+                    .arg("-fdata-sections")
+                    .arg("-fno-asynchronous-unwind-tables")
+                    .arg("-fno-unwind-tables");
             } else {
                 cmd.arg("-O0").arg("-g").arg("-pipe");
             }
