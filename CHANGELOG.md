@@ -283,12 +283,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **HTTP & WebSocket Hardening (`std.http`, `std.ws`):** Returned explicit errors on unexpected EOF or invalid chunk sizes in `_readHttpMessage`, sent `Content-Length: 0` on empty `POST`/`PUT`/`PATCH`, skipped pooled retries on non-idempotent `POST`/`PATCH`, added `HttpClient.deinit()`, stripped `Host` on cross-origin redirects while preserving `HEAD` on `303`, fixed duplicate `Connection` headers, ran `router.middlewares` before WebSocket upgrades, used `File.size()` for `HEAD` in `staticDir`, and validated custom WS headers/control frames while ignoring unsolicited `Pong` frames mid-fragmentation.
 - **Core & Data Format Hardening (`std.url`, `std.json`, `std.encoding`, `std.time`, `std.log`, `std.test`):** Re-encoded `path`/`fragment` and re-bracketed IPv6 hosts in `Url.toString()`, propagated `JsonValue` depth-limit errors through `_appendJsonTo()` and `json.tryEncode()`, fixed `_base64DecodeWith` error offsets for `v1`/`v3`, guarded `Duration.div(0)`, suppressed `Logger.log(LEVEL_SILENT, ...)`, and filtered `skip` after `--pace-test-name` in `testing/runner.pace`.
 
-### Fixed
-- **`defer` Handling Across `?`, `catch`, `match`, and `&&`/`||` (`pace-mir`, [#27](https://github.com/pace-lang/pace/issues/27)):**
-  - Ran active `defer` blocks on `?` (`Expr::Try`) early returns for both `Result` and `Optional`.
-  - Fixed `scope_stack` / `defer_stack` desynchronization in `Expr::Catch`, short-circuit `&&`/`||` RHS divergence, `match` expression arm divergence, and `match` block arm tail/fallthrough/divergence by routing scope pops through `pop_scope_raw()` / `pop_scope_discard_defers()` / `run_defer_blocks()` with a `debug_assert_eq!(scope_stack.len(), defer_stack.len())` invariant.
-  - Added `test/language/defer_try_catch_test.pace` (6 regression tests covering `Result` `?`, `Optional` `?`, `catch` + `break`, `match` block arm + `break`, `match` block arm `defer` ordering, and short-circuit `&&` with `?`).
-
 ### Changed
 
 - **Unified Brace Imports & Explicit `export` Visibility (Breaking Change) (`pace-ast`, `pace-parser`, `pace-fmt`, `pace-hir`, `pace-ty`, `pace-pkg`, `pace-lsp`, `std`, `examples`):**
