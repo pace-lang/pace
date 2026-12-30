@@ -1264,14 +1264,14 @@ checksum = "87951d615e539b79093477ecd12fd25e8870d41a7f842dfb76bbda747f971117"
 
 [[package]]
 name = "pace-ast"
-version = "0.5.0-dev"
+version = "0.5.0"
 dependencies = [
  "pace-span",
 ]
 
 [[package]]
 name = "pace-cli"
-version = "0.5.0-dev"
+version = "0.5.0"
 dependencies = [
  "clap",
  "mimalloc",
@@ -1285,7 +1285,7 @@ dependencies = [
 
 [[package]]
 name = "pace-codegen"
-version = "0.5.0-dev"
+version = "0.5.0"
 dependencies = [
  "pace-ast",
  "pace-hir",
@@ -1296,7 +1296,7 @@ dependencies = [
 
 [[package]]
 name = "pace-driver"
-version = "0.5.0-dev"
+version = "0.5.0"
 dependencies = [
  "dirs",
  "flate2",
@@ -1317,7 +1317,7 @@ dependencies = [
 
 [[package]]
 name = "pace-errors"
-version = "0.5.0-dev"
+version = "0.5.0"
 dependencies = [
  "ariadne",
  "pace-span",
@@ -1325,7 +1325,7 @@ dependencies = [
 
 [[package]]
 name = "pace-fmt"
-version = "0.5.0-dev"
+version = "0.5.0"
 dependencies = [
  "pace-ast",
  "pace-lexer",
@@ -1335,7 +1335,7 @@ dependencies = [
 
 [[package]]
 name = "pace-hir"
-version = "0.5.0-dev"
+version = "0.5.0"
 dependencies = [
  "pace-ast",
  "pace-errors",
@@ -1346,7 +1346,7 @@ dependencies = [
 
 [[package]]
 name = "pace-lexer"
-version = "0.5.0-dev"
+version = "0.5.0"
 dependencies = [
  "logos",
  "pace-span",
@@ -1354,7 +1354,7 @@ dependencies = [
 
 [[package]]
 name = "pace-lsp"
-version = "0.5.0-dev"
+version = "0.5.0"
 dependencies = [
  "pace-ast",
  "pace-driver",
@@ -1372,7 +1372,7 @@ dependencies = [
 
 [[package]]
 name = "pace-mir"
-version = "0.5.0-dev"
+version = "0.5.0"
 dependencies = [
  "pace-ast",
  "pace-hir",
@@ -1382,7 +1382,7 @@ dependencies = [
 
 [[package]]
 name = "pace-parser"
-version = "0.5.0-dev"
+version = "0.5.0"
 dependencies = [
  "pace-ast",
  "pace-errors",
@@ -1392,7 +1392,7 @@ dependencies = [
 
 [[package]]
 name = "pace-pkg"
-version = "0.5.0-dev"
+version = "0.5.0"
 dependencies = [
  "dirs",
  "flate2",
@@ -1411,7 +1411,7 @@ dependencies = [
 
 [[package]]
 name = "pace-span"
-version = "0.5.0-dev"
+version = "0.5.0"
 dependencies = [
  "miette",
  "serde",
@@ -1420,7 +1420,7 @@ dependencies = [
 
 [[package]]
 name = "pace-ty"
-version = "0.5.0-dev"
+version = "0.5.0"
 dependencies = [
  "pace-ast",
  "pace-errors",
