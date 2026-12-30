@@ -3,7 +3,9 @@ version = 1
 [packages.pace_ast]
 version = "0.5.0-dev"
 source = "local+../pace-ast"
+checksum = "86c44a77e4b9680104b0dc0921fbc3f7500a4b5e24980c49552ce54a0ae9b86a"
 
 [packages.pace_lexer]
 version = "0.5.0-dev"
 source = "local+../pace-lexer"
+checksum = "8a4fe8aacfd24b6b8998eb23b2a15c7387b8b752f530f2ed4dc6ddb0507d79bc"
