@@ -1,6 +1,6 @@
 [package]
 name = "pace_ast"
-version = "0.5.0-dev"
+version = "0.5.0"
 description = "Self-hosted Pace AST using index-based node pools"
 license = "MIT"
 authors = ["Pace Contributors"]
