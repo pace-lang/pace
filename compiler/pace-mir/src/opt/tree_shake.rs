@@ -33,9 +33,12 @@ impl TreeShaker {
         let mut type_queue: VecDeque<HirId> = VecDeque::new();
         let mut reachable_globals: HashSet<String> = HashSet::new();
         let mut reachable_externs: HashSet<String> = HashSet::new();
+        let mut used_vtable_slots: HashSet<usize> = HashSet::new();
+        let mut processed_vtable_slots: HashSet<usize> = HashSet::new();
+        let mut used_trait_ids: HashSet<HirId> = HashSet::new();
 
         let enqueue_fn = |name: &str, rf: &mut HashSet<String>, q: &mut VecDeque<String>| {
-            if fn_map.contains_key(name) && rf.insert(name.to_string()) {
+            if !name.is_empty() && fn_map.contains_key(name) && rf.insert(name.to_string()) {
                 q.push_back(name.to_string());
             }
         };
@@ -49,15 +52,25 @@ impl TreeShaker {
             &mut type_queue,
             &mut reachable_globals,
             &mut reachable_externs,
+            &mut used_vtable_slots,
+            &mut used_trait_ids,
         );
         if fn_map.contains_key("main") {
             enqueue_fn("main", &mut reachable_fns, &mut fn_queue);
         }
 
-        while !fn_queue.is_empty() || !type_queue.is_empty() {
+        while !fn_queue.is_empty()
+            || !type_queue.is_empty()
+            || used_vtable_slots.len() > processed_vtable_slots.len()
+        {
             while let Some(fn_name) = fn_queue.pop_front() {
                 if let Some(func) = fn_map.get(fn_name.as_str()) {
-                    Self::collect_ty_ids(&func.return_type, &mut reachable_types, &mut type_queue);
+                    Self::collect_ty_ids(
+                        &func.return_type,
+                        &mut reachable_types,
+                        &mut type_queue,
+                        &mut used_trait_ids,
+                    );
                     Self::scan_body(
                         &func.body,
                         &mut reachable_fns,
@@ -67,36 +80,63 @@ impl TreeShaker {
                         &mut type_queue,
                         &mut reachable_globals,
                         &mut reachable_externs,
+                        &mut used_vtable_slots,
+                        &mut used_trait_ids,
                     );
                 }
             }
             while let Some(tid) = type_queue.pop_front() {
                 if let Some(fields) = program.struct_defs.get(&tid) {
                     for f in fields {
-                        Self::collect_ty_ids(&f.ty, &mut reachable_types, &mut type_queue);
+                        Self::collect_ty_ids(
+                            &f.ty,
+                            &mut reachable_types,
+                            &mut type_queue,
+                            &mut used_trait_ids,
+                        );
                     }
                 }
                 if let Some(fields) = program.class_defs.get(&tid) {
                     for f in fields {
-                        Self::collect_ty_ids(&f.ty, &mut reachable_types, &mut type_queue);
+                        Self::collect_ty_ids(
+                            &f.ty,
+                            &mut reachable_types,
+                            &mut type_queue,
+                            &mut used_trait_ids,
+                        );
                     }
                 }
                 if let Some(variants) = program.enum_defs.get(&tid) {
                     for (_, vfields) in variants {
                         if let Some(fs) = vfields {
                             for (_, fty) in fs {
-                                Self::collect_ty_ids(fty, &mut reachable_types, &mut type_queue);
+                                Self::collect_ty_ids(
+                                    fty,
+                                    &mut reachable_types,
+                                    &mut type_queue,
+                                    &mut used_trait_ids,
+                                );
                             }
                         }
                     }
                 }
                 if let Some(vt) = program.class_vtables.get(&tid) {
-                    for entry in vt {
-                        Self::collect_ty_ids(&entry.ty, &mut reachable_types, &mut type_queue);
-                        enqueue_fn(&entry.mangled_name, &mut reachable_fns, &mut fn_queue);
+                    for (slot, entry) in vt.iter().enumerate() {
+                        if used_vtable_slots.contains(&slot) {
+                            Self::collect_ty_ids(
+                                &entry.ty,
+                                &mut reachable_types,
+                                &mut type_queue,
+                                &mut used_trait_ids,
+                            );
+                            enqueue_fn(&entry.mangled_name, &mut reachable_fns, &mut fn_queue);
+                        }
                     }
                 }
                 for (cty, trait_id, impl_names) in &program.trait_impls {
+                    if !used_trait_ids.contains(trait_id) {
+                        continue;
+                    }
                     let cid = match cty {
                         Ty::Struct(id) | Ty::Class(id) | Ty::Enum(id) | Ty::Actor(id) => Some(*id),
                         _ => None,
@@ -108,29 +148,66 @@ impl TreeShaker {
                     }
                 }
             }
+            if used_vtable_slots.len() > processed_vtable_slots.len() {
+                let new_slots: Vec<usize> = used_vtable_slots
+                    .difference(&processed_vtable_slots)
+                    .copied()
+                    .collect();
+                let snapshot_types: Vec<HirId> = reachable_types.iter().copied().collect();
+                for slot in new_slots {
+                    processed_vtable_slots.insert(slot);
+                    for tid in &snapshot_types {
+                        if let Some(entry) = program.class_vtables.get(tid).and_then(|v| v.get(slot))
+                        {
+                            Self::collect_ty_ids(
+                                &entry.ty,
+                                &mut reachable_types,
+                                &mut type_queue,
+                                &mut used_trait_ids,
+                            );
+                            enqueue_fn(&entry.mangled_name, &mut reachable_fns, &mut fn_queue);
+                        }
+                    }
+                }
+            }
         }
 
         for (gname, ty) in &program.global_vars {
             if reachable_globals.contains(gname) {
-                Self::collect_ty_ids(ty, &mut reachable_types, &mut type_queue);
+                Self::collect_ty_ids(ty, &mut reachable_types, &mut type_queue, &mut used_trait_ids);
             }
         }
         while let Some(tid) = type_queue.pop_front() {
             if let Some(fields) = program.struct_defs.get(&tid) {
                 for f in fields {
-                    Self::collect_ty_ids(&f.ty, &mut reachable_types, &mut type_queue);
+                    Self::collect_ty_ids(
+                        &f.ty,
+                        &mut reachable_types,
+                        &mut type_queue,
+                        &mut used_trait_ids,
+                    );
                 }
             }
             if let Some(fields) = program.class_defs.get(&tid) {
                 for f in fields {
-                    Self::collect_ty_ids(&f.ty, &mut reachable_types, &mut type_queue);
+                    Self::collect_ty_ids(
+                        &f.ty,
+                        &mut reachable_types,
+                        &mut type_queue,
+                        &mut used_trait_ids,
+                    );
                 }
             }
             if let Some(variants) = program.enum_defs.get(&tid) {
                 for (_, vfields) in variants {
                     if let Some(fs) = vfields {
                         for (_, fty) in fs {
-                            Self::collect_ty_ids(fty, &mut reachable_types, &mut type_queue);
+                            Self::collect_ty_ids(
+                                fty,
+                                &mut reachable_types,
+                                &mut type_queue,
+                                &mut used_trait_ids,
+                            );
                         }
                     }
                 }
@@ -159,26 +236,51 @@ impl TreeShaker {
         });
         for ext in &program.extern_functions {
             for param_ty in &ext.params {
-                Self::collect_ty_ids(param_ty, &mut reachable_types, &mut type_queue);
+                Self::collect_ty_ids(
+                    param_ty,
+                    &mut reachable_types,
+                    &mut type_queue,
+                    &mut used_trait_ids,
+                );
             }
-            Self::collect_ty_ids(&ext.return_type, &mut reachable_types, &mut type_queue);
+            Self::collect_ty_ids(
+                &ext.return_type,
+                &mut reachable_types,
+                &mut type_queue,
+                &mut used_trait_ids,
+            );
         }
         while let Some(tid) = type_queue.pop_front() {
             if let Some(fields) = program.struct_defs.get(&tid) {
                 for f in fields {
-                    Self::collect_ty_ids(&f.ty, &mut reachable_types, &mut type_queue);
+                    Self::collect_ty_ids(
+                        &f.ty,
+                        &mut reachable_types,
+                        &mut type_queue,
+                        &mut used_trait_ids,
+                    );
                 }
             }
             if let Some(fields) = program.class_defs.get(&tid) {
                 for f in fields {
-                    Self::collect_ty_ids(&f.ty, &mut reachable_types, &mut type_queue);
+                    Self::collect_ty_ids(
+                        &f.ty,
+                        &mut reachable_types,
+                        &mut type_queue,
+                        &mut used_trait_ids,
+                    );
                 }
             }
             if let Some(variants) = program.enum_defs.get(&tid) {
                 for (_, vfields) in variants {
                     if let Some(fs) = vfields {
                         for (_, fty) in fs {
-                            Self::collect_ty_ids(fty, &mut reachable_types, &mut type_queue);
+                            Self::collect_ty_ids(
+                                fty,
+                                &mut reachable_types,
+                                &mut type_queue,
+                                &mut used_trait_ids,
+                            );
                         }
                     }
                 }
@@ -187,6 +289,13 @@ impl TreeShaker {
         program
             .class_vtables
             .retain(|id, _| reachable_types.contains(id));
+        for entries in program.class_vtables.values_mut() {
+            for entry in entries {
+                if !entry.mangled_name.is_empty() && !reachable_fns.contains(&entry.mangled_name) {
+                    entry.mangled_name.clear();
+                }
+            }
+        }
         program
             .class_defs
             .retain(|id, _| reachable_types.contains(id));
@@ -227,9 +336,11 @@ impl TreeShaker {
         type_queue: &mut VecDeque<HirId>,
         reachable_globals: &mut HashSet<String>,
         reachable_externs: &mut HashSet<String>,
+        used_vtable_slots: &mut HashSet<usize>,
+        used_trait_ids: &mut HashSet<HirId>,
     ) {
         for ty in &body.locals {
-            Self::collect_ty_ids(ty, reachable_types, type_queue);
+            Self::collect_ty_ids(ty, reachable_types, type_queue, used_trait_ids);
         }
         for block in &body.blocks {
             for stmt in &block.statements {
@@ -238,6 +349,13 @@ impl TreeShaker {
                         reachable_globals.insert(name.clone());
                     }
                     Statement::Assign(_, rval) => match rval {
+                        Rvalue::VirtualCall(slot, _, _) => {
+                            used_vtable_slots.insert(*slot);
+                        }
+                        Rvalue::MakeDynTrait(_, ty, trait_id) => {
+                            used_trait_ids.insert(*trait_id);
+                            Self::collect_ty_ids(ty, reachable_types, type_queue, used_trait_ids);
+                        }
                         Rvalue::GlobalCall(name, _)
                         | Rvalue::MakeClosure(name, _)
                         | Rvalue::StackMakeClosure(name, _) => {
@@ -263,11 +381,11 @@ impl TreeShaker {
                         | Rvalue::BoxGet(_, ty)
                         | Rvalue::SizeOf(ty)
                         | Rvalue::AlignOf(ty) => {
-                            Self::collect_ty_ids(ty, reachable_types, type_queue);
+                            Self::collect_ty_ids(ty, reachable_types, type_queue, used_trait_ids);
                         }
                         Rvalue::MapNew(k, v) | Rvalue::MapNewWithCap(k, v, _) => {
-                            Self::collect_ty_ids(k, reachable_types, type_queue);
-                            Self::collect_ty_ids(v, reachable_types, type_queue);
+                            Self::collect_ty_ids(k, reachable_types, type_queue, used_trait_ids);
+                            Self::collect_ty_ids(v, reachable_types, type_queue, used_trait_ids);
                         }
                         Rvalue::InstantiateEnum(id, _, _) if reachable_types.insert(*id) => {
                             type_queue.push_back(*id);
@@ -280,9 +398,20 @@ impl TreeShaker {
         }
     }
 
-    fn collect_ty_ids(ty: &Ty, out: &mut HashSet<HirId>, queue: &mut VecDeque<HirId>) {
+    fn collect_ty_ids(
+        ty: &Ty,
+        out: &mut HashSet<HirId>,
+        queue: &mut VecDeque<HirId>,
+        used_trait_ids: &mut HashSet<HirId>,
+    ) {
         match ty {
-            Ty::Struct(id) | Ty::Class(id) | Ty::Actor(id) | Ty::Enum(id) | Ty::DynTrait(id) => {
+            Ty::DynTrait(id) => {
+                used_trait_ids.insert(*id);
+                if out.insert(*id) {
+                    queue.push_back(*id);
+                }
+            }
+            Ty::Struct(id) | Ty::Class(id) | Ty::Actor(id) | Ty::Enum(id) => {
                 if out.insert(*id) {
                     queue.push_back(*id);
                 }
@@ -292,17 +421,17 @@ impl TreeShaker {
             | Ty::Set(inner)
             | Ty::Future(inner)
             | Ty::Weak(inner) => {
-                Self::collect_ty_ids(inner, out, queue);
+                Self::collect_ty_ids(inner, out, queue, used_trait_ids);
             }
             Ty::Map(k, v) | Ty::Result(k, v) => {
-                Self::collect_ty_ids(k, out, queue);
-                Self::collect_ty_ids(v, out, queue);
+                Self::collect_ty_ids(k, out, queue, used_trait_ids);
+                Self::collect_ty_ids(v, out, queue, used_trait_ids);
             }
             Ty::Function(params, ret) | Ty::Closure(params, ret) => {
                 for p in params {
-                    Self::collect_ty_ids(p, out, queue);
+                    Self::collect_ty_ids(p, out, queue, used_trait_ids);
                 }
-                Self::collect_ty_ids(ret, out, queue);
+                Self::collect_ty_ids(ret, out, queue, used_trait_ids);
             }
             _ => {}
         }

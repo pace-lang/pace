@@ -1625,7 +1625,11 @@ impl CGenerator {
                 ..
             } in methods
             {
-                self.output.push_str(&format!("    {},\n", func_name));
+                if func_name.is_empty() {
+                    self.output.push_str("    NULL,\n");
+                } else {
+                    self.output.push_str(&format!("    {},\n", func_name));
+                }
             }
             self.output.push_str("};\n\n");
         }

@@ -25,8 +25,11 @@ pub use tree_shake::TreeShaker;
 const MAX_OUTER_OPT_ROUNDS: usize = 4;
 const MAX_INNER_OPT_ROUNDS: usize = 4;
 
-/// Runs all MIR optimization passes to a bounded fixed point, followed by `TreeShaker`.
+/// Runs `TreeShaker` first to prune unreachable stdlib code, then all MIR optimization passes
+/// to a bounded fixed point, followed by `TcoOptimizer` and a final `TreeShaker` pass.
 pub fn optimize_program(program: &mut crate::mir::MirProgram) {
+    TreeShaker::new().optimize_program(program);
+
     let devirt = Devirtualizer::new();
     let inliner = MirInliner::new();
     let mut folder = ConstantFolder::new();
