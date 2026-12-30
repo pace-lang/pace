@@ -19,6 +19,33 @@ fn propagateOpt(log: List<string>) -> int? {
     return n
 }
 
+fn propagateShortCircuit(log: List<string>) -> Result<int, string> {
+    defer {
+        log.push("sc_defer")
+    }
+    let flag = true
+    let okCond = flag && (fail()? > 0)
+    if okCond {
+        return ok(1)
+    }
+    return ok(0)
+}
+
+fn matchBlockWithDefer(log: List<string>, tag: int) -> int {
+    let res = match tag {
+        1 => {
+            defer {
+                log.push("arm_defer")
+            }
+            log.push("arm_body")
+            42
+        }
+        _ => 0
+    }
+    log.push("after_match")
+    return res
+}
+
 fn main() {
     test("defer runs on Result ? propagation", () => {
         let log: List<string> = []
@@ -57,5 +84,49 @@ fn main() {
         assertEq(log[1], "catch_defer")
         assertEq(log[2], "loop_defer")
         assertEq(log[3], "done")
+    })
+
+    test("defer runs once on match block arm with break", () => {
+        let log: List<string> = []
+        while true {
+            defer {
+                log.push("loop_defer")
+            }
+            let v = match 1 {
+                1 => {
+                    defer {
+                        log.push("arm_defer")
+                    }
+                    log.push("in_arm")
+                    break
+                }
+                _ => 0
+            }
+            log.push("${v}")
+        }
+        log.push("done")
+        assertEq(log.len, 4)
+        assertEq(log[0], "in_arm")
+        assertEq(log[1], "arm_defer")
+        assertEq(log[2], "loop_defer")
+        assertEq(log[3], "done")
+    })
+
+    test("defer inside match block arm runs before after_match", () => {
+        let log: List<string> = []
+        let v = matchBlockWithDefer(log, 1)
+        assertEq(v, 42)
+        assertEq(log.len, 3)
+        assertEq(log[0], "arm_body")
+        assertEq(log[1], "arm_defer")
+        assertEq(log[2], "after_match")
+    })
+
+    test("defer runs once on short-circuit && with ?", () => {
+        let log: List<string> = []
+        let r = propagateShortCircuit(log)
+        assertTrue(r.isError())
+        assertEq(log.len, 1)
+        assertEq(log[0], "sc_defer")
     })
 }

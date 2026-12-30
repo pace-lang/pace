@@ -14,6 +14,34 @@ impl<'a> MirBuilder<'a> {
         self.defer_stack.push(Vec::new());
     }
 
+    pub(super) fn run_defer_blocks(&mut self, defers: Vec<pace_hir::Block>) {
+        for defer_block in defers.into_iter().rev() {
+            if self.blocks[self.current_block.0 as usize]
+                .terminator
+                .is_none()
+            {
+                self.build_block(&defer_block);
+            }
+        }
+    }
+
+    pub(super) fn pop_scope_raw(&mut self) -> (Vec<Local>, Vec<pace_hir::Block>) {
+        let defers = self.defer_stack.pop().unwrap_or_else(|| {
+            eprintln!("ICE: empty defer stack when popping scope");
+            Vec::new()
+        });
+        let locals = self.scope_stack.pop().unwrap_or_else(|| {
+            eprintln!("ICE: empty scope stack when popping scope");
+            Vec::new()
+        });
+        debug_assert_eq!(self.scope_stack.len(), self.defer_stack.len());
+        (locals, defers)
+    }
+
+    pub(super) fn pop_scope_discard_defers(&mut self) {
+        let _ = self.pop_scope_raw();
+    }
+
     pub(super) fn build_block_with_tail(
         &mut self,
         block: &pace_hir::Block,
@@ -47,18 +75,13 @@ impl<'a> MirBuilder<'a> {
     }
 
     pub(super) fn pop_and_release_scope(&mut self, is_inner_scope: bool) {
-        let defers = self.defer_stack.pop().unwrap_or_default();
+        let (scope_locals, defers) = self.pop_scope_raw();
         if self.blocks[self.current_block.0 as usize]
             .terminator
             .is_none()
         {
-            for defer_block in defers.into_iter().rev() {
-                self.build_block(&defer_block);
-            }
+            self.run_defer_blocks(defers);
         }
-        let Some(scope_locals) = self.scope_stack.pop() else {
-            return;
-        };
         if is_inner_scope
             && self.blocks[self.current_block.0 as usize]
                 .terminator

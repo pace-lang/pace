@@ -314,7 +314,7 @@ impl<'a> MirBuilder<'a> {
                         self.blocks[self.current_block.0 as usize].terminator =
                             Some(Terminator::Goto(merge_bb));
                     } else {
-                        self.scope_stack.pop();
+                        self.pop_scope_discard_defers();
                     }
 
                     self.current_block = merge_bb;
@@ -918,7 +918,7 @@ impl<'a> MirBuilder<'a> {
                                 self.blocks[self.current_block.0 as usize].terminator =
                                     Some(Terminator::Goto(merge_bb));
                             } else {
-                                self.scope_stack.pop();
+                                self.pop_scope_discard_defers();
                             }
                         }
                         pace_hir::MatchBody::Block(block) => {
@@ -946,14 +946,9 @@ impl<'a> MirBuilder<'a> {
                                                 self.locals[tail_local.0 as usize].clone();
                                             if tail_ty != Ty::Never && tail_ty != Ty::Void {
                                                 // Pop scope AFTER assigning temp so RC tail stays alive until retained into temp
-                                                let arm_locals =
-                                                    self.scope_stack.pop().unwrap_or_else(|| {
-                                                        eprintln!(
-                                                            "ICE: empty scope stack when closing match arm"
-                                                        );
-                                                        Vec::new()
-                                                    });
+                                                let (arm_locals, arm_defers) = self.pop_scope_raw();
                                                 assign_match_arm(self, &mut temp_ty, tail_local);
+                                                self.run_defer_blocks(arm_defers);
                                                 for l in arm_locals.into_iter().rev() {
                                                     self.push_stmt(Statement::Release(
                                                         Lvalue::Local(l),
@@ -963,13 +958,8 @@ impl<'a> MirBuilder<'a> {
                                                 self.blocks[self.current_block.0 as usize]
                                                     .terminator = Some(Terminator::Goto(merge_bb));
                                             } else {
-                                                let arm_locals =
-                                                    self.scope_stack.pop().unwrap_or_else(|| {
-                                                        eprintln!(
-                                                            "ICE: empty scope stack when closing match arm"
-                                                        );
-                                                        Vec::new()
-                                                    });
+                                                let (arm_locals, arm_defers) = self.pop_scope_raw();
+                                                self.run_defer_blocks(arm_defers);
                                                 for l in arm_locals.into_iter().rev() {
                                                     self.push_stmt(Statement::Release(
                                                         Lvalue::Local(l),
@@ -988,14 +978,12 @@ impl<'a> MirBuilder<'a> {
                                     }
                                 }
                             }
-                            let arm_locals = self.scope_stack.pop().unwrap_or_else(|| {
-                                eprintln!("ICE: empty scope stack when closing match arm");
-                                Vec::new()
-                            });
+                            let (arm_locals, arm_defers) = self.pop_scope_raw();
                             if self.blocks[self.current_block.0 as usize]
                                 .terminator
                                 .is_none()
                             {
+                                self.run_defer_blocks(arm_defers);
                                 for l in arm_locals.into_iter().rev() {
                                     self.push_stmt(Statement::Release(Lvalue::Local(l)));
                                 }
@@ -1003,7 +991,7 @@ impl<'a> MirBuilder<'a> {
                                 self.blocks[self.current_block.0 as usize].terminator =
                                     Some(Terminator::Goto(merge_bb));
                             } else {
-                                self.scope_stack.pop();
+                                self.pop_scope_discard_defers();
                             }
                         }
                     }
@@ -1556,28 +1544,12 @@ impl<'a> MirBuilder<'a> {
                     }
                 }
 
-                let catch_defers = self.defer_stack.pop().unwrap_or_default();
+                let (catch_locals, catch_defers) = self.pop_scope_raw();
                 if self.blocks[self.current_block.0 as usize]
                     .terminator
                     .is_none()
                 {
-                    for defer_block in catch_defers.into_iter().rev() {
-                        if self.blocks[self.current_block.0 as usize]
-                            .terminator
-                            .is_none()
-                        {
-                            self.build_block(&defer_block);
-                        }
-                    }
-                }
-                let catch_locals = self.scope_stack.pop().unwrap_or_else(|| {
-                    eprintln!("ICE: empty scope stack when closing catch block");
-                    Vec::new()
-                });
-                if self.blocks[self.current_block.0 as usize]
-                    .terminator
-                    .is_none()
-                {
+                    self.run_defer_blocks(catch_defers);
                     for l in catch_locals.into_iter().rev() {
                         self.push_stmt(Statement::Release(Lvalue::Local(l)));
                     }

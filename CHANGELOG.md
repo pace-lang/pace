@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+
 - **Monorepo `[workspace]` Support (`pace-pkg`, `pace-cli`, `examples/workspace_demo`):** Added virtual and root-package workspace support via `pace-pkg/src/workspace.rs`, supporting `members` (exact paths and `dir/*` globs), `[workspace.environment]`, `[workspace.dependencies]` inheritance (`{ workspace = true }` with automatic relative path rebasing), unified dependency resolution into a shared `<workspace_root>/pace.lock`, and `-p` / `--package` and `--workspace` CLI flags on `pace build`, `pace check`, `pace test`, and `pace run` (with `-p`). Auto-selects all members when invoked from a virtual workspace root. Added 6 unit tests, an end-to-end CLI test (`test_cli_workspace_check_test_build_run_and_shared_lockfile_e2e`), and a runnable `examples/workspace_demo/` workspace (`ws_greet` + `ws_app`).
 - **Per-Connection `Arena`, Reusable Buffers & Handler Deadlines (`std.http`):** Added reusable `responseBuf: StringBuilder` (pre-sized 512 B, cleared per request) and lazy `scratchArena() -> Arena` (reset O(1) between keep-alive requests) on `_HttpClientConn`, skipped `_internal.parseQueryMap` on empty query strings, and added cooperative deadlines via `HttpServerConfig.handlerTimeoutMs` (`.withHandlerTimeoutMs()`), `Request.deadlineMs`, `isCancelled()`, and `remainingMs()` (returning `504 Gateway Timeout` on exceeded non-streaming deadlines and aborting `StreamWriter` chunks).
 - **Compile-Time Embedded Files (`includeString` / `includeBytes`) (`pace-hir`, `pace-ty`, `pace-mir`, `pace-codegen`, `pace-driver`):** Added `Expr::BytesLiteral` / `Constant::Bytes` (emitted via `pace_bytes_from_raw`) and `pace-driver/src/includes.rs` (`resolve_compile_time_includes`) to resolve string-literal paths relative to the calling `.pace` file at compile time, validate file existence and UTF-8 (for `includeString`) with span-tagged diagnostics, and record embedded file paths in `.deps` for incremental cache invalidation.
@@ -44,10 +45,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Added unit tests for compact stubs, symbol search, empty packages, and `list_std_modules()` in `pace-driver/src/doc.rs`.
 - **Single-Binary Batch Test Harness (`pace-driver`, `pace-cli`):** Added `analyze_test_batch()`, `compile_test_batch()`, and `run_binary_and_capture()` so `pace test` compiles all test files sharing a `(package_root, is_async_main)` group into a single harness binary and dispatches each file in an isolated subprocess via `--pace-test-file <idx>` (keeping sync tests on the full OS thread stack and compiling sync/async batches concurrently). Added `--isolate` flag to opt back into one binary per test file, automatic per-file fallback on batch compile failure, and `--verbose` fallback error reporting. Reduces cold-start CPU by **1.58×** on `pace/std` (`38.67s → 24.46s`, `160 → 81` `.o` files, `43 MB → 8.1 MB`) and **1.96×** on `pace/test` (`77.84s → 39.64s`, `263 → 116` `.o` files, `155 MB → 17 MB`).
 
+### Fixed
+- **`defer` Handling Across `?`, `catch`, `match`, and `&&`/`||` (`pace-mir`, [#27](https://github.com/pace-lang/pace/issues/27)):**
+  - Ran active `defer` blocks on `?` (`Expr::Try`) early returns for both `Result` and `Optional`.
+  - Fixed `scope_stack` / `defer_stack` desynchronization in `Expr::Catch`, short-circuit `&&`/`||` RHS divergence, `match` expression arm divergence, and `match` block arm tail/fallthrough/divergence by routing scope pops through `pop_scope_raw()` / `pop_scope_discard_defers()` / `run_defer_blocks()` with a `debug_assert_eq!(scope_stack.len(), defer_stack.len())` invariant.
+  - Added `test/language/defer_try_catch_test.pace` (6 regression tests covering `Result` `?`, `Optional` `?`, `catch` + `break`, `match` block arm + `break`, `match` block arm `defer` ordering, and short-circuit `&&` with `?`).
+
 ### Changed
+
 - **Compile-Time `TreeShaker` Pre-Pass & Vtable/Trait Pruning (`pace-mir`, `pace-codegen`):** Ran `TreeShaker` before the fixed-point optimization loop in `pace-mir/src/opt/mod.rs` (as well as after `TcoOptimizer`), restricted `class_vtables` retention to slots referenced by `Rvalue::VirtualCall` (emitting `NULL` for pruned slots in `c_backend/mod.rs`), and restricted `trait_impls` retention to traits referenced by `MakeDynTrait`/`Ty::DynTrait`. Cuts `http_json_service --release` from `2,408.8 ms` to `1,650.0 ms` (emitted C `-34%`) and `http_ws_test.pace --release` from `2,595.5 ms` to `2,072.1 ms` (emitted C `-19%`).
 - **Monolith Module Refactors (`pace-ty`, `pace-codegen`, `pace-mir`, `pace-pkg`, `selfhost/pace-parser`):** Split oversized source and test files (`pace-ty/src/tests.rs`, `pace-codegen/src/tests.rs`, `escape_analysis.rs`, `resolve.rs`, `c_backend/mod.rs`, `emit/rvalue.rs`, `calls/collections.rs`, `typechecker/expr/calls.rs`, `mir/builder/expr/calls/mod.rs`, `mir/builder/expr/mod.rs`, `typechecker/program.rs`, and `selfhost/pace-parser/src/expr.pace`) into focused submodules with zero behavior changes.
-- **Updated Benchmark Results for Foundation `1.7.7` (`benchmarks`):** Re-ran the 12-program suite on pinned core `15` against freshly installed Foundation `1.7.7` (`Pace` #1 overall at `2,250.9 ms` vs Foundation `1.7.7` `2,389.5 ms`).
 - **Reduced `pace_string_split` & UDP Receive Buffer Allocations (`pace-rt`):** Updated `pace_string_split` (`runtime/src/strings.c`) to pre-count single-byte delimiters for exact `PaceList` sizing and reuse immortal `PACE_STR_EMPTY` for empty segments; updated `pace_net_udp_recv_from` (`runtime/src/net.c`) to use a 4 KB stack buffer and only heap-allocate when `max_bytes > 4096`.
 - **Adopted `std.slice` in HTTP/WS Parsers & Static Serving (`std.http`, `std.ws`):** Added `_parseHeadersSlice(view, sep)` in `std/src/http/types.pace` and replaced `.split()` allocations with zero-copy `StringSlice` scanning in multipart headers (`http/types.pace`), HTTP client response parsing (`http/client.pace`), WebSocket upgrade handshake (`ws.pace`), and static file path validation (`http/server.pace`).
 - **Standardized Library `README.md` Template (`pace-pkg`):** Updated `pace new` / `pace init` scaffolding to generate a concise canonical library README (SDK version constraint, install command, quick start snippet, API overview table, and test example).
@@ -81,6 +88,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **CI Release Compiler for Test Suites (`.github/workflows/ci.yml`):** Updated the `test` job to build and run `pace test` / `pace check` / `pace fmt --check` with `./compiler/target/release/pace` instead of the debug binary.
 
 ### Fixed
+
 - **Stale Binary Cache Hit on Modified Embedded Assets (`pace-driver`):** Added `source_map_may_have_includes()` and `compute_compile_cache_key_with_embedded()` (`pace-driver/src/cache.rs`) and guarded the post-parse/pre-lower cache shortcuts in `compile.rs` so editing a file referenced by `includeString`/`includeBytes` always invalidates the binary cache key and updates `.deps`.
 - **Statement-Position `if`/`else` with Unrelated Branch Tail Types (`pace-mir`):** Added `are_if_branch_types_compatible()` in `pace-mir/src/builder/expr/mod.rs` so `Expr::If` with no expected type discards mismatched branch tail values (e.g. assigning an RC-owning struct in `then` and a `bool` in `else`) instead of emitting an invalid `coerce_to_ty` assignment in C. Removed the `rem = rem` workaround in `std/src/http/server.pace`.
 - **Hardened `pace-mir` Panic Sites (`pace-mir`):** Replaced production `unwrap()`, `expect()`, and `unreachable!()` calls in `builder/mod.rs`, `builder/stmt.rs`, `builder/program.rs`, `builder/expr/calls/mod.rs`, `opt/licm.rs`, and `opt/inliner.rs` with safe guards and `ICE:` diagnostics.
@@ -97,6 +105,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [0.4.0] - 2026-12-23
 
 ### Fixed
+
 - **Package-Relative `@link` Path Resolution (`pace-driver`):** Added `is_relative_link_path()` and `resolve_relative_link_libs()` in `pace-driver/src/compile.rs` so relative archive/library paths in `@link("...")` resolve against the declaring file's directory and then its enclosing package root (`pace.toml`) instead of the caller's working directory.
 - **Deferred Generic Body Checking Across Modules (`pace-ty`):** Added `defer_generic_body_checks` and `pending_generic_checks` to `TypeChecker` (active from Pass 1.5 through Pass 3.6) so generic types/functions instantiated during static method, field, and signature passes defer `check_decl` until all module functions, vtables, and trait impls are registered. Fixes cross-module generic field/method monomorphization failing when the defining module's private helper functions had not been registered yet (e.g., `Signal<float>` and `static fn darkSignal() -> Signal<bool>` in `pixen`). Added regression test `test_cross_module_generic_field_calls_private_helper`.
 - **HTTP Head-Parser Control-Byte Hardening (`pace-rt`, `std.http`):** Added `pace_http_has_forbidden_ctrl()` in `runtime/src/http.c` to reject bare `\r`, bare `\n`, and `NUL` (`\0`) bytes in HTTP request and header lines with `400 Bad Request` (RFC 9112 §2.2 smuggling hardening). Added regression test coverage in `std/test/http_hardening_test.pace`.
@@ -104,6 +113,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **C Trigraph Escaping in String Literals (`pace-codegen`):** Added `escape_c_trigraphs()` in `pace-codegen/src/c_backend/mod.rs` to escape `??=`, `??/`, `??'`, `??(`, `??)`, `??!`, `??<`, `??>`, and `??-` as `?\?<ch>` when emitting `PaceStaticString` literals, eliminating `-Wtrigraphs` warnings with zero runtime cost and unit test coverage (`test_string_literal_escapes_c_trigraphs`).
 
 ### Added
+
 - **Pure-Pace Benchmark Runner (`benchmarks/pace_bench`, `benchmarks/run_benchmarks.sh`):** Ported `benchmarks/pace_bench.py` to modular pure Pace (`src/{stats,system,runner,report,main}.pace`, `[[bin]] pace-bench`) using `std.process`, `std.json`, `std.time`, `std.cli`, `std.io`, and `std.math`. Supports `--filter`, `--warmups`, `--iterations`, `--json`, `--compare`, `--noise-cv`, `--regression-threshold`, and `--clean`, with IQR/stddev/CV% noise detection and baseline comparisons (`test/stats_test.pace`, 4 unit tests). Updated `benchmarks/run_benchmarks.sh` to build and invoke `./pace_bench/build/main`.
 - **Self-Hosted `pace-fmt` (`selfhost/pace-fmt`):** Added the first self-hosted CLI tool in pure Pace built on `pace_ast` and `pace_parser`, organized into `src/{formatter,types,pattern,expr,decl,lib,main}.pace` with `[[bin]] pace-fmt` (`--check` and in-place formatting), import sorting, comment/blank-line preservation, line-width-aware wrapping (`DEFAULT_MAX_LINE_WIDTH = 100`), and `test/fmt_test.pace` (3 unit tests). Also fixed two `selfhost/pace-parser` bugs surfaced by idempotency testing (sharing `p.store` when parsing `${...}` interpolations and preserving escaped `\$`). Verified **127/127** files idempotent via `pace-fmt --check` across `selfhost/`, `examples/`, and `std/`.
 - **Self-Hosted `pace-ast` & `pace-parser` (`selfhost/pace-ast`, `selfhost/pace-parser`, `compiler/pace-parser/examples/dump_ast.rs`):** Added modular pure-Pace AST (`src/{ast_span,intern,types,pattern,expr,stmt,decl,module,lib}.pace`, index-based `AstStore` node pools with `StringInterner`) and recursive-descent parser (`src/{error,strings,node_builders,cursor,types,pattern,expr,decl_types,decl,lib,main}.pace`) built on `pace_lexer` (`TokenBuffer`) and `pace_ast`, with unit tests (`test/ast_test.pace`, `test/parser_test.pace`) and a CLI AST dumper (`[[bin]] pace-parser`). Verified against the Rust `pace-parser` across all 185 `.pace` files in `test/`, `std/`, and `examples/` (1,210 top-level declarations, matching diagnostics and byte spans, 0 diffs).
@@ -137,13 +147,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Cross-Platform CI & Reactor Worker Tests (`.github/workflows/ci.yml`, `std/test`):** Switched the macOS CI runner from `macos-15-intel` to `macos-latest` (`arm64`) to exercise `aarch64` `pace_ctx_swap`, added `std/test/reactor_workers_test.pace` covering `thread-per-core` workers sharing `Channel<int>` and `SO_REUSEPORT` multi-worker listeners, and added both `std/test/sync_test.pace` and `std/test/reactor_workers_test.pace` to the ThreadSanitizer job.
 
 ### Performance
+
 - **Windows Fast Fiber Context Swap (`pace-rt`):** Added native `x86_64` and `ARM64` assembly `pace_ctx_swap` implementations for both MSVC (`runtime/src/fiber_ctx_win64.asm`, `runtime/src/fiber_ctx_win_arm64.asm`) and MinGW/Clang-GNU (`runtime/src/fiber_ctx.S`), wired target selection in `runtime/build.rs`, enabled `PACE_USE_ASM_CTX` on Windows `x86_64`/`ARM64` (keeping Windows Fibers API under `PACE_USE_WIN_FIBERS` as fallback for other architectures), added NT_TIB stack bounds save/restore (`StackBase`, `StackLimit`, `DeallocationStack`), implemented `VirtualAlloc`/`VirtualProtect` guarded stacks, and enabled `PooledFiberCtx` (`FIBER_POOL_MAX = 64`) reuse on Windows.
 
 ### Removed
+
 - **Redundant `sha1` Crate from `pace-rt` (`runtime/Cargo.toml`, `runtime/src/tls.rs`):** Replaced `sha1` with `ring::digest::SHA1_FOR_LEGACY_USE_ONLY` (already in `pace-rt` for crypto/TLS) for WebSocket handshake hashing, reducing runtime dependencies.
 - **Legacy Module-Level Constructor Aliases (`std.json`):** Removed duplicate `nullVal`, `obj`, `arr`, `boolVal`, `numberVal`, `intVal`, `stringVal`, `arrayVal`, and `objectVal` exports from `std/src/json/value.pace` in favor of `JsonValue.of*`, `json.object()`, `json.array()`, and `json.nullValue()`, and updated `test/corelib/json.pace` and `test/corelib/http.pace`.
 
 ### Fixed
+
 - **Hardened `std.json` Input Size Limits & `std.http` Chunked/Smuggling Checks (`std.json`, `std.http`):** Added `DEFAULT_MAX_JSON_SIZE` (16 MiB) and optional `maxSize: int = 16777216` bounds checks to `parse`, `parseBytes`, `parseObject`, `parseArray`, `isValid`, `decode`, `decodeObject`, `decodeArray`, and `decodeBytes` in `std/src/json/decode.pace`. In `std/src/http/types.pace`, rejected conflicting `Transfer-Encoding: chunked` + `Content-Length` headers (RFC 9112 smuggling protection) and validated trailing `\r\n` immediately after each chunk payload. Added tests in `std/test/json_test.pace` and `std/test/http_hardening_test.pace`.
 - **LRU Touch & Unbounded `build/tu_objs` Pruning (`pace-driver`):** Called `touch_mtime()` on `tu_objs` cache hits so reused `std-*.o` objects are preserved under LRU eviction, and removed the `opts.cache_dir.is_some()` guard around `prune_dir_lru` in `pace-driver/src/compile.rs` so `pace build`'s `build/tu_objs` cache is also bounded (512 files / 256 MB).
 - **Missing ARC Retain for Tuple Elements (`pace-mir`):** Updated `Expr::Tuple` lowering in `pace-mir/src/builder/expr/mod.rs` to emit `Statement::Retain` for owned RC tuple elements (`is_owned_field_rc_ty`) before `Rvalue::Instantiate`, preventing double-release / `mimalloc` heap corruption when tuples hold `Bytes`, `string`, or structs with RC fields (caught under ASan by `ByteSlice.splitOnceByte`).
@@ -165,6 +178,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [0.3.0] - 2026-12-19
 
 ### Added
+
 - **Tuples `(A, B)` & Destructuring (`pace-ast`, `pace-parser`, `pace-hir`, `pace-ty`, `pace-mir`, `pace-fmt`, `pace-lsp`, `pace-driver`):** Added tuple types `(A, B)`, tuple literals `(a, b)`, indexed field access `t.0` / `t.1`, and `let (a, b) = ...` / `var (a, b) = ...` destructuring (including wildcard `_` bindings). Lowered tuples as canonical synthetic `Ty::Struct` types (`__Tuple_{sig}` with fields `_0`, `_1`, …) so structural `==`, optionals, and containers work with zero `pace-codegen` changes, updated `pace fmt` to preserve `.0`/`.1` syntax, updated doc/hover formatting, and added `test/language/tuples.pace` and `examples/language_tour/src/tuples.pace`.
 - **Bump-Allocating Arena (`std.mem.Arena`, `pace-rt`, `pace-ty`):** Added pure-C chained-block `PaceArena` (`pace_arena_new`/`alloc`/`reset`/`free`/`used`/`capacity`) in `runtime/src/c_utils.c` backed by `mi_malloc`/`mi_free`, registered `BuiltinTy::RawPtr` and the arena builtins in `pace-ty`, and exported `std.mem.Arena` (with O(1) `reset()`, automatic `deinit()`, and idempotent `free()`) with tests in `std/test/mem_test.pace`.
 - **Compile-Time Derives (`@derive(Eq, Json, ToString)`, `pace-hir`):** Added `pace-hir/src/derive.rs` to expand `@derive(Eq, Json, ToString)` on `struct` and `enum` types right after HIR lowering (before `pace-ty`), synthesizing `equals()`, `toString()`, `toJson() -> Any`, and `static fn fromJson(raw: Any) -> Result<Self, string>` with nested `@derive(Json)` support, `@json(rename: "...")` / `@json(skip)` field attributes, externally tagged enum JSON, manual override skipping, and unknown-derive diagnostics. Added `test/language/derive.pace` and `examples/language_tour/src/derives.pace`.
@@ -174,6 +188,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Thread-per-Core Fiber Reactors & `SO_REUSEPORT` (`pace-rt`, `pace-ty`, `std.net`, `std.http`):** Moved `ready_queue`, `sleep_queue`, `fd_wait_buckets`, `io_wait_count`, `io_deadline_head`, `pending_fiber`, `fiber_ctx_pool`, `main_loop_ctx`, `wake_mutex`/`wake_cond` (and Windows equivalents), and the epoll/kqueue/IOCP reactor into a refcounted `PACE_THREAD_LOCAL` `PaceReactorState` per worker thread, with `owner` tracking on `PaceFiber`/`PaceBlockingReq` so actor and blocking workers wake the exact owning reactor. Added `pace_event_loop_cleanup()`, `pace_reactor_run_workers()`, `pace_reactor_run_workers_closure()`, `pace_reactor_worker_id()`, and `pace_net_tcp_listen_reuseport()`, optional `reusePort: bool = false` on `TcpListener.bind`, `reusePort`/`workers` options (and `.withReusePort()`/`.withWorkers()`) on `HttpServerConfig`, and `HttpServer.serveWorkers()` (dispatched from `HttpServer.serve()` when `workers > 1`) where worker `0` reuses the primary listener and workers `1..N-1` bind fresh `SO_REUSEPORT` listeners.
 
 ### Performance
+
 - **Fast Dev C Toolchain (`pace-driver`):** Added `resolve_c_compiler_for(release)` (supporting `CC` and `PACE_CC` overrides) to prefer `clang` over `cc`/`gcc` on Unix dev builds while keeping `cc` first for `--release`, added `detect_fast_linker_with` to auto-select `mold` or `lld` (`-fuse-ld=*`) for dev `clang` links on Linux/non-macOS/non-Windows, and added `is_tcc_compiler` detection so `tcc` skips `-fuse-ld=*`.
 - **Stack Promotion for Closures & `BoxNew` Cells + `mi_malloc` `__async_env` (`pace-mir`, `pace-codegen`):** Added `Rvalue::StackMakeClosure` and `Rvalue::StackBoxNew` and extended `EscapeAnalyzer` to stack-promote non-escaping `MakeClosure` + `__Env_*` pairs (eliminating 2 heap allocations per callback, with `__Env_*_deinit_closure` cleanup for RC captures) and non-escaping `BoxNew` cells (using `pace_box_rc_deinit` for RC contents). Updated `dce.rs`'s zero-capture closure devirtualizer to handle `StackMakeClosure`, and switched `__async_env` allocation/teardown in `c_backend/emit/mod.rs` from system `malloc`/`free` to `mi_malloc`/`mi_free`.
 - **Unboxed & Niche-Optimized Optionals (`pace-codegen`, `pace-rt`):** Niche-optimized `Result?` (`PaceResult.is_ok == -1`) and `Enum?` (`tag == -1`), unboxed `Struct?` as inline value structs (`PaceOpt_struct_{id}`), encoded `Bool?` in containers via pointer niche (`NULL` / `1` / `2`), and eliminated per-element heap boxing for `Int?`/`Float?` in `PaceList` (lazy `uint8_t* opt_present`) and `PaceMap` (`uint8_t opt_has_val` in existing `PaceMapEntry` padding) with new `pace_list_*_opt` / `pace_map_*_opt` runtime helpers. Also updated `pace_result_deinit_*` / `pace_result_box_alloc` / `Rvalue::ResultIsOk` for `is_ok == -1`, prevented `Statement::Retain`/`Release` fallthrough on non-RC value types, and handled `Rvalue::AnyAsOpt` and null-equality comparisons for unboxed value optionals.
@@ -185,6 +200,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Native HTTP/1.1 Request-Head Parser & Hot-Path Cleanup (`pace-rt` `http.c`, `pace-ty`, `std.http`):** Added `pace_http_parse_head` and `pace_http_scan_meta` in `pace-rt` to parse HTTP/1.1 request lines, headers, and message framing metadata (`Expect`, `Transfer-Encoding`, `Content-Length`) in C without `split("\r\n")` / `split(" ")` / `.toUpper()` / `.toLower()` allocations, added a single-chunk fast path in `_readHttpMessage`, added `HttpHeaders._addParsed`, `HttpHeaders._getLower`, and single-pass `HttpHeaders._appendFormattedTo` in `std.http.types`, and updated `_handleSingleRequest` in `std.http.server` to use them.
 
 ### Fixed
+
 - **Module Alias Diagnostics & Enum Method Dispatch (`pace-ty`, `pace-mir`):** Avoided speculative `self.check_expr(object)` on module aliases inside the generic-method `MemberAccess` branch in `pace-ty/src/typechecker/expr/calls.rs` (using `self.env.get(oid)` instead), and updated `pace-mir/src/builder/expr/calls/mod.rs` to only treat `enumVal.member(...)` as a variant constructor when `member` is an actual variant of that enum (allowing derived/extension methods on enums).
 - **`pace run --watch` for Long-Lived Servers (`pace-cli`):** Added `watch_run_loop` and `execute_build_for_watch` in `pace-cli/src/project.rs` and wired `Commands::Run { watch: true, .. }` to run the compiled child process concurrently with the file watcher, rebuild before restarting, kill/reap the previous child on change, and shut down cleanly (removing its temp dir) on `Ctrl+C`.
 - **Extension Method Default Parameters & Non-Numeric Fallback Return (`pace-mir`):** Updated `try_build_extension_method_call` to look up `lookup_fn_param_info` and route arguments through `build_ordered_call_args`, fixing missing default parameters and named argument reordering on `extension` methods. Guarded `MirBuilder::finish()` so fallback `Constant::Int("0")` return assignments are only emitted for numeric return types, preventing `incompatible types when assigning to type 'PaceResult' from type 'int'` on unterminated fallthrough blocks after `match`/`if` returns.
@@ -202,9 +218,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [0.2.0] - 2026-12-17
 
 ### Added
+
 - **Dart-Style Extension Blocks (`pace-ast`, `pace-parser`, `pace-fmt`, `pace-hir`, `pace-ty`, `pace-mir`, `pace-driver`, `pace-lsp`, `examples`):** Added `[export] extension [Name] on <Type> [with <Trait>]` blocks supporting import-scoped static dispatch on built-in, own, imported, and generic types (`List<T>`), `with Trait` conformances with orphan-rule enforcement, `async fn` and optional chaining (`opt?.method()`), `ExtName(x).method()` disambiguation, `static fn` methods, `pace doc` extraction, and `pace-lsp` completion/hover/goto/symbols (showcased in `examples/language_tour/src/extensions.pace`).
 - **`IntoBytes` Trait & Extensions (`std.io`):** Added `IntoBytes` along with `BytesIntoBytes` (`Bytes`) and `StringIntoBytes` (`string`) extensions in `std.io`.
-- **CLI & Test Runner Polish (`pace-cli`, `pace-driver`):** Added `pace test --json`, `--locked`/`--frozen`/`--offline` flags on `pace check`, parallelized `pace test --doc` with binary caching and ```` ```pace,ignore ```` tag support, and improved `pace build --json` / `pace check --json` stdout hygiene.
+- **CLI & Test Runner Polish (`pace-cli`, `pace-driver`):** Added `pace test --json`, `--locked`/`--frozen`/`--offline` flags on `pace check`, parallelized `pace test --doc` with binary caching and ` ```pace,ignore ` tag support, and improved `pace build --json` / `pace check --json` stdout hygiene.
 - **LSP Negative-Test Directive Support (`pace-lsp`):** Suppressed diagnostics matching `// expect-error:` and `// expect-warning:` comments in `pace-lsp`.
 - **LSP Navigation & Docs (`pace-lsp`):** Added import-path `goto` on `import` declarations, `textDocument/typeDefinition`, `textDocument/implementation` (jumping from traits to implementing classes/structs/actors), and `///` doc comments in `completion` and `signatureHelp`.
 - **Multi-Span Secondary Labels (`pace-errors`, `pace-ty`, `pace-lsp`):** Added `SecondaryLabel` support to `Diagnostic` (rendered with secondary labels in `ariadne`, `"labels"` in `--json` output, and `related_information` in LSP), including declaration-site labels on `ImmutableAssignment` (`E003`).
@@ -226,6 +243,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Core & Data Format Test Coverage (`std.test`, `std.url`, `std.encoding`, `std.datetime`, `std.time`, `std.io`, `std.json`):** Added `todoCount()` in `std.test` and expanded `core_test.pace`, `pure_std_test.pace`, `json_test.pace`, and `test_framework_test.pace` covering IPv6 `Url` round-trips, `hex`/`base64`/`base64Url` offsets, `DateTime` ISO parsing/arithmetic, `Stopwatch`, `Duration.div(0)`, `Directory`/`File`/`FileHandle`, `JsonValue` depth limits, and `assertNull`/`assertNotNull`.
 
 ### Performance
+
 - **Inlined `StringBuilder` Append Fast Path (`pace-rt`):** Inlined `pace_sb_append` and `pace_sb_append_cstr_len` in `pace_runtime.h` while keeping reallocation out-of-line (`pace_sb_ensure_slow`), cutting `String Concat (N=10K)` from `2.091 ms` to `1.603 ms` (`0.046 ms` in-process).
 - **Cached TLS `ClientConfig` & Cursor-Based Read Buffer (`pace-rt`):** Cached the default `rustls::ClientConfig` (`RootCertStore` + `webpki_roots`) once across connections and replaced `Vec::drain` on `PaceTlsConn.decrypted` with a `decrypted_used` cursor.
 - **HTTP Headers, Route Matching & Write Coalescing (`std.http`):** Replaced `HttpHeaders` linear list scans with `Map`-backed lookup/insertion order, pre-split route segments at registration (`_matchRouteSegments`), and coalesced headers + small response bodies ($\le 16\,\text{KB}$) into a single socket write.
@@ -236,9 +254,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Core Stdlib Allocations & Loops (`std.url`, `std.encoding`, `std.path`, `std.io`):** Rewrote `url.formatQuery` with `StringBuilder`, made `encoding.escapeHtml` single-pass with lazy `StringBuilder` allocation, replaced O(n²) trailing-slash trimming in `path.dirname`/`basename` with `_trimTrailingSlashes`, and switched `FileHandle.readAllBytes` to `Bytes.append`.
 
 ### Removed
+
 - **Removed `finishTests()` Boilerplate (`std.test`):** `std.test` now auto-finalizes via `atexit` (`pace_test_register_finish` / `pace_test_mark_failed`), so test files no longer need `finishTests()` at the end of `main()`.
 
 ### Performance
+
 - **Lazy Collection Backing Buffers & Zero-Copy Socket Reads (`pace-rt`, `pace-ty`, `pace-mir`):** Deferred `mi_malloc`/`mi_calloc` in empty `pace_list_new`, `pace_map_new`, `pace_set_new`, and `pace_bytes_new` until first insert (`data/entries = NULL, capacity = 0`), added `StringBuilder.withCapacity(cap)` (`pace_sb_with_capacity`), and eliminated temporary heap allocation + `memcpy` in `pace_net_recv` / `pace_net_recv_bytes` using an 8 KB stack buffer (or direct read into `PaceBytes` for larger reads).
 - **Exact-Deadline Reactor Sleep & `O(1)` `EPOLLET` Epoll Indexing (`pace-rt` `concurrency.c`, `net.c`):** Removed the `10 ms` idle wakeup cap in `pace_await_fiber` so timers and I/O sleep until the exact next deadline, indexed `IoWaitEntry` waiters in an `fd`-keyed hash table (`FdWaitSlot`) with a separate deadline list, and switched Linux `epoll` registration from per-op `EPOLLONESHOT` + `EPOLL_CTL_MOD` to persistent `EPOLLET` registration (with `pace_reactor_forget_fd` on `pace_net_close`).
 - **Wake Fibers on `pace_net_close`, Async DNS & `accept4` (`pace-rt` `concurrency.c`, `net.c`, `std.http`):** Updated `pace_reactor_forget_fd` to wake all `pace_fiber_wait_io` readers/writers with `-1` on close (and set `EBADF`/`WSAENOTSOCK` in `pace_net_wait_ready`) so `HttpServerConfig.acceptPollMs` defaults to `-1` and `HttpServer.serve()` blocks cleanly without `100 ms` polling, switched Linux `pace_net_tcp_accept` to `accept4(..., SOCK_NONBLOCK | SOCK_CLOEXEC)`, and offloaded blocking `getaddrinfo()` in `pace_net_tcp_connect` / `pace_net_resolve` to a worker thread via `pace_fiber_run_blocking`.
@@ -246,6 +266,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Native HTTP/1.1 Request-Head Parser & Hot-Path Cleanup (`pace-rt` `http.c`, `pace-ty`, `std.http`):** Added `pace_http_parse_head` and `pace_http_scan_meta` in `pace-rt` to parse HTTP/1.1 request lines, headers, and message framing metadata (`Expect`, `Transfer-Encoding`, `Content-Length`) in C without `split("\r\n")` / `split(" ")` / `.toUpper()` / `.toLower()` allocations, added a single-chunk fast path in `_readHttpMessage`, added `HttpHeaders._addParsed`, `HttpHeaders._getLower`, and single-pass `HttpHeaders._appendFormattedTo` in `std.http.types`, and updated `_handleSingleRequest` in `std.http.server` to use them.
 
 ### Fixed
+
 - **Windows MSVC Runtime Compatibility (`pace-rt`):** Guarded `__builtin_expect` via `PACE_UNLIKELY` in `pace_runtime.h` to fix `LNK2019` unresolved external symbol errors when building `pace_rt.lib` with MSVC `cl.exe`.
 - **Parallel `pace test` Cache Race (`pace-driver`):** Pruned cache entries after executing the compiled binary, protected the active binary from eviction, and cleaned up orphaned `.deps` files.
 - **MIR `extra_releases` CFG Reachability (`pace-mir`):** Guarded return-site `extra_releases` with forward CFG reachability so `Release` is not emitted on return paths where a local was never assigned.
@@ -262,7 +283,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **HTTP & WebSocket Hardening (`std.http`, `std.ws`):** Returned explicit errors on unexpected EOF or invalid chunk sizes in `_readHttpMessage`, sent `Content-Length: 0` on empty `POST`/`PUT`/`PATCH`, skipped pooled retries on non-idempotent `POST`/`PATCH`, added `HttpClient.deinit()`, stripped `Host` on cross-origin redirects while preserving `HEAD` on `303`, fixed duplicate `Connection` headers, ran `router.middlewares` before WebSocket upgrades, used `File.size()` for `HEAD` in `staticDir`, and validated custom WS headers/control frames while ignoring unsolicited `Pong` frames mid-fragmentation.
 - **Core & Data Format Hardening (`std.url`, `std.json`, `std.encoding`, `std.time`, `std.log`, `std.test`):** Re-encoded `path`/`fragment` and re-bracketed IPv6 hosts in `Url.toString()`, propagated `JsonValue` depth-limit errors through `_appendJsonTo()` and `json.tryEncode()`, fixed `_base64DecodeWith` error offsets for `v1`/`v3`, guarded `Duration.div(0)`, suppressed `Logger.log(LEVEL_SILENT, ...)`, and filtered `skip` after `--pace-test-name` in `testing/runner.pace`.
 
+### Fixed
+- **`defer` Handling Across `?`, `catch`, `match`, and `&&`/`||` (`pace-mir`, [#27](https://github.com/pace-lang/pace/issues/27)):**
+  - Ran active `defer` blocks on `?` (`Expr::Try`) early returns for both `Result` and `Optional`.
+  - Fixed `scope_stack` / `defer_stack` desynchronization in `Expr::Catch`, short-circuit `&&`/`||` RHS divergence, `match` expression arm divergence, and `match` block arm tail/fallthrough/divergence by routing scope pops through `pop_scope_raw()` / `pop_scope_discard_defers()` / `run_defer_blocks()` with a `debug_assert_eq!(scope_stack.len(), defer_stack.len())` invariant.
+  - Added `test/language/defer_try_catch_test.pace` (6 regression tests covering `Result` `?`, `Optional` `?`, `catch` + `break`, `match` block arm + `break`, `match` block arm `defer` ordering, and short-circuit `&&` with `?`).
+
 ### Changed
+
 - **Unified Brace Imports & Explicit `export` Visibility (Breaking Change) (`pace-ast`, `pace-parser`, `pace-fmt`, `pace-hir`, `pace-ty`, `pace-pkg`, `pace-lsp`, `std`, `examples`):**
   - Replaced `import mod show A, B` / `import mod hide C` with unified brace imports: `import mod { A, B as C }` (with per-symbol `as` aliasing and multi-line formatting in `pace fmt`) and `import mod { * }` for explicit wildcards.
   - Switched top-level module declarations (`fn`, `class`, `struct`, `enum`, `trait`, `type`, `let`, `var`, `const`, `extern`) to **file-private by default**, requiring `export` to expose symbols across modules/packages (replacing top-level `private`, while keeping `private` for `class`/`struct`/`actor` members).
@@ -279,25 +307,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Initial public preview release of the **Pace** programming language, compiler, runtime, standard library, package manager, and editor tooling.
 
 ### Language
+
 - **Type & Memory Safety:** Static type checking with type inference, strict `T?` null safety (`?.`, `??`, `!`), and `Result<T, E>` error handling (`?`, `catch`).
 - **Types & Polymorphism:** Value `struct`s, reference `class`es, `trait`s and `dyn Trait` dynamic dispatch, tagged `enum`s with exhaustive `match`, monomorphized generics, and closures.
 - **Concurrency & Resource Management:** `actor`s with compile-time `Sendable` isolation, `async`/`await` fibers, and lexical `defer` / RAII scopes.
 
 ### Compiler & Runtime
+
 - **Native Compilation:** C11 (`-O3`) backend with `mimalloc`, deterministic Automatic Reference Counting (ARC), `weak T?` cycle breaking, Escape Analysis stack promotion, and MIR optimization passes.
 - **Evented Runtime:** Cross-platform non-blocking I/O reactor (`epoll` on Linux, `kqueue` on macOS, IOCP on Windows).
 
 ### C FFI & `unsafe`
+
 - **Native Interop:** Zero-overhead `extern fn`, `@link`, and `@header` C bindings with exact-width and C ABI scalar types (`i8`–`i64`, `u8`–`u64`, `f32`, `f64`, `c_int`, `c_uint`, `c_size`, etc.).
 - **Safety Guarantees:** `@repr(C)` struct layout enforcement, typed `Ptr<T>` operations inside `unsafe` blocks, and `pace bindgen` for generating bindings from C headers.
 
 ### Standard Library (`std`)
+
 - **Collections:** `List<T>`, `Map<K, V>`, `Set<T>`, `Bytes`, `StringBuilder`.
 - **System & CLI:** `io`, `path`, `env`, `process`, `os`, `cli`, `log`, `math`, `time`, `datetime`.
 - **Networking & Data:** `net`, `tls`, `http`, `ws`, `url`, `json`, `encoding` (`Base64`, `Base64URL`, `Hex`).
 - **Testing:** Built-in `std.test` assertion and test runner module.
 
 ### Toolchain, Package Manager & Editor Support
+
 - **All-in-One CLI (`pace`):** `new`, `init`, `run`, `build`, `check` (with `--json` machine-readable diagnostics), `test` (including `--doc`), `doc`, `fmt`, `bindgen`, and `lsp`.
 - **Package Management:** `pace.toml` / `pace.lock` workflow with `add`, `install`, `update`, and `publish`.
 - **IDE Support:** Built-in Language Server (`pace lsp`) and official VS Code extension with syntax highlighting, snippets, and formatting.

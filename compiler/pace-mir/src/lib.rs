@@ -591,6 +591,7 @@ mod tests {
             },
         );
         builder.scope_stack.push(Vec::new());
+        builder.defer_stack.push(Vec::new());
         builder.build_block(&block);
         let body = builder.finish(&[], &pace_ty::Ty::Void);
         let retain_count = body
