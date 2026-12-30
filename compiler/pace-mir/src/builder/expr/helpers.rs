@@ -1,6 +1,6 @@
+use super::super::MirBuilder;
 use crate::mir::*;
 use pace_ty::Ty;
-use super::super::MirBuilder;
 
 impl<'a> MirBuilder<'a> {
     pub(crate) fn build_global_read(&mut self, global_name: String, ty: Ty) -> Local {

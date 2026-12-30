@@ -48,7 +48,6 @@ pub(crate) fn check_two_modules(secret_src: &str, main_src: &str) -> Result<(), 
     }
 }
 
-
 pub(crate) fn check_single_module(src: &str) -> Vec<pace_errors::Diagnostic> {
     let mut sm = pace_span::SourceMap::new();
     let fid = sm.add_file("main.pace".to_string(), src.to_string());
@@ -75,4 +74,3 @@ pub(crate) fn check_single_module(src: &str) -> Vec<pace_errors::Diagnostic> {
     let _ = tc.check_program(&hir);
     tc.reporter.diagnostics
 }
-

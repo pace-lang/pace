@@ -159,7 +159,8 @@ impl TreeShaker {
                 for slot in new_slots {
                     processed_vtable_slots.insert(slot);
                     for tid in &snapshot_types {
-                        if let Some(entry) = program.class_vtables.get(tid).and_then(|v| v.get(slot))
+                        if let Some(entry) =
+                            program.class_vtables.get(tid).and_then(|v| v.get(slot))
                         {
                             Self::collect_ty_ids(
                                 &entry.ty,
@@ -176,7 +177,12 @@ impl TreeShaker {
 
         for (gname, ty) in &program.global_vars {
             if reachable_globals.contains(gname) {
-                Self::collect_ty_ids(ty, &mut reachable_types, &mut type_queue, &mut used_trait_ids);
+                Self::collect_ty_ids(
+                    ty,
+                    &mut reachable_types,
+                    &mut type_queue,
+                    &mut used_trait_ids,
+                );
             }
         }
         while let Some(tid) = type_queue.pop_front() {

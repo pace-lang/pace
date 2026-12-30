@@ -64,7 +64,11 @@ pub fn execute_bindgen(
     let root: Value = match serde_json::from_slice(&output.stdout) {
         Ok(v) => v,
         Err(e) => {
-            bindgen_error(header, &format!("Error parsing clang AST JSON: {}", e), json);
+            bindgen_error(
+                header,
+                &format!("Error parsing clang AST JSON: {}", e),
+                json,
+            );
         }
     };
 
@@ -85,7 +89,11 @@ pub fn execute_bindgen(
             let _ = fs::create_dir_all(parent);
         }
         if let Err(e) = fs::write(out_path, &generated) {
-            bindgen_error(header, &format!("Error writing '{}': {}", out_path, e), json);
+            bindgen_error(
+                header,
+                &format!("Error writing '{}': {}", out_path, e),
+                json,
+            );
         }
         if json {
             println!(

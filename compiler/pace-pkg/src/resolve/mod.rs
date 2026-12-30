@@ -273,7 +273,11 @@ pub fn compute_local_package_checksum(pkg_dir: &Path) -> Option<String> {
     Some(digest.iter().map(|b| format!("{:02x}", b)).collect())
 }
 
-pub(crate) fn format_local_source(root_dir: Option<&Path>, local_canon: &Path, raw_fallback: &str) -> String {
+pub(crate) fn format_local_source(
+    root_dir: Option<&Path>,
+    local_canon: &Path,
+    raw_fallback: &str,
+) -> String {
     if let Some(root) = root_dir {
         let root_canon = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
         if let Some(rel) = relative_path_between(&root_canon, local_canon) {
@@ -555,4 +559,3 @@ pub(crate) fn static_index_key(name: &str) -> String {
         _ => format!("index/{}/{}/{}.json", &lower[..2], &lower[2..4], lower),
     }
 }
-

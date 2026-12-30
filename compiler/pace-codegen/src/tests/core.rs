@@ -774,4 +774,3 @@ fn test_print_vs_println_codegen() {
     assert!(code.contains("pace_print_int_raw(_0)"));
     assert!(code.contains("pace_print_string((void*)_1)"));
 }
-

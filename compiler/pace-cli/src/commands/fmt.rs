@@ -138,10 +138,7 @@ pub(crate) fn execute_fmt(
     }
 
     if json {
-        let files: Vec<String> = needs_fmt
-            .iter()
-            .map(|p| p.display().to_string())
-            .collect();
+        let files: Vec<String> = needs_fmt.iter().map(|p| p.display().to_string()).collect();
         let ok = errors.is_empty() && (!check || needs_fmt.is_empty());
         let payload = serde_json::json!({
             "ok": ok,

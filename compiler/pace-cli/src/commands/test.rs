@@ -537,8 +537,7 @@ pub(crate) async fn execute_test(
                     let bin = batch_bin.clone();
                     let sem = semaphore.clone();
                     let aborted_flag = aborted.clone();
-                    let mut run_args =
-                        vec!["--pace-test-file".to_string(), batch_idx.to_string()];
+                    let mut run_args = vec!["--pace-test-file".to_string(), batch_idx.to_string()];
                     if let Some(pat) = &name_filter {
                         run_args.push("--pace-test-name".to_string());
                         run_args.push(pat.clone());
@@ -730,8 +729,7 @@ pub(crate) async fn execute_test(
                 if json {
                     let name = rel_path.display().to_string();
                     let source = fs::read_to_string(current_dir.join(&rel_path)).ok();
-                    let parsed =
-                        parse_test_cases_with_file(&e, Some(&name), source.as_deref());
+                    let parsed = parse_test_cases_with_file(&e, Some(&name), source.as_deref());
                     total_skipped += parsed.skipped;
                     total_todo += parsed.todo;
                     json_results.push((

@@ -230,17 +230,18 @@ impl<'a> MirBuilder<'a> {
                         _main_last_local = stored;
                     } else {
                         // Uninitialized global variable
-                        let var_ty = main_builder
-                            .local_types
-                            .get(id)
-                            .cloned()
-                            .unwrap_or_else(|| {
-                                eprintln!(
-                                    "ICE: global variable type missing in local_types for {:?}",
-                                    id
-                                );
-                                Ty::Any
-                            });
+                        let var_ty =
+                            main_builder
+                                .local_types
+                                .get(id)
+                                .cloned()
+                                .unwrap_or_else(|| {
+                                    eprintln!(
+                                        "ICE: global variable type missing in local_types for {:?}",
+                                        id
+                                    );
+                                    Ty::Any
+                                });
                         global_vars.push((global_name, var_ty));
                     }
                 }
@@ -490,7 +491,11 @@ impl<'a> MirBuilder<'a> {
                             let resolved = enum_mod
                                 .and_then(|m| tc.get_type_in_module(m, ty).ok())
                                 .or_else(|| {
-                                    super::resolve_ast_type_in_prefix(&tc.named_types, enum_prefix, ty)
+                                    super::resolve_ast_type_in_prefix(
+                                        &tc.named_types,
+                                        enum_prefix,
+                                        ty,
+                                    )
                                 })
                                 .or_else(|| tc_get_type(tc, ty))
                                 .unwrap_or(Ty::Int);

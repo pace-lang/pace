@@ -295,7 +295,10 @@ mod tests {
         let ctx = gather_project_context(&dir).unwrap();
         assert_eq!(ctx.name, "ctx_demo");
         assert_eq!(ctx.kind, "app");
-        assert_eq!(ctx.dependencies.get("stride").map(String::as_str), Some("0.4.2"));
+        assert_eq!(
+            ctx.dependencies.get("stride").map(String::as_str),
+            Some("0.4.2")
+        );
         assert!(ctx.doc_commands.contains(&"pace doc stride".to_string()));
         let _ = fs::remove_dir_all(&dir);
     }

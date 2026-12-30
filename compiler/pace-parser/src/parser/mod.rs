@@ -223,10 +223,8 @@ impl<'a> Parser<'a> {
                 Type::Closure(params, Box::new(ret), span)
             } else if params.len() == 1 {
                 let Some(single) = params.pop() else {
-                    return Err(
-                        Diagnostic::error("ICE: expected single parenthesized type")
-                            .with_span(rparen.span),
-                    );
+                    return Err(Diagnostic::error("ICE: expected single parenthesized type")
+                        .with_span(rparen.span));
                 };
                 single
             } else if params.len() >= 2 {

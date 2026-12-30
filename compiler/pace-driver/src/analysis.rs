@@ -333,7 +333,10 @@ fn file_stamp(path: &Path) -> Option<(u64, Option<std::time::SystemTime>)> {
     Some((meta.len(), meta.modified().ok()))
 }
 
-fn read_source_cached(path: &Path, canonical: &Path) -> Result<(String, Option<(u64, Option<std::time::SystemTime>)>), String> {
+fn read_source_cached(
+    path: &Path,
+    canonical: &Path,
+) -> Result<(String, Option<(u64, Option<std::time::SystemTime>)>), String> {
     let stamp = file_stamp(canonical);
     if let Some((len, mtime)) = stamp
         && let Ok(cache) = source_cache().lock()

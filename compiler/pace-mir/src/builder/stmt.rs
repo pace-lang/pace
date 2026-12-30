@@ -108,14 +108,10 @@ impl<'a> MirBuilder<'a> {
         }
         match stmt {
             pace_hir::Stmt::Let { id, value, .. } => {
-                let var_ty = self
-                    .local_types
-                    .get(id)
-                    .cloned()
-                    .unwrap_or_else(|| {
-                        eprintln!("ICE: variable type missing in local_types for {:?}", id);
-                        Ty::Any
-                    });
+                let var_ty = self.local_types.get(id).cloned().unwrap_or_else(|| {
+                    eprintln!("ICE: variable type missing in local_types for {:?}", id);
+                    Ty::Any
+                });
                 if let Some(val) = value {
                     let prev = self.current_expected_ty.take();
                     self.current_expected_ty = Some(var_ty.clone());
@@ -140,14 +136,10 @@ impl<'a> MirBuilder<'a> {
                 }
             }
             pace_hir::Stmt::Var { id, value, .. } => {
-                let var_ty = self
-                    .local_types
-                    .get(id)
-                    .cloned()
-                    .unwrap_or_else(|| {
-                        eprintln!("ICE: variable type missing in local_types for {:?}", id);
-                        Ty::Any
-                    });
+                let var_ty = self.local_types.get(id).cloned().unwrap_or_else(|| {
+                    eprintln!("ICE: variable type missing in local_types for {:?}", id);
+                    Ty::Any
+                });
                 let is_boxed = self.captured_vars_in_scope.contains(id);
                 if let Some(val) = value {
                     let prev = self.current_expected_ty.take();

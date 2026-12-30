@@ -96,7 +96,10 @@ impl ApiDiff {
             out.push_str(&format!("  + added:   {}\n", item));
         }
         for (new_item, old_item) in &self.changed {
-            out.push_str(&format!("  ~ changed: {}   (was: {})\n", new_item, old_item));
+            out.push_str(&format!(
+                "  ~ changed: {}   (was: {})\n",
+                new_item, old_item
+            ));
         }
         out
     }
@@ -130,7 +133,9 @@ fn strip_decl_modifiers(sig: &str) -> &str {
     let mut rest = sig.trim();
     loop {
         let mut advanced = false;
-        for kw in ["export ", "static ", "async ", "unsafe ", "extern ", "private "] {
+        for kw in [
+            "export ", "static ", "async ", "unsafe ", "extern ", "private ",
+        ] {
             if let Some(next) = rest.strip_prefix(kw) {
                 rest = next.trim_start();
                 advanced = true;
@@ -146,16 +151,7 @@ fn strip_decl_modifiers(sig: &str) -> &str {
 fn extract_decl_name(sig: &str) -> Option<String> {
     let rest = strip_decl_modifiers(sig);
     for kw in [
-        "fn ",
-        "struct ",
-        "class ",
-        "enum ",
-        "trait ",
-        "actor ",
-        "type ",
-        "const ",
-        "let ",
-        "var ",
+        "fn ", "struct ", "class ", "enum ", "trait ", "actor ", "type ", "const ", "let ", "var ",
     ] {
         if let Some(after_kw) = rest.strip_prefix(kw) {
             return extract_ident(after_kw).map(String::from);
@@ -188,10 +184,7 @@ fn parse_api_stub(content: &str) -> ParsedApiStub {
             version = parse_header_version(trimmed);
             continue;
         }
-        if trimmed.is_empty()
-            || trimmed.starts_with("//")
-            || trimmed.starts_with('@')
-        {
+        if trimmed.is_empty() || trimmed.starts_with("//") || trimmed.starts_with('@') {
             continue;
         }
         if current_owner.is_some() {
@@ -300,7 +293,9 @@ pub(crate) async fn sync_project_api_stubs_with_diffs(
             continue;
         }
 
-        let locked_pkg = lock.as_ref().and_then(|l| l.packages.get(dep_name.as_str()));
+        let locked_pkg = lock
+            .as_ref()
+            .and_then(|l| l.packages.get(dep_name.as_str()));
         let version = locked_pkg.map(|p| p.version.clone()).or_else(|| {
             pace_pkg::parse_manifest(&dep_dir.join("pace.toml"))
                 .ok()
@@ -594,7 +589,10 @@ mod tests {
 
         // Re-running with no further changes removes the old diff file.
         sync_project_api_stubs(&app_dir).await.unwrap();
-        assert!(!diff_path.exists(), "diff should be cleared when API is unchanged");
+        assert!(
+            !diff_path.exists(),
+            "diff should be cleared when API is unchanged"
+        );
 
         let _ = fs::remove_dir_all(&base);
     }
@@ -624,7 +622,10 @@ class Context {
         let diff = diff_api_stubs("stride", old_stub, new_stub).expect("expected diff");
         assert_eq!(diff.old_version.as_deref(), Some("0.3.0"));
         assert_eq!(diff.new_version.as_deref(), Some("0.4.2"));
-        assert_eq!(diff.removed, vec!["App.getJson(path: string, handler: string)"]);
+        assert_eq!(
+            diff.removed,
+            vec!["App.getJson(path: string, handler: string)"]
+        );
         assert_eq!(
             diff.added,
             vec!["App.getResult(path: string, handler: string, middlewares: List<string> = [])"]

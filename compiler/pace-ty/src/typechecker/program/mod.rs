@@ -1,6 +1,8 @@
 mod imports;
 
-pub(super) use super::{ImportSpec, ModuleScope, ResolvedField, ResolvedMethod, TypeLayout, VTableEntry};
+pub(super) use super::{
+    ImportSpec, ModuleScope, ResolvedField, ResolvedMethod, TypeLayout, VTableEntry,
+};
 pub(super) use pace_hir::{Decl, HirId, Program};
 pub(super) use std::collections::HashMap;
 

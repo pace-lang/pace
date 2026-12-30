@@ -1021,5 +1021,4 @@ impl CGenerator {
         self.output.push_str("    return 0;\n");
         self.output.push_str("}\n");
     }
-
 }

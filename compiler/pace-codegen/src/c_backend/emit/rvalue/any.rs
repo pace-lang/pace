@@ -157,4 +157,3 @@ pub(in super::super) fn format_c_int_literal(raw: &str) -> String {
     }
     clean
 }
-

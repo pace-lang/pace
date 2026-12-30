@@ -569,16 +569,12 @@ mod tests {
         let fid = sm.add_file(file.to_string_lossy().to_string(), original.to_string());
 
         let mut reporter = Reporter::new();
-        reporter.report(
-            Diagnostic::warning("dummy").with_fix("ignored", Span::DUMMY, "nope"),
-        );
-        reporter.report(
-            Diagnostic::warning("remove initializer").with_fix(
-                "remove",
-                Span::new(fid, 6, 9),
-                "",
-            ),
-        );
+        reporter.report(Diagnostic::warning("dummy").with_fix("ignored", Span::DUMMY, "nope"));
+        reporter.report(Diagnostic::warning("remove initializer").with_fix(
+            "remove",
+            Span::new(fid, 6, 9),
+            "",
+        ));
 
         let summary = reporter.apply_fixes(&sm);
         assert_eq!(summary.files_modified, 1);

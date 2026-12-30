@@ -782,4 +782,3 @@ impl DependencyResolver {
         toml::from_str(&content).map_err(|e| e.to_string())
     }
 }
-

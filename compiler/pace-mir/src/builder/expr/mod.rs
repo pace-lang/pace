@@ -1,6 +1,6 @@
-mod helpers;
 mod calls;
 mod control_flow;
+mod helpers;
 mod members;
 
 use crate::mir::*;
@@ -642,7 +642,10 @@ impl<'a> MirBuilder<'a> {
                     else_block: else_bb,
                 });
 
-                let assign_if_branch = |this: &mut Self, temp_ty: &mut Ty, branch_local: Local| -> bool {
+                let assign_if_branch = |this: &mut Self,
+                                        temp_ty: &mut Ty,
+                                        branch_local: Local|
+                 -> bool {
                     let branch_ty = this.locals[branch_local.0 as usize].clone();
                     if branch_ty == Ty::Never || branch_ty == Ty::Void {
                         return false;

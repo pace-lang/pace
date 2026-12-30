@@ -463,7 +463,8 @@ impl TypeChecker {
                     .map(|s| s.as_str())
                     .unwrap_or("Trait");
                 let msg = format!("Trait '{}' has no method '{}'", tname, member);
-                if let Some(hint) = self.suggest_similar_trait_method_hint(member.as_str(), trait_id)
+                if let Some(hint) =
+                    self.suggest_similar_trait_method_hint(member.as_str(), trait_id)
                 {
                     return Err(self.report_err_with_hint(
                         msg,

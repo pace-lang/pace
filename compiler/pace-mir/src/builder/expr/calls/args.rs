@@ -1,7 +1,7 @@
+use super::super::super::MirBuilder;
 use crate::mir::*;
 use pace_hir::Expr;
 use pace_ty::Ty;
-use super::super::super::MirBuilder;
 
 impl<'a> MirBuilder<'a> {
     pub(in super::super) fn build_builtin_call_expr(&mut self, name: &str, args: &[Expr]) -> Local {
@@ -104,7 +104,12 @@ impl<'a> MirBuilder<'a> {
         )
     }
 
-    pub(in super::super) fn build_single_call_arg(&mut self, arg: &Expr, exp_ty: Option<&Ty>, is_extern: bool) -> Local {
+    pub(in super::super) fn build_single_call_arg(
+        &mut self,
+        arg: &Expr,
+        exp_ty: Option<&Ty>,
+        is_extern: bool,
+    ) -> Local {
         let prev = self.current_expected_ty.take();
         self.current_expected_ty = exp_ty.cloned();
         let mut l = self.build_expr(arg);

@@ -543,7 +543,6 @@ fn test_try_operator_optional_success() {
         .expect("Typecheck failed for ? on optional");
 }
 
-
 #[test]
 fn test_top_level_private_wildcard_import_blocked() {
     let secret =
@@ -788,4 +787,3 @@ fn test_optional_collection_literal_promotion() {
     tc.check_program(&hir)
         .expect("Non-empty List<T?> and Map<K, T?> literals should promote T to T?");
 }
-

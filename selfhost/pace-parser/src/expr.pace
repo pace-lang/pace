@@ -1,4 +1,5 @@
 import cursor { Parser }
+import error { ParseError, parseError }
 import expr_ops {
     addExprNode,
     isGenericArgsFollower,
@@ -8,7 +9,6 @@ import expr_ops {
     tryParseGenericArgsExpr,
 }
 import expr_strings { parseStringOrInterpolated }
-import error { ParseError, parseError }
 import node_builders { dummyIdent, makeExpr, makeStmt }
 import pace_ast {
     BinaryOp,
@@ -28,7 +28,6 @@ import pace_lexer { TokenKind }
 import pattern { parseDestructureTuple, parsePattern }
 import strings { multilineStringToEscapedInner, rawStringToEscapedLiteral }
 import types { parseGenericArgs, parseType }
-
 
 export fn parseBlock(p: Parser) -> Result<int, ParseError> {
     let startTok = p.expect(TokenKind.LBrace)?
@@ -1067,7 +1066,6 @@ fn parseMatchExpr(p: Parser) -> Result<int, ParseError> {
         span
     ))
 }
-
 
 fn parsePrimary(p: Parser) -> Result<int, ParseError> {
     let closureId = tryParseClosureExpr(p)?

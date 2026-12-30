@@ -75,7 +75,6 @@ impl CGenerator {
             last_emitted_line: None,
         }
     }
-
 }
 
 impl CGenerator {
@@ -231,8 +230,7 @@ impl CGenerator {
             for func in funcs {
                 self.emit_fn_proto(func);
             }
-            self.output
-                .push_str(&format!("\n#endif /* {} */\n", guard));
+            self.output.push_str(&format!("\n#endif /* {} */\n", guard));
             module_headers.push((
                 format!("pace_mod_{}.h", mod_name),
                 std::mem::take(&mut self.output),

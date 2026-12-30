@@ -175,10 +175,7 @@ impl<'a> IncludeResolver<'a> {
 
     fn visit_expr(&mut self, expr: &mut Expr) {
         if let Expr::Call {
-            callee,
-            args,
-            span,
-            ..
+            callee, args, span, ..
         } = expr
             && let Expr::Ident(_, sym, _, _) = callee.as_ref()
         {
@@ -276,8 +273,7 @@ impl<'a> IncludeResolver<'a> {
             | Expr::AsOpt { expr: inner, .. }
             | Expr::MemberAccess { object: inner, .. }
             | Expr::OptionalMemberAccess { object: inner, .. } => self.visit_expr(inner),
-            Expr::Assign { target, value, .. }
-            | Expr::CompoundAssign { target, value, .. } => {
+            Expr::Assign { target, value, .. } | Expr::CompoundAssign { target, value, .. } => {
                 self.visit_expr(target);
                 self.visit_expr(value);
             }
@@ -324,7 +320,9 @@ impl<'a> IncludeResolver<'a> {
                     }
                 }
             }
-            Expr::Catch { expr: inner, body, .. } => {
+            Expr::Catch {
+                expr: inner, body, ..
+            } => {
                 self.visit_expr(inner);
                 match body {
                     CatchBody::Expr(e) => self.visit_expr(e),

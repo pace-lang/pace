@@ -591,7 +591,11 @@ impl EscapeAnalyzer {
         Some(aliases)
     }
 
-    pub(super) fn aliases_used_outside_block(body: &MirBody, bi: usize, aliases: &HashSet<Local>) -> bool {
+    pub(super) fn aliases_used_outside_block(
+        body: &MirBody,
+        bi: usize,
+        aliases: &HashSet<Local>,
+    ) -> bool {
         for (obi, block) in body.blocks.iter().enumerate() {
             if obi == bi {
                 continue;
@@ -627,5 +631,4 @@ impl EscapeAnalyzer {
         }
         false
     }
-
 }

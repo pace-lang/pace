@@ -112,8 +112,8 @@ pub fn validate_agent_guide(root: &Path) -> Result<(), String> {
     if !guide_path.exists() {
         return Ok(());
     }
-    let content = fs::read_to_string(&guide_path)
-        .map_err(|e| format!("Failed to read AGENT.md: {}", e))?;
+    let content =
+        fs::read_to_string(&guide_path).map_err(|e| format!("Failed to read AGENT.md: {}", e))?;
     if content.len() > MAX_AGENT_GUIDE_BYTES {
         return Err(format!(
             "AGENT.md is too large ({} bytes, max {} bytes / 4 KB). Keep it concise with 1 minimal snippet, 3-5 gotchas, and breaking changes.",

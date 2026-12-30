@@ -586,7 +586,9 @@ impl TypeChecker {
         for prefix in prefixes {
             for (mangled_key, mty) in &self.methods_env {
                 if let Some(short_name) = mangled_key.strip_prefix(&prefix) {
-                    if short_name.starts_with("__") || short_name == "init" || short_name == "deinit"
+                    if short_name.starts_with("__")
+                        || short_name == "init"
+                        || short_name == "deinit"
                     {
                         continue;
                     }
@@ -597,8 +599,7 @@ impl TypeChecker {
             }
         }
 
-        let suggested =
-            Self::suggest_similar_name(needle, candidates.keys().map(|s| s.as_str()))?;
+        let suggested = Self::suggest_similar_name(needle, candidates.keys().map(|s| s.as_str()))?;
         let sig = candidates.get(&suggested)?;
         Some(format!("Did you mean '{}'? Similar: {}", suggested, sig))
     }
@@ -621,7 +622,9 @@ impl TypeChecker {
     pub(super) fn extract_deprecation_info(
         annotations: &[pace_hir::HirAnnotation],
     ) -> Option<DeprecationInfo> {
-        let annot = annotations.iter().find(|a| a.name.as_str() == "deprecated")?;
+        let annot = annotations
+            .iter()
+            .find(|a| a.name.as_str() == "deprecated")?;
         let mut message = None;
         let mut since = None;
         let mut replace = None;
@@ -665,13 +668,11 @@ impl TypeChecker {
         };
         let mut diag = pace_errors::Diagnostic::warning(msg).with_span(span);
         if let Some(repl) = info.replace {
-            diag = diag
-                .with_hint(format!("Replace with '{}'", repl))
-                .with_fix(
-                    format!("Replace '{}' with '{}'", symbol_name, repl),
-                    span,
-                    repl,
-                );
+            diag = diag.with_hint(format!("Replace with '{}'", repl)).with_fix(
+                format!("Replace '{}' with '{}'", symbol_name, repl),
+                span,
+                repl,
+            );
         }
         self.reporter.report(diag);
     }

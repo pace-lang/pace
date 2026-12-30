@@ -248,7 +248,10 @@ fn compute_batch_cache_id(opts: &BatchCompileOptions<'_>, is_win32: bool) -> Str
         h.update(normalize_cache_path(&abs.to_string_lossy()).as_bytes());
         h.update(b"\n");
     }
-    h.update([if opts.release { 1 } else { 0 }, if is_win32 { 1 } else { 0 }]);
+    h.update([
+        if opts.release { 1 } else { 0 },
+        if is_win32 { 1 } else { 0 },
+    ]);
     let mut deps: Vec<_> = opts.dependencies.iter().collect();
     deps.sort_by(|a, b| a.0.cmp(b.0));
     for (name, path) in deps {
@@ -337,11 +340,14 @@ pub fn compile_test_batch(opts: BatchCompileOptions<'_>) -> Result<PathBuf, Stri
     }
     hir.resolve_traits(&mut tc.reporter);
     if let Err(e) = tc.check_program(&hir) {
-        return Err(format!("Batch compilation failed due to type errors: {}", e));
+        return Err(format!(
+            "Batch compilation failed due to type errors: {}",
+            e
+        ));
     }
-    tc.reporter.diagnostics.retain(|d| {
-        !is_external_or_stdlib_warning(d, &source_map, opts.workspace_root, None)
-    });
+    tc.reporter
+        .diagnostics
+        .retain(|d| !is_external_or_stdlib_warning(d, &source_map, opts.workspace_root, None));
     if tc.reporter.has_errors() {
         let details = tc
             .reporter
@@ -379,8 +385,7 @@ pub fn compile_test_batch(opts: BatchCompileOptions<'_>) -> Result<PathBuf, Stri
         }
     }
 
-    static NEXT_BATCH_BUILD_ID: std::sync::atomic::AtomicU64 =
-        std::sync::atomic::AtomicU64::new(1);
+    static NEXT_BATCH_BUILD_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
     let build_seq = NEXT_BATCH_BUILD_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let build_tmp_dir = pace_temp_dir(&format!(
         "pace-batch-build-{}-{}-{}",
@@ -444,11 +449,7 @@ pub fn compile_test_batch(opts: BatchCompileOptions<'_>) -> Result<PathBuf, Stri
     fs::create_dir_all(&obj_cache_dir)
         .map_err(|e| format!("Failed to create object cache dir: {}", e))?;
 
-    let header_filter = UnitHeaderHasher::new(
-        &generated.header,
-        &compiler,
-        opts.release,
-    );
+    let header_filter = UnitHeaderHasher::new(&generated.header, &compiler, opts.release);
 
     let obj_ext = if matches!(compiler_kind, CompilerKind::Msvc) {
         "obj"
@@ -878,11 +879,7 @@ pub fn compile_and_capture(opts: CompileOptions) -> Result<String, String> {
     fs::create_dir_all(&obj_cache_dir)
         .map_err(|e| format!("Failed to create object cache dir: {}", e))?;
 
-    let header_filter = UnitHeaderHasher::new(
-        &generated.header,
-        &compiler,
-        opts.release,
-    );
+    let header_filter = UnitHeaderHasher::new(&generated.header, &compiler, opts.release);
 
     let obj_ext = if matches!(compiler_kind, CompilerKind::Msvc) {
         "obj"
@@ -1241,7 +1238,12 @@ impl<'a> UnitHeaderHasher<'a> {
 }
 
 struct TuSingleflightGuard {
-    map: &'static std::sync::Mutex<std::collections::HashMap<PathBuf, std::sync::Arc<(std::sync::Mutex<bool>, std::sync::Condvar)>>>,
+    map: &'static std::sync::Mutex<
+        std::collections::HashMap<
+            PathBuf,
+            std::sync::Arc<(std::sync::Mutex<bool>, std::sync::Condvar)>,
+        >,
+    >,
     key: PathBuf,
     state: std::sync::Arc<(std::sync::Mutex<bool>, std::sync::Condvar)>,
 }
@@ -1263,8 +1265,9 @@ impl Drop for TuSingleflightGuard {
 /// thread finished compiling it and `obj_path` now exists on disk.
 fn acquire_tu_singleflight(obj_path: &Path) -> Option<TuSingleflightGuard> {
     type SfEntry = std::sync::Arc<(std::sync::Mutex<bool>, std::sync::Condvar)>;
-    static TU_FLIGHT: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<PathBuf, SfEntry>>> =
-        std::sync::OnceLock::new();
+    static TU_FLIGHT: std::sync::OnceLock<
+        std::sync::Mutex<std::collections::HashMap<PathBuf, SfEntry>>,
+    > = std::sync::OnceLock::new();
     let map = TU_FLIGHT.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()));
 
     loop {
@@ -1277,7 +1280,8 @@ fn acquire_tu_singleflight(obj_path: &Path) -> Option<TuSingleflightGuard> {
             if let Some(entry) = m.get(obj_path) {
                 Some(entry.clone())
             } else {
-                let entry = std::sync::Arc::new((std::sync::Mutex::new(false), std::sync::Condvar::new()));
+                let entry =
+                    std::sync::Arc::new((std::sync::Mutex::new(false), std::sync::Condvar::new()));
                 m.insert(obj_path.to_path_buf(), entry.clone());
                 return Some(TuSingleflightGuard {
                     map,

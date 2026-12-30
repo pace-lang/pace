@@ -536,4 +536,3 @@ fn test_deterministic_c_codegen_across_runs() {
         assert_eq!(first, next, "C codegen output must be deterministic");
     }
 }
-

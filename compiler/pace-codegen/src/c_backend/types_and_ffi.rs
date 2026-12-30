@@ -30,7 +30,9 @@ pub(super) fn escape_c_trigraphs(s: &str) -> String {
 }
 
 impl CGenerator {
-    pub(super) fn compute_vtable_classes(program: &MirProgram) -> std::collections::HashSet<pace_hir::HirId> {
+    pub(super) fn compute_vtable_classes(
+        program: &MirProgram,
+    ) -> std::collections::HashSet<pace_hir::HirId> {
         let mut needed: std::collections::HashSet<pace_hir::HirId> =
             program.actor_defs.iter().copied().collect();
         for (&child, &parent) in &program.class_parents {
@@ -40,10 +42,8 @@ impl CGenerator {
         let mut scan_body = |body: &pace_mir::MirBody| {
             for block in &body.blocks {
                 for stmt in &block.statements {
-                    if let pace_mir::Statement::Assign(
-                        _,
-                        pace_mir::Rvalue::VirtualCall(_, recv, _),
-                    ) = stmt
+                    if let pace_mir::Statement::Assign(_, pace_mir::Rvalue::VirtualCall(_, recv, _)) =
+                        stmt
                         && let Some(Ty::Class(id) | Ty::Actor(id)) =
                             body.locals.get(recv.0 as usize)
                     {
@@ -579,7 +579,13 @@ impl CGenerator {
         inner(self, ty, &mut std::collections::HashSet::new())
     }
 
-    pub(super) fn emit_val_rc_op(&self, expr: &str, ty: &Ty, is_retain: bool, indent: &str) -> String {
+    pub(super) fn emit_val_rc_op(
+        &self,
+        expr: &str,
+        ty: &Ty,
+        is_retain: bool,
+        indent: &str,
+    ) -> String {
         if matches!(ty, Ty::Weak(_)) {
             let op = if is_retain {
                 "pace_weak_retain"
@@ -693,5 +699,4 @@ impl CGenerator {
     pub(super) fn compute_program_is_single_threaded(program: &MirProgram) -> bool {
         program.actor_defs.is_empty() && !Self::program_spawns_worker_threads(program)
     }
-
 }

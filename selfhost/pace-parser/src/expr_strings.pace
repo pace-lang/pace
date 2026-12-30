@@ -2,13 +2,23 @@ import cursor { Parser }
 import error { ParseError, parseError }
 import expr_ops { addExprNode }
 import node_builders { dummyIdent }
-import pace_ast { BinaryOp, CallArg, ClosureParam, ExprKind, ExprNode, Ident, MatchArm, Span, UnaryOp }
+import pace_ast {
+    BinaryOp,
+    CallArg,
+    ClosureParam,
+    ExprKind,
+    ExprNode,
+    Ident,
+    MatchArm,
+    Span,
+    UnaryOp,
+}
 
 export fn parseStringOrInterpolated(
     p: Parser,
     val: string,
     span: Span,
-    parseExprFn: (Parser) -> Result<int, ParseError>,
+    parseExprFn: (Parser) -> Result<int, ParseError>
 ) -> Result<int, ParseError> {
     if val.byteLen < 2 {
         return ok(addExprNode(
@@ -336,4 +346,3 @@ export fn parseStringOrInterpolated(
         span
     ))
 }
-

@@ -407,7 +407,10 @@ impl EscapeAnalyzer {
         false
     }
 
-    pub(super) fn collect_use_aliases(blocks: &[crate::mir::BasicBlock], root: Local) -> HashSet<Local> {
+    pub(super) fn collect_use_aliases(
+        blocks: &[crate::mir::BasicBlock],
+        root: Local,
+    ) -> HashSet<Local> {
         let mut aliases = HashSet::from([root]);
         loop {
             let mut added = false;

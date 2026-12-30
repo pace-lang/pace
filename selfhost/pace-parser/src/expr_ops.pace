@@ -1,5 +1,14 @@
 import cursor { Parser }
-import pace_ast { BinaryOp, CallArg, ClosureParam, ExprKind, ExprNode, Ident, Span, UnaryOp }
+import pace_ast {
+    BinaryOp,
+    CallArg,
+    ClosureParam,
+    ExprKind,
+    ExprNode,
+    Ident,
+    Span,
+    UnaryOp,
+}
 import pace_lexer { TokenKind }
 import types { parseGenericArgs }
 
@@ -221,4 +230,3 @@ export fn addExprNode(
         span: span
     ))
 }
-

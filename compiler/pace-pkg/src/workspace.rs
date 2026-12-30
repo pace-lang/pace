@@ -65,14 +65,12 @@ pub fn find_workspace_root(start_dir: &Path) -> Option<PathBuf> {
     };
     loop {
         let manifest_path = dir.join("pace.toml");
-        if manifest_path.exists() {
-            if let Ok(content) = fs::read_to_string(&manifest_path) {
-                if let Ok(val) = toml::from_str::<toml::Value>(&content) {
-                    if val.get("workspace").and_then(|v| v.as_table()).is_some() {
-                        return Some(dir);
-                    }
-                }
-            }
+        if manifest_path.exists()
+            && let Ok(content) = fs::read_to_string(&manifest_path)
+            && let Ok(val) = toml::from_str::<toml::Value>(&content)
+            && val.get("workspace").and_then(|v| v.as_table()).is_some()
+        {
+            return Some(dir);
         }
         if !dir.pop() {
             break;
@@ -191,7 +189,9 @@ fn relative_path(from: &Path, to: &Path) -> PathBuf {
 fn rebase_dep_path(from_dir: &Path, to_dir: &Path, raw_path: &str) -> String {
     let target = from_dir.join(raw_path);
     let canon_target = target.canonicalize().unwrap_or(target);
-    let canon_to = to_dir.canonicalize().unwrap_or_else(|_| to_dir.to_path_buf());
+    let canon_to = to_dir
+        .canonicalize()
+        .unwrap_or_else(|_| to_dir.to_path_buf());
     let rel = relative_path(&canon_to, &canon_target);
     rel.to_string_lossy().replace('\\', "/")
 }
@@ -573,7 +573,10 @@ sdk = ">=0.5.0"
             .unwrap();
         }
         let err = load_workspace(&root).unwrap_err();
-        assert!(err.contains("Duplicate workspace member name"), "got: {err}");
+        assert!(
+            err.contains("Duplicate workspace member name"),
+            "got: {err}"
+        );
         let _ = fs::remove_dir_all(&root);
     }
 
@@ -640,9 +643,7 @@ sdk = ">=0.5.0"
         )
         .unwrap();
         let ws = load_workspace(&root).unwrap();
-        let err3 = ws
-            .select_members(Some("ghost"), false, &root)
-            .unwrap_err();
+        let err3 = ws.select_members(Some("ghost"), false, &root).unwrap_err();
         assert!(err3.contains("not found"), "got: {err3}");
 
         let _ = fs::remove_dir_all(&root);

@@ -48,7 +48,8 @@ impl CGenerator {
                 if bytes.is_empty() {
                     self.output.push_str("pace_bytes_from_raw(NULL, 0)");
                 } else {
-                    self.output.push_str("pace_bytes_from_raw((const uint8_t[]){");
+                    self.output
+                        .push_str("pace_bytes_from_raw((const uint8_t[]){");
                     for (i, b) in bytes.iter().enumerate() {
                         if i > 0 {
                             self.output.push(',');

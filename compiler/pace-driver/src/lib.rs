@@ -430,11 +430,22 @@ void* pace_make_dyn_trait(void* data, const void* vtable);
 #endif
 ";
         let changed_unrelated_hdr = base_hdr
-            .replace("struct __Env_99 { long long cap; };", "struct __Env_99 { long long cap; long long extra; };")
-            .replace("extern long long user_global;", "extern long long user_global_v2;")
-            .replace("long long unrelated_user_fn(void);", "long long unrelated_user_fn_v2(int x);");
-        let changed_transitive_hdr =
-            base_hdr.replace("struct pace_20 { long long x; };", "struct pace_20 { double x; };");
+            .replace(
+                "struct __Env_99 { long long cap; };",
+                "struct __Env_99 { long long cap; long long extra; };",
+            )
+            .replace(
+                "extern long long user_global;",
+                "extern long long user_global_v2;",
+            )
+            .replace(
+                "long long unrelated_user_fn(void);",
+                "long long unrelated_user_fn_v2(int x);",
+            );
+        let changed_transitive_hdr = base_hdr.replace(
+            "struct pace_20 { long long x; };",
+            "struct pace_20 { double x; };",
+        );
 
         let unit_src = "void f(struct pace_10* p) { (void)p; }\n";
         let h_base = UnitHeaderHasher::new(base_hdr, cc, false);

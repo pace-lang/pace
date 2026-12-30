@@ -1,7 +1,7 @@
-use pace_hir::Expr;
+use super::super::super::TypeChecker;
 use crate::ty::Ty;
 use pace_errors::{Diagnostic, ErrorCode};
-use super::super::super::TypeChecker;
+use pace_hir::Expr;
 
 impl TypeChecker {
     pub(in super::super) fn check_builtin_call_expr(
@@ -141,7 +141,11 @@ impl TypeChecker {
         }
     }
 
-    pub(in super::super) fn check_expr_with_param_hints(&mut self, expr: &Expr, hints: Vec<Ty>) -> Result<Ty, String> {
+    pub(in super::super) fn check_expr_with_param_hints(
+        &mut self,
+        expr: &Expr,
+        hints: Vec<Ty>,
+    ) -> Result<Ty, String> {
         let prev = self.closure_param_hints.replace(hints);
         let res = self.check_expr(expr);
         self.closure_param_hints = prev;
@@ -216,7 +220,11 @@ impl TypeChecker {
         }
     }
 
-    pub(in super::super) fn param_has_defaults(&self, fn_key: &str, strip_self: bool) -> Option<Vec<bool>> {
+    pub(in super::super) fn param_has_defaults(
+        &self,
+        fn_key: &str,
+        strip_self: bool,
+    ) -> Option<Vec<bool>> {
         self.fn_param_defaults.get(fn_key).map(|ds| {
             let slice = if strip_self && !ds.is_empty() {
                 &ds[1..]

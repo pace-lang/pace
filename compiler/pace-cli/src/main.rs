@@ -550,9 +550,16 @@ async fn async_main() {
                                 Ok(g) => g,
                                 Err(e) => fatal_exit(e),
                             };
-                            if let Err(e) =
-                                execute_build_or_run(None, false, false, !debug, &[], lock_opts, extra)
-                                    .await
+                            if let Err(e) = execute_build_or_run(
+                                None,
+                                false,
+                                false,
+                                !debug,
+                                &[],
+                                lock_opts,
+                                extra,
+                            )
+                            .await
                             {
                                 if let Some(code) = pace_driver::parse_child_exit_code(&e) {
                                     std::process::exit(code);
@@ -621,9 +628,16 @@ async fn async_main() {
                                 Ok(g) => g,
                                 Err(e) => fatal_exit(e),
                             };
-                            if let Err(e) =
-                                execute_build_or_run(None, false, true, false, &[], lock_opts, extra)
-                                    .await
+                            if let Err(e) = execute_build_or_run(
+                                None,
+                                false,
+                                true,
+                                false,
+                                &[],
+                                lock_opts,
+                                extra,
+                            )
+                            .await
                             {
                                 if let Some(code) = pace_driver::parse_child_exit_code(&e) {
                                     std::process::exit(code);
@@ -683,9 +697,10 @@ async fn async_main() {
                             Ok(g) => g,
                             Err(e) => fatal_exit(e),
                         };
-                        if let Err(e) =
-                            execute_build_or_run(None, true, false, release, &args, lock_opts, extra)
-                                .await
+                        if let Err(e) = execute_build_or_run(
+                            None, true, false, release, &args, lock_opts, extra,
+                        )
+                        .await
                         {
                             if let Some(code) = pace_driver::parse_child_exit_code(&e) {
                                 std::process::exit(code);
@@ -1144,8 +1159,10 @@ async fn async_main() {
             output,
             open,
         } => {
-            if let Err(e) =
-                execute_doc(target, lang, guide, search, html, json, markdown, output, open).await
+            if let Err(e) = execute_doc(
+                target, lang, guide, search, html, json, markdown, output, open,
+            )
+            .await
             {
                 fatal_exit(e);
             }

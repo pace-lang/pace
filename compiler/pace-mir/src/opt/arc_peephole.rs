@@ -631,9 +631,9 @@ impl ArcPeephole {
                             | Rvalue::BuiltinCall(_, _) => {
                                 for root in fresh_objs.clone() {
                                     if Self::rvalue_uses_local(rval, root)
-                                        || alias_to_root
-                                            .iter()
-                                            .any(|(a, r)| *r == root && Self::rvalue_uses_local(rval, *a))
+                                        || alias_to_root.iter().any(|(a, r)| {
+                                            *r == root && Self::rvalue_uses_local(rval, *a)
+                                        })
                                     {
                                         fresh_objs.remove(&root);
                                     }
@@ -643,11 +643,12 @@ impl ArcPeephole {
                         }
                     }
                     Statement::Assign(Lvalue::FieldAccess(obj, field), rval) => {
-                        if let Some(root) = fresh_objs
-                            .contains(obj)
-                            .then_some(*obj)
-                            .or_else(|| alias_to_root.get(obj).copied().filter(|r| fresh_objs.contains(r)))
-                        {
+                        if let Some(root) = fresh_objs.contains(obj).then_some(*obj).or_else(|| {
+                            alias_to_root
+                                .get(obj)
+                                .copied()
+                                .filter(|r| fresh_objs.contains(r))
+                        }) {
                             written_fields
                                 .entry(root)
                                 .or_default()

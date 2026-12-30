@@ -1260,9 +1260,7 @@ impl<'a> MirBuilder<'a> {
             }
         }
 
-        if is_instantiation
-            && let Some(ty) = inst_ty
-        {
+        if is_instantiation && let Some(ty) = inst_ty {
             let init_name = format!("{}_init", struct_name);
             let mut has_init = false;
             for fn_name in self.global_fns.values() {
@@ -1386,9 +1384,7 @@ impl<'a> MirBuilder<'a> {
                 enum_id = Some(*eid);
             }
 
-            if is_enum_variant
-                && let Some(eid) = enum_id
-            {
+            if is_enum_variant && let Some(eid) = enum_id {
                 let enum_prefix =
                     super::super::module_prefix_for_id(self.resolved_global_names, eid);
                 let (v_names, v_tys): (Vec<String>, Vec<Ty>) = self

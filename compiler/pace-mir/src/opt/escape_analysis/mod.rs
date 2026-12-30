@@ -8,7 +8,9 @@ pub(crate) use std::collections::{HashMap, HashSet};
 pub(crate) use pace_hir::HirId;
 pub(crate) use pace_ty::Ty;
 
-pub(crate) use crate::mir::{Local, Lvalue, MirBody, MirFunction, MirProgram, Rvalue, Statement, Terminator};
+pub(crate) use crate::mir::{
+    Local, Lvalue, MirBody, MirFunction, MirProgram, Rvalue, Statement, Terminator,
+};
 
 pub struct EscapeAnalyzer;
 
@@ -170,7 +172,6 @@ impl EscapeAnalyzer {
 
         summaries
     }
-
 }
 
 impl Default for EscapeAnalyzer {
@@ -178,4 +179,3 @@ impl Default for EscapeAnalyzer {
         Self::new()
     }
 }
-

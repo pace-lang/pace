@@ -466,7 +466,7 @@ pub(crate) async fn execute_build_or_run(
             run_args,
             emit_c: extra.emit_c,
             json_diagnostics: extra.json_diagnostics,
-        apply_fixes: extra.apply_fixes,
+            apply_fixes: extra.apply_fixes,
         })
     } else {
         let (root, project_name) = get_project_info()?;
@@ -524,7 +524,7 @@ pub(crate) async fn execute_build_or_run(
                 run_args,
                 emit_c: extra.emit_c,
                 json_diagnostics: extra.json_diagnostics,
-        apply_fixes: extra.apply_fixes,
+                apply_fixes: extra.apply_fixes,
             })
         } else if !bins.is_empty() {
             for bin in &bins {
@@ -552,7 +552,7 @@ pub(crate) async fn execute_build_or_run(
                     run_args: &[],
                     emit_c: extra.emit_c,
                     json_diagnostics: extra.json_diagnostics,
-        apply_fixes: extra.apply_fixes,
+                    apply_fixes: extra.apply_fixes,
                 })?;
             }
             Ok(())
@@ -574,7 +574,7 @@ pub(crate) async fn execute_build_or_run(
                 run_args: &[],
                 emit_c: extra.emit_c,
                 json_diagnostics: extra.json_diagnostics,
-        apply_fixes: extra.apply_fixes,
+                apply_fixes: extra.apply_fixes,
             })
         } else {
             Err("Neither [[bin]] target, src/main.pace, nor src/lib.pace found".to_string())

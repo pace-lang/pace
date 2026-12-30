@@ -193,7 +193,6 @@ let _a = c_apply(5, f)
     assert!(check("extern fn bad_cb(cb: (List<int>) -> int)\nfn main() {}").is_err());
 }
 
-
 #[test]
 fn test_exact_width_types_ffi_and_conversions() {
     let check_src = |src: &str| {
@@ -819,7 +818,6 @@ fn main() {
         "cross-module generic field referencing defining module's private helper should succeed",
     );
 }
-
 
 #[test]
 fn test_similar_method_signature_hint_on_class_and_struct() {
