@@ -1313,6 +1313,7 @@ impl<'a> MirBuilder<'a> {
                             Lvalue::Local(err_ret),
                             Rvalue::ResultPropagateErr(inner_local),
                         ));
+                        self.emit_defers_from(0);
                         self.release_scopes_from(1, Some(err_ret));
                         self.blocks[self.current_block.0 as usize].terminator =
                             Some(Terminator::Return(err_ret));
@@ -1351,6 +1352,7 @@ impl<'a> MirBuilder<'a> {
                             Lvalue::Local(null_local),
                             Rvalue::Constant(Constant::Int("0".to_string())),
                         ));
+                        self.emit_defers_from(0);
                         self.release_scopes_from(1, Some(null_local));
                         self.blocks[self.current_block.0 as usize].terminator =
                             Some(Terminator::Return(null_local));
@@ -1554,6 +1556,20 @@ impl<'a> MirBuilder<'a> {
                     }
                 }
 
+                let catch_defers = self.defer_stack.pop().unwrap_or_default();
+                if self.blocks[self.current_block.0 as usize]
+                    .terminator
+                    .is_none()
+                {
+                    for defer_block in catch_defers.into_iter().rev() {
+                        if self.blocks[self.current_block.0 as usize]
+                            .terminator
+                            .is_none()
+                        {
+                            self.build_block(&defer_block);
+                        }
+                    }
+                }
                 let catch_locals = self.scope_stack.pop().unwrap_or_else(|| {
                     eprintln!("ICE: empty scope stack when closing catch block");
                     Vec::new()

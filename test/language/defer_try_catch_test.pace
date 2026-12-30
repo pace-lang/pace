@@ -1,0 +1,61 @@
+fn fail() -> Result<int, string> {
+    return error("denied")
+}
+
+fn propagateResult(log: List<string>) -> Result<int, string> {
+    defer {
+        log.push("result_defer")
+    }
+    let n = fail()?
+    return ok(n)
+}
+
+fn propagateOpt(log: List<string>) -> int? {
+    defer {
+        log.push("opt_defer")
+    }
+    let x: int? = null
+    let n = x?
+    return n
+}
+
+fn main() {
+    test("defer runs on Result ? propagation", () => {
+        let log: List<string> = []
+        let r = propagateResult(log)
+        assertTrue(r.isError())
+        assertEq(log.len, 1)
+        assertEq(log[0], "result_defer")
+    })
+
+    test("defer runs on Optional ? propagation", () => {
+        let log: List<string> = []
+        let r = propagateOpt(log)
+        assertTrue(r == null)
+        assertEq(log.len, 1)
+        assertEq(log[0], "opt_defer")
+    })
+
+    test("defer runs once with catch and break", () => {
+        let log: List<string> = []
+        while true {
+            defer {
+                log.push("loop_defer")
+            }
+            let n = fail() catch err {
+                defer {
+                    log.push("catch_defer")
+                }
+                log.push(err)
+                break
+            }
+            log.push("${n}")
+        }
+        log.push("done")
+        assertEq(log.len, 4)
+        assertEq(log[0], "denied")
+        assertEq(log[1], "catch_defer")
+        assertEq(log[2], "loop_defer")
+        assertEq(log[3], "done")
+    })
+}
