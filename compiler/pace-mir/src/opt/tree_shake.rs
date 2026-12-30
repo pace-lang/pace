@@ -122,7 +122,9 @@ impl TreeShaker {
                 }
                 if let Some(vt) = program.class_vtables.get(&tid) {
                     for (slot, entry) in vt.iter().enumerate() {
-                        if used_vtable_slots.contains(&slot) {
+                        if used_vtable_slots.contains(&slot)
+                            || entry.mangled_name.ends_with("_deinit")
+                        {
                             Self::collect_ty_ids(
                                 &entry.ty,
                                 &mut reachable_types,
