@@ -1,0 +1,224 @@
+import cursor { Parser }
+import pace_ast { BinaryOp, CallArg, ClosureParam, ExprKind, ExprNode, Ident, Span, UnaryOp }
+import pace_lexer { TokenKind }
+import types { parseGenericArgs }
+
+export fn peekBinaryOp(p: Parser) -> (bool, BinaryOp, int) {
+    if p.check(TokenKind.OrOr) {
+        return (true, BinaryOp.Or, 1)
+    }
+
+    if p.check(TokenKind.AndAnd) {
+        return (true, BinaryOp.And, 2)
+    }
+
+    if p.check(TokenKind.NullCoalesce) {
+        return (true, BinaryOp.NullCoalesce, 3)
+    }
+
+    if p.check(TokenKind.Pipe) {
+        return (true, BinaryOp.BitOr, 4)
+    }
+
+    if p.check(TokenKind.Caret) {
+        return (true, BinaryOp.BitXor, 5)
+    }
+
+    if p.check(TokenKind.Amp) {
+        return (true, BinaryOp.BitAnd, 6)
+    }
+
+    if p.check(TokenKind.EqEq) {
+        return (true, BinaryOp.EqEq, 7)
+    }
+
+    if p.check(TokenKind.NotEq) {
+        return (true, BinaryOp.NotEq, 7)
+    }
+
+    if p.check(TokenKind.Gt) {
+        return (true, BinaryOp.Gt, 8)
+    }
+
+    if p.check(TokenKind.Lt) {
+        return (true, BinaryOp.Lt, 8)
+    }
+
+    if p.check(TokenKind.GtEq) {
+        return (true, BinaryOp.GtEq, 8)
+    }
+
+    if p.check(TokenKind.LtEq) {
+        return (true, BinaryOp.LtEq, 8)
+    }
+
+    if p.check(TokenKind.Shl) {
+        return (true, BinaryOp.Shl, 9)
+    }
+
+    if p.check(TokenKind.Shr) {
+        return (true, BinaryOp.Shr, 9)
+    }
+
+    if p.check(TokenKind.Plus) {
+        return (true, BinaryOp.Add, 10)
+    }
+
+    if p.check(TokenKind.Minus) {
+        return (true, BinaryOp.Sub, 10)
+    }
+
+    if p.check(TokenKind.Star) {
+        return (true, BinaryOp.Mul, 11)
+    }
+
+    if p.check(TokenKind.Slash) {
+        return (true, BinaryOp.Div, 11)
+    }
+
+    if p.check(TokenKind.Percent) {
+        return (true, BinaryOp.Mod, 11)
+    }
+
+    return (false, BinaryOp.Add, 0)
+}
+
+export fn peekRhsPrec(p: Parser) -> int {
+    if p.check(TokenKind.Is) || p.check(TokenKind.As) {
+        return 8
+    }
+
+    if p.check(TokenKind.Catch) {
+        return 3
+    }
+
+    let (hasOp, _op, prec) = peekBinaryOp(p)
+
+    if hasOp {
+        return prec
+    }
+
+    return 0
+}
+
+export fn peekCompoundOp(p: Parser) -> (bool, BinaryOp) {
+    if p.check(TokenKind.PlusEq) {
+        return (true, BinaryOp.Add)
+    }
+
+    if p.check(TokenKind.MinusEq) {
+        return (true, BinaryOp.Sub)
+    }
+
+    if p.check(TokenKind.StarEq) {
+        return (true, BinaryOp.Mul)
+    }
+
+    if p.check(TokenKind.SlashEq) {
+        return (true, BinaryOp.Div)
+    }
+
+    if p.check(TokenKind.PercentEq) {
+        return (true, BinaryOp.Mod)
+    }
+
+    if p.check(TokenKind.AmpEq) {
+        return (true, BinaryOp.BitAnd)
+    }
+
+    if p.check(TokenKind.PipeEq) {
+        return (true, BinaryOp.BitOr)
+    }
+
+    if p.check(TokenKind.CaretEq) {
+        return (true, BinaryOp.BitXor)
+    }
+
+    if p.check(TokenKind.ShlEq) {
+        return (true, BinaryOp.Shl)
+    }
+
+    if p.check(TokenKind.ShrEq) {
+        return (true, BinaryOp.Shr)
+    }
+
+    return (false, BinaryOp.Add)
+}
+
+export fn isGenericArgsFollower(p: Parser) -> bool {
+    if !p.hasCurrent {
+        return true
+    }
+
+    let t = p.curTag
+    return t == 41 || t == 48 || t == 47 || t == 42 || t == 46 || t == 44 || t == 51 || t == 86 || t == 87
+}
+
+export fn tryParseGenericArgsExpr(p: Parser) -> (bool, List<int>) {
+    if !p.check(TokenKind.Lt) {
+        return (false, [])
+    }
+
+    let snap = p.save()
+    let res = parseGenericArgs(p)
+
+    match res {
+        ok(args) => {
+            if args.len > 0 && isGenericArgsFollower(p) {
+                return (true, args)
+            }
+            p.restore(snap)
+            return (false, [])
+        }
+        error(_err) => {
+            p.restore(snap)
+            return (false, [])
+        }
+    }
+}
+
+export fn addExprNode(
+    p: Parser,
+    kind: ExprKind,
+    text: string,
+    ident: Ident,
+    op: BinaryOp,
+    unaryOp: UnaryOp,
+    flag: bool,
+    lhs: int,
+    rhs: int,
+    blockA: int,
+    blockB: int,
+    ty: int,
+    typeArgs: List<int>,
+    items: List<int>,
+    callArgs: List<CallArg>,
+    mapKeys: List<int>,
+    mapVals: List<int>,
+    matchArms: List<int>,
+    closureParams: List<ClosureParam>,
+    span: Span
+) -> int {
+    return p.store.addExpr(ExprNode(
+        kind: kind,
+        text: text,
+        ident: ident,
+        op: op,
+        unaryOp: unaryOp,
+        flag: flag,
+        lhs: lhs,
+        rhs: rhs,
+        blockA: blockA,
+        blockB: blockB,
+        ty: ty,
+        typeArgs: typeArgs,
+        items: items,
+        callArgs: callArgs,
+        mapKeys: mapKeys,
+        mapVals: mapVals,
+        matchArms: matchArms,
+        closureParams: closureParams,
+        span: span
+    ))
+}
+

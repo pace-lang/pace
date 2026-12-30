@@ -1,0 +1,339 @@
+import cursor { Parser }
+import error { ParseError, parseError }
+import expr_ops { addExprNode }
+import node_builders { dummyIdent }
+import pace_ast { BinaryOp, CallArg, ClosureParam, ExprKind, ExprNode, Ident, MatchArm, Span, UnaryOp }
+
+export fn parseStringOrInterpolated(
+    p: Parser,
+    val: string,
+    span: Span,
+    parseExprFn: (Parser) -> Result<int, ParseError>,
+) -> Result<int, ParseError> {
+    if val.byteLen < 2 {
+        return ok(addExprNode(
+            p,
+            ExprKind.StringLiteral,
+            val,
+            dummyIdent(span),
+            BinaryOp.Add,
+            UnaryOp.Neg,
+            false,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            [],
+            [],
+            [],
+            [],
+            [],
+            [],
+            [],
+            span
+        ))
+    }
+
+    let inner = val.sliceBytes(1, val.byteLen - 1)
+
+    if !inner.contains("\$") {
+        return ok(addExprNode(
+            p,
+            ExprKind.StringLiteral,
+            val,
+            dummyIdent(span),
+            BinaryOp.Add,
+            UnaryOp.Neg,
+            false,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            [],
+            [],
+            [],
+            [],
+            [],
+            [],
+            [],
+            span
+        ))
+    }
+
+    var parts: List<int> = []
+    let n = inner.byteLen
+    var i = 0
+    var cur = ""
+    var segStart = -1
+
+    while i < n {
+        let b = inner.byteAt(i)
+
+        if b == 92 {
+            // '\\'
+            if segStart < 0 {
+                segStart = span.start + 1 + i
+            }
+
+            if i + 1 < n && inner.byteAt(i + 1) == 36 {
+                cur = "${cur}\\\$"
+                i = i + 2
+            } else {
+                if i + 1 < n {
+                    cur = "${cur}${inner.sliceBytes(i, i + 2)}"
+                    i = i + 2
+                } else {
+                    cur = "${cur}\\"
+                    i = i + 1
+                }
+            }
+
+            continue
+        }
+
+        if b == 36 {
+            // '$'
+            if cur.byteLen > 0 {
+                let eIdx = span.start + 1 + i
+
+                let sIdx = if segStart >= 0 {
+                    segStart
+                } else {
+                    eIdx
+                }
+
+                let segSpan = Span(fileId: span.fileId, start: sIdx, end: eIdx)
+
+                parts.push(addExprNode(
+                    p,
+                    ExprKind.StringLiteral,
+                    "\"${cur}\"",
+                    dummyIdent(segSpan),
+                    BinaryOp.Add,
+                    UnaryOp.Neg,
+                    false,
+                    -1,
+                    -1,
+                    -1,
+                    -1,
+                    -1,
+                    [],
+                    [],
+                    [],
+                    [],
+                    [],
+                    [],
+                    [],
+                    segSpan
+                ))
+
+                cur = ""
+                segStart = -1
+            }
+
+            if i + 1 < n && inner.byteAt(i + 1) == 123 {
+                // '${...}'
+                let exprStart = i + 2
+                var j = exprStart
+                var braceDepth = 1
+                var inStr = false
+                var escaped = false
+
+                while j < n && braceDepth > 0 {
+                    let cb = inner.byteAt(j)
+
+                    if inStr {
+                        if escaped {
+                            escaped = false
+                        } else {
+                            if cb == 92 {
+                                escaped = true
+                            } else {
+                                if cb == 34 {
+                                    inStr = false
+                                }
+                            }
+                        }
+                    } else {
+                        if cb == 34 {
+                            inStr = true
+                        } else {
+                            if cb == 123 {
+                                braceDepth = braceDepth + 1
+                            } else {
+                                if cb == 125 {
+                                    braceDepth = braceDepth - 1
+
+                                    if braceDepth == 0 {
+                                        break
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    j = j + 1
+                }
+
+                let exprText = inner.sliceBytes(exprStart, j)
+                let absStart = span.start + 1 + exprStart
+
+                let interpSpan = Span(
+                    fileId: span.fileId,
+                    start: span.start + 1 + i,
+                    end: span.start + 1 + j
+                )
+
+                if braceDepth != 0 {
+                    p.addError("Unterminated string interpolation", interpSpan)
+                    i = j
+                    continue
+                }
+
+                let sub = Parser(exprText, p.fileId, absStart)
+                sub.store = p.store
+                let subRes = parseExprFn(sub)
+
+                match subRes {
+                    ok(subExprId) => {
+                        parts.push(subExprId)
+                    }
+                    error(err) => {
+                        p.addError(err.message, err.span)
+                    }
+                }
+
+                for d in sub.diagnostics {
+                    p.addError(d.message, d.span)
+                }
+
+                i = j + 1
+                continue
+            }
+
+            // '$var'
+            var j = i + 1
+
+            while j < n {
+                let vb = inner.byteAt(j)
+                let isIdent = vb >= 65 && vb <= 90 || vb >= 97 && vb <= 122 || vb >= 48 && vb <= 57 || vb == 95
+
+                if isIdent {
+                    j = j + 1
+                } else {
+                    break
+                }
+            }
+
+            if j > i + 1 {
+                let varName = inner.sliceBytes(i + 1, j)
+                let vs = span.start + 1 + i + 1
+                let ve = span.start + 1 + j
+                let vSpan = Span(fileId: span.fileId, start: vs, end: ve)
+                let vIdent = Ident(sym: p.store.interner.intern(varName), span: vSpan)
+
+                parts.push(addExprNode(
+                    p,
+                    ExprKind.Ident,
+                    "",
+                    vIdent,
+                    BinaryOp.Add,
+                    UnaryOp.Neg,
+                    false,
+                    -1,
+                    -1,
+                    -1,
+                    -1,
+                    -1,
+                    [],
+                    [],
+                    [],
+                    [],
+                    [],
+                    [],
+                    [],
+                    vSpan
+                ))
+
+                i = j
+                continue
+            }
+
+            if segStart < 0 {
+                segStart = span.start + 1 + i
+            }
+
+            cur = "${cur}\$"
+            i = i + 1
+            continue
+        }
+
+        if segStart < 0 {
+            segStart = span.start + 1 + i
+        }
+
+        cur = "${cur}${inner.sliceBytes(i, i + 1)}"
+        i = i + 1
+    }
+
+    if cur.byteLen > 0 {
+        let eIdx = span.end - 1
+
+        let sIdx = if segStart >= 0 {
+            segStart
+        } else {
+            eIdx
+        }
+
+        let segSpan = Span(fileId: span.fileId, start: sIdx, end: eIdx)
+
+        parts.push(addExprNode(
+            p,
+            ExprKind.StringLiteral,
+            "\"${cur}\"",
+            dummyIdent(segSpan),
+            BinaryOp.Add,
+            UnaryOp.Neg,
+            false,
+            -1,
+            -1,
+            -1,
+            -1,
+            -1,
+            [],
+            [],
+            [],
+            [],
+            [],
+            [],
+            [],
+            segSpan
+        ))
+    }
+
+    return ok(addExprNode(
+        p,
+        ExprKind.InterpolatedString,
+        "",
+        dummyIdent(span),
+        BinaryOp.Add,
+        UnaryOp.Neg,
+        false,
+        -1,
+        -1,
+        -1,
+        -1,
+        -1,
+        [],
+        parts,
+        [],
+        [],
+        [],
+        [],
+        [],
+        span
+    ))
+}
+
