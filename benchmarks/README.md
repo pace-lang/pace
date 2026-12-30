@@ -7,35 +7,34 @@
 ## Runtime Results (Same Machine)
 
 - **CPU:** `AMD Ryzen 7 7730U with Radeon Graphics` (pinned core `15`)
-- **Method:** 1 warmup + 3 measured rounds per case, whole-process wall time (`time.perf_counter_ns`), **84/84 SHA-256 outputs verified identical**.
+- **Method:** 1 warmup + 3 measured rounds per case, whole-process wall time (`time.perf_counter_ns`), **72/72 SHA-256 outputs verified identical**.
 - **Color key:** 🟢 fastest · 🟡 ≤ 2× fastest · 🟠 2×–4× fastest · 🔴 > 4× fastest
-- **Note:** `foundation` and `blood` binaries were run from the prebuilt artifacts in `zev/zev/benchmarks/.out/`; their `build_ms` values are from `zev/zev/benchmarks/results.json`.
+- **Note:** Foundation `1.7.7` was installed from the GitHub release (`linux-x86_64`) and built live with `foundationc build --backend forge`. `blood` is not installed in this environment and was skipped.
 
-| Case | ⚡ Pace `0.5.0-dev` | 🔵 Foundation `1.7.5` | 🔴 Blood `0.0.25` | 🟠 Rust | 🟣 Zev | 🟡 Zig | 🟢 C (`gcc`) |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| `lists` | 🟡 614.7 ms | 🟡 621.0 ms | 🟡 738.0 ms | 🟡 664.3 ms | 🟠 1,172.8 ms | 🔴 2,418.1 ms | 🟢 **390.2 ms** |
-| `floyd` | 🟡 156.2 ms | 🟡 177.6 ms | 🟡 194.0 ms | 🟡 155.9 ms | 🟠 545.0 ms | 🟢 **152.7 ms** | 🟡 247.6 ms |
-| `trees` | 🟢 **179.4 ms** | 🟡 271.4 ms | 🟡 292.8 ms | 🔴 1,115.2 ms | 🟡 334.4 ms | 🟠 393.9 ms | 🔴 785.6 ms |
-| `mandelbrot` | 🟡 245.7 ms | 🟢 **140.5 ms** | 🟡 238.7 ms | 🟡 249.8 ms | 🟠 388.9 ms | 🟡 244.7 ms | 🟡 232.2 ms |
-| `vecsum` | 🟢 **53.0 ms** | 🟡 80.6 ms | 🟠 153.1 ms | 🟡 70.6 ms | 🟠 143.2 ms | 🟠 132.1 ms | 🟡 65.9 ms |
-| `sha256` | 🟡 138.4 ms | 🟡 156.5 ms | 🟡 173.1 ms | 🟡 130.3 ms | 🔴 905.3 ms | 🟢 **112.2 ms** | 🟡 124.6 ms |
-| `collatz` | 🟢 **101.5 ms** | 🟡 166.0 ms | 🟡 147.3 ms | 🟡 102.4 ms | 🟠 269.7 ms | 🟡 103.3 ms | 🟡 121.5 ms |
-| `sieve` | 🟢 **320.0 ms** | 🟡 347.9 ms | 🟡 384.8 ms | 🟡 358.9 ms | 🟡 555.3 ms | 🟡 370.4 ms | 🟡 340.8 ms |
-| `quicksort` | 🟢 **135.3 ms** | 🟡 150.1 ms | 🟡 154.6 ms | 🟡 145.7 ms | 🟡 212.5 ms | 🟡 139.8 ms | 🟡 142.9 ms |
-| `lru cache` | 🟡 79.3 ms | 🟠 143.5 ms | 🟡 75.4 ms | 🟡 77.6 ms | 🟠 265.5 ms | 🟢 **70.1 ms** | 🟡 74.6 ms |
-| `n-queens` | 🟡 30.9 ms | 🟡 35.7 ms | 🟡 49.3 ms | 🟡 31.8 ms | 🟡 38.7 ms | 🟢 **28.3 ms** | 🟡 28.4 ms |
-| `loop` | 🔴 12.8 ms | 🟢 **1.6 ms** | 🔴 12.7 ms | 🔴 11.9 ms | 🔴 59.5 ms | 🟠 3.3 ms | 🔴 57.0 ms |
-| **Total** | **🟢 2,067.2 ms** | **🟡 2,292.4 ms** | **🟡 2,613.7 ms** | **🟡 3,114.4 ms** | **🟠 4,890.6 ms** | **🟠 4,168.8 ms** | **🟡 2,611.2 ms** |
+| Case | ⚡ Pace `0.5.0-dev` | 🔵 Foundation `1.7.7` | 🟠 Rust | 🟣 Zev | 🟡 Zig | 🟢 C (`gcc`) |
+|---|---:|---:|---:|---:|---:|---:|
+| `lists` | 🟡 525.4 ms | 🟡 564.9 ms | 🟡 656.5 ms | 🟠 1,099.0 ms | 🔴 2,795.0 ms | 🟢 **470.9 ms** |
+| `floyd` | 🟡 172.8 ms | 🟡 202.7 ms | 🟡 195.7 ms | 🔴 674.4 ms | 🟢 **159.5 ms** | 🟡 295.2 ms |
+| `trees` | 🟡 265.8 ms | 🟢 **248.3 ms** | 🔴 1,184.0 ms | 🟡 409.1 ms | 🟡 439.0 ms | 🟠 826.1 ms |
+| `mandelbrot` | 🟡 249.0 ms | 🟢 **148.9 ms** | 🟡 247.1 ms | 🟠 412.0 ms | 🟡 243.3 ms | 🟡 242.1 ms |
+| `vecsum` | 🟢 **56.4 ms** | 🟡 68.3 ms | 🟡 66.3 ms | 🟠 151.2 ms | 🟠 140.8 ms | 🟡 68.4 ms |
+| `sha256` | 🟡 158.1 ms | 🟡 177.9 ms | 🟡 161.1 ms | 🔴 1,061.7 ms | 🟢 **123.8 ms** | 🟡 149.6 ms |
+| `collatz` | 🟢 **117.0 ms** | 🟡 134.6 ms | 🟡 118.2 ms | 🟠 318.0 ms | 🟡 119.2 ms | 🟡 139.1 ms |
+| `sieve` | 🟢 **392.5 ms** | 🟡 468.0 ms | 🟡 454.2 ms | 🟡 700.0 ms | 🟡 457.9 ms | 🟡 438.5 ms |
+| `quicksort` | 🟢 **163.0 ms** | 🟡 174.6 ms | 🟡 176.3 ms | 🟡 268.0 ms | 🟡 166.8 ms | 🟡 176.2 ms |
+| `lru cache` | 🟡 100.3 ms | 🟠 172.6 ms | 🟡 90.4 ms | 🟠 332.2 ms | 🟢 **83.5 ms** | 🟡 85.8 ms |
+| `n-queens` | 🟡 35.0 ms | 🟢 **26.5 ms** | 🟡 34.7 ms | 🟡 45.5 ms | 🟡 33.2 ms | 🟡 33.0 ms |
+| `loop` | 🔴 15.4 ms | 🟢 **2.1 ms** | 🔴 14.2 ms | 🔴 66.7 ms | 🟠 4.5 ms | 🔴 66.0 ms |
+| **Total** | **🟢 2,250.9 ms** | **🟡 2,389.5 ms** | **🟡 3,398.7 ms** | **🟠 5,537.8 ms** | **🟠 4,766.4 ms** | **🟡 2,991.1 ms** |
 
 ![Runtime by Benchmark](results/by-case.svg)
 
-## Summary: Pace vs Foundation, Blood, and Rust
+## Summary: Pace vs Foundation `1.7.7`, C, and Rust
 
-- **#1 overall total:** Pace **2,067.2 ms** vs Foundation **2,292.4 ms** (1.11× faster), C **2,611.2 ms** (1.26× faster), Blood **2,613.7 ms** (1.26× faster), Rust **3,114.4 ms** (1.51× faster), Zig **4,168.8 ms** (2.02× faster), Zev **4,890.6 ms** (2.37× faster).
-- **Fastest of all 7 languages on (5/12):** `trees` (**179.4 ms**), `vecsum` (**53.0 ms**), `collatz` (**101.5 ms**), `sieve` (**320.0 ms**), `quicksort` (**135.3 ms**).
-- **Pace beats Foundation on (10/12):** every case except `mandelbrot` and `loop`.
-- **Pace beats Blood on (9/12):** every case except `mandelbrot`, `lru cache`, and `loop`.
-- **Pace beats Rust on (8/12):** `lists`, `trees`, `mandelbrot`, `vecsum`, `collatz`, `sieve`, `quicksort`, `n-queens` (tied within 0.3 ms on `floyd`).
+- **#1 overall total:** Pace **2,250.9 ms** vs Foundation `1.7.7` **2,389.5 ms** (1.06× faster), C **2,991.1 ms** (1.33× faster), Rust **3,398.7 ms** (1.51× faster), Zig **4,766.4 ms** (2.12× faster), Zev **5,537.8 ms** (2.46× faster).
+- **Fastest of all 6 languages on (4/12):** `vecsum` (**56.4 ms**), `collatz` (**117.0 ms**), `sieve` (**392.5 ms**), `quicksort` (**163.0 ms**).
+- **Pace beats Foundation `1.7.7` on (8/12):** every case except `trees`, `mandelbrot`, `n-queens`, and `loop`.
+- **Pace beats Rust on (8/12):** `lists`, `floyd`, `trees`, `vecsum`, `sha256`, `collatz`, `sieve`, `quicksort`.
 
 ### What Changed to Beat Foundation
 1. Added `pace_raw_malloc` (`mi_malloc` with overflow check) and lowered `Ptr<T>.alloc` from `pace_raw_calloc` to `pace_raw_malloc` in `runtime/src/c_utils.c`, `runtime/pace_runtime.h`, and `compiler/pace-codegen/src/c_backend/emit/rvalue.rs`, eliminating redundant zero-fill on `lists` (**1,146.7 → 614.7 ms**).
