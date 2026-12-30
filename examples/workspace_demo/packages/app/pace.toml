@@ -1,0 +1,10 @@
+[package]
+name = "ws_app"
+version = "0.1.0"
+description = "Demo binary consuming ws_greet via workspace inheritance"
+
+[environment]
+sdk = ">=0.5.0"
+
+[dependencies]
+ws_greet = { workspace = true }

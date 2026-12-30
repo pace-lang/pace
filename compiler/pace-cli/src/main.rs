@@ -86,6 +86,12 @@ enum Commands {
         /// Watch for file changes and rebuild automatically
         #[arg(long, short = 'w')]
         watch: bool,
+        /// Target a single workspace member package by name
+        #[arg(short = 'p', long = "package")]
+        package: Option<String>,
+        /// Run across all workspace member packages
+        #[arg(long, conflicts_with = "package")]
+        workspace: bool,
     },
     /// Typecheck the current package (--fix, --json, -w)
     #[command(after_help = "\
@@ -115,6 +121,12 @@ Examples:
         /// Watch for file changes and recheck automatically
         #[arg(long, short = 'w')]
         watch: bool,
+        /// Target a single workspace member package by name
+        #[arg(short = 'p', long = "package")]
+        package: Option<String>,
+        /// Run across all workspace member packages
+        #[arg(long, conflicts_with = "package")]
+        workspace: bool,
     },
     /// Build and run the current package (defaults to debug)
     Run {
@@ -138,6 +150,9 @@ Examples:
         /// Emit compiler diagnostics as JSON (separate from program stdout)
         #[arg(long)]
         json: bool,
+        /// Target a single workspace member package by name
+        #[arg(short = 'p', long = "package")]
+        package: Option<String>,
         /// Arguments passed to the executed Pace program (after `--`)
         #[arg(last = true, allow_hyphen_values = true)]
         args: Vec<String>,
@@ -189,6 +204,12 @@ Examples:
         /// Compile each test file into its own separate binary instead of batching
         #[arg(long)]
         isolate: bool,
+        /// Target a single workspace member package by name
+        #[arg(short = 'p', long = "package")]
+        package: Option<String>,
+        /// Run tests across all workspace member packages
+        #[arg(long, conflicts_with = "package")]
+        workspace: bool,
     },
     /// Print the toolchain version
     Version,
@@ -499,6 +520,8 @@ async fn async_main() {
             emit_c,
             json,
             watch,
+            package,
+            workspace,
         } => {
             let lock_opts = LockOptions {
                 locked,
@@ -515,6 +538,42 @@ async fn async_main() {
                     execute_build_or_run(file.clone(), false, false, !debug, &[], lock_opts, extra)
                 })
                 .await;
+            } else if file.is_none() {
+                match project::resolve_workspace_targets(package.as_deref(), workspace) {
+                    Ok(Some(members)) => {
+                        let multi = members.len() > 1;
+                        for member in members {
+                            if multi && !json {
+                                eprintln!("==> {} ({})", member.name, member.dir.display());
+                            }
+                            let _guard = match project::CurrentDirGuard::push(&member.dir) {
+                                Ok(g) => g,
+                                Err(e) => fatal_exit(e),
+                            };
+                            if let Err(e) =
+                                execute_build_or_run(None, false, false, !debug, &[], lock_opts, extra)
+                                    .await
+                            {
+                                if let Some(code) = pace_driver::parse_child_exit_code(&e) {
+                                    std::process::exit(code);
+                                }
+                                fatal_exit(e);
+                            }
+                        }
+                    }
+                    Ok(None) => {
+                        if let Err(e) =
+                            execute_build_or_run(file, false, false, !debug, &[], lock_opts, extra)
+                                .await
+                        {
+                            if let Some(code) = pace_driver::parse_child_exit_code(&e) {
+                                std::process::exit(code);
+                            }
+                            fatal_exit(e);
+                        }
+                    }
+                    Err(e) => fatal_exit(e),
+                }
             } else if let Err(e) =
                 execute_build_or_run(file, false, false, !debug, &[], lock_opts, extra).await
             {
@@ -532,6 +591,8 @@ async fn async_main() {
             json,
             fix,
             watch,
+            package,
+            workspace,
         } => {
             let lock_opts = LockOptions {
                 locked,
@@ -548,6 +609,42 @@ async fn async_main() {
                     execute_build_or_run(file.clone(), false, true, false, &[], lock_opts, extra)
                 })
                 .await;
+            } else if file.is_none() {
+                match project::resolve_workspace_targets(package.as_deref(), workspace) {
+                    Ok(Some(members)) => {
+                        let multi = members.len() > 1;
+                        for member in members {
+                            if multi && !json {
+                                eprintln!("==> {} ({})", member.name, member.dir.display());
+                            }
+                            let _guard = match project::CurrentDirGuard::push(&member.dir) {
+                                Ok(g) => g,
+                                Err(e) => fatal_exit(e),
+                            };
+                            if let Err(e) =
+                                execute_build_or_run(None, false, true, false, &[], lock_opts, extra)
+                                    .await
+                            {
+                                if let Some(code) = pace_driver::parse_child_exit_code(&e) {
+                                    std::process::exit(code);
+                                }
+                                fatal_exit(e);
+                            }
+                        }
+                    }
+                    Ok(None) => {
+                        if let Err(e) =
+                            execute_build_or_run(file, false, true, false, &[], lock_opts, extra)
+                                .await
+                        {
+                            if let Some(code) = pace_driver::parse_child_exit_code(&e) {
+                                std::process::exit(code);
+                            }
+                            fatal_exit(e);
+                        }
+                    }
+                    Err(e) => fatal_exit(e),
+                }
             } else if let Err(e) =
                 execute_build_or_run(file, false, true, false, &[], lock_opts, extra).await
             {
@@ -565,6 +662,7 @@ async fn async_main() {
             offline,
             watch,
             json,
+            package,
             args,
         } => {
             let lock_opts = LockOptions {
@@ -578,6 +676,26 @@ async fn async_main() {
             };
             if watch {
                 project::watch_run_loop(file, release, args, lock_opts).await;
+            } else if file.is_none() && package.is_some() {
+                match project::resolve_workspace_targets(package.as_deref(), false) {
+                    Ok(Some(members)) if members.len() == 1 => {
+                        let _guard = match project::CurrentDirGuard::push(&members[0].dir) {
+                            Ok(g) => g,
+                            Err(e) => fatal_exit(e),
+                        };
+                        if let Err(e) =
+                            execute_build_or_run(None, true, false, release, &args, lock_opts, extra)
+                                .await
+                        {
+                            if let Some(code) = pace_driver::parse_child_exit_code(&e) {
+                                std::process::exit(code);
+                            }
+                            fatal_exit(e);
+                        }
+                    }
+                    Ok(_) => fatal_exit("`pace run -p <pkg>` requires a single workspace member"),
+                    Err(e) => fatal_exit(e),
+                }
             } else if let Err(e) =
                 execute_build_or_run(file, true, false, release, &args, lock_opts, extra).await
             {
@@ -601,6 +719,8 @@ async fn async_main() {
             all,
             json,
             isolate,
+            package,
+            workspace,
         } => {
             let lock_opts = LockOptions {
                 locked,
@@ -631,6 +751,56 @@ async fn async_main() {
                     )
                 })
                 .await;
+            } else if filter.is_none() {
+                match project::resolve_workspace_targets(package.as_deref(), workspace) {
+                    Ok(Some(members)) => {
+                        let multi = members.len() > 1;
+                        for member in members {
+                            if !member.dir.join("test").is_dir() && multi {
+                                continue;
+                            }
+                            if multi && !json {
+                                eprintln!("==> {} ({})", member.name, member.dir.display());
+                            }
+                            let _guard = match project::CurrentDirGuard::push(&member.dir) {
+                                Ok(g) => g,
+                                Err(e) => fatal_exit(e),
+                            };
+                            if let Err(e) = execute_test(
+                                None,
+                                name.clone(),
+                                fail_fast,
+                                verbose,
+                                release,
+                                all,
+                                lock_opts,
+                                json,
+                                isolate,
+                            )
+                            .await
+                            {
+                                if let Some(code) = pace_driver::parse_child_exit_code(&e) {
+                                    std::process::exit(code);
+                                }
+                                fatal_exit(e);
+                            }
+                        }
+                    }
+                    Ok(None) => {
+                        if let Err(e) = execute_test(
+                            filter, name, fail_fast, verbose, release, all, lock_opts, json,
+                            isolate,
+                        )
+                        .await
+                        {
+                            if let Some(code) = pace_driver::parse_child_exit_code(&e) {
+                                std::process::exit(code);
+                            }
+                            fatal_exit(e);
+                        }
+                    }
+                    Err(e) => fatal_exit(e),
+                }
             } else if let Err(e) = execute_test(
                 filter, name, fail_fast, verbose, release, all, lock_opts, json, isolate,
             )

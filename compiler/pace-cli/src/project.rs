@@ -4,6 +4,58 @@ use std::path::{Path, PathBuf};
 
 use crate::commands::test::should_descend_test_scan;
 
+pub(crate) struct CurrentDirGuard(PathBuf);
+
+impl CurrentDirGuard {
+    pub(crate) fn push(target: &Path) -> Result<Self, String> {
+        let prev = env::current_dir().map_err(|_| "Failed to get current directory")?;
+        env::set_current_dir(target)
+            .map_err(|e| format!("Failed to enter '{}': {}", target.display(), e))?;
+        Ok(Self(prev))
+    }
+}
+
+impl Drop for CurrentDirGuard {
+    fn drop(&mut self) {
+        let _ = env::set_current_dir(&self.0);
+    }
+}
+
+/// Resolves workspace member targets for `-p`/`--workspace` flags or virtual workspace roots.
+/// Returns `Ok(None)` when operating on a normal standalone package.
+pub(crate) fn resolve_workspace_targets(
+    package_filter: Option<&str>,
+    workspace_flag: bool,
+) -> Result<Option<Vec<pace_pkg::workspace::WorkspaceMember>>, String> {
+    let cwd = env::current_dir().map_err(|_| "Failed to get current directory")?;
+    if package_filter.is_some() || workspace_flag {
+        let ws_root = pace_pkg::workspace::find_workspace_root(&cwd).ok_or_else(|| {
+            "No enclosing [workspace] found in this directory or any parent directory".to_string()
+        })?;
+        let ws = pace_pkg::workspace::load_workspace(&ws_root)?;
+        let selected = ws
+            .select_members(package_filter, workspace_flag, &cwd)?
+            .into_iter()
+            .cloned()
+            .collect();
+        return Ok(Some(selected));
+    }
+    let local_manifest = cwd.join("pace.toml");
+    if pace_pkg::workspace::is_workspace_manifest(&local_manifest) {
+        let ws_manifest = pace_pkg::workspace::parse_workspace_manifest(&local_manifest)?;
+        if ws_manifest.package.is_none() {
+            let ws = pace_pkg::workspace::load_workspace(&cwd)?;
+            let selected = ws
+                .select_members(None, true, &cwd)?
+                .into_iter()
+                .cloned()
+                .collect();
+            return Ok(Some(selected));
+        }
+    }
+    Ok(None)
+}
+
 pub(crate) fn get_project_info() -> Result<(PathBuf, String), String> {
     let current_dir = env::current_dir().map_err(|_| "Failed to get current directory")?;
     let manifest_path = pace_pkg::find_manifest(&current_dir)
@@ -550,12 +602,29 @@ pub(crate) async fn resolve_package_deps_for_toml(
 ) -> Result<std::collections::HashMap<String, PathBuf>, String> {
     ensure_sdk_compatible(&toml.environment.sdk)?;
 
+    let ws_opt = pace_pkg::workspace::find_workspace_root(root)
+        .and_then(|ws_root| pace_pkg::workspace::load_workspace(&ws_root).ok());
+    let ws_merged = match &ws_opt {
+        Some(ws) => Some(ws.merged_manifest()?),
+        None => None,
+    };
+    let resolve_root: &Path = match &ws_opt {
+        Some(ws) => ws.root.as_path(),
+        None => root,
+    };
+    let resolve_toml: &pace_pkg::PaceToml = ws_merged.as_ref().unwrap_or(toml);
+
     let mut deps = std::collections::HashMap::new();
     deps.insert(toml.package.name.clone(), root.to_path_buf());
+    if let Some(ref ws) = ws_opt {
+        for m in &ws.members {
+            deps.insert(m.name.clone(), m.dir.clone());
+        }
+    }
 
     let require_lock = lock_opts.locked || lock_opts.frozen;
     let is_offline = lock_opts.offline || lock_opts.frozen;
-    let lockfile_path = root.join("pace.lock");
+    let lockfile_path = resolve_root.join("pace.lock");
     let old_lock = if lockfile_path.exists() {
         Some(pace_pkg::resolve::DependencyResolver::read_lockfile(
             &lockfile_path,
@@ -571,7 +640,8 @@ pub(crate) async fn resolve_package_deps_for_toml(
 
     let cache = pace_pkg::cache::CacheManager::new();
     let lock = if let Some(ref existing) = old_lock
-        && let Some(fast_lock) = pace_pkg::resolve::try_fast_path_lock(toml, root, existing, &cache)
+        && let Some(fast_lock) =
+            pace_pkg::resolve::try_fast_path_lock(resolve_toml, resolve_root, existing, &cache)
     {
         fast_lock
     } else {
@@ -580,7 +650,9 @@ pub(crate) async fn resolve_package_deps_for_toml(
         if let Some(ref existing) = old_lock {
             resolver.load_lock(existing.clone());
         }
-        let resolved = resolver.resolve_from_dir(toml, root, true).await?;
+        let resolved = resolver
+            .resolve_from_dir(resolve_toml, resolve_root, true)
+            .await?;
         if require_lock
             && let Some(ref existing) = old_lock
             && existing != &resolved
@@ -644,7 +716,7 @@ pub(crate) async fn resolve_package_deps_for_toml(
         if let Some(source) = &info.source
             && let Some(local_path) = source.strip_prefix("local+")
         {
-            path = root.join(local_path);
+            path = resolve_root.join(local_path);
         }
         deps.insert(name.clone(), path);
     }

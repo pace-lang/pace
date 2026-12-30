@@ -6,6 +6,7 @@ pub mod cache;
 pub mod commands;
 pub mod resolve;
 pub mod semver_req;
+pub mod workspace;
 
 use std::collections::HashMap;
 
@@ -22,6 +23,8 @@ pub struct PaceToml {
     pub dev_dependencies: HashMap<String, Dependency>,
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     pub tool: HashMap<String, toml::Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspace: Option<workspace::WorkspaceConfig>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -77,6 +80,8 @@ pub enum Dependency {
     Detailed {
         version: Option<String>,
         path: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        workspace: Option<bool>,
     },
 }
 
@@ -91,6 +96,12 @@ impl Dependency {
         match self {
             Dependency::Version(_) => None,
             Dependency::Detailed { path, .. } => path.as_deref(),
+        }
+    }
+    pub fn is_workspace(&self) -> bool {
+        match self {
+            Dependency::Version(_) => false,
+            Dependency::Detailed { workspace, .. } => workspace.unwrap_or(false),
         }
     }
 }
@@ -508,8 +519,25 @@ pub fn validate_manifest(toml: &PaceToml) -> Result<(), String> {
 pub fn parse_manifest(path: &Path) -> Result<PaceToml, String> {
     let content =
         fs::read_to_string(path).map_err(|e| format!("Failed to read pace.toml: {}", e))?;
-    let toml: PaceToml =
+    let mut toml: PaceToml =
         toml::from_str(&content).map_err(|e| format!("Failed to parse pace.toml: {}", e))?;
+    if let Some(member_dir) = path.parent() {
+        let has_ws_deps = toml.dependencies.values().any(|d| d.is_workspace())
+            || toml.dev_dependencies.values().any(|d| d.is_workspace());
+        if has_ws_deps {
+            let ws_root = workspace::find_workspace_root(member_dir).ok_or_else(|| {
+                "Dependency uses `workspace = true`, but no enclosing [workspace] pace.toml was found"
+                    .to_string()
+            })?;
+            let ws_manifest = workspace::parse_workspace_manifest(&ws_root.join("pace.toml"))?;
+            workspace::apply_workspace_inheritance(
+                member_dir,
+                &mut toml,
+                &ws_root,
+                &ws_manifest.workspace,
+            )?;
+        }
+    }
     validate_manifest(&toml)?;
     Ok(toml)
 }

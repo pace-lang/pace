@@ -1,0 +1,7 @@
+import ws_greet { greet }
+
+fn main() {
+    test("greet formats workspace message", () => {
+        assertEq(greet("Pace"), "Hello from workspace, Pace!")
+    })
+}

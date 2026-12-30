@@ -1,0 +1,5 @@
+import ws_greet { greet }
+
+fn main() {
+    println(greet("World"))
+}

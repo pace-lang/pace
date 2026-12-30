@@ -631,7 +631,7 @@ pub async fn update_dependencies_full(
                 }
                 if let crate::Dependency::Version(_) = dep {
                     *dep = crate::Dependency::Version("*".to_string());
-                } else if let crate::Dependency::Detailed { version, path } = dep
+                } else if let crate::Dependency::Detailed { version, path, .. } = dep
                     && path.is_none()
                 {
                     *version = Some("*".to_string());
@@ -711,7 +711,7 @@ mod tests {
         .unwrap();
         let parsed: crate::PaceToml = toml::from_str(&doc.to_string()).unwrap();
         match &parsed.dependencies["foo"] {
-            crate::Dependency::Detailed { version, path } => {
+            crate::Dependency::Detailed { version, path, .. } => {
                 assert_eq!(version.as_deref(), Some("^0.2.0"));
                 assert_eq!(path.as_deref(), Some("../foo"));
             }

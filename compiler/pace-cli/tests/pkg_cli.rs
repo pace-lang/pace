@@ -460,3 +460,119 @@ fn test_cli_bin_target_global_install_list_and_uninstall_e2e() {
 
     let _ = fs::remove_dir_all(&base);
 }
+
+#[test]
+fn test_cli_workspace_check_test_build_run_and_shared_lockfile_e2e() {
+    let base = std::env::temp_dir().join(format!("pace_ws_e2e_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&base);
+    let pace_home = base.join("pace_home");
+    let ws_root = base.join("mono");
+    let greet_dir = ws_root.join("packages/greet");
+    let app_dir = ws_root.join("packages/app");
+    fs::create_dir_all(greet_dir.join("src")).unwrap();
+    fs::create_dir_all(greet_dir.join("test")).unwrap();
+    fs::create_dir_all(app_dir.join("src")).unwrap();
+
+    fs::write(
+        ws_root.join("pace.toml"),
+        "[workspace]\nmembers = [\"packages/*\"]\n\n[workspace.environment]\nsdk = \">=0.1.0\"\n\n[workspace.dependencies]\nws_greet = { path = \"packages/greet\" }\n",
+    )
+    .unwrap();
+    fs::write(
+        greet_dir.join("pace.toml"),
+        "[package]\nname = \"ws_greet\"\nversion = \"0.1.0\"\n\n[environment]\nsdk = \">=0.1.0\"\n",
+    )
+    .unwrap();
+    fs::write(
+        greet_dir.join("src/lib.pace"),
+        "export fn greet(name: string) -> string {\n    return \"hi:${name}\"\n}\n",
+    )
+    .unwrap();
+    fs::write(
+        greet_dir.join("test/greet_test.pace"),
+        "import ws_greet { greet }\n\nfn main() {\n    test(\"greet\", () => {\n        assertEq(greet(\"ws\"), \"hi:ws\")\n    })\n}\n",
+    )
+    .unwrap();
+    fs::write(
+        app_dir.join("pace.toml"),
+        "[package]\nname = \"ws_app\"\nversion = \"0.1.0\"\n\n[environment]\nsdk = \">=0.1.0\"\n\n[dependencies]\nws_greet = { workspace = true }\n",
+    )
+    .unwrap();
+    fs::write(
+        app_dir.join("src/main.pace"),
+        "import ws_greet { greet }\n\nfn main() {\n    println(greet(\"Pace\"))\n}\n",
+    )
+    .unwrap();
+
+    let pace = env!("CARGO_BIN_EXE_pace");
+
+    let run = |cwd: &Path, args: &[&str]| {
+        Command::new(pace)
+            .args(args)
+            .current_dir(cwd)
+            .env("PACE_HOME", &pace_home)
+            .output()
+            .unwrap()
+    };
+
+    // 1. `pace check` from virtual workspace root checks all members
+    let chk = run(&ws_root, &["check", "--offline"]);
+    assert!(
+        chk.status.success(),
+        "ws check failed: {}",
+        String::from_utf8_lossy(&chk.stderr)
+    );
+
+    // 2. `pace test --workspace` runs member tests
+    let tst = run(&ws_root, &["test", "--workspace", "--offline"]);
+    assert!(
+        tst.status.success(),
+        "ws test failed: {}\nstdout: {}",
+        String::from_utf8_lossy(&tst.stderr),
+        String::from_utf8_lossy(&tst.stdout)
+    );
+
+    // 3. `pace build --workspace` creates shared root pace.lock (no per-member lockfile)
+    let bld = run(&ws_root, &["build", "--workspace", "--debug", "--offline"]);
+    assert!(
+        bld.status.success(),
+        "ws build failed: {}",
+        String::from_utf8_lossy(&bld.stderr)
+    );
+    assert!(
+        ws_root.join("pace.lock").is_file(),
+        "expected shared root pace.lock"
+    );
+    assert!(
+        !greet_dir.join("pace.lock").exists(),
+        "did not expect member pace.lock in greet"
+    );
+    assert!(
+        !app_dir.join("pace.lock").exists(),
+        "did not expect member pace.lock in app"
+    );
+
+    // 4. `pace run -p ws_app` executes the binary member and prints expected output
+    let r = run(&ws_root, &["run", "-p", "ws_app", "--offline"]);
+    assert!(
+        r.status.success(),
+        "ws run failed: {}",
+        String::from_utf8_lossy(&r.stderr)
+    );
+    assert!(
+        String::from_utf8_lossy(&r.stdout).contains("hi:Pace"),
+        "unexpected stdout: {}",
+        String::from_utf8_lossy(&r.stdout)
+    );
+
+    // 5. Unknown `-p` member returns clear error
+    let bad = run(&ws_root, &["check", "-p", "does_not_exist", "--offline"]);
+    assert!(!bad.status.success());
+    assert!(
+        String::from_utf8_lossy(&bad.stderr).contains("not found"),
+        "unexpected stderr: {}",
+        String::from_utf8_lossy(&bad.stderr)
+    );
+
+    let _ = fs::remove_dir_all(&base);
+}
