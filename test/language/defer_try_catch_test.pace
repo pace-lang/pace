@@ -6,6 +6,7 @@ fn propagateResult(log: List<string>) -> Result<int, string> {
     defer {
         log.push("result_defer")
     }
+
     let n = fail()?
     return ok(n)
 }
@@ -14,6 +15,7 @@ fn propagateOpt(log: List<string>) -> int? {
     defer {
         log.push("opt_defer")
     }
+
     let x: int? = null
     let n = x?
     return n
@@ -23,11 +25,14 @@ fn propagateShortCircuit(log: List<string>) -> Result<int, string> {
     defer {
         log.push("sc_defer")
     }
+
     let flag = true
-    let okCond = flag && (fail()? > 0)
+    let okCond = flag && fail()? > 0
+
     if okCond {
         return ok(1)
     }
+
     return ok(0)
 }
 
@@ -42,6 +47,7 @@ fn matchBlockWithDefer(log: List<string>, tag: int) -> int {
         }
         _ => 0
     }
+
     log.push("after_match")
     return res
 }
@@ -65,19 +71,24 @@ fn main() {
 
     test("defer runs once with catch and break", () => {
         let log: List<string> = []
+
         while true {
             defer {
                 log.push("loop_defer")
             }
+
             let n = fail() catch err {
                 defer {
                     log.push("catch_defer")
                 }
+
                 log.push(err)
                 break
             }
+
             log.push("${n}")
         }
+
         log.push("done")
         assertEq(log.len, 4)
         assertEq(log[0], "denied")
@@ -88,10 +99,12 @@ fn main() {
 
     test("defer runs once on match block arm with break", () => {
         let log: List<string> = []
+
         while true {
             defer {
                 log.push("loop_defer")
             }
+
             let v = match 1 {
                 1 => {
                     defer {
@@ -102,8 +115,10 @@ fn main() {
                 }
                 _ => 0
             }
+
             log.push("${v}")
         }
+
         log.push("done")
         assertEq(log.len, 4)
         assertEq(log[0], "in_arm")
