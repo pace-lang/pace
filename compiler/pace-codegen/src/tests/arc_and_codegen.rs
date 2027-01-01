@@ -20,6 +20,7 @@ fn test_multi_tu_codegen_and_line_directives() {
         params: vec![],
         return_type: Ty::Int,
         is_async: false,
+        is_actor_method: false,
         is_inline: false,
         env_layout: None,
         body: MirBody {
@@ -42,6 +43,7 @@ fn test_multi_tu_codegen_and_line_directives() {
         params: vec![Local(0)],
         return_type: Ty::Int,
         is_async: false,
+        is_actor_method: false,
         is_inline: false,
         env_layout: None,
         body: MirBody {
@@ -192,6 +194,7 @@ fn test_single_threaded_async_uses_local_arc() {
             params: vec![],
             return_type: Ty::Int,
             is_async: true,
+            is_actor_method: false,
             is_inline: false,
             env_layout: None,
             body: MirBody {
@@ -488,6 +491,7 @@ fn test_stack_closure_stack_box_and_mi_async_env() {
         params: vec![Local(0)],
         return_type: Ty::Int,
         is_async: false,
+        is_actor_method: false,
         is_inline: false,
         env_layout: Some(vec![(Local(1), Ty::String)]),
         body: MirBody {
@@ -503,6 +507,7 @@ fn test_stack_closure_stack_box_and_mi_async_env() {
         params: vec![Local(0)],
         return_type: Ty::Future(Box::new(Ty::Int)),
         is_async: true,
+        is_actor_method: false,
         is_inline: false,
         env_layout: None,
         body: MirBody {

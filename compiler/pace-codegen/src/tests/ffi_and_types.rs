@@ -150,6 +150,7 @@ fn test_nested_struct_and_enum_c_declaration_order() {
             params: vec![],
             return_type: Ty::Void,
             is_async: false,
+            is_actor_method: false,
             is_inline: false,
             body: MirBody {
                 locals: vec![Ty::Void],
@@ -364,6 +365,7 @@ fn test_ffi_callback_prototype_and_trampoline() {
         params: vec![Local(0), Local(1)],
         return_type: Ty::Int,
         is_async: false,
+        is_actor_method: false,
         is_inline: false,
         env_layout: None,
         body: MirBody {
@@ -379,6 +381,7 @@ fn test_ffi_callback_prototype_and_trampoline() {
         params: vec![Local(0), Local(1)],
         return_type: Ty::Int,
         is_async: false,
+        is_actor_method: false,
         is_inline: false,
         env_layout: Some(vec![]),
         body: MirBody {

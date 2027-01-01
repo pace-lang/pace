@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [Unreleased]
+
+### Fixed
+
+- **Async Functions Taking an Actor as First Parameter (`pace-mir`, `pace-codegen`, [#28](https://github.com/pace-lang/pace/issues/28)):** Added `MirFunction::is_actor_method` (set only when lowering methods declared inside `actor` blocks) and guarded `direct_actor_self` and `pace_send_actor_message` / `pace_send_actor_message_detached` codegen on it instead of checking whether the first parameter has type `Ty::Actor(_)`. Standalone `async fn`s that take an actor first now spawn a fiber via `pace_spawn_fiber` instead of deadlocking by dispatching onto the actor mailbox. Added regression test `test_async_fn_with_actor_first_param_spawns_fiber` in `pace-codegen`.
+
+---
+
 ## [0.5.0] - 2026-12-30
 
 ### Added

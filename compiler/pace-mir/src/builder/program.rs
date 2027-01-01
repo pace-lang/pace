@@ -400,6 +400,7 @@ impl<'a> MirBuilder<'a> {
                                 params: mir_params,
                                 return_type: ret_ty,
                                 is_async: *is_async,
+                                is_actor_method: false,
                                 is_inline: method.has_annotation("inline"),
                                 env_layout: None,
                                 body: fn_body,
@@ -430,6 +431,7 @@ impl<'a> MirBuilder<'a> {
                         &global_fns,
                         &extern_fn_names,
                         &pkg_ver,
+                        false,
                         &mut functions,
                         &mut function_modules,
                         &mut function_spans,
@@ -454,6 +456,7 @@ impl<'a> MirBuilder<'a> {
                     if generic_params.is_some() {
                         continue;
                     }
+                    let is_actor_method = matches!(decl, pace_hir::Decl::Actor { .. });
                     for method in methods {
                         lower_hir_function(
                             method,
@@ -462,6 +465,7 @@ impl<'a> MirBuilder<'a> {
                             &global_fns,
                             &extern_fn_names,
                             &pkg_ver,
+                            is_actor_method,
                             &mut functions,
                             &mut function_modules,
                             &mut function_spans,
@@ -633,6 +637,7 @@ fn lower_hir_function(
     global_fns: &HashMap<String, String>,
     extern_fn_names: &std::collections::HashSet<String>,
     pkg_ver: &str,
+    is_actor_method: bool,
     functions: &mut Vec<MirFunction>,
     function_modules: &mut HashMap<String, String>,
     function_spans: &mut HashMap<String, pace_span::Span>,
@@ -716,6 +721,7 @@ fn lower_hir_function(
         params: mir_params,
         return_type: ret_ty,
         is_async: *is_async,
+        is_actor_method,
         is_inline: fn_is_inline,
         env_layout: None,
         body: fn_body,

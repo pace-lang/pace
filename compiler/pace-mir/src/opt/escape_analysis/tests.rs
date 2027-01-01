@@ -44,6 +44,7 @@ fn test_escape_reassigned_alias_not_stack_allocated() {
         params: vec![Local(0)],
         return_type: Ty::Class(cid),
         is_async: false,
+        is_actor_method: false,
         is_inline: false,
         env_layout: None,
         body: MirBody {
@@ -113,6 +114,7 @@ fn test_escape_callee_with_retain_prevents_stack_instantiation() {
         params: vec![Local(0)],
         return_type: Ty::Int,
         is_async: false,
+        is_actor_method: false,
         is_inline: false,
         env_layout: None,
         body: MirBody {
@@ -167,6 +169,7 @@ fn test_escape_non_escaping_local_stays_stack_allocated() {
         params: vec![Local(0)],
         return_type: Ty::Int,
         is_async: false,
+        is_actor_method: false,
         is_inline: false,
         env_layout: None,
         body: MirBody {
@@ -413,6 +416,7 @@ fn test_thread_local_locals_excludes_escaping_in_actor_program() {
         params: vec![],
         return_type: Ty::Class(class_id),
         is_async: false,
+        is_actor_method: false,
         is_inline: false,
         env_layout: None,
         body: MirBody {
@@ -459,6 +463,7 @@ fn test_promotes_non_escaping_closure_and_box_to_stack() {
         params: vec![Local(0)],
         return_type: Ty::Int,
         is_async: false,
+        is_actor_method: false,
         is_inline: false,
         env_layout: Some(vec![(Local(0), Ty::Int)]),
         body: MirBody {
@@ -474,6 +479,7 @@ fn test_promotes_non_escaping_closure_and_box_to_stack() {
         params: vec![],
         return_type: Ty::Int,
         is_async: false,
+        is_actor_method: false,
         is_inline: false,
         env_layout: Some(vec![(Local(0), Ty::String)]),
         body: MirBody {

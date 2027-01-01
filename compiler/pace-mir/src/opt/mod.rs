@@ -90,6 +90,7 @@ mod tests {
             params: vec![],
             return_type: Ty::Bool,
             is_async: false,
+            is_actor_method: false,
             is_inline: false,
             env_layout: None,
             body: MirBody {
@@ -108,6 +109,7 @@ mod tests {
             params: vec![],
             return_type: Ty::Int,
             is_async: false,
+            is_actor_method: false,
             is_inline: false,
             env_layout: None,
             body: MirBody {

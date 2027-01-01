@@ -132,6 +132,7 @@ fn test_class_deinit_releases_rc_fields_and_runs_user_deinit() {
         params: vec![Local(0)],
         return_type: Ty::Void,
         is_async: false,
+        is_actor_method: false,
         is_inline: false,
         env_layout: None,
         body: MirBody {
@@ -213,6 +214,7 @@ fn test_closure_deinit_and_boxed_opt_int_sizing() {
         params: vec![Local(0)],
         return_type: Ty::Optional(Box::new(Ty::Int)),
         is_async: false,
+        is_actor_method: false,
         is_inline: false,
         env_layout: Some(vec![
             (Local(1), Ty::List(Box::new(Ty::Int))),
@@ -499,6 +501,7 @@ fn test_async_fn_float_and_struct_return_boxing() {
         params: vec![],
         return_type: Ty::Float,
         is_async: true,
+        is_actor_method: false,
         is_inline: false,
         env_layout: None,
         body: MirBody {
@@ -518,6 +521,7 @@ fn test_async_fn_float_and_struct_return_boxing() {
         params: vec![],
         return_type: Ty::Struct(HirId(0)),
         is_async: true,
+        is_actor_method: false,
         is_inline: false,
         env_layout: None,
         body: MirBody {
@@ -773,4 +777,106 @@ fn test_print_vs_println_codegen() {
 
     assert!(code.contains("pace_print_int_raw(_0)"));
     assert!(code.contains("pace_print_string((void*)_1)"));
+}
+
+#[test]
+fn test_async_fn_with_actor_first_param_spawns_fiber() {
+    use pace_hir::HirId;
+    use pace_mir::MirFunction;
+
+    let actor_id = HirId(10);
+
+    let ask_fn = MirFunction {
+        name: "ask".to_string(),
+        params: vec![Local(0), Local(1)],
+        return_type: Ty::Future(Box::new(Ty::Int)),
+        is_async: true,
+        is_actor_method: false,
+        is_inline: false,
+        env_layout: None,
+        body: MirBody {
+            locals: vec![Ty::Actor(actor_id), Ty::Int],
+            blocks: vec![BasicBlock {
+                statements: vec![],
+                terminator: Some(Terminator::Return(Local(1))),
+            }],
+        },
+    };
+
+    let solo_async_fn = MirFunction {
+        name: "solo_ask".to_string(),
+        params: vec![Local(0)],
+        return_type: Ty::Future(Box::new(Ty::Int)),
+        is_async: true,
+        is_actor_method: false,
+        is_inline: false,
+        env_layout: None,
+        body: MirBody {
+            locals: vec![Ty::Actor(actor_id), Ty::Int],
+            blocks: vec![BasicBlock {
+                statements: vec![],
+                terminator: Some(Terminator::Return(Local(1))),
+            }],
+        },
+    };
+
+    let actor_method_fn = MirFunction {
+        name: "Echo_echo".to_string(),
+        params: vec![Local(0), Local(1)],
+        return_type: Ty::Future(Box::new(Ty::Int)),
+        is_async: true,
+        is_actor_method: true,
+        is_inline: false,
+        env_layout: None,
+        body: MirBody {
+            locals: vec![Ty::Actor(actor_id), Ty::Int],
+            blocks: vec![BasicBlock {
+                statements: vec![],
+                terminator: Some(Terminator::Return(Local(1))),
+            }],
+        },
+    };
+
+    let mut actor_defs = std::collections::HashSet::new();
+    actor_defs.insert(actor_id);
+
+    let program = MirProgram {
+        extern_functions: vec![],
+        link_libs: vec![],
+        extern_consts: vec![],
+        functions: vec![ask_fn, solo_async_fn, actor_method_fn],
+        main_body: MirBody {
+            locals: vec![],
+            blocks: vec![],
+        },
+        struct_defs: Default::default(),
+        class_defs: Default::default(),
+        class_vtables: Default::default(),
+        trait_vtables: Default::default(),
+        trait_impls: Default::default(),
+        enum_defs: Default::default(),
+        type_layouts: Default::default(),
+        actor_defs,
+        class_parents: Default::default(),
+        global_vars: vec![],
+        function_modules: std::collections::HashMap::new(),
+        function_spans: std::collections::HashMap::new(),
+        thread_local_locals: std::collections::HashMap::new(),
+    };
+
+    let mut generator = CGenerator::new();
+    let code = generator.generate(&program);
+
+    assert!(
+        code.contains("return pace_spawn_fiber(__async_body_ask, __async_env);"),
+        "expected standalone async fn with actor first param to spawn fiber, got:\n{code}"
+    );
+    assert!(
+        code.contains("return pace_spawn_fiber(__async_body_solo_ask, __async_env);"),
+        "expected single-param async fn with actor param to spawn fiber (not direct_actor_self), got:\n{code}"
+    );
+    assert!(
+        code.contains("return pace_send_actor_message((void*)_0, __async_body_Echo_echo, __async_env);"),
+        "expected actual actor method to send actor message, got:\n{code}"
+    );
 }

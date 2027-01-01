@@ -20,7 +20,8 @@ impl CGenerator {
             &func.name
         };
 
-        let direct_actor_self = func.is_async
+        let direct_actor_self = func.is_actor_method
+            && func.is_async
             && func.params.len() == 1
             && func.env_layout.is_none()
             && matches!(func.body.locals[func.params[0].0 as usize], Ty::Actor(_));
@@ -381,14 +382,14 @@ impl CGenerator {
             }
             self.output.push_str(") {\n");
 
-            let mut is_actor_method = false;
-            let mut actor_param = None;
-            if let Some(param) = func.params.first()
-                && let Ty::Actor(_) = func.body.locals[param.0 as usize]
-            {
-                is_actor_method = true;
-                actor_param = Some(param.0);
-            }
+            let actor_param = if func.is_actor_method {
+                func.params
+                    .first()
+                    .filter(|p| matches!(func.body.locals[p.0 as usize], Ty::Actor(_)))
+                    .map(|p| p.0)
+            } else {
+                None
+            };
 
             let env_arg = if direct_actor_self && let Some(p0) = actor_param {
                 self.output
@@ -414,7 +415,7 @@ impl CGenerator {
                 }
                 "__async_env".to_string()
             };
-            if let Some(p0) = actor_param.filter(|_| is_actor_method) {
+            if let Some(p0) = actor_param {
                 if func.return_type == Ty::Void || func.name.ends_with("_init") {
                     self.output.push_str(&format!("    pace_send_actor_message_detached((void*)_{}, __async_body_{}, {});\n    return NULL;\n", p0, c_name, env_arg));
                 } else {
