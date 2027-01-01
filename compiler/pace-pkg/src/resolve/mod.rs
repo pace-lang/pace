@@ -189,7 +189,7 @@ pub fn ensure_dep_sdk_compatible(
     let proj_min = minimum_constraint_version(&proj_req);
     if !dep_req.matches(&proj_min) {
         return Err(format!(
-            "{} v{} requires Pace SDK {}, which is stricter than this project's [environment].sdk ({}). Update [environment].sdk in pace.toml to pub(crate) use it.",
+            "{} v{} requires Pace SDK {}, which is stricter than this project's [environment].sdk ({}). Update [environment].sdk in pace.toml to use it.",
             pkg_name, version, dep_sdk_str, project_sdk
         ));
     }
