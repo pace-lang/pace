@@ -1,6 +1,7 @@
 import std.io {
     Directory,
     File,
+    FileHandle,
     mimeType,
     withOpen,
     withTempDir,
@@ -139,5 +140,38 @@ fn main() {
         assertOk(res)
         assertTrue(capturedDir.len > 0)
         assertFalse(Directory.exists(capturedDir))
+    })
+
+    test("std.io FileHandle.readBytes reports read errors and allows empty files", () => {
+        let res = withTempDir("pace-io-read-err-", (dir: string) -> Result<Any, string> => {
+            let emptyFile = path.join([dir, "empty.bin"])
+            File.writeText(emptyFile, "")?
+
+            let emptyHandle = FileHandle.open(emptyFile, "rb")?
+            let emptyBytes = emptyHandle.readBytes(16)
+            emptyHandle.close()
+            let eb = emptyBytes?
+            assertEq(eb.len, 0)
+
+            let writeOnlyFile = path.join([dir, "write_only.bin"])
+            let writeOnly = FileHandle.open(writeOnlyFile, "wb")?
+            let writeRead = writeOnly.readBytes(16)
+            writeOnly.close()
+            assertErr(writeRead)
+
+            let subDir = path.join([dir, "folder"])
+            Directory.makeAll(subDir)?
+            let dirOpen = FileHandle.open(subDir, "rb")
+            if dirOpen.isOk() {
+                let dirHandle = dirOpen?
+                let dirRead = dirHandle.readBytes(16)
+                dirHandle.close()
+                assertErr(dirRead)
+            }
+
+            return ok(true)
+        })
+
+        assertOk(res)
     })
 }

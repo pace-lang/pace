@@ -440,7 +440,13 @@ PaceResult pace_fh_read_bytes(int64_t handle, int64_t max_bytes) {
     if (max_bytes <= 0) return (PaceResult){1, pace_bytes_new(), NULL};
     uint8_t* buf = (uint8_t*)mi_malloc((size_t)max_bytes);
     if (!buf) return pace_fh_err("Out of memory");
+    errno = 0;
     size_t n = fread(buf, 1, (size_t)max_bytes, fp);
+    if (n < (size_t)max_bytes && ferror(fp)) {
+        int err = errno;
+        mi_free(buf);
+        return err ? pace_fh_errno(err) : pace_fh_err("Read error");
+    }
     PaceBytes* out = pace_bytes_from_raw(buf, n);
     mi_free(buf);
     return (PaceResult){1, out, NULL};

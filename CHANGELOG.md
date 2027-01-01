@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`FileHandle.readBytes` Read Error Handling (`pace-rt`, `std.io`, [#30](https://github.com/pace-lang/pace/issues/30)):** Reset `errno = 0` before `fread()` in `pace_fh_read_bytes` (`runtime/src/stdlib_time_math.c`) and check `ferror(fp)` when fewer bytes than requested are read, returning the OS error (or `"Read error"` if `errno == 0`) instead of `Ok` with an empty buffer. Reading an empty file at EOF still returns `Ok` with 0 bytes. Added regression test coverage in `std/test/io_test.pace`.
 - **Async Functions Taking an Actor as First Parameter (`pace-mir`, `pace-codegen`, [#28](https://github.com/pace-lang/pace/issues/28)):** Added `MirFunction::is_actor_method` (set only when lowering methods declared inside `actor` blocks) and guarded `direct_actor_self` and `pace_send_actor_message` / `pace_send_actor_message_detached` codegen on it instead of checking whether the first parameter has type `Ty::Actor(_)`. Standalone `async fn`s that take an actor first now spawn a fiber via `pace_spawn_fiber` instead of deadlocking by dispatching onto the actor mailbox. Added regression test `test_async_fn_with_actor_first_param_spawns_fiber` in `pace-codegen`.
 
 ---
